@@ -839,6 +839,7 @@ const tests = {
           ["\r\n", "\n"],
           ["Загрузка файла\r              \rok\r\n", "ok\n"],
           ["██████ 60%\rDone      \r\n", "Done\n"],
+          ["⏳ 1/2\r✅ 2/2\r\n", "✅ 2/2\n"],
           ["进度 10%\r完成\r\n", "完成 10%\n"],
           ["进度\ra\r\n", "a 度\n"],
           ["abcd\r进\r\n", "进cd\n"],
@@ -847,6 +848,14 @@ const tests = {
           ["a\tb\rx\r\n", "x       b\n"],
           ["downloading\r\x1b[Kdone\r\n", "done\n"],
           ["downloading\r\x1b[2K\x1b[32mdone\x1b[0m\r\n", "done\n"],
+          ["wait |\x08/\x08-\x08done\r\n", "wait done\n"],
+          ["10%\x08\x08\x0820%\r\n", "20%\n"],
+          ["\x1b]0;title\x07 10%\r\x1b]0;title\x1b\\ 20%\r\n", " 20%\n"],
+          ["Loading\x1b[1G\x1b[0KDone\r\n", "Done\n"],
+          ["abcdef\x1b[3D\x1b[1K\r\n", "    ef\n"],
+          ["abcdef\r\x1b[2C\x1b[2X\r\n", "ab  ef\n"],
+          ["ok\x1b[999C\x1b[3Dend\r\n", "ok                                                                                                                  end\n"],
+          ["\x1b[1mbold\x1b[0m\ta\r\n", "\x1b[1mbold\x1b[0m\ta\n"],
         ];
         const prints = (text) => ({ ...run, command: `process.stdout.write(Buffer.from("${Buffer.from(text).toString("base64")}", "base64"))` });
         const node = { SSH_REMOTE_MCP_SHELL: process.execPath };

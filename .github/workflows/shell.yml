@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         working-directory: src-tauri/plugins/tauri-plugin-agent-tools
         run: |
-          $built = cargo test --no-default-features --test sandbox_spawn --test elevated_spawn --no-run --message-format=json
+          $built = cargo test --no-default-features --test console --test sandbox_spawn --test elevated_spawn --no-run --message-format=json
           if ($LASTEXITCODE) { throw 'build failed' }
           foreach ($line in $built) {
             $o = $line | ConvertFrom-Json
@@ -54,7 +54,11 @@ jobs:
           if ((Get-FileHash "$to\nsudo.zip").Hash -ne $d.Sha256) { throw 'NSudo has another checksum' }
           Expand-Archive "$to\nsudo.zip" $to
           "JAN_TEST_NSUDO=$to\$($d.Member -replace '/', '\')" >> $env:GITHUB_ENV
+      - name: Its output, against a real console
+        shell: pwsh
+        run: '& $env:console --nocapture; exit $LASTEXITCODE'
       - name: In the AppContainer
+        if: always()
         shell: pwsh
         run: '& $env:sandbox_spawn; exit $LASTEXITCODE'
       - name: Without it, started by an elevated Jan

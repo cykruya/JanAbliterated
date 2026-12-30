@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 pub mod appcontainer;
 /// User attachments copied into a session workspace for the agent to read.
 pub mod attachments;
-mod carriage;
+/// The output of a command as a terminal shows it.
+pub mod carriage;
 pub mod cmdscan;
 pub mod elevated;
 pub mod gate;

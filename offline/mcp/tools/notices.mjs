@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-/** What was ported to JavaScript for src/fetch, or is in src/data. */
+/** What was ported to JavaScript for src/fetch and src/ssh, or is in src/data. */
 const PORTED = [
   {
     title: "mcp-server-fetch 2026.12.25 (Python), ported to JavaScript",
@@ -12,6 +12,11 @@ const PORTED = [
   },
   { title: "markdownify 1.2.4 (Python), ported to JavaScript", license: "MIT", file: "markdownify.txt" },
   { title: "Protego 0.7.0 (Python), partly ported to JavaScript", license: "BSD-3-Clause", file: "protego.txt" },
+  {
+    title: "Character widths from the Windows Console (microsoft/terminal, commit 2ffefb7)",
+    license: "MIT",
+    file: "microsoft-terminal.txt",
+  },
   {
     title: "Mozilla's CA certificate list, from certifi 2026.11.20, unchanged",
     license: "MPL-2.0",
