@@ -46,6 +46,18 @@ export interface MemoryCatalogEntry {
   mtimeMs: number
 }
 
+/**
+ * What the shell may do: nothing, run commands in the OS sandbox (the default),
+ * or run them without it, with the user's rights or more. The last two exist on
+ * Windows only, and Windows asks the user before each command.
+ */
+export type ShellMode =
+  | 'disabled'
+  | 'appcontainer'
+  | 'unrestricted'
+  | 'administrator'
+  | 'trustedinstaller'
+
 /** Which sandbox namespace an id belongs to. */
 export type WorkspaceScope = 'thread' | 'session'
 

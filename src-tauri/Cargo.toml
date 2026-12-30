@@ -1,7 +1,7 @@
 [package]
-name = "Jan"
-version = "0.8.5"
-description = "Use offline LLMs with your own data. Run open source models like Llama2 or Falcon on your internal computers/servers."
+name = "JanAbliterated"
+version = "0.8.8"
+description = "Runs AI models offline. Based on Jan by Menlo Research."
 authors = ["Jan <service@jan.ai>"]
 license = "Apache-2.0"
 repository = "https://github.com/janhq/jan"
@@ -28,7 +28,7 @@ required-features = ["desktop"]
 # so a `jan` target would make the desktop bundler try to copy a binary the
 # desktop build never compiles. It is deliberately NOT a workspace member -- the
 # desktop build renames this package (`ctoml package.name "Jan-<channel>"`) and a
-# member would then fail to resolve its `package = "Jan"` dependency.
+# member would then fail to resolve its `package = "JanAbliterated"` dependency.
 
 [features]
 default = [
@@ -43,16 +43,12 @@ default = [
     "desktop",
 ]
 hardware = ["dep:tauri-plugin-hardware"]
-deep-link = ["dep:tauri-plugin-deep-link"]
 # WebDriver e2e only. Runs an embedded WebDriver server inside the app so
 # @wdio/tauri-service can drive it. Required on macOS, where no WKWebView driver
 # exists to attach from outside; used on Linux too so both platforms exercise
 # one path. Opt-in so release builds never ship a remote-control listener.
 e2e = ["dep:tauri-plugin-wdio-webdriver"]
-# MLX (tauri-plugin-mlx) is Apple-Silicon-only; it's a macOS-target dependency
-# (see [target.'cfg(target_os = "macos")'.dependencies]) rather than a feature.
 desktop = [
-    "deep-link",
     "hardware",
     "tauri-app",
 ]
@@ -72,8 +68,6 @@ tauri-app = [
     "dep:tauri-plugin-rag",
     "dep:tauri-plugin-shell",
     "dep:tauri-plugin-store",
-    "dep:tauri-plugin-mlx",
-    "dep:tauri-plugin-updater",
     "dep:tauri-plugin-single-instance",
     "dep:tauri-plugin-dialog",
     "dep:fix-path-env",
@@ -99,7 +93,6 @@ test-tauri = [
     "tauri/macos-private-api",
     "tauri/tray-icon",
     "tauri/test",
-    "deep-link",
     "hardware",
 ]
 cli = ["dep:env_logger", "dep:agent-client-protocol", "dep:indicatif", "dep:console", "dep:ratatui", "dep:unicode-width", "dep:pulldown-cmark", "dep:syntect", "dep:comfy-table", "dep:arboard", "dep:png"]
@@ -115,6 +108,7 @@ dirs = "6.0.0"
 # rather than against a copy of them.
 schemars = "1"
 async-trait = "0.1"
+dunce = "1"
 env = "1.0.1"
 fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs", optional = true }
 flate2 = "1.0"
@@ -161,7 +155,6 @@ toml_edit = "0.23"
 sha2 = "0.10"
 tar = "0.4"
 zip = "0.6"
-tauri-plugin-deep-link = { version = "2", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1.4", optional = true }
 tauri-plugin-hardware = { path = "./plugins/tauri-plugin-hardware", optional = true }
 tauri-plugin-llamacpp = { path = "./plugins/tauri-plugin-llamacpp", optional = true }
@@ -201,9 +194,7 @@ rfd = { version = "0.15.4", optional = true, default-features = false, features 
   "common-controls-v6",
 ] }
 chrono = { version = "0.4", features = ["serde"] }
-ed25519-dalek = { version = "2.1", features = ["rand_core"] }
 futures = "0.3"
-hostname = "0.4"
 base64 = "0.22"
 glob = "0.3"
 regex = "1"
@@ -281,10 +272,6 @@ gtk = { version = "0.18", optional = true }
 libc = "0.2.172"
 windows-sys = { version = "0.60.2", features = ["Win32_Storage_FileSystem"] }
 
-# MLX runs only on Apple Silicon, so the plugin is built solely for macOS.
-[target.'cfg(target_os = "macos")'.dependencies]
-tauri-plugin-mlx = { path = "./plugins/tauri-plugin-mlx", optional = true }
-
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 reqwest = { version = "0.12", features = ["json", "blocking", "stream", "native-tls"] }
 # TLS backend must track `reqwest` above: reqwest features are additive across the
@@ -294,9 +281,8 @@ genai = { version = "=0.7.0-beta.19", default-features = false, features = ["nat
 # type is a distinct crate. Aliased here solely to build the pool-tuned client
 # `agent_http_client` hands to genai (see core/agent/upstream.rs).
 reqwest13 = { package = "reqwest", version = "0.13", default-features = false, features = ["json", "stream", "charset", "http2", "system-proxy", "native-tls"] }
-tauri-plugin-updater = { version = "2", optional = true }
 once_cell = "1.18"
-tauri-plugin-single-instance = { version = "2", features = ["deep-link"], optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
 # Process table for the startup sweep of engines orphaned by an in-place update
 # (core/system/orphans.rs). Same version as the hardware and mlx plugins.
 sysinfo = "0.34.2"
@@ -312,6 +298,11 @@ tauri-plugin-opener = { version = "2.2.7", default-features = false, optional = 
 tauri-plugin-os = { version = "2.2.1", default-features = false, optional = true }
 tauri-plugin-shell = { version = "2.2.0", default-features = false, optional = true }
 tauri-plugin-store = { version = "2", default-features = false, optional = true }
+
+# WebView2 96 and no background traffic of the browser, see "Offline Jan" in
+# vendor/wry/src/webview2/mod.rs.
+[patch.crates-io]
+wry = { path = "vendor/wry" }
 
 # Release profile optimizations for minimal binary size
 [profile.release]

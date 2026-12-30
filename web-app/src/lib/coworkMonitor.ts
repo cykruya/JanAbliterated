@@ -1,4 +1,3 @@
-import { jsonSchema, type Tool } from 'ai'
 import type { MonitorUpdate } from '@/lib/agentTools'
 import type { SubagentNotice } from '@/lib/coworkSubagent'
 import type { MonitorView } from '@/types/coworkSession'
@@ -19,11 +18,11 @@ export const MONITOR_TOOL_NAME = 'monitor'
 
 /** Wording ported from `monitor_tool_schema` in Rust; the two surfaces must
  * advertise the same contract. */
-export function monitorTool(): Tool {
+export function monitorTool() {
   return {
     description:
       'Wait in the background for a condition and be told when it happens. start polls a shell script from the project root every interval; the first poll that exits 0 ends the monitor and hands you its stdout as a <SYSTEM> note while you keep working (a nonzero exit means not yet), e.g. "grep -m1 \'BUILD FAILED\' build.log" or "test -f done.flag". A monitor also ends on its timeout. stop ends one early by its id once you no longer need it, and list shows active monitors and their ids. Start one monitor per thing you are waiting for.',
-    inputSchema: jsonSchema({
+    inputSchema: {
       type: 'object',
       properties: {
         op: { type: 'string', enum: ['start', 'stop', 'list'] },
@@ -53,8 +52,8 @@ export function monitorTool(): Tool {
         },
       },
       required: ['op'],
-    }),
-  } as Tool
+    },
+  }
 }
 
 /** The id a successful start result names (`monitor_id=mon-N`), or null. */

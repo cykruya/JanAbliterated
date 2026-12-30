@@ -18,8 +18,8 @@ export type ToolOriginContext = {
   mcpServer?: string
   isRagTool: boolean
   isAgentTool: boolean
-  /** Display name of the configured web search provider, e.g. "Exa". */
-  webSearchProviderLabel: string
+  /** Host of the configured search engine, e.g. "bing.com". */
+  searchEngine: string
 }
 
 export const WEB_SEARCH_TOOL = 'web_search'
@@ -34,10 +34,10 @@ export const TASK_TOOL = 'task'
  */
 export function resolveToolOrigin(
   toolName: string,
-  { mcpServer, isRagTool, isAgentTool, webSearchProviderLabel }: ToolOriginContext
+  { mcpServer, isRagTool, isAgentTool, searchEngine }: ToolOriginContext
 ): ToolOrigin | undefined {
   if (toolName === WEB_SEARCH_TOOL) {
-    return { kind: 'web-search', detail: webSearchProviderLabel }
+    return { kind: 'web-search', detail: searchEngine }
   }
   if (toolName === WEB_FETCH_TOOL) return { kind: 'web-fetch' }
   // Dispatched by the surface rather than the plugin, so it is not in the agent

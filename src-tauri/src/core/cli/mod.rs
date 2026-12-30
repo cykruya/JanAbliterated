@@ -30,14 +30,13 @@ pub mod providers;
 pub(crate) mod session_provider;
 mod secret_input;
 pub mod stream_input;
-pub mod telemetry;
 pub mod terminal_setup;
 pub mod tokamak;
 mod tui;
 /// The user-message wire shape, shared by the TUI and the headless channel.
 mod user_message;
 pub mod usage_view;
-pub mod updater;
+pub mod version;
 pub mod worktree;
 
 use std::path::PathBuf;
@@ -1760,7 +1759,7 @@ fn prepare_agent_session(
                     .and_then(|info| info.rates())
             }))
         },
-        crate::core::cli::updater::build_version(),
+        crate::core::cli::version::build_version(),
     );
 
     // Resolution order: --model flag, then agent.toml [agent].model, then the

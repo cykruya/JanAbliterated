@@ -1,81 +1,60 @@
 ---
-title: Mistral AI API
-description: A step-by-step guide on integrating Jan with Mistral AI.
-keywords:
-  [
-    Jan,
-    Customizable Intelligence, LLM,
-    local AI,
-    privacy focus,
-    free and open source,
-    private and offline,
-    conversational AI,
-    no-subscription fee,
-    large language models,
-    Mistral integration,
-  ]
+title: Mistral AI
+description: Use the models of Mistral AI in JanAbliterated with your own API key.
+keywords: [JanAbliterated, Mistral AI, Mistral, API key, cloud models, provider]
 ---
-
-import { Callout, Steps } from 'nextra/components'
+import { Steps } from 'nextra/components'
 import { Settings, Plus } from 'lucide-react'
 
 # Mistral AI
 
-Jan supports all models available via the [Mistral AI](https://mistral.ai/) API, allowing you to use Mistral's
-powerful models (Mistral Large, Mistral Medium, Mistral Small and more) through Jan's interface.
+Use the models of [Mistral AI](https://mistral.ai/) in JanAbliterated. They run on the servers of Mistral AI.
 
-## Integrate Mistral AI with Jan
+## Set up Mistral
 
 <Steps>
 
 ### Step 1: Get Your API Key
-1. Visit the [Mistral AI Platform](https://console.mistral.ai/api-keys/) and sign in
-2. Create & copy a new API key or copy your existing one
 
-<Callout type='info'>
-Ensure your API key has sufficient credits
-</Callout>
+1. Open the [Mistral AI console](https://console.mistral.ai/api-keys/) and sign in
+2. Create a new API key and copy it
 
-### Step 2: Configure Jan
+### Step 2: Add the provider in JanAbliterated
 
-1. Navigate to the **Settings** page (<Settings width={16} height={16} style={{display:"inline"}}/>)
-2. Under **Model Providers**, select **Mistral AI**
-3. Insert your **API Key**
+1. Open **Settings** (<Settings width={16} height={16} style={{display:"inline"}}/>) and click **+**
+   (<Plus width={16} height={16} style={{display:"inline"}}/>) next to **Model Providers**
+2. Choose the **Mistral** preset. It fills in the form:
 
-![Mistral](../_assets/provider-mistral.png)
+| Field | Value |
+| --- | --- |
+| **Name** | `mistral` |
+| **API format** | OpenAI-compatible |
+| **Base URL** | `https://api.mistral.ai/v1` |
 
-### Step 3: Start Using Mistral's Models
+3. Paste your API key and click **Create**
 
-1. Open any existing **Chat** or create a new one
-2. Select a Mistral model from **model selector**
-3. Start chatting
+The preset is only a shortcut: you can enter the same values by hand, and change them before or after you create the
+provider. See [Custom Endpoints](/docs/desktop/remote-models/custom-endpoint) for all fields.
+
+### Step 3: Start chatting
+
+Open a chat, select a Mistral model in the model selector and start chatting.
+
 </Steps>
 
-## Available Mistral Models
+## Models
 
-Jan automatically includes Mistral's available models. In case you want to use a specific Mistral model
-that you cannot find in **Jan**, follow the instructions in [Add Cloud Models](/docs/desktop/manage-models#add-models-1):
-- See list of available models in [Mistral AI Documentation](https://docs.mistral.ai/getting-started/models/models_overview/).
-- The `id` property must match the model name in the list. For example, if you want to use
-Mistral Large, you must set the `id` property to `mistral-large-latest`
+JanAbliterated asks Mistral for the list of models. If one is missing, open the provider in **Settings > Model Providers**, click **+** in the
+**Models** section and enter its ID, for example `mistral-large-latest`. The provider's
+[list of models](https://docs.mistral.ai/getting-started/models/models_overview/) has the IDs.
+
+To let a model use tools or look at images, check that the capability is turned on with the pencil next to the model.
 
 ## Troubleshooting
 
-Common issues and solutions:
+- **401 or 403:** the API key is wrong or expired, or it may not use this model.
+- **404:** the model ID or the base URL is wrong.
+- **429:** too many requests, or no credit left. Check your account with Mistral.
 
-**1. API Key Issues**
-- Verify your API key is correct and not expired
-- Check if you have billing set up on your Mistral AI account
-- Ensure you have access to the model you're trying to use
-
-**2. Connection Problems**
-- Check your internet connection
-- Verify Mistral AI's system status
-- Look for error messages in [Jan's logs](/docs/desktop/troubleshooting#how-to-get-error-logs)
-
-**3. Model Unavailable**
-- Confirm your API key has access to the model
-- Check if you're using the correct model ID
-- Verify your Mistral AI account has the necessary permissions
-
-Need more help? Join our [Discord community](https://discord.gg/FTk2MvZwJH) or check the [Mistral AI documentation](https://docs.mistral.ai/).
+See [Cloud Provider and Network Errors](/docs/desktop/troubleshooting#cloud-provider-and-network-errors) for more, and the
+[Mistral AI documentation](https://docs.mistral.ai/) for the provider's side.

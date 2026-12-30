@@ -58,7 +58,7 @@ the store. A project that still has a `.jan/` folder from an older Jan is moved 
 Jan Desktop stores its settings and shared MCP configuration under the platform support folder:
 
 ```text
-<support-folder>/Jan/
+<support-folder>/JanAbliterated/
 |-- settings.json             # Desktop settings, including an optional data_folder
 `-- data/                     # default JAN_DATA_FOLDER
     |-- mcp_config.json       # shared MCP server definitions
@@ -77,6 +77,6 @@ Windows: %APPDATA%
 ```
 
 `JAN_DATA_FOLDER` overrides the `data/` location. Otherwise Jan uses
-`settings.json`'s `data_folder`, then `<support-folder>/Jan/data`.
+`settings.json`'s `data_folder`, then `<support-folder>/JanAbliterated/data`.
 Add MCP servers in Desktop at `Settings > MCP Servers`; Jan writes
 `<JAN_DATA_FOLDER>/mcp_config.json`.

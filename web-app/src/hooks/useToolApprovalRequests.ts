@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { useToolApproval } from './useToolApproval'
+import { SHELL_MODES, type UnconfinedMode } from './useChatShell'
 
 export type PendingApproval = {
   toolCallId: string
@@ -7,6 +8,8 @@ export type PendingApproval = {
   threadId: string
   /** MCP server the tool belongs to, so the prompt can offer to trust it. */
   serverName?: string
+  /** Set for Jan's own shell, when it is to run a command unconfined. */
+  shellMode?: UnconfinedMode
   resolve: (approved: boolean) => void
 }
 
@@ -30,7 +33,8 @@ type ToolApprovalRequestsState = {
     toolCallId: string,
     toolName: string,
     threadId: string,
-    serverName?: string
+    serverName?: string,
+    shellMode?: UnconfinedMode
   ) => Promise<boolean>
   resolveApproval: (toolCallId: string, decision: ApprovalDecision) => void
   clearPendingForThread: (threadId: string) => void
@@ -40,10 +44,14 @@ export const useToolApprovalRequests = create<ToolApprovalRequestsState>()(
   (set, get) => ({
     pending: {},
 
-    requestApproval: (toolCallId, toolName, threadId, serverName) => {
+    requestApproval: (toolCallId, tool, threadId, serverName, shellMode) => {
+      // What the user allows a shell with some rights is not allowed to one
+      // with more, nor to an MCP tool of the same name.
+      const toolName = shellMode ? `${tool} (${SHELL_MODES[shellMode]})` : tool
       return new Promise<boolean>((resolve) => {
         const settings = useToolApproval.getState()
-        if (settings.allowAllMCPPermissions) {
+        // About MCP tools, which this shell is not.
+        if (settings.allowAllMCPPermissions && !shellMode) {
           resolve(true)
           return
         }
@@ -59,6 +67,7 @@ export const useToolApprovalRequests = create<ToolApprovalRequestsState>()(
               toolName,
               threadId,
               serverName,
+              shellMode,
               resolve,
             },
           },

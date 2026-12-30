@@ -3,7 +3,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Jan",
+        "title": "JanAbliterated",
         "width": 1200,
         "minWidth": 1024,
         "height": 800,
@@ -35,24 +35,7 @@
     ]
   },
   "bundle": {
-    "targets": [
-      "nsis",
-      "msi"
-    ],
-    "resources": [
-      "resources/LICENSE",
-      "resources/bin/jan-llama-worker.exe",
-      "resources/bin/*.dll"
-    ],
-    "externalBin": [
-      "resources/bin/bun",
-      "resources/bin/uv"
-    ],
-    "windows": {
-      "webviewInstallMode": {
-        "silent": true,
-        "type": "downloadBootstrapper"
-      }
-    }
+    "active": false,
+    "resources": []
   }
 }

@@ -32,18 +32,12 @@ export const getLlamacppExtension = (): LlamacppExtensionLike | undefined =>
     'llamacpp-extension',
   ])
 
-export const getMlxExtension = (): LlamacppExtensionLike | undefined =>
-  resolveExtensionWithProps(['@janhq/mlx-extension', 'mlx-extension'])
-
-/** Local providers expose a launched context window via `getModelProps`; remote
- *  providers have none. Returns undefined for anything but llamacpp/mlx. */
+/** The local engine exposes a launched context window via `getModelProps`;
+ *  remote providers have none, so this is undefined for them. */
 export const getLocalPropsExtension = (
   provider?: string
-): LlamacppExtensionLike | undefined => {
-  if (provider === 'llamacpp') return getLlamacppExtension()
-  if (provider === 'mlx') return getMlxExtension()
-  return undefined
-}
+): LlamacppExtensionLike | undefined =>
+  provider === 'llamacpp' ? getLlamacppExtension() : undefined
 
 /** A ctx_len setting or launched n_ctx as a positive token count. The settings
  *  store keeps ctx_len as a number or a string, and '' when left to auto-fit. */

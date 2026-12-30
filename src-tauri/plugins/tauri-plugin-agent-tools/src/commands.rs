@@ -21,7 +21,8 @@
 //!   data is in range.
 //! - **`bash`** runs only when `jail` reports an enforcing OS sandbox, which gives
 //!   the same containment. With no sandbox it is refused outright rather than run
-//!   unconfined.
+//!   unconfined. The exception is a user who chose a [`ShellMode`] without one in
+//!   the settings: the frontend then asks before each command.
 //!
 //! Everything else still refuses -- notably a read that escapes the sandbox. The
 //! gate itself is deliberately left untouched, because the CLI agent shares it and
@@ -40,9 +41,13 @@ use crate::memory;
 use crate::permissions::ToolPermissions;
 use crate::preview::{self, PreviewRoots};
 use crate::skills::{self, SkillMeta};
+use crate::tools::elevated::{ShellMode, UNCONFINED_ENV};
 use crate::tools::gate::{self, Decision, PromptKind, SessionGrants};
 use crate::tools::jail;
-use crate::tools::{handlers, lookup, schema, ImageContentPart, ToolContext};
+use crate::tools::proc;
+use crate::tools::session;
+use crate::tools::terminal::Terminal;
+use crate::tools::{handlers, lookup, schema, Capability, ImageContentPart, ToolContext};
 use crate::workspace;
 
 #[derive(Debug, Clone, Serialize, thiserror::Error)]
@@ -136,6 +141,7 @@ pub async fn thread_workspace_delete(
     thread_id: String,
 ) -> Result<(), AgentToolsError> {
     let data_folder = workspace::host_data_folder(&data_folder);
+    session::close(Some(&thread_id));
     workspace::remove_thread_workspace(Path::new(&data_folder), &thread_id)
         .await
         .map_err(Into::into)
@@ -343,10 +349,48 @@ pub async fn memory_delete(
 
 /// OpenAI-shaped function schemas for every built-in tool. The frontend picks
 /// which subset to advertise; `schema.rs` stays the single source of truth so
-/// the schemas are never re-typed in TypeScript.
+/// the schemas are never re-typed in TypeScript. `terminal` is the shell the user has
+/// set, in which commands are to be written.
 #[tauri::command]
-pub fn tool_schemas() -> Vec<serde_json::Value> {
-    schema::builtin_tool_schemas()
+pub fn tool_schemas(terminal: Option<Terminal>) -> Vec<serde_json::Value> {
+    let Some(terminal) = terminal else { return schema::builtin_tool_schemas() };
+    // If the program is not there, the call says so.
+    let program = terminal.program(Path::new("")).ok();
+    let note = program.and_then(|program| terminal.note(&program));
+    schema::builtin_tool_schemas_with(note.as_deref(), terminal.stays())
+}
+
+/// What a shell the user has set turns out to be.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellCheck {
+    /// Where its program is, if it was found.
+    pub path: Option<String>,
+    /// Whether that can start inside the AppContainer.
+    pub runs_in_container: bool,
+    /// The settings with all macros replaced.
+    pub evaluated: Terminal,
+    /// The macros that are Jan's own, with an example of what they stand for.
+    pub macros: Vec<(&'static str, String)>,
+}
+
+/// What comes out of the settings of the shell, for the settings page to show.
+#[tauri::command]
+pub async fn check_shell(
+    data_folder: String,
+    terminal: Terminal,
+) -> Result<ShellCheck, AgentToolsError> {
+    let data_folder = workspace::host_data_folder(&data_folder);
+    // The page belongs to no chat.
+    let chat = workspace::threads_dir(Path::new(&data_folder)).join("<chat>");
+    let program = terminal.program(&chat).ok();
+    let (evaluated, macros) = terminal.evaluated(&chat);
+    Ok(ShellCheck {
+        path: program.as_ref().map(|shell| shell.program.to_string_lossy().into_owned()),
+        runs_in_container: program.is_some_and(|shell| proc::runs_in_container(&shell)),
+        evaluated,
+        macros,
+    })
 }
 
 /// Whether this machine can confine a shell, and with what.
@@ -551,6 +595,25 @@ pub async fn attachment_import(
     })
 }
 
+/// Copy a file the user attached to a chat into its workspace, which is where
+/// the chat's shell starts and what its app container can reach. Returns the
+/// path of the copy.
+#[tauri::command]
+pub async fn copy_to_workspace(
+    data_folder: String,
+    thread_id: String,
+    source: String,
+) -> Result<String, AgentToolsError> {
+    let data_folder = workspace::host_data_folder(&data_folder);
+    let workspace = workspace::ensure_thread_workspace(&data_folder, &thread_id).await?;
+    let copy = tokio::task::spawn_blocking(move || {
+        crate::tools::attachments::copy_file(Path::new(&source), &workspace)
+    })
+    .await
+    .map_err(|e| AgentToolsError::from(format!("copying failed: {e}")))??;
+    Ok(copy.to_string_lossy().into_owned())
+}
+
 /// Live monitors per Cowork session, each with the IPC channel its updates are
 /// forwarded over. Process-wide like `bash`'s background jobs: the Cowork loop
 /// runs in the frontend, so nothing host-side scopes a run. The channel slot is
@@ -708,10 +771,20 @@ pub async fn stop_session_monitors(thread_id: String) -> Result<(), AgentToolsEr
 /// by the Stop button: aborting the JS run only discards a tool result, so
 /// without this a long or backgrounded shell keeps executing on the host until
 /// app shutdown. Scoped to `thread_id`, so a concurrent session's shells are
-/// untouched.
+/// untouched. A chat's shell that is not at a command stays (see [`session`]).
 #[tauri::command]
 pub async fn cancel_thread_bash(thread_id: String) -> Result<(), AgentToolsError> {
+    session::cancel(&thread_id);
     crate::tools::proc::kill_thread(&thread_id);
+    Ok(())
+}
+
+/// End the shell of a chat, or those of all chats, with the command it is at. The
+/// next command starts another one, which brings up the UAC prompt again if the
+/// shell is to have more rights than Jan.
+#[tauri::command]
+pub async fn close_shell(thread_id: Option<String>) -> Result<(), AgentToolsError> {
+    session::close(thread_id.as_deref());
     Ok(())
 }
 
@@ -787,6 +860,8 @@ pub async fn execute_tool<R: tauri::Runtime>(
     project_writable: Option<bool>,
     scope: Option<WorkspaceScope>,
     call_id: Option<String>,
+    shell_mode: Option<ShellMode>,
+    terminal: Option<Terminal>,
 ) -> Result<ToolResult, AgentToolsError> {
     execute_tool_inner(
         screenshot_backend(&app),
@@ -801,6 +876,8 @@ pub async fn execute_tool<R: tauri::Runtime>(
         project_writable,
         scope,
         call_id,
+        shell_mode,
+        terminal,
         None,
     )
     .await
@@ -848,6 +925,8 @@ pub async fn execute_tool_streaming<R: tauri::Runtime>(
     project_writable: Option<bool>,
     scope: Option<WorkspaceScope>,
     call_id: Option<String>,
+    shell_mode: Option<ShellMode>,
+    terminal: Option<Terminal>,
     on_output: tauri::ipc::Channel<ToolOutputChunk>,
 ) -> Result<ToolResult, AgentToolsError> {
     let sink = output_sink(on_output, call_id.clone());
@@ -864,6 +943,8 @@ pub async fn execute_tool_streaming<R: tauri::Runtime>(
         project_writable,
         scope,
         call_id,
+        shell_mode,
+        terminal,
         Some(sink),
     )
     .await
@@ -883,6 +964,8 @@ async fn execute_tool_inner(
     project_writable: Option<bool>,
     scope: Option<WorkspaceScope>,
     call_id: Option<String>,
+    shell_mode: Option<ShellMode>,
+    terminal: Option<Terminal>,
     sink: Option<crate::tools::OutputSink>,
 ) -> Result<ToolResult, AgentToolsError> {
     let data_folder = workspace::host_data_folder(&data_folder);
@@ -890,10 +973,8 @@ async fn execute_tool_inner(
     // the sandbox root and treats a missing one as an escape, so every tool call
     // would be refused if the thread's first tool call arrived before any UI
     // surface had ensured it.
-    let sandbox = scope
-        .unwrap_or_default()
-        .ensure(Path::new(&data_folder), &thread_id)
-        .await?;
+    let scope = scope.unwrap_or_default();
+    let sandbox = scope.ensure(Path::new(&data_folder), &thread_id).await?;
     let scratch = workspace::ensure_scratch_dir(&thread_id).await?;
     // Base store for memory and skill *writes*: always the permanent store,
     // independent of `project`. `project` only overlays its co-located skills on
@@ -919,9 +1000,17 @@ async fn execute_tool_inner(
     let (root, read_roots, write_roots) = resolve_workspace_root(sandbox, attached, writable);
     let tool = lookup(&name)
         .ok_or_else(|| AgentToolsError::from(format!("unknown built-in tool '{name}'")))?;
-    // The desktop always sandboxes, and an attached project folder can be the
-    // user's home, which puts the CLI's `~/.jan` inside it.
-    let hidden = workspace::hidden_root(true);
+    // Only ever about the shell: the file tools stay inside the workspace.
+    let shell_mode = shell_mode
+        .filter(|_| tool.capability == Capability::Exec)
+        .unwrap_or_default();
+    if shell_mode == ShellMode::Disabled {
+        return Err(format!("tool '{name}' is turned off in the settings").into());
+    }
+    let unconfined = shell_mode.unconfined();
+    // An attached project folder can be the user's home, which puts the CLI's
+    // `~/.jan` inside it.
+    let hidden = workspace::hidden_root(!unconfined);
 
     match gate::resolve_decision(
         tool,
@@ -943,6 +1032,7 @@ async fn execute_tool_inner(
         Decision::HardDeny(gate::DenyReason::Hidden) => {
             return Err(format!("tool '{name}' is denied: the Jan home (~/.jan) is hidden").into());
         }
+        Decision::Prompt(PromptKind::Exec | PromptKind::Escalate) if unconfined => {}
         // An exec prompt asks the user to vouch for a command that could reach
         // anything. Under an enforcing sandbox it cannot: writes stay in the
         // thread workspace and $HOME is unreadable, so the containment the prompt
@@ -1036,9 +1126,23 @@ async fn execute_tool_inner(
         .with_write_roots(&write_roots)
         .with_hidden_root(hidden.as_deref())
         .with_thread_id(Some(&thread_id))
+        // Cowork starts a shell for each command, as the CLI does.
+        .with_terminal(
+            matches!(scope, WorkspaceScope::Thread)
+                .then(|| terminal.unwrap_or_else(Terminal::standard)),
+        )
         .with_screenshot_backend(screenshot_backend);
     if let Some(sp) = skill_project.as_deref() {
         ctx = ctx.with_skill_project_root(sp);
+    }
+    let unconfined_env: Vec<String> = UNCONFINED_ENV.iter().map(|s| s.to_string()).collect();
+    if unconfined {
+        ctx = ctx
+            .with_sandbox(false)
+            // Long output still goes to where the `read` tool may look.
+            .with_scratch_root(&scratch)
+            .with_env_passthrough(&unconfined_env)
+            .with_elevation(shell_mode.elevation());
     }
     if let Some(id) = call_id.as_deref() {
         ctx = ctx.with_call_id(id);
@@ -1175,6 +1279,7 @@ fn output_sink(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::terminal::preset;
     use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -1234,6 +1339,8 @@ mod tests {
             project_writable,
             scope,
             call_id,
+            None,
+            None,
             None,
         )
         .await
@@ -1525,6 +1632,114 @@ mod tests {
                 out.content
             );
         }
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[tokio::test]
+    async fn the_shell_mode_decides_about_the_shell_alone() {
+        let data = unique_data_folder();
+        let outside = data.with_extension("outside");
+        let run = |mode: ShellMode, name: &'static str, args: serde_json::Value| {
+            let df = data.to_string_lossy().to_string();
+            async move {
+                execute_tool_inner(
+                    None,
+                    df,
+                    "thread-shell-mode".into(),
+                    None,
+                    name.into(),
+                    args,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(mode),
+                    None,
+                    None,
+                )
+                .await
+            }
+        };
+        let command = json!({
+            "command": format!("echo hi > '{}'; exit 3", outside.display()),
+            // What it asks for changes nothing.
+            "escalate": true,
+        });
+
+        let err = run(ShellMode::Disabled, "shell", command.clone()).await.unwrap_err();
+        assert!(err.message.contains("turned off"), "{}", err.message);
+        assert!(run(ShellMode::Disabled, "ls", json!({})).await.is_ok());
+        assert!(run(ShellMode::AppContainer, "shell", command.clone()).await.is_err());
+        assert!(!outside.exists());
+
+        let out = run(ShellMode::Unrestricted, "shell", command.clone()).await.unwrap();
+        assert!(out.content.contains("[exit 3]"), "{}", out.content);
+        assert!(outside.exists(), "{}", out.content);
+
+        // The file tools stay in the workspace.
+        let write = json!({ "path": outside, "content": "x" });
+        let _ = run(ShellMode::Unrestricted, "write", write).await;
+        assert_eq!(std::fs::read_to_string(&outside).unwrap().trim(), "hi");
+
+        #[cfg(not(windows))]
+        for mode in [ShellMode::Administrator, ShellMode::TrustedInstaller] {
+            let out = run(mode, "shell", command.clone()).await.unwrap();
+            assert!(out.is_error && out.content.contains("Windows only"), "{}", out.content);
+        }
+
+        let _ = std::fs::remove_file(&outside);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_shell_is_the_one_the_user_has_set() {
+        let data = unique_data_folder();
+        let run = |shell: &str| {
+            let df = data.to_string_lossy().to_string();
+            let terminal = Terminal { shell: shell.into(), ..preset("bash").unwrap() };
+            async move {
+                execute_tool_inner(
+                    None,
+                    df,
+                    "thread-shell-choice".into(),
+                    None,
+                    "shell".into(),
+                    json!({ "command": "echo \"$0\"; exit" }),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(ShellMode::Unrestricted),
+                    Some(terminal),
+                    None,
+                )
+                .await
+            }
+        };
+        let bash = proc::named_shell("bash").unwrap().program.display().to_string();
+        let out = run(&bash).await.unwrap();
+        assert!(out.content.contains(&format!("{bash}\n")), "{}", out.content);
+        let out = run("/no/such/shell").await.unwrap();
+        assert!(out.is_error, "{}", out.content);
+        for part in ["was not run", "/no/such/shell was not found"] {
+            assert!(out.content.contains(part), "{}", out.content);
+        }
+
+        let check = |shell: &str| {
+            let terminal = Terminal { shell: shell.into(), ..preset("bash").unwrap() };
+            check_shell(data.to_string_lossy().to_string(), terminal)
+        };
+        assert_eq!(check("bash").await.unwrap().path, Some(bash));
+        let found = check("no-such-$(CHATDIR)").await.unwrap();
+        assert_eq!((found.path, found.runs_in_container), (None, false));
+        assert!(found.evaluated.shell.ends_with("/threads/<chat>/"), "{:?}", found.evaluated);
+        let missing = Terminal { shell: "no-such-shell".into(), ..Default::default() };
+        assert_eq!(tool_schemas(Some(missing)), tool_schemas(None));
         let _ = std::fs::remove_dir_all(&data);
     }
 

@@ -1,44 +1,34 @@
 ---
 title: Assistants
-description: A step-by-step guide on customizing and managing your assistants.
+description: Give models instructions once and reuse them.
 keywords:
   [
-    Jan,
-    Customizable Intelligence, LLM,
-    local AI,
-    privacy focus,
-    free and open source,
-    private and offline,
-    conversational AI,
-    no-subscription fee,
-    large language models,
-    manage assistants,
+    JanAbliterated,
     assistants,
+    manage assistants,
+    instructions,
+    system prompt,
+    parameters,
   ]
 ---
 
-import { Callout, Steps } from 'nextra/components'
-
 # Assistants
 
-Jan allows you to give models specific sets of instructions without having to repeat yourself. We called these
-models with your instructions, Assistants. Each of these assistants can also have their own set of configuration
-which can help guide how the AI model should behave and respond to your inputs. You can add, edit, or delete
-assistants, and customize their instructions and settings from the Assistants tab.
+An assistant is a set of instructions you give to a model without having to repeat yourself. Each assistant can
+also have its own model parameters. You can add, edit and delete assistants in **Settings > Assistants**.
 
-![Assistants](./_assets/assistants.png)
-
-To manage your assistants, click **Settings** in the left sidebar, then select **Assistants**.
+![Assistants](./_assets/assistants.png#crop=1075,90,1435,680)
 
 ## Managing Assistants
 
-- **Add a New Assistant**: Click the `+` button in the Assistants panel to create a new assistant with your instructions.
-- **Edit an Assistant**: Click the pencil (✏️) icon on any assistant card to update its name, description, or instructions.
-- **Delete an Assistant**: Click the trash (🗑️) icon to remove an assistant you no longer need.
+- **Add**: click **Add Assistant** and fill in the name, a description and the instructions
+- **Edit**: click the pencil icon on an assistant
+- **Delete**: click the trash icon on an assistant
+- **Default**: choose which assistant new chats start with
 
 ## Customizing Assistant Instructions
 
-Each assistant can have its own set of instructions to guide its behavior. For example:
+The instructions guide how the model behaves. For example:
 
 ```
 Act as a software engineering mentor focused on Python and JavaScript.
@@ -53,26 +43,33 @@ Respond in a casual, friendly tone. Keep explanations brief and use simple langu
 Provide examples when explaining complex topics.
 ```
 
-## Best Practices
-- Be clear and specific about the desired behavior for each assistant.
-- Include preferences for formatting, tone, or style.
-- Include examples to increase the model's compliance with your request.
-- Use different assistants for different tasks (e.g., translation, travel planning, financial advice).
+Write `{{current_date}}` where the current date should be inserted.
 
+## Parameters
+
+An assistant can set sampling parameters such as **Temperature** and **Top P**. They override the values in the
+model's own settings. See [Model Parameters](/docs/desktop/model-parameters).
+
+## Best Practices
+
+- Be clear and specific about the desired behavior.
+- Include preferences for formatting, tone or style.
+- Include examples to increase the model's compliance with your request.
+- Use different assistants for different tasks, such as translation, travel planning or code review.
 
 ## Switching Assistants in Chat
 
-You can switch assistants directly from the chat input without going into Settings.
+Click **+** in the chat input and select **Use Assistant**, or press <kbd>Ctrl</kbd>+<kbd>J</kbd>. The active
+assistant has a checkmark.
 
-![Assistant Switching](./_assets/assistant-switching.png)
-
-Click the **+** icon in the input field, then select **Use Assistant** to pick from your available assistants. The currently active assistant is shown with a checkmark.
+![Assistant Switching](./_assets/assistant-switching.png#crop=850,790,1480,640)
 
 ## Using Assistants in Projects
 
-When creating a new project, you can assign an assistant to it so every conversation in that project automatically uses your chosen persona and instructions.
+When you create a project, you can assign an assistant to it, so that every conversation in that project uses
+its instructions.
 
-![Assistant in Project](./_assets/assistant-in-project.png)
+![Assistant in Project](./_assets/assistant-in-project.png#crop=690,610,1080,770)
 
-Click **New Projects** in the left sidebar, enter a project name, and select an assistant from the dropdown — or leave it as **No assistant** to use the default. You can also create a new assistant on the spot by clicking **+ Add Assistant**.
-
+Click **New Projects** in the left sidebar, enter a name and select an assistant from the list, or leave it at
+**No assistant**. **+ Add Assistant** creates a new one on the spot.

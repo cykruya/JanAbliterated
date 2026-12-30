@@ -502,7 +502,7 @@ describe('RenderMarkdown', () => {
   })
 
   describe('web citation markers', () => {
-    it('renders a [[cite:URL]] marker as a favicon link to the source', () => {
+    it('renders a [[cite:URL]] marker as a link to the source', () => {
       const { container } = render(
         <RenderMarkdown
           content={'Paris is the capital of France.[[cite:https://en.wikipedia.org/wiki/Paris]]'}
@@ -513,7 +513,9 @@ describe('RenderMarkdown', () => {
         'a[href="https://en.wikipedia.org/wiki/Paris"]'
       )
       expect(link).toBeTruthy()
-      expect(link?.querySelector('img')).toBeTruthy()
+      // Its icon is drawn here, not requested from anywhere.
+      expect(link?.textContent).toMatch(/^[a-z]$/)
+      expect(container.querySelector('img')).toBeNull()
       // The raw marker text must not leak into the rendered output.
       expect(container.textContent).not.toContain('[[cite:')
     })
@@ -529,7 +531,9 @@ describe('RenderMarkdown', () => {
         'a[href="https://example.com/article/foo-bar"]'
       )
       expect(link).toBeTruthy()
-      expect(link?.querySelector('img')).toBeTruthy()
+      // Its icon is drawn here, not requested from anywhere.
+      expect(link?.textContent).toMatch(/^[a-z]$/)
+      expect(container.querySelector('img')).toBeNull()
       expect(container.textContent).not.toContain('[[cite:')
     })
 

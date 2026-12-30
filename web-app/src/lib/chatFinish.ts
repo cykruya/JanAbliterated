@@ -7,12 +7,12 @@ import { readCtxLen } from '@/lib/llamacppRouterProps'
 const DEFAULT_CTX_LEN = 32768
 
 /**
- * Only local engines read the per-model `ctx_len` setting; for cloud providers
+ * Only the local engine reads the per-model `ctx_len` setting; for cloud providers
  * the context window is fixed server-side, so neither the context-limit
  * heuristic nor the "Increase Context Size" action means anything there.
  */
 export function providerHasContextSetting(provider: string | undefined): boolean {
-  return provider === 'llamacpp' || provider === 'mlx'
+  return provider === 'llamacpp'
 }
 
 /**

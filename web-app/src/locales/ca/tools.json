@@ -10,7 +10,8 @@
     "description": "L’assistent vol utilitzar l’eina:",
     "securityNotice": "Avís de seguretat: Eines malicioses o contingut de la conversa podrien enganyar l’assistent perquè faci accions perjudicials. Revisa cada sol·licitud amb cura abans d’aprovar-la.",
     "permissionScope": "Pots permetre-ho només aquest cop o sempre.",
-    "alwaysAllow": "Permet sempre"
+    "alwaysAllow": "Permet sempre",
+    "unconfinedShell": "Aquesta ordre s'executa sense el contenidor d'aplicacions ({{mode}}). Llegeix-la abans de permetre-la."
   },
   "toolCall": {
     "awaitingApproval": "Esperant aprovació: {{tool}}",

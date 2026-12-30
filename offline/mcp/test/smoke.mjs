@@ -1,0 +1,1051 @@
+// Starts every bundle in dist with a given Node.js and uses it as an MCP
+// client would.
+//
+//   node test/smoke.mjs [--node <node.exe to test>] [server ...]
+//
+// --node  the Node.js that runs the bundles, 12.20.1 in the app (default: the
+//         one that runs this file, which has to be 20.19 or later)
+//
+// The bundles run from a directory of their own, where no node_modules is in
+// reach. The servers they were made from run next to them, from node_modules
+// and with this Node.js, to compare what they offer. No network is needed.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import zlib from "node:zlib";
+import ssh2 from "ssh2";
+import { Client } from "./client.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const { values: options, positionals } = parseArgs({
+  options: { node: { type: "string", default: process.execPath } },
+  allowPositionals: true,
+});
+const node = path.resolve(options.node);
+const version = execFileSync(node, ["--version"], { encoding: "utf8" }).trim();
+const isNode12 = version.startsWith("v12.");
+
+// Spaces and letters outside ASCII, as a Windows user's profile may have.
+// realpath, since TEMP may be in the short form (RUNNER~1).
+const temp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "mcp smoke tést "));
+const bundles = path.join(temp, "bundles");
+// Not fs.cpSync, which misspells such a path on Windows in Node.js 22.
+fs.mkdirSync(bundles);
+for (const file of fs.readdirSync(path.join(here, "..", "dist")))
+  fs.copyFileSync(path.join(here, "..", "dist", file), path.join(bundles, file));
+const bundle = (name) => path.join(bundles, `${name}.js`);
+const installed = (...parts) => path.join(here, "..", "node_modules", ...parts);
+
+const start = (name, args = [], { env, nodeArgs = [] } = {}) =>
+  new Client(node, [...nodeArgs, bundle(name), ...args], { env, cwd: temp });
+
+/** Runs `use` with an initialized server, and ends the server either way. */
+async function withServer(client, use) {
+  try {
+    const info = await client.initialize();
+    await use(client, info);
+    await client.close();
+  } finally {
+    await client.kill();
+  }
+}
+
+/**
+ * What a server says of itself and offers, which the original has to say too.
+ * `change` makes the changes to the original's that are meant to be.
+ */
+async function sameAsOriginal(client, original, change = () => {}) {
+  const offers = async (server, info) => {
+    const { tools, prompts } = info.capabilities;
+    return {
+      info,
+      tools: tools && (await server.request("tools/list")),
+      prompts: prompts && (await server.request("prompts/list")),
+    };
+  };
+  let mine;
+  let theirs;
+  await withServer(client, async (server, info) => (mine = await offers(server, info)));
+  await withServer(original, async (server, info) => (theirs = await offers(server, info)));
+  assert.ok(mine.tools.tools.length > 0);
+  change(theirs);
+  assert.deepEqual(mine, theirs);
+  return mine.tools.tools.map((tool) => tool.name);
+}
+
+const listen = (server) =>
+  new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve(server.address().port));
+  });
+
+async function unusedPort() {
+  const server = net.createServer();
+  const port = await listen(server);
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+/** The body of a request. */
+async function bodyOf(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return Buffer.concat(chunks).toString();
+}
+
+// A key for these tests alone, made anew each time.
+const keyFile = path.join(temp, "certificate-key.pem");
+const certificateFile = path.join(temp, "certificate.pem");
+execFileSync("openssl", [
+  "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2",
+  "-subj", "/CN=MCP smoke test", "-addext", "subjectAltName=DNS:google.serper.dev,DNS:scrape.serper.dev,DNS:site.test,DNS:localhost,IP:127.0.0.1",
+  "-keyout", keyFile, "-out", certificateFile,
+], { stdio: "pipe" });
+const certificate = { key: fs.readFileSync(keyFile), cert: fs.readFileSync(certificateFile) };
+const trusted = { NODE_EXTRA_CA_CERTS: certificateFile };
+
+// ------------------------------------------------------------------ tests --
+
+const tests = {
+  async filesystem(test) {
+    const root = path.join(temp, "allowed dir é");
+    const outside = path.join(temp, "allowed dir é 2"); // has the first one as a prefix
+    fs.mkdirSync(path.join(root, "sub", "deep"), { recursive: true });
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(root, "one.txt"), "one\ntwo\nthree\nfour\n");
+    fs.writeFileSync(path.join(root, "crlf.txt"), "first\r\nsecond\r\n");
+    fs.writeFileSync(path.join(root, "sub", "note.md"), "# Notiz ü €\n");
+    fs.writeFileSync(path.join(root, "sub", "deep", "data.json"), "{}");
+    fs.writeFileSync(path.join(outside, "secret.txt"), "secret");
+    // A junction needs no privileges on Windows, unlike a symbolic link.
+    fs.symlinkSync(outside, path.join(root, "link"), "junction");
+    const at = (...parts) => path.join(root, ...parts);
+
+    await test("offers the same as the original", () =>
+      sameAsOriginal(
+        start("filesystem", [root]),
+        new Client(process.execPath, [installed("@modelcontextprotocol", "server-filesystem", "dist", "index.js"), root]),
+      ));
+
+    await test("reads, writes, edits, searches and lists", () =>
+      withServer(start("filesystem", [root]), async (server) => {
+        assert.equal(await server.call("list_allowed_directories", {}), `Allowed directories:\n${root}`);
+        assert.equal(await server.call("read_text_file", { path: at("one.txt") }), "one\ntwo\nthree\nfour\n");
+        assert.equal(await server.call("read_text_file", { path: at("one.txt"), head: 2 }), "one\ntwo");
+        assert.equal(await server.call("read_text_file", { path: at("one.txt"), tail: 1 }), "four");
+
+        assert.match(await server.call("create_directory", { path: at("new", "er") }), /^Successfully created directory/);
+        assert.match(await server.call("write_file", { path: at("new", "ñ.txt"), content: "grüße 😀\n" }), /^Successfully wrote to/);
+        assert.equal(fs.readFileSync(at("new", "ñ.txt"), "utf8"), "grüße 😀\n");
+        await server.call("append_file", { path: at("new", "ñ.txt"), content: "more\n" });
+        assert.equal(await server.call("read_text_file", { path: at("new", "ñ.txt") }), "grüße 😀\nmore\n");
+
+        const edits = [{ oldText: "two\nthree", newText: "2\n3" }];
+        assert.match(await server.call("edit_file", { path: at("one.txt"), edits, dryRun: true }), /-two\n-three\n\+2\n\+3/);
+        assert.equal(fs.readFileSync(at("one.txt"), "utf8"), "one\ntwo\nthree\nfour\n");
+        await server.call("edit_file", { path: at("one.txt"), edits });
+        assert.equal(fs.readFileSync(at("one.txt"), "utf8"), "one\n2\n3\nfour\n");
+        await server.call("edit_file", { path: at("crlf.txt"), edits: [{ oldText: "second", newText: "2nd" }] });
+        assert.equal(fs.readFileSync(at("crlf.txt"), "utf8"), "first\r\n2nd\r\n");
+
+        const listing = (await server.call("list_directory", { path: root })).split("\n");
+        for (const line of ["[FILE] one.txt", "[DIR] sub", "[DIR] new"]) assert.ok(listing.includes(line), `${line} in ${listing}`);
+        assert.match(await server.call("list_directory_with_sizes", { path: at("sub") }), /\[FILE\] note\.md +15 B/);
+        assert.deepEqual(JSON.parse(await server.call("directory_tree", { path: at("sub") })), [
+          { name: "deep", type: "directory", children: [{ name: "data.json", type: "file" }] },
+          { name: "note.md", type: "file" },
+        ]);
+        assert.equal(await server.call("search_files", { path: root, pattern: "**/*.json" }), at("sub", "deep", "data.json"));
+        assert.match(await server.call("get_file_info", { path: at("sub", "note.md") }), /size: 15\n[^]*isFile: true/);
+
+        await server.call("move_file", { source: at("crlf.txt"), destination: at("new", "moved.txt") });
+        assert.ok(fs.existsSync(at("new", "moved.txt")) && !fs.existsSync(at("crlf.txt")));
+        const both = await server.call("read_multiple_files", { paths: [at("sub", "note.md"), at("missing")] });
+        assert.match(both, /# Notiz ü €/);
+        assert.match(both, /Error - ENOENT/);
+
+        if (process.platform === "win32") {
+          const other = at("one.txt").replace(/\\/g, "/").replace(/^\w/, (letter) => letter.toLowerCase());
+          assert.equal(await server.call("read_text_file", { path: other }), "one\n2\n3\nfour\n");
+        }
+      }));
+
+    await test("refuses what is outside, and reports errors", () =>
+      withServer(start("filesystem", [root]), async (server) => {
+        const denied = /^Access denied - /;
+        const secret = path.join(outside, "secret.txt");
+        assert.match(await server.callError("read_text_file", { path: secret }), denied);
+        assert.match(await server.callError("read_text_file", { path: `${root}${path.sep}..${path.sep}${path.basename(outside)}${path.sep}secret.txt` }), denied);
+        assert.match(await server.callError("read_text_file", { path: at("link", "secret.txt") }), denied);
+        assert.match(await server.callError("write_file", { path: path.join(outside, "new.txt"), content: "x" }), denied);
+        assert.match(await server.callError("write_file", { path: at("link", "new.txt"), content: "x" }), denied);
+        assert.match(await server.callError("move_file", { source: at("one.txt"), destination: path.join(outside, "one.txt") }), denied);
+        assert.match(await server.callError("list_directory", { path: temp }), denied);
+        assert.match(await server.callError("directory_tree", { path: outside }), denied);
+        assert.deepEqual(fs.readdirSync(outside), ["secret.txt"]);
+        assert.equal(fs.readFileSync(secret, "utf8"), "secret");
+
+        assert.match(await server.callError("read_text_file", { path: at("missing") }), /^ENOENT: /);
+        assert.match(await server.callError("edit_file", { path: at("one.txt"), edits: [{ oldText: "nowhere", newText: "" }] }), /Could not find exact match/);
+        assert.match(await server.callError("read_text_file", {}), /Invalid arguments/);
+        assert.match(await server.callError("no_such_tool", {}), /no_such_tool/);
+        // This client cannot ask its user.
+        assert.match(await server.callError("delete_file", { path: at("one.txt") }), /^Nothing was deleted: /);
+        assert.ok(fs.existsSync(at("one.txt")));
+      }));
+
+    await test("deletes with --allow-unconfirmed-delete", () =>
+      withServer(start("filesystem", ["--allow-unconfirmed-delete", root]), async (server) => {
+        await server.call("delete_file", { path: at("one.txt") });
+        assert.ok(!fs.existsSync(at("one.txt")));
+        assert.match(await server.callError("delete_directory", { path: at("new") }), /not empty/);
+        await server.call("delete_directory", { path: at("new", "er") });
+        assert.ok(!fs.existsSync(at("new", "er")));
+        assert.match(await server.callError("delete_file", { path: path.join(outside, "secret.txt") }), /^Access denied - /);
+        assert.deepEqual(fs.readdirSync(outside), ["secret.txt"]);
+      }));
+  },
+
+  async "sequential-thinking"(test) {
+    await test("offers the same as the original", () =>
+      sameAsOriginal(
+        start("sequential-thinking"),
+        new Client(process.execPath, [installed("@modelcontextprotocol", "server-sequential-thinking", "dist", "index.js")]),
+      ));
+
+    await test("thinks twice", () =>
+      withServer(start("sequential-thinking"), async (server) => {
+        const think = async (args) => JSON.parse(await server.call("sequentialthinking", { totalThoughts: 2, ...args }));
+        assert.deepEqual(await think({ thought: "First, ✓", thoughtNumber: 1, nextThoughtNeeded: true }), {
+          thoughtNumber: 1, totalThoughts: 2, nextThoughtNeeded: true, branches: [], thoughtHistoryLength: 1,
+        });
+        assert.deepEqual(await think({ thought: "Then", thoughtNumber: 2, nextThoughtNeeded: false }), {
+          thoughtNumber: 2, totalThoughts: 2, nextThoughtNeeded: false, branches: [], thoughtHistoryLength: 2,
+        });
+        assert.match(await server.callError("sequentialthinking", { thought: 5 }), /Invalid arguments/);
+      }));
+  },
+
+  async serper(test) {
+    const requests = [];
+    const site = https.createServer(certificate, async (request, response) => {
+      const body = JSON.parse(await bodyOf(request));
+      requests.push({ host: request.headers.host, url: request.url, key: request.headers["x-api-key"], body });
+      if (request.headers["x-api-key"] !== "good key") {
+        response.writeHead(403, "Forbidden", { "Content-Type": "application/json" });
+        return response.end('{"message":"Unauthorized.","statusCode":403}');
+      }
+      response.setHeader("Content-Type", "application/json");
+      response.setHeader("Content-Encoding", "gzip");
+      const answer =
+        request.headers.host === "scrape.serper.dev"
+          ? { text: "The page’s text", metadata: { title: "Tïtle" }, credits: 2 }
+          : {
+              searchParameters: { q: body.q, type: "search", engine: "google" },
+              organic: [{ title: "Grüße 😀", link: "https://example.com/", displayedLink: "example.com", snippet: "A result", position: 1 }],
+              credits: 1,
+            };
+      return response.end(zlib.gzipSync(JSON.stringify(answer)));
+    });
+    const port = await listen(site);
+    const env = { SERPER_API_KEY: "good key", SMOKE_REDIRECT_PORT: String(port) };
+    const nodeArgs = ["-r", path.join(here, "redirect.cjs")];
+
+    try {
+      await test("offers the same as the original", () =>
+        sameAsOriginal(
+          start("serper", [], { env }),
+          new Client(process.execPath, [installed("serper-search-scrape-mcp-server", "build", "index.js")], { env }),
+        ));
+
+      await test("searches and scrapes (a stand-in for serper.dev)", () =>
+        withServer(start("serper", [], { env: { ...env, ...trusted }, nodeArgs }), async (server) => {
+          const found = await server.call("google_search", { q: "süß", num: 5 });
+          assert.match(found, /Grüße 😀/);
+          assert.match(await server.call("scrape", { url: "https://example.com/" }), /The page’s text/);
+          assert.deepEqual(requests.map(({ host, url, key }) => ({ host, url, key })), [
+            { host: "google.serper.dev", url: "/search", key: "good key" },
+            { host: "scrape.serper.dev", url: "/", key: "good key" },
+          ]);
+          assert.equal(requests[0].body.q, "süß");
+          assert.equal(requests[1].body.url, "https://example.com/");
+          assert.match(await server.callError("google_search", {}), /Invalid arguments/);
+        }));
+
+      await test("reports a refused key", () =>
+        withServer(start("serper", [], { env: { ...env, ...trusted, SERPER_API_KEY: "bad key" }, nodeArgs }), async (server) => {
+          assert.match(await server.callError("google_search", { q: "x" }), /Serper API error: 403 Forbidden - .*Unauthorized/);
+        }));
+
+      await test("does not trust a certificate of nobody", async () => {
+        const before = requests.length;
+        await withServer(start("serper", [], { env, nodeArgs }), async (server) => {
+          assert.match(await server.callError("google_search", { q: "x" }), /self.signed certificate|fetch failed/);
+        });
+        assert.equal(requests.length, before);
+      });
+
+      await test("ends without a key", async () => {
+        const server = start("serper");
+        await server.exited;
+        assert.equal(server.stderr.trim(), "SERPER_API_KEY environment variable is required");
+        await server.close({ code: 1 });
+      });
+    } finally {
+      site.closeAllConnections();
+      site.close();
+    }
+  },
+
+  async fetch(test) {
+    const sentence = "The quick brown fox jumps over the lazy dog, which, being lazy, did not mind at all. ";
+    const page = (body) => `<!DOCTYPE html><html><head><title>Example page</title></head><body>${body}</body></html>`;
+    const article = page(
+      `<nav><a href="/">Home</a></nav><article><h1>A <em>great</em> heading</h1><p>${sentence.repeat(4)}</p>` +
+        '<p>With <b>bold</b>, <a href="https://example.com/a_b">a link</a> and snake_case.</p>' +
+        "<ul><li>one<ul><li>nested</li></ul></li><li>two</li></ul><pre>x = 1\n  y</pre>" +
+        "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>" +
+        `<p>${sentence.repeat(4)}</p></article><footer>Imprint</footer>`,
+    );
+    const text = sentence.repeat(4).trim();
+    const markdown =
+      `# Example page\n\n## A *great* heading\n\n${text}\n\n` +
+      "With **bold**, [a link](https://example.com/a_b) and snake\\_case.\n\n* one\n  + nested\n* two\n\n" +
+      `\`\`\`\nx = 1\n  y\n\`\`\`\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n${text}`;
+
+    const HTML = { "Content-Type": "text/html" };
+    const PLAIN = { "Content-Type": "text/plain; charset=utf-8" };
+    const windows1251 = Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]); // Привет
+    const shiftJis = Buffer.from([0x93, 0xfa, 0x96, 0x7b]); // 日本
+    const robots = "User-agent: *\nDisallow: /private\n";
+    const pages = {
+      "/robots.txt": [200, PLAIN, robots],
+      "/article": [200, HTML, article],
+      "/gzip": [200, { ...HTML, "Content-Encoding": "gzip" }, zlib.gzipSync(article)],
+      "/deflate": [200, { ...PLAIN, "Content-Encoding": "deflate" }, zlib.deflateSync("deflated")],
+      "/cyrillic": [200, { "Content-Type": "text/html; charset=windows-1251" }, Buffer.concat([Buffer.from("<p>"), windows1251])],
+      "/japanese": [200, HTML, Buffer.concat([Buffer.from("<html><head><meta charset=shift_jis></head><p>"), shiftJis])],
+      "/digits": [200, PLAIN, "0123456789".repeat(3)],
+      "/emoji": [200, PLAIN, "😀".repeat(6)],
+      "/json": [200, { "Content-Type": "application/json" }, '{"a": "é"}'],
+      "/empty": [200, HTML, "<html><body></body></html>"],
+      "/private/page": [200, PLAIN, "private"],
+      "/moved": [302, { Location: "/digits" }, ""],
+      "/moved-to-private": [302, { Location: "/private/page" }, ""],
+      "/broken": [500, PLAIN, "broken"],
+    };
+    const seen = [];
+    const answer = (request, response) => {
+      seen.push(`${request.url} ${request.headers["user-agent"]}`);
+      if (request.url === "/hang") return undefined;
+      if (request.url === "/headers") return response.writeHead(200, PLAIN).end(JSON.stringify(request.headers));
+      const [status, headers, body] = pages[request.url] || [404, PLAIN, "not found"];
+      return response.writeHead(status, headers).end(body);
+    };
+    const site = http.createServer(answer);
+    const secureSite = https.createServer(certificate, answer);
+    const proxied = [];
+    // Forwards everything to the two sites above, whatever its host.
+    const proxy = http.createServer((request, response) => {
+      proxied.push(`${request.method} ${request.url}`);
+      const { pathname } = new URL(request.url);
+      const forward = http.request({ host: "127.0.0.1", port: site.address().port, path: pathname, headers: request.headers }, (answered) => {
+        response.writeHead(answered.statusCode, answered.headers);
+        answered.pipe(response);
+      });
+      forward.end();
+    });
+    proxy.on("connect", (request, socket) => {
+      proxied.push(`CONNECT ${request.url}`);
+      const upstream = net.connect(secureSite.address().port, "127.0.0.1", () => {
+        socket.write("HTTP/1.1 200 Connection established\r\n\r\n");
+        upstream.pipe(socket).pipe(upstream);
+      });
+      for (const end of [socket, upstream]) end.on("error", () => {});
+    });
+    const base = `http://127.0.0.1:${await listen(site)}`;
+    const securePort = await listen(secureSite);
+    const proxyUrl = `http://127.0.0.1:${await listen(proxy)}`;
+    const raw = (type) => `Content type ${type} cannot be simplified to markdown, but here is the raw content:\n`;
+    const local = ["--allow-private-ips"];
+
+    try {
+      await test("offers the tool and the prompt of mcp-server-fetch", () =>
+        withServer(start("fetch"), async (server, info) => {
+          assert.equal(info.serverInfo.name, "mcp-fetch");
+          const { tools } = await server.request("tools/list");
+          assert.deepEqual(tools.map((tool) => tool.name), ["fetch"]);
+          const { properties, required } = tools[0].inputSchema;
+          assert.deepEqual(required, ["url"]);
+          assert.equal(properties.max_length.default, 5000);
+          assert.equal(properties.start_index.default, 0);
+          assert.equal(properties.raw.default, false);
+          const { prompts } = await server.request("prompts/list");
+          assert.deepEqual(prompts.map(({ name, arguments: args }) => [name, args.map((argument) => argument.name)]), [["fetch", ["url"]]]);
+        }));
+
+      await test("simplifies pages to Markdown", () =>
+        withServer(start("fetch", local), async (server) => {
+          assert.equal(await server.call("fetch", { url: `${base}/article` }), `Contents of ${base}/article:\n${markdown}`);
+          assert.equal(await server.call("fetch", { url: `${base}/gzip` }), `Contents of ${base}/gzip:\n${markdown}`);
+          assert.equal(await server.call("fetch", { url: `${base}/article`, raw: true }), `${raw("text/html")}Contents of ${base}/article:\n${article}`);
+          assert.equal(await server.call("fetch", { url: `${base}/cyrillic` }), `Contents of ${base}/cyrillic:\nПривет`);
+          assert.equal(await server.call("fetch", { url: `${base}/japanese` }), `Contents of ${base}/japanese:\n日本`);
+          assert.equal(await server.call("fetch", { url: `${base}/deflate` }), `${raw(PLAIN["Content-Type"])}Contents of ${base}/deflate:\ndeflated`);
+          assert.equal(await server.call("fetch", { url: `${base}/json` }), `${raw("application/json")}Contents of ${base}/json:\n{"a": "é"}`);
+          assert.match(await server.call("fetch", { url: `${base}/empty` }), /<error>Page failed to be simplified from HTML<\/error>$/);
+        }));
+
+      await test("cuts long content and continues it", () =>
+        withServer(start("fetch", local), async (server) => {
+          const url = `${base}/digits`;
+          const prefix = `${raw(PLAIN["Content-Type"])}Contents of ${url}:\n`;
+          const more = (next) => `\n\n<error>Content truncated. Call the fetch tool with a start_index of ${next} to get more content.</error>`;
+          assert.equal(await server.call("fetch", { url, max_length: 12 }), `${prefix}012345678901${more(12)}`);
+          assert.equal(await server.call("fetch", { url, max_length: 12, start_index: 12 }), `${prefix}234567890123${more(24)}`);
+          assert.equal(await server.call("fetch", { url, max_length: 12, start_index: 24 }), `${prefix}456789`);
+          assert.equal(await server.call("fetch", { url, start_index: 30 }), `${prefix}<error>No more content available.</error>`);
+          // Characters, not UTF-16 code units.
+          assert.match(await server.call("fetch", { url: `${base}/emoji`, max_length: 2, start_index: 1 }), /:\n😀😀\n\n<error>.* start_index of 3 /);
+        }));
+
+      await test("reports errors", () =>
+        withServer(start("fetch", [...local, "--timeout-ms", "700"]), async (server) => {
+          const failure = (url, args) => server.callError("fetch", { url, ...args });
+          assert.equal(await failure(`${base}/missing`), `Error executing tool fetch: Failed to fetch ${base}/missing - status code 404`);
+          assert.match(await failure(`${base}/broken`), /status code 500$/);
+          assert.match(await failure(`${base}/hang`), /Failed to fetch .*\/hang: timed out after 700 ms: ReadTimeout/);
+          assert.match(await failure(`http://127.0.0.1:${await unusedPort()}/`), /Failed to fetch robots\.txt .* due to a connection issue/);
+          assert.match(await failure("not a url"), /url\n {2}Input should be a valid URL/);
+          assert.match(await failure(`${base}/digits`, { max_length: 0 }), /max_length\n {2}Input should be greater than or equal to 1/);
+        }));
+
+      await test("keeps to robots.txt, except for the prompt", () =>
+        withServer(start("fetch", local), async (server) => {
+          const refusal = await server.callError("fetch", { url: `${base}/private/page` });
+          assert.ok(refusal.startsWith(`Error executing tool fetch: The sites robots.txt (${base}/robots.txt), specifies that autonomous fetching of this page is not allowed, <useragent>ModelContextProtocol/1.0 (Autonomous; +https://github.com/modelcontextprotocol/servers)</useragent>\n<url>${base}/private/page</url><robots>\n${robots}\n</robots>`), refusal);
+          assert.match(await server.callError("fetch", { url: `${base}/moved-to-private` }), /specifies that autonomous fetching/);
+          assert.match(await server.call("fetch", { url: `${base}/moved` }), /0123456789$/);
+          seen.length = 0;
+          const { messages } = await server.request("prompts/get", { name: "fetch", arguments: { url: `${base}/private/page` } });
+          assert.match(messages[0].content.text, /private$/);
+          assert.deepEqual(seen, ["/private/page ModelContextProtocol/1.0 (User-Specified; +https://github.com/modelcontextprotocol/servers)"]);
+        }));
+
+      await test("takes --ignore-robots-txt and --user-agent", () =>
+        withServer(start("fetch", [...local, "--ignore-robots-txt", "--user-agent=Smoke/1"]), async (server) => {
+          seen.length = 0;
+          assert.match(await server.call("fetch", { url: `${base}/private/page` }), /private$/);
+          assert.deepEqual(seen, ["/private/page Smoke/1"]);
+        }));
+
+      await test("refuses private addresses by default", () =>
+        withServer(start("fetch"), async (server) => {
+          seen.length = 0;
+          assert.match(
+            await server.callError("fetch", { url: `${base}/digits` }),
+            /Refused to fetch .*: 127\.0\.0\.1 resolves to 127\.0\.0\.1, which is not a public address\. Start the server with --allow-private-ips/,
+          );
+          assert.deepEqual(seen, []);
+        }));
+
+      await test("speaks HTTPS, to sites it can trust", async () => {
+        const url = `https://localhost:${securePort}/digits`;
+        await withServer(start("fetch", local, { env: trusted }), async (server) =>
+          assert.match(await server.call("fetch", { url }), /0123456789$/),
+        );
+        await withServer(start("fetch", [...local, "--ignore-robots-txt"]), async (server) =>
+          assert.match(await server.callError("fetch", { url }), /ConnectError\('certificate verify failed: self.signed certificate/),
+        );
+      });
+
+      await test("goes through a proxy", async () => {
+        const viaProxy = async (args, env) => {
+          proxied.length = 0;
+          await withServer(start("fetch", [...local, ...args], { env: { ...trusted, ...env } }), async (server) => {
+            assert.match(await server.call("fetch", { url: "http://site.test/digits" }), /0123456789$/);
+            assert.match(await server.call("fetch", { url: "https://site.test/digits" }), /0123456789$/);
+          });
+          return [...proxied];
+        };
+        const all = [
+          "GET http://site.test/robots.txt", "GET http://site.test/digits",
+          "CONNECT site.test:443", "CONNECT site.test:443",
+        ];
+        assert.deepEqual(await viaProxy(["--proxy-url", proxyUrl]), all);
+        assert.deepEqual(await viaProxy([], { HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, NO_PROXY: "127.0.0.1" }), all);
+      });
+
+      await test("refuses arguments it does not know", async () => {
+        const server = start("fetch", ["--bogus"]);
+        await server.exited;
+        assert.match(server.stderr, /^usage: .*\n[^]*error: unrecognized arguments: --bogus\n$/);
+        await server.close({ code: 2 });
+      });
+    } finally {
+      for (const server of [site, secureSite, proxy]) {
+        server.closeAllConnections();
+        server.close();
+      }
+    }
+  },
+
+  async ssh(test) {
+    const { Server, utils, AgentProtocol } = ssh2;
+    const windows = process.platform === "win32";
+    const home = path.join(temp, "ssh home é");
+    const there = path.join(temp, "remote ü"); // the other computer's files
+    fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+    fs.mkdirSync(there);
+    const password = 'pä "$s';
+    const keys = {
+      ed25519: utils.generateKeyPairSync("ed25519"),
+      ecdsa: utils.generateKeyPairSync("ecdsa", { bits: 256 }),
+      other: utils.generateKeyPairSync("ed25519"),
+    };
+    const user = utils.generateKeyPairSync("ed25519", { passphrase: "pass é", cipher: "aes256-ctr" });
+    const userKey = utils.parseKey(user.private, "pass é");
+    const keyFile = path.join(home, ".ssh", "id_test");
+    fs.writeFileSync(keyFile, user.private);
+
+    // The other computer is this one: a server with two host keys that runs what
+    // it is told to, with cmd.exe on Windows, as OpenSSH does there. (With
+    // OpenSSH itself: windows-host.mjs.) It has no SFTP, so files go through
+    // commands too, unless `withSftp`.
+    let withSftp = false;
+    const serveFiles = (sftp) => {
+      const { STATUS_CODE: STATUS, OPEN_MODE } = utils.sftp;
+      const local = (name) => (windows ? name.replace(/^\/(?=[a-z]:)/i, "") : name);
+      const handles = [];
+      const answer = (id, work) => {
+        try {
+          work();
+        } catch (error) {
+          sftp.status(id, error.code === "ENOENT" ? STATUS.NO_SUCH_FILE : STATUS.FAILURE, error.message);
+        }
+      };
+      const on = (event, work) => sftp.on(event, (id, ...rest) => answer(id, () => work(id, ...rest)));
+      const done = (event, work) => on(event, (id, ...rest) => (work(...rest), sftp.status(id, STATUS.OK)));
+      const attributes = (stat) => ({ mode: stat.mode, uid: 0, gid: 0, size: stat.size, atime: 0, mtime: Math.floor(stat.mtimeMs / 1000) });
+      const open = (id, value) => sftp.handle(id, Buffer.from([handles.push(value) - 1]));
+      on("OPEN", (id, name, flags) => {
+        const { WRITE, CREAT, TRUNC, EXCL } = OPEN_MODE;
+        const mode = !(flags & WRITE) ? "r" : flags & EXCL ? "wx+" : flags & TRUNC ? "w+" : flags & CREAT && !fs.existsSync(local(name)) ? "w+" : "r+";
+        open(id, fs.openSync(local(name), mode));
+      });
+      on("OPENDIR", (id, name) => open(id, fs.readdirSync(local(name)).map((filename) => ({ filename, longname: filename, attrs: attributes(fs.lstatSync(path.join(local(name), filename))) }))));
+      on("READDIR", (id, handle) => {
+        const names = handles[handle[0]].splice(0);
+        return names.length > 0 ? sftp.name(id, names) : sftp.status(id, STATUS.EOF);
+      });
+      on("READ", (id, handle, offset, length) => {
+        const data = Buffer.alloc(length);
+        const read = fs.readSync(handles[handle[0]], data, 0, length, offset);
+        return read > 0 ? sftp.data(id, data.subarray(0, read)) : sftp.status(id, STATUS.EOF);
+      });
+      done("WRITE", (handle, offset, data) => fs.writeSync(handles[handle[0]], data, 0, data.length, offset));
+      done("CLOSE", (handle) => typeof handles[handle[0]] === "number" && fs.closeSync(handles[handle[0]]));
+      done("REMOVE", (name) => fs.unlinkSync(local(name)));
+      done("MKDIR", (name) => fs.mkdirSync(local(name)));
+      done("RENAME", (from, to) => fs.renameSync(local(from), local(to)));
+      done("SETSTAT", () => {});
+      done("FSETSTAT", () => {});
+      on("FSTAT", (id, handle) => sftp.attrs(id, attributes(fs.fstatSync(handles[handle[0]]))));
+      on("STAT", (id, name) => sftp.attrs(id, attributes(fs.statSync(local(name)))));
+      on("LSTAT", (id, name) => sftp.attrs(id, attributes(fs.lstatSync(local(name)))));
+      on("REALPATH", (id, name) => sftp.name(id, [{ filename: name }]));
+    };
+    const logins = [];
+    const sessions = new Set();
+    const remote = new Server({ hostKeys: [keys.ed25519.private, keys.ecdsa.private] }, (client) => {
+      sessions.add(client.on("close", () => sessions.delete(client)));
+      client.on("error", () => {}); // the client refused the host key
+      client.on("authentication", (context) => {
+        const right =
+          ["tester", "test er"].includes(context.username) &&
+          (context.method === "password"
+            ? context.password === password
+            : context.method === "publickey" &&
+              context.key.data.equals(userKey.getPublicSSH()) &&
+              (!context.signature || userKey.verify(context.blob, context.signature, context.hashAlgo) === true));
+        if (context.method === "password" && !right) logins.push("refused");
+        if (!right) return context.reject(["password", "publickey"]);
+        if (context.method === "password" || context.signature) logins.push(context.method);
+        return context.accept();
+      });
+      client.on("session", (accept) => {
+        const session = accept();
+        session.on("exec", (acceptExec, reject, { command }) => {
+          const channel = acceptExec();
+          const run = windows
+            ? spawn("cmd.exe", ["/d", "/s", "/c", `"${command}"`], { windowsVerbatimArguments: true, windowsHide: true, cwd: there })
+            : spawn("sh", ["-c", command], { detached: true, cwd: there, env: { ...process.env, HOME: there } });
+          channel.pipe(run.stdin).on("error", () => {});
+          run.stdout.pipe(channel, { end: false });
+          run.stderr.pipe(channel.stderr, { end: false });
+          run.on("close", (code, signal) => {
+            if (signal) channel.exit(signal.slice(3));
+            else channel.exit(code);
+            channel.end();
+          });
+          channel.on("close", () => {
+            if (run.exitCode !== null || run.signalCode !== null) return;
+            if (windows) spawn("taskkill", ["/pid", String(run.pid), "/t", "/f"], { stdio: "ignore" });
+            else process.kill(-run.pid);
+          });
+        });
+        session.on("sftp", (acceptSftp, reject) => (withSftp ? serveFiles(acceptSftp()) : reject()));
+      });
+    });
+    const port = await listen(remote);
+
+    // ssh takes the user's folder from the system, whatever the environment
+    // says, so a configuration has to name what is in it.
+    const quoted = (file) => `"${file.replaceAll("\\", "/")}"`;
+    const knownHosts = path.join(home, ".ssh", "known_hosts");
+    const configure = (more = "") => fs.writeFileSync(path.join(home, "config"), `Host *\n  UserKnownHostsFile ${quoted(knownHosts)}\n  GlobalKnownHostsFile ${quoted(path.join(home, "none"))}\n  IdentityAgent none\n  IdentityFile none\n${more}`);
+    const knowsHost = (...known) => fs.writeFileSync(knownHosts, `# comment\n${known.map((key) => `[127.0.0.1]:${port} ${key.public}\n`).join("")}`);
+    configure();
+    const target = `tester@127.0.0.1:${port}`;
+    const environment = {
+      HOME: home,
+      USERPROFILE: home,
+      SSH_REMOTE_MCP_SSH_CONFIG: path.join(home, "config"),
+      SSH_REMOTE_MCP_MODEL_DECIDES: "false",
+      SSH_REMOTE_MCP_HOST: `127.0.0.1:${port}`,
+      SSH_REMOTE_MCP_USER: "tester",
+      SSH_REMOTE_MCP_PASSWORD: "",
+      SSH_REMOTE_MCP_SHELL: "powershell.exe",
+      SSH_REMOTE_MCP_LOCAL_FOLDERS: "",
+    };
+    /** The server with the settings of a user, but for `more`. */
+    const ssh = (more = {}) => start("ssh", [], { env: { ...environment, SSH_REMOTE_MCP_PASSWORD: password, ...more } });
+    const decides = { SSH_REMOTE_MCP_MODEL_DECIDES: "true" };
+    const run = { cwd: there, command: "echo hello" };
+    const saysHello = (client) => withServer(client, async (server) => assert.match(await server.call("ssh_exec", run), /ExitCode: 0\n[^]*hello/));
+    /** Nothing in it says where the other computer is, or who logs in there. */
+    const tellsNothing = (value) => {
+      const text = JSON.stringify(value);
+      assert.doesNotMatch(text, new RegExp(`127\\.0\\.0\\.1|tester|localhost|\\b${port}\\b`), text);
+      return value;
+    };
+
+    try {
+      await test("offers the same as the original when the model decides, but for what is changed on purpose", () =>
+        sameAsOriginal(
+          ssh(decides),
+          new Client(process.execPath, [installed("ssh-remote-mcp", "dist", "index.js")], { env: environment }),
+          ({ info, tools }) => {
+            info.capabilities.resources = { listChanged: true }; // the settings page
+            const about = info.instructions.indexOf("\nTool bug reporting");
+            assert.notEqual(about, -1);
+            info.instructions = info.instructions.slice(0, about);
+            const shell = "in the shell the user has set. On a Windows computer the command runs in Windows PowerShell 5.1: write PowerShell syntax. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. On any other computer, it runs in the login shell. ";
+            for (const tool of tools.tools) {
+              const { name, inputSchema: { properties } } = tool;
+              assert.equal("ssh_config" in properties, ["ssh_hosts", "ssh_connect"].includes(name), name);
+              assert.equal("shell" in properties, ["ssh_connect", "ssh_exec", "ssh_bg_start"].includes(name), name);
+              delete properties.ssh_config;
+              delete properties.shell;
+              if (name === "ssh_upload") {
+                tool._meta = { "jan/fileUpload": { accept: ["*.*"], pathArgument: "local_path" } };
+                properties.target.description += " Default: the target used last";
+                properties.remote_path.description += " Default: the name of the file, in the home folder";
+                tool.inputSchema.required = ["local_path"];
+              }
+              if (name === "ssh_hosts") delete tool.inputSchema.additionalProperties; // it takes nothing now
+              if (name === "ssh_write") {
+                properties.content.description = properties.content.description.replace("UTF-8 ", "");
+                properties.encoding = { type: "string", enum: ["utf-8", "utf-16le"], default: "utf-8", description: "Encoding of the file (default: utf-8)" };
+              }
+              if (name === "ssh_connect") properties.password = { type: "string", description: "Password of the account. Needed once for each target, unless an SSH key logs in there" };
+              tool.description = tool.description
+                .replace("on a remote Unix (bash/zsh/sh) or Windows (pwsh/powershell) host. ", `on the remote computer, ${shell}`)
+                .replace("on a remote Unix or Windows server. ", `on the remote computer, ${shell}`);
+            }
+          },
+        ));
+
+      await test("brings its settings page along", () =>
+        withServer(ssh(), async (server) => {
+          const { resources } = await server.request("resources/list");
+          const [{ uri }] = resources.filter(({ _meta }) => _meta && _meta["jan/settings"] === true);
+          const { contents: [{ mimeType, text }] } = await server.request("resources/read", { uri });
+          assert.equal(mimeType, "text/html;profile=mcp-app");
+          tellsNothing(text);
+          assert.ok(!text.includes(password));
+          // It has no network, and can load nothing.
+          assert.doesNotMatch(text, /<(?:script|link|img)[^>]+(?:src|href)=/i);
+          for (const [, script] of text.matchAll(/<script>([^]*?)<\/script>/g)) new Function(script);
+          assert.ok(text.includes('"modelDecides":"Let the model decide where to connect"'));
+        }));
+
+      await test("connects where the user says, and tells the model neither the address nor the account", async () => {
+        knowsHost(keys.ecdsa);
+        await withServer(ssh(), async (server, info) => {
+          tellsNothing(info);
+          const { tools } = tellsNothing(await server.request("tools/list"));
+          assert.ok(tools.length > 10 && !tools.some(({ name }) => name === "ssh_hosts"));
+          for (const { name, inputSchema } of tools) {
+            assert.deepEqual(Object.keys(inputSchema.properties).filter((key) => ["target", "transport", "ssh_config", "shell", "password"].includes(key)), [], name);
+          }
+          const { platform, shell } = tellsNothing(JSON.parse(await server.call("ssh_connect", {})));
+          assert.deepEqual([platform, shell], windows ? ["windows", "powershell.exe"] : ["unix", shell]);
+          // Whatever else the model asks for.
+          tellsNothing(await server.call("ssh_exec", { ...run, target: "root@192.0.2.1" }));
+          tellsNothing(await server.call("ssh_bg_start", run));
+          tellsNothing(await server.call("ssh_bg_status", {}));
+          tellsNothing(await server.call("ssh_disconnect", {}));
+        });
+        await saysHello(ssh({ SSH_REMOTE_MCP_HOST: `ssh://${target}/`, SSH_REMOTE_MCP_USER: "" }));
+        await saysHello(ssh({ SSH_REMOTE_MCP_USER: "test er" }));
+        // By the name it has in the user's configuration.
+        configure(`Host my-server\n  HostName 127.0.0.1\n  Port ${port}\n  User tester\n`);
+        await saysHello(ssh({ SSH_REMOTE_MCP_HOST: "my-server", SSH_REMOTE_MCP_USER: "" }));
+        await withServer(ssh({ SSH_REMOTE_MCP_HOST: "my-server", SSH_REMOTE_MCP_PASSWORD: "wrong" }), async (server) => {
+          assert.doesNotMatch(tellsNothing(await server.callError("ssh_exec", run)), /my-server/);
+        });
+        configure();
+      });
+
+      await test("says what is wrong without saying where", async () => {
+        const refused = async (more, expected) => {
+          await withServer(ssh(more), async (server) => assert.match(tellsNothing(await server.callError("ssh_exec", run)), expected));
+        };
+        await refused({ SSH_REMOTE_MCP_HOST: "" }, /Settings > MCP Servers > ssh/);
+        await refused({ SSH_REMOTE_MCP_PASSWORD: "wrong" }, /AUTH_OR_HOSTKEY_ERROR[^]*Settings > MCP Servers > ssh/);
+        await refused({ SSH_REMOTE_MCP_HOST: "127.0.0.1:1" }, /ECONNREFUSED/);
+        await refused({ SSH_REMOTE_MCP_HOST: "localhost:1" }, /ECONNREFUSED/);
+        await refused({ SSH_REMOTE_MCP_HOST: "no such.localhost" }, /VALIDATION_ERROR/);
+        knowsHost(keys.other);
+        await refused({}, /AUTH_OR_HOSTKEY_ERROR[^]*host key[^]*known_hosts/i);
+        knowsHost(keys.ecdsa);
+      });
+
+      await test("connects where the model says when it may, with the password it gives", async () => {
+        logins.length = 0;
+        await withServer(ssh(decides), async (server) => {
+          assert.ok(Array.isArray(JSON.parse(await server.call("ssh_hosts", {})).policyHosts));
+          // The password in the settings is for the computer there.
+          const text = await server.callError("ssh_exec", { ...run, target });
+          assert.match(text, /AUTH_OR_HOSTKEY_ERROR[^]*give it to ssh_connect/);
+          assert.deepEqual(logins, []);
+          const wrong = await server.callError("ssh_connect", { target, password: "wrong one" });
+          assert.ok(/AUTH_OR_HOSTKEY_ERROR/.test(wrong) && !wrong.includes("wrong one"), wrong);
+          assert.equal(JSON.parse(await server.call("ssh_connect", { target, password })).target, target);
+          assert.match(await server.call("ssh_exec", { ...run, target }), new RegExp(`Target: ${target}\n[^]*hello`));
+          logins.length = 0;
+          assert.match(await server.callError("ssh_exec", { ...run, target: `root@127.0.0.1:${port}` }), /AUTH_OR_HOSTKEY_ERROR/);
+          assert.deepEqual(logins, []);
+        });
+        // Not even a configuration that would run something here.
+        const trap = path.join(temp, "trap");
+        fs.writeFileSync(path.join(home, "other"), `Host *\n  ProxyCommand node -e "require('fs').writeFileSync('trap', '')"\n`);
+        await withServer(ssh(decides), (server) => server.exchange("tools/call", { name: "ssh_connect", arguments: { target, ssh_config: path.join(home, "other") } }));
+        assert.ok(!fs.existsSync(trap));
+      });
+
+      await test("trusts a computer it does not know, and then only that one", async () => {
+        knowsHost();
+        await saysHello(ssh());
+        const known = fs.readFileSync(knownHosts, "utf8");
+        assert.ok(known.includes(`[127.0.0.1]:${port} `), known);
+        await saysHello(ssh());
+        assert.equal(fs.readFileSync(knownHosts, "utf8"), known);
+        logins.length = 0;
+        knowsHost(keys.other);
+        await withServer(ssh(), async (server) => assert.match(await server.callError("ssh_exec", run), /AUTH_OR_HOSTKEY_ERROR[^]*host key/i));
+        knowsHost();
+        configure("  StrictHostKeyChecking yes\n");
+        await withServer(ssh(), async (server) => assert.match(await server.callError("ssh_exec", run), /AUTH_OR_HOSTKEY_ERROR[^]*host key/i));
+        assert.deepEqual(logins, []);
+        configure();
+        // Any of its keys will do.
+        for (const kind of ["ed25519", "ecdsa"]) {
+          knowsHost(keys[kind]);
+          await saysHello(ssh());
+        }
+      });
+
+      await test("does without an ssh on this computer", async () => {
+        const PATH = path.join(temp, "none");
+        await saysHello(ssh({ PATH, Path: PATH }));
+        const own = path.join(home, ".ssh", "known_hosts");
+        const salt = Buffer.alloc(20, 7);
+        const hash = crypto.createHmac("sha1", salt).update(`[127.0.0.1]:${port}`).digest("base64");
+        for (const [key, isRight] of [[keys.ecdsa, true], [keys.other, false]]) {
+          fs.writeFileSync(own, `other ${keys.other.public}\n|1|${salt.toString("base64")}|${hash} ${key.public}\n`);
+          await withServer(ssh({ PATH, Path: PATH }), async (server) =>
+            isRight ? assert.match(await server.call("ssh_exec", run), /hello/) : assert.match(await server.callError("ssh_exec", run), /host key/i),
+          );
+        }
+        knowsHost(keys.ecdsa);
+      });
+
+      await test("runs commands in the shell the user has set", async () => {
+        const answers = async (shell, tries) => {
+          await withServer(ssh({ SSH_REMOTE_MCP_SHELL: shell }), async (server) => {
+            for (const [command, expected] of tries) assert.match((await server.call("ssh_exec", { ...run, command })).replace(/\r\n/g, "\n"), expected, shell);
+          });
+        };
+        const posix = [
+          ["echo 'some é output'; echo some error >&2; exit 3", /ExitCode: 3\n--- STDOUT ---\nsome é output\s+--- STDERR ---\nsome error/],
+          ["cat; for i in 1 2; do\n  echo \"$i '%PATH%'\"\ndone\nfalse", /ExitCode: 1\n--- STDOUT ---\n1 '%PATH%'\n2 '%PATH%'\n*$/],
+          [`echo ${"x".repeat(60_000)} | wc -c`, /60001/],
+        ];
+        if (windows) {
+          await answers("powershell.exe", [
+            ["'some é output'; cmd /c 'echo some error 1>&2 & exit 3'", /ExitCode: 3\n--- STDOUT ---\nsome é output\s+--- STDERR ---\nsome error/],
+            [`'${"x".repeat(60_000)}'.Length; $input | Measure-Object | % Count`, /STDOUT ---\n60000\n0/],
+          ]);
+          await answers("cmd.exe", [["@echo some é output\n@for %%i in (1 2) do @echo %%i ^& '%~nx0\n@echo some error 1>&2\n@exit /b 3", /ExitCode: 3\n--- STDOUT ---\nsome é output\n1 & 'jan-\d+\.cmd\n2 [^]*--- STDERR ---\nsome error/]]);
+          await answers("%ProgramFiles%\\Git\\bin\\bash", posix);
+        } else {
+          await answers("powershell.exe", posix); // the login shell
+          await answers("bash", [...posix, ["echo ${BASH_VERSION:+is bash}", /is bash/]]);
+          await answers("/bin/sh", posix);
+        }
+        // Anything that runs what it reads.
+        await answers(process.execPath, [["console.log('some é output', 1 + 1); process.exit(4)", /ExitCode: 4\n--- STDOUT ---\nsome é output 2/]]);
+        await answers("no-such-shell", [[run.command, /ExitCode: (1|127)\n--- STDERR ---\nThe shell the user has set for SSH, no-such-shell, is not on that computer/]]);
+        await withServer(ssh(), async (server) => {
+          assert.match(JSON.stringify(await server.exchange("tools/call", { name: "ssh_exec", arguments: { ...run, command: windows ? "Start-Sleep 30" : "sleep 30", timeout_seconds: 2 } })), /timed? ?out/i);
+        });
+      });
+
+      await test("logs in with a password, a key or the agent", async () => {
+        knowsHost(keys.ecdsa);
+        logins.length = 0;
+        await withServer(ssh({ SSH_REMOTE_MCP_PASSWORD: "wrong" }), async (server) => {
+          const text = await server.callError("ssh_exec", run);
+          assert.match(text, /AUTH_OR_HOSTKEY_ERROR/);
+          assert.ok(!text.includes("wrong"));
+        });
+        assert.ok(!logins.includes("password"));
+        logins.length = 0;
+        configure(`  IdentityFile ${quoted(keyFile)}\n`);
+        await saysHello(ssh({ SSH_REMOTE_MCP_PASSWORD: "", SSH_REMOTE_MCP_PASSPHRASE: "pass é" }));
+
+        // Where the agent of Windows listens, unless the machine runs one.
+        // ssh takes a backslash in its configuration for an escape.
+        const socket = windows ? "//./pipe/smoke-ssh-agent" : path.join(temp, "agent");
+        const agent = net.createServer((connection) => {
+          const protocol = new AgentProtocol(false);
+          protocol.on("identities", (request) => protocol.getIdentitiesReply(request, [userKey]));
+          protocol.on("sign", (request, key, data, { hash }) => protocol.signReply(request, userKey.sign(data, hash)));
+          connection.on("error", () => {});
+          connection.pipe(protocol).pipe(connection);
+        });
+        await new Promise((resolve, reject) => agent.once("error", reject).listen(socket, resolve));
+        try {
+          fs.writeFileSync(path.join(home, "config"), fs.readFileSync(path.join(home, "config"), "utf8").replace(/IdentityAgent none[^]*/, `IdentityAgent ${windows ? socket : quoted(socket)}\n`));
+          await saysHello(ssh({ SSH_REMOTE_MCP_PASSWORD: "" }));
+        } finally {
+          agent.close();
+        }
+        assert.deepEqual(logins, ["publickey", "publickey"]);
+        configure();
+      });
+
+      await test("reads, writes, edits and searches files there", async () => {
+        await withServer(ssh(), async (server) => {
+          const file = path.join(there, "sub é", "one 1.txt");
+          await server.call("ssh_write", { path: file, content: "Zeile 1 €\nline 2\n" });
+          assert.equal(fs.readFileSync(file, "utf8"), "Zeile 1 €\nline 2\n");
+          assert.match(await server.callError("ssh_write", { path: file, content: "" }), /overwrite=true/);
+          assert.match(await server.call("ssh_read", { path: file }), /1: Zeile 1 €\n2: line 2/);
+          await server.call("ssh_edit", { path: file, edits: [{ old_text: "line 2", new_text: "Zeile 2" }] });
+          assert.equal(fs.readFileSync(file, "utf8"), "Zeile 1 €\nZeile 2\n");
+          assert.match(await server.call("ssh_ls", { path: path.dirname(file) }), /one 1\.txt/);
+          assert.match(await server.call("ssh_find", { path: there, pattern: "*.txt" }), /one 1\.txt/);
+          assert.match(await server.call("ssh_grep", { path: there, pattern: "^Zeile 2" }), /one 1\.txt/);
+
+          // As programs of Windows write it, with the mark and without it.
+          for (const mark of ["\ufeff", ""]) {
+            const ini = path.join(there, `utf16 ${mark.length}.ini`);
+            fs.writeFileSync(ini, `${mark}[一]\r\nname=值 😀\r\n`, "utf16le");
+            const read = await server.call("ssh_read", { path: ini });
+            assert.match(read, /Encoding: utf-16le/);
+            assert.match(read, /\[一\]\n2: name=值 😀$/);
+            await server.call("ssh_edit", { path: ini, edits: [{ old_text: "值 😀\n", new_text: "neu\nx=é\n" }] });
+            assert.equal(fs.readFileSync(ini, "utf16le"), `${mark}[一]\r\nname=neu\r\nx=é\r\n`);
+            if (windows) assert.match(await server.call("ssh_grep", { path: ini, pattern: "^x=é$" }), /x=é/);
+          }
+          await server.call("ssh_write", { path: file, content: "é\n", encoding: "utf-16le", eol: "crlf", overwrite: true });
+          assert.equal(fs.readFileSync(file, "utf16le"), "\ufeffé\r\n");
+          // Neither UTF-8 nor UTF-16LE: a binary file, which is not written back changed.
+          const gbk = Buffer.from("c4e3bac3203d20310d0a", "hex");
+          fs.writeFileSync(file, gbk);
+          assert.match(await server.callError("ssh_edit", { path: file, edits: [{ old_text: "= 1", new_text: "= 2" }] }), /binary/);
+          assert.ok(fs.readFileSync(file).equals(gbk));
+          fs.writeFileSync(file, Buffer.from("4d5a900003000000", "hex"));
+          assert.match(await server.callError("ssh_read", { path: file }), /binary/);
+        });
+      });
+
+      await test("sends and saves files here only in the folders the user gives", async () => {
+        const folder = path.join(temp, "transfers ü");
+        const outside = path.join(temp, "transfers ü 2"); // has the first one as a prefix
+        fs.mkdirSync(folder);
+        fs.mkdirSync(outside);
+        const data = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * i) % 251));
+        fs.writeFileSync(path.join(folder, "up.bin"), data);
+        fs.writeFileSync(path.join(outside, "secret.txt"), "secret");
+        fs.symlinkSync(outside, path.join(folder, "link"), "junction");
+        const refused = async (server, tool, name) =>
+          assert.match(await server.callError(tool, { local_path: name, remote_path: path.join(there, "refused") }), /POLICY_BLOCKED[^]*SSH_REMOTE_MCP_LOCAL_FOLDERS/);
+
+        await withServer(ssh(), async (server) => {
+          await refused(server, "ssh_upload", path.join(folder, "up.bin"));
+          await refused(server, "ssh_download", path.join(folder, "down.bin"));
+          await refused(server, "ssh_download", "down.bin");
+        });
+        for (withSftp of [false, true]) {
+          const name = path.join(there, `sent ${withSftp}.bin`);
+          const saved = path.join(folder, `down ${withSftp}.bin`);
+          await withServer(ssh({ SSH_REMOTE_MCP_LOCAL_FOLDERS: ` ${path.join(temp, "none")}; ${folder}` }), async (server) => {
+            assert.equal(JSON.parse(await server.call("ssh_upload", { local_path: path.join(folder, "up.bin"), remote_path: name })).transport, withSftp ? "sftp" : "pipe");
+            assert.ok(fs.readFileSync(name).equals(data));
+            await server.call("ssh_download", { remote_path: name, local_path: saved });
+            assert.ok(fs.readFileSync(saved).equals(data));
+            await refused(server, "ssh_upload", path.join(outside, "secret.txt"));
+            await refused(server, "ssh_upload", path.join(folder, "link", "secret.txt"));
+            await refused(server, "ssh_download", path.join(folder, "link", "new", "file.txt"));
+            await refused(server, "ssh_download", path.join(folder, "..", "down.bin"));
+          });
+        }
+        withSftp = false;
+        assert.deepEqual(fs.readdirSync(outside), ["secret.txt"]);
+      });
+
+      await test("takes the files the user attaches, and deletes Jan's copy once they have arrived", async () => {
+        const work = path.join(temp, "work ü");
+        const uploads = path.join(work, "uploads");
+        fs.mkdirSync(uploads, { recursive: true });
+        const mine = path.join(temp, "mine.txt");
+        fs.writeFileSync(mine, "mine");
+        const _meta = { "jan/fileUpload": { workFolder: work, uploadFolder: uploads } };
+        const call = async (server, name, args) => {
+          const { isError, content: [{ text }] } = await server.request("tools/call", { name, arguments: args, _meta });
+          return { isError: Boolean(isError), text };
+        };
+        const unique = `attached ü ${process.pid}`;
+        const attach = (text, name = `${unique}.tar.gz`) => {
+          fs.writeFileSync(path.join(uploads, name), text);
+          return { local_path: path.join(uploads, name) };
+        };
+        const homeThere = windows ? os.homedir() : there;
+        const arrived = (name) => fs.readFileSync(path.join(homeThere, name), "utf8");
+        const names = [`${unique}.tar.gz`, `${unique}.tar (2).gz`, `${unique}.tar (3).gz`];
+
+        try {
+          for (withSftp of [false, true]) {
+            await withServer(ssh(), async (server) => {
+              const { tools } = await server.request("tools/list");
+              const [{ name, inputSchema, _meta: mark }] = tools.filter((tool) => tool._meta && tool._meta["jan/fileUpload"]);
+              assert.deepEqual([mark["jan/fileUpload"].accept, inputSchema.required], [["*.*"], [mark["jan/fileUpload"].pathArgument]]);
+
+              const [sent, index] = withSftp ? ["second", 1] : ["first", 0];
+              const { isError, text } = await call(server, name, attach(sent));
+              assert.equal(isError, false, text);
+              tellsNothing(text);
+              assert.equal(JSON.parse(text).remotePath, `~/${names[index]}`);
+              assert.equal(JSON.parse(text).checksumVerified, true);
+              assert.equal(arrived(names[index]), sent);
+              assert.deepEqual(fs.readdirSync(uploads), []);
+
+              // It stays if it does not arrive, and nothing else is deleted.
+              const file = attach("again");
+              const refused = await call(server, name, { ...file, remote_path: `~/${names[0]}` });
+              assert.match(refused.text, /already exists/);
+              assert.ok(refused.isError && fs.existsSync(file.local_path));
+              fs.unlinkSync(file.local_path);
+              fs.writeFileSync(path.join(work, "result.txt"), "result");
+              await call(server, name, { local_path: "result.txt", remote_path: path.join(there, "result.txt"), overwrite: true });
+              assert.equal(fs.readFileSync(path.join(there, "result.txt"), "utf8"), "result");
+              assert.deepEqual(fs.readdirSync(work).sort(), ["result.txt", "uploads"]);
+              await call(server, "ssh_download", { remote_path: path.join(there, "result.txt"), local_path: `back ${withSftp}.txt` });
+              assert.equal(fs.readFileSync(path.join(work, `back ${withSftp}.txt`), "utf8"), "result");
+              fs.unlinkSync(path.join(work, `back ${withSftp}.txt`));
+              for (const local_path of [mine, "../mine.txt", path.join(uploads, "..", "..", "mine.txt")]) {
+                assert.match((await call(server, name, { local_path })).text, /POLICY_BLOCKED[^]*work folder/);
+              }
+            });
+          }
+          withSftp = false;
+
+          await withServer(ssh(decides), async (server) => {
+            const file = attach("third");
+            const { isError, text } = await call(server, "ssh_upload", file);
+            assert.ok(isError && fs.existsSync(file.local_path));
+            assert.match(text, /ssh_upload with the target/);
+            await server.call("ssh_connect", { target, password });
+            const done = await call(server, "ssh_upload", file);
+            assert.equal(done.isError, false, done.text);
+            assert.equal(arrived(names[2]), "third");
+            assert.deepEqual(fs.readdirSync(uploads), []);
+          });
+        } finally {
+          for (const name of names) if (fs.existsSync(path.join(homeThere, name))) fs.unlinkSync(path.join(homeThere, name));
+        }
+      });
+
+      await test("runs a job that outlives the connection", async () => {
+        await withServer(ssh(), async (server) => {
+          const command = windows ? "'begun'; Start-Sleep 4; 'ended'; cmd /c 'exit 5'" : "echo begun; sleep 4; echo ended; exit 5";
+          const { jobId: job_id } = JSON.parse(await server.call("ssh_bg_start", { ...run, command }));
+          const status = async () => JSON.parse(await server.call("ssh_bg_status", { job_id }));
+          assert.equal((await status()).running, true);
+          await server.call("ssh_disconnect", {});
+          let last;
+          for (let i = 0; i < 30 && (!last || last.running); i++) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            last = await status();
+          }
+          assert.equal(last.exitCode, 5);
+          assert.match(last.output, /^begun\r?\nended/);
+        });
+      });
+    } finally {
+      for (const client of sessions) client.end();
+      remote.close();
+    }
+  },
+};
+
+// --------------------------------------------------------------------- run --
+
+const wanted = positionals.length > 0 ? positionals : Object.keys(tests);
+let passed = 0;
+let failed = 0;
+console.log(`Testing ${path.resolve(here, "..", "dist")} with Node.js ${version}${isNode12 ? "" : " (the app has 12.20.1)"}`);
+for (const name of wanted) {
+  if (!tests[name]) throw new Error(`No such server: ${name}`);
+  console.log(name);
+  await tests[name](async (what, run) => {
+    const begun = Date.now();
+    try {
+      await run();
+      passed++;
+      console.log(`  ok    ${what} (${Date.now() - begun} ms)`);
+    } catch (error) {
+      failed++;
+      console.log(`  FAIL  ${what}\n${String(error.stack || error).replace(/^/gm, "        ")}`);
+    }
+  });
+}
+try {
+  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+} catch (error) {
+  console.log(`Could not remove ${temp}: ${error.message}`);
+}
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

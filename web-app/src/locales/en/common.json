@@ -17,9 +17,8 @@
   "https_proxy": "HTTPS Proxy",
   "web_search": "Web Search",
   "shell": "Shell",
-  "browse": "Browse",
+  "prompts": "Prompts",
   "moreControls": "More controls",
-  "starting": "Starting...",
   "activeSuffix": " (Active)",
   "extensions": "Extensions",
   "attachments": "Attachments",
@@ -34,7 +33,6 @@
   "showProvider": "Show provider",
   "interface": "Interface",
   "appearance": "Appearance",
-  "privacy": "Privacy",
   "keyboardShortcuts": "Shortcuts",
   "home": "Home",
   "cowork": "Cowork",
@@ -95,11 +93,7 @@
   "chats": "Chats",
   "favorites": "Favorites",
   "recents": "Recents",
-  "hub": "Hub",
   "helpSupport": "Help & Support",
-  "helpUsImproveJan": "Help Us Improve Jan",
-  "analyticsConsentDetail": "We collect anonymous data to understand feature usage. Your chats and personal information are never tracked. You can change this anytime in Settings > Privacy.",
-  "analyticsConsentQuestion": "Would you like to help us to improve Jan?",
   "unstarAll": "Unstar All",
   "unstar": "Unstar",
   "deleteAll": "Delete All",
@@ -138,13 +132,12 @@
   "next": "Next",
   "finish": "Finish",
   "skip": "Skip",
-  "allow": "Allow",
   "deny": "Deny",
   "start": "Start",
   "stop": "Stop",
   "preview": {
     "loading": "Opening…",
-    "unsupported": "Jan can't show this kind of file. Open it to see it in another app.",
+    "unsupported": "JanAbliterated can't show this kind of file. Open it to see it in another app.",
     "outside": "This file is no longer in the session workspace.",
     "tooLarge": "Too big to preview. Open it to see it in another app.",
     "reload": "Reload",
@@ -187,12 +180,7 @@
   "noResultsFound": "No results found",
   "noThreadsYet": "No threads yet",
   "noThreadsYetDesc": "Start a new conversation to see your thread history here.",
-  "downloads": "Downloads",
-  "downloading": "Downloading",
   "uploadingAttachments": "Uploading attachments…",
-  "cancelDownload": "Cancel download",
-  "downloadCancelled": "Download Cancelled",
-  "downloadComplete": "Download Complete",
   "thinking": "Thinking...",
   "thought": "Thought",
   "callingTool": "Calling tool",
@@ -213,7 +201,7 @@
   "noAssistant": "No assistant",
   "customAvatar": "Custom avatar",
   "editAssistant": "Edit Assistant",
-  "jan": "Jan",
+  "jan": "JanAbliterated",
   "metadata": "Metadata",
   "regenerate": "Regenerate",
   "threadImage": "Thread image",
@@ -247,7 +235,7 @@
   "confirm": "Confirm",
   "continue": "Continue",
   "loading": "Loading...",
-  "settingUpJan": "Booting up Jan…",
+  "settingUpJan": "Booting up JanAbliterated…",
   "registeringExtensions": "Registering extensions…",
   "loadingExtensions": "Loading extensions… ({{done}}/{{total}})",
   "error": "Error",
@@ -255,8 +243,6 @@
   "warning": "Warning",
   "conversationNotAvailable": "Conversation not available",
   "conversationNotAvailableDescription": "The conversation you are trying to access is not available or has been deleted.",
-  "temporaryChat": "Temporary Chat",
-  "temporaryChatTooltip": "Temporary chat won't appear in your history",
   "noResultsFoundDesc": "We couldn't find any chats matching your search. Try a different keyword.",
   "searchModels": "Search models...",
   "searchStyles": "Search styles...",
@@ -270,8 +256,7 @@
     "modelId": "Model ID",
     "enterModelId": "Enter Model ID",
     "addModel": "Add Model",
-    "description": "Add a new model to the provider",
-    "exploreModels": "See model list from provider"
+    "description": "Add a new model to the provider"
   },
   "mcpServers": {
     "editServer": "Edit Server",
@@ -486,10 +471,12 @@
     "tryDifferentSearch": "Try a different search term"
   },
   "attachmentsIngestion": {
-    "title": "Choose how to ingest attachments",
-    "description": "Choose whether to include these files directly in the chat or index them as embeddings instead.",
+    "title": "Choose what to do with attachments",
+    "description": "Choose what is to be done with this file.",
     "inline": "Inject into chat",
-    "embeddings": "Use embeddings"
+    "embeddings": "Use embeddings",
+    "copy": "Copy to work directory",
+    "mcp": "Hand over to {{server}}"
   },
   "attachmentInjectedIndicator": "Injected into chat",
   "attachmentEmbeddedIndicator": "Embedded for RAG",
@@ -524,26 +511,7 @@
       "title": "Edit Message",
       "description": "Message edited successfully. Please wait for the model to respond."
     },
-    "appUpdateDownloaded": {
-      "title": "App Update Downloaded",
-      "description": "The app update has been downloaded successfully."
-    },
-    "appUpdateDownloadFailed": {
-      "title": "App Update Download Failed",
-      "description": "Failed to download the app update. Please try again."
-    },
-    "downloadComplete": {
-      "title": "Download Complete",
-      "description": "{{item}} has been downloaded"
-    },
-    "downloadCancelled": {
-      "title": "Download Cancelled",
-      "description": "The download process was cancelled"
-    },
     "downloadFailed": {
-      "title": "Download Failed",
-      "description": "{{item}} download failed",
-      "descriptionWithReason": "{{item}} download failed: {{reason}}",
       "reason": {
         "dns": "the server name could not be resolved",
         "refused": "the connection was refused",
@@ -554,31 +522,6 @@
       }
     },
     "openSettings": "Open Settings",
-    "openLogs": "Open logs",
-    "downloadTokenRequired": {
-      "title": "Hugging Face token required",
-      "description": "This model requires a Hugging Face access token. Add your token in Settings and retry."
-    },
-    "downloadLicenseRequired": {
-      "title": "Accept model license on Hugging Face",
-      "description": "You must accept the model's license on its Hugging Face page before downloading."
-    },
-    "downloadRateLimited": {
-      "title": "Rate limited by Hugging Face",
-      "description": "You have been rate-limited. Adding a token can increase rate limits. Please try again later."
-    },
-    "modelValidationStarted": {
-      "title": "Validating Model",
-      "description": "Downloaded model \"{{modelId}}\" successfully. Verifying integrity..."
-    },
-    "modelValidationFailed": {
-      "title": "Model Validation Failed",
-      "description": "The downloaded model \"{{modelId}}\" failed integrity verification and was removed. The file may be corrupted or tampered with."
-    },
-    "downloadAndVerificationComplete": {
-      "title": "Download Complete",
-      "description": "Model \"{{item}}\" downloaded and verified successfully"
-    },
     "projectCreated": {
       "title": "Project Created",
       "description": "Project \"{{projectName}}\" created successfully"
@@ -618,7 +561,7 @@
       "pdfMalformedXref": "{{subject}} has a malformed PDF cross-reference table and could not be parsed. Try opening it in a PDF viewer and re-saving it (File → Print → Save as PDF), then upload again.",
       "pdfScanned": "{{subject}} appears to be a scanned or image-based PDF. OCR isn't supported yet — please upload a text-based PDF.",
       "pdfEncrypted": "{{subject}} is password-protected. Remove the password and try again.",
-      "pdfUnsupportedFeature": "{{subject}} uses a PDF feature Jan can't parse yet (e.g. PostScript color/shading functions). Try re-saving it (File → Print → Save as PDF) to flatten it, then upload again.",
+      "pdfUnsupportedFeature": "{{subject}} uses a PDF feature JanAbliterated can't parse yet (e.g. PostScript color/shading functions). Try re-saving it (File → Print → Save as PDF) to flatten it, then upload again.",
       "pdfGeneric": "{{subject}} could not be parsed as a PDF. The file may be corrupted or uses an unsupported PDF feature.",
       "fileTooLarge": "{{subject}} is too large. {{message}}.",
       "unsupportedType": "File type \"{{type}}\" is not supported.",
@@ -738,8 +681,8 @@
   },
   "coworkEmpty": {
     "title": "What are we working on?",
-    "subtitleSandbox": "Give Jan a task. It reads and writes files, runs commands, and works through the steps on its own.",
-    "subtitleFolder": "Give Jan a task. It works directly in {{folder}}, reading and editing files on its own.",
+    "subtitleSandbox": "Give JanAbliterated a task. It reads and writes files, runs commands, and works through the steps on its own.",
+    "subtitleFolder": "Give JanAbliterated a task. It works directly in {{folder}}, reading and editing files on its own.",
     "try": "Try",
     "sandbox": {
       "first": "Write a Python script that renames files by the date they were taken",
@@ -756,10 +699,10 @@
     "noTerminal": "No terminal",
     "a11y": "Running commands is turned off. Details.",
     "title": "Running commands is turned off",
-    "body": "Jan lets the agent run shell commands only when your system can confine them. No sandbox is available here, so the agent can read, write and edit files in its sandbox — but not run anything.",
-    "fixLinux": "Linux uses bubblewrap. Install it, then restart Jan.",
-    "fixMac": "macOS uses the built-in sandbox at /usr/bin/sandbox-exec. Restart Jan once it is available.",
-    "fixWindows": "Windows uses AppContainer. Restart Jan to try again.",
+    "body": "JanAbliterated lets the agent run shell commands only when your system can confine them. No sandbox is available here, so the agent can read, write and edit files in its sandbox — but not run anything.",
+    "fixLinux": "Linux uses bubblewrap. Install it, then restart JanAbliterated.",
+    "fixMac": "macOS uses the built-in sandbox at /usr/bin/sandbox-exec. Restart JanAbliterated once it is available.",
+    "fixWindows": "Windows uses AppContainer. Restart JanAbliterated to try again.",
     "recheck": "Check again"
   },
   "planMode": {

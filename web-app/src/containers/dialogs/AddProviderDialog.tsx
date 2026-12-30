@@ -12,6 +12,14 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { IconChevronDown } from '@tabler/icons-react'
+import { providerPresets, type ProviderPreset } from '@/constants/providers'
 
 interface AddProviderDialogProps {
   onCreateProvider: (
@@ -43,6 +51,15 @@ export function AddProviderDialog({
     setBaseUrl('')
     setApiKey('')
     setApiType('openai')
+    setError(null)
+  }
+
+  // A preset is a shortcut for typing: it writes into the same fields the user
+  // edits by hand, and is forgotten as soon as it has.
+  const applyPreset = (preset: ProviderPreset) => {
+    setName(preset.name)
+    setApiType(preset.apiType)
+    setBaseUrl(preset.baseUrl)
     setError(null)
   }
 
@@ -90,6 +107,32 @@ export function AddProviderDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-3 mt-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                data-testid="provider-preset-trigger"
+                variant="outline"
+                size="sm"
+                className="w-full justify-between"
+              >
+                {t('provider:fillFromPreset')}
+                <IconChevronDown size={14} className="text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              className="max-h-72 w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto"
+            >
+              {providerPresets.map((preset) => (
+                <DropdownMenuItem
+                  key={preset.name}
+                  onSelect={() => applyPreset(preset)}
+                >
+                  {preset.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Input
             data-testid="provider-name-input"
             ref={nameInputRef}

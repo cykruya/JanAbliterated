@@ -5,38 +5,15 @@
 //! stable, provider-neutral tool names (`web_search` / `web_fetch`) and never a
 //! provider-branded name such as `exa_search`.
 //!
-//! The search backend, credential handling, and response normalization live in
-//! `tauri_plugin_websearch::provider` and are shared with the desktop
-//! `web_search`/`web_fetch` Tauri commands so there is a single implementation.
-//! This module owns only the agent tool contract: argument parsing/validation,
-//! selecting the keyless-vs-keyed Exa path from the process environment, and
-//! rendering normalized results as compact, model-friendly text.
+//! The search engine is the one the user set up, read by `tauri_plugin_websearch`,
+//! which the desktop `web_search`/`web_fetch` Tauri commands share. This module
+//! owns only the agent tool contract: argument parsing/validation and rendering
+//! results as compact, model-friendly text.
 
 use serde_json::Value;
-use tauri_plugin_websearch::provider::{clamp_count, create_provider, FetchedPage, SearchResult};
-
-/// Upper bound on the readable text `web_fetch` returns. Mirrors the plugin's
-/// internal bound; used here only to phrase the truncation notice.
-const FETCH_MAX_CHARS: usize = 40_000;
-
-/// Environment variables consulted for an optional Exa credential, in priority
-/// order. `JAN_EXA_API_KEY` is Jan's namespaced variable; `EXA_API_KEY` matches
-/// Exa's own convention and the key already used by the legacy Exa MCP
-/// registration, so an existing configuration keeps working. When neither is
-/// set, the keyless hosted path is used automatically.
-const EXA_API_KEY_ENVS: &[&str] = &["JAN_EXA_API_KEY", "EXA_API_KEY"];
-
-fn exa_api_key() -> Option<String> {
-    for var in EXA_API_KEY_ENVS {
-        if let Ok(v) = std::env::var(var) {
-            let v = v.trim();
-            if !v.is_empty() && v != "YOUR_EXA_API_KEY_HERE" {
-                return Some(v.to_string());
-            }
-        }
-    }
-    None
-}
+use tauri_plugin_websearch::{
+    clamp_count, fetch, search, FetchedPage, SearchResult, FETCH_MAX_CHARS,
+};
 
 /// Execute the `web_search` built-in. Returns the tool-result text; errors are
 /// returned as a `String` starting with "ERROR" to match the other handlers.
@@ -48,11 +25,7 @@ pub async fn web_search(args: &Value) -> String {
         return "ERROR: web_search 'query' must not be empty.".to_string();
     }
     let count = clamp_count(args.get("count").and_then(|v| v.as_u64()));
-    let provider = match create_provider(None, exa_api_key(), None) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    match provider.search(query, count).await {
+    match search(query, count).await {
         Ok(results) if results.is_empty() => {
             format!("No web search results found for query: {query}")
         }
@@ -73,11 +46,7 @@ pub async fn web_fetch(args: &Value) -> String {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return format!("ERROR: web_fetch 'url' must be an http(s) URL, got: {url}");
     }
-    let provider = match create_provider(None, exa_api_key(), None) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    match provider.fetch(url).await {
+    match fetch(url).await {
         Ok(page) => render_fetched_page(&page),
         Err(e) => format!("ERROR: {e}"),
     }
@@ -158,15 +127,5 @@ mod tests {
         assert!(rendered.contains("URL: https://example.com"));
         assert!(rendered.contains("Title: Title"));
         assert!(rendered.contains("truncated"));
-    }
-
-    /// Live smoke test against the keyless hosted endpoint. Ignored by default
-    /// (needs network); run with `cargo test -- --ignored web_search_live`.
-    #[tokio::test]
-    #[ignore]
-    async fn web_search_live_keyless() {
-        let out = web_search(&json!({ "query": "capital of France", "count": 2 })).await;
-        assert!(!out.starts_with("ERROR"), "unexpected error: {out}");
-        assert!(out.to_lowercase().contains("paris"), "got: {out}");
     }
 }

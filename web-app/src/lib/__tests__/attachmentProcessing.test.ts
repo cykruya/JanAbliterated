@@ -7,8 +7,35 @@ import {
   resolveAutoInlineBudget,
   type AttachmentProcessingResult,
 } from '../attachmentProcessing'
-import type { Attachment } from '@/types/attachment'
+import type { Attachment, ParseMode } from '@/types/attachment'
 import { useAttachmentIngestionPrompt } from '@/hooks/useAttachmentIngestionPrompt'
+import { useChatShell } from '@/hooks/useChatShell'
+import { toast } from 'sonner'
+
+const isTextFileMock = vi.fn(async (_path: string) => true)
+const uploadFileMock = vi.fn()
+const { copyMock, uploadServersMock } = vi.hoisted(() => ({
+  copyMock: vi.fn(),
+  uploadServersMock: vi.fn(),
+}))
+vi.mock('@/lib/agentTools', () => ({ copyToWorkDirectory: copyMock }))
+vi.mock('@/lib/mcpUploads', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/mcpUploads')>()),
+  uploadServers: uploadServersMock,
+}))
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+
+beforeEach(() => {
+  isTextFileMock.mockReset().mockResolvedValue(true)
+  uploadFileMock.mockReset()
+  copyMock
+    .mockReset()
+    .mockImplementation(async (_thread: string, path: string) =>
+      path.replace('/tmp/', '/work/')
+    )
+  uploadServersMock.mockReset().mockResolvedValue([])
+  useChatShell.setState({ mode: 'appcontainer', offThreads: {} })
+})
 
 // Minimal mock for ServiceHub methods used by processAttachmentsForSend
 const createMockServiceHub = (overrides: Record<string, unknown> = {}) => ({
@@ -25,8 +52,10 @@ const createMockServiceHub = (overrides: Record<string, unknown> = {}) => ({
     ...overrides,
   }),
   rag: () => ({
+    isTextFile: isTextFileMock,
     parseDocument: vi.fn().mockResolvedValue('parsed document text'),
   }),
+  mcp: () => ({ uploadFile: uploadFileMock }),
 })
 
 const getModelPropsMock = vi.fn()
@@ -144,7 +173,7 @@ describe('processAttachmentsForSend', () => {
       const failingParse = vi.fn().mockRejectedValue(new Error('parse failed'))
       const hub = {
         ...createMockServiceHub(),
-        rag: () => ({ parseDocument: failingParse }),
+        rag: () => ({ isTextFile: async () => true, parseDocument: failingParse }),
       }
       const doc = docAttachment({ parseMode: 'inline' })
 
@@ -193,6 +222,113 @@ describe('processAttachmentsForSend', () => {
 
       expect(result.processedAttachments[0].injectionMode).toBe('embeddings')
       expect(result.processedAttachments[0].id).toBe('proj-doc-1')
+    })
+  })
+
+  describe('files that do not go into the message', () => {
+    const send = (
+      doc: Attachment,
+      parsePreference: ParseMode,
+      more: { projectId?: string; contextThreshold?: number } = {}
+    ) => {
+      const hub = createMockServiceHub()
+      return processAttachmentsForSend({
+        attachments: [doc],
+        threadId,
+        serviceHub: hub as any,
+        parsePreference,
+        ...more,
+      })
+    }
+
+    it('copies what is no text while the shell is on', async () => {
+      isTextFileMock.mockResolvedValue(false)
+      const { processedAttachments, hasEmbeddedDocuments } = await send(
+        docAttachment(),
+        'auto',
+        { contextThreshold: 1000 }
+      )
+      expect(copyMock).toHaveBeenCalledWith(threadId, '/tmp/report.pdf')
+      expect(processedAttachments[0]).toMatchObject({
+        processed: true,
+        injectionMode: 'copied',
+        note: 'The user attached the file report.pdf. A copy is in your work directory: /work/report.pdf',
+      })
+      expect(hasEmbeddedDocuments).toBe(false)
+    })
+
+    it('embeds what is no text while the shell is off', async () => {
+      isTextFileMock.mockResolvedValue(false)
+      useChatShell.setState({ offThreads: { [threadId]: true } })
+      const { processedAttachments } = await send(docAttachment(), 'auto', {
+        contextThreshold: 1000,
+      })
+      expect(processedAttachments[0].injectionMode).toBe('embeddings')
+      expect(copyMock).not.toHaveBeenCalled()
+    })
+
+    it('leaves the files of a project to all of its chats', async () => {
+      isTextFileMock.mockResolvedValue(false)
+      const project = { projectId: 'p1' }
+      const auto = await send(docAttachment(), 'auto', project)
+      expect(auto.processedAttachments[0].injectionMode).toBe('embeddings')
+      const copy = await send(docAttachment(), 'copy', project)
+      expect(copy.processedAttachments[0].injectionMode).toBe('copied')
+    })
+
+    it('refuses to include what is no text', async () => {
+      isTextFileMock.mockResolvedValue(false)
+      await expect(send(docAttachment(), 'inline')).rejects.toThrow('UTF-16LE')
+    })
+
+    it('hands a file to the MCP server that is set', async () => {
+      uploadFileMock.mockResolvedValue({
+        tool: 'ssh_upload',
+        text: 'Sent to ~/report.pdf',
+        kept: null,
+      })
+      const { processedAttachments } = await send(docAttachment(), 'mcp:ssh')
+      expect(uploadFileMock).toHaveBeenCalledWith(
+        'ssh',
+        threadId,
+        '/tmp/report.pdf'
+      )
+      expect(processedAttachments[0].injectionMode).toBe('uploaded')
+      expect(processedAttachments[0].note).toContain(
+        'Its tool ssh_upload answered:\nSent to ~/report.pdf'
+      )
+    })
+
+    it('sends the message although the server did not take the file', async () => {
+      uploadFileMock.mockResolvedValue({
+        tool: 'ssh_upload',
+        text: 'Not connected',
+        kept: '/work/uploads/report.pdf',
+      })
+      const { processedAttachments } = await send(docAttachment(), 'mcp:ssh')
+      expect(processedAttachments[0].injectionMode).toBe('failed')
+      expect(processedAttachments[0].note).toContain('Not connected')
+      expect(processedAttachments[0].note).toContain('/work/uploads/report.pdf')
+      expect(toast.error).toHaveBeenCalledWith('ssh did not take report.pdf', {
+        description: 'Not connected',
+      })
+    })
+
+    it('does not send the message while the server is off', async () => {
+      uploadFileMock.mockRejectedValue('ssh is not running')
+      await expect(send(docAttachment(), 'mcp:ssh')).rejects.toThrow(
+        'ssh is not running'
+      )
+    })
+
+    it('does nothing again with a file that is where it belongs', async () => {
+      const doc = docAttachment({ processed: true, injectionMode: 'copied' })
+      const result = await send(doc, 'copy')
+      expect(result).toEqual({
+        processedAttachments: [doc],
+        hasEmbeddedDocuments: false,
+      })
+      expect(copyMock).not.toHaveBeenCalled()
     })
   })
 
@@ -340,6 +476,12 @@ describe('processAttachmentsForSend', () => {
       ).toBe(true)
     })
 
+    it('does not ask what to do with a file that is no text', () => {
+      const doc = docAttachment({ isText: false })
+      expect(needsIngestionChoice(doc, 'auto', false)).toBe(false)
+      expect(needsIngestionChoice(doc, 'prompt', false)).toBe(true)
+    })
+
     it('never asks for explicit modes or already-routed documents', () => {
       expect(needsIngestionChoice(docAttachment(), 'inline', false)).toBe(false)
       expect(
@@ -374,6 +516,39 @@ describe('processAttachmentsForSend', () => {
         ['/a.pdf', 'inline'],
         ['/b.pdf', 'embeddings'],
       ])
+    })
+
+    it('offers only what can be done with the file', async () => {
+      uploadServersMock.mockResolvedValue([
+        { name: 'ssh', accept: ['*.*'] },
+        { name: 'photos', accept: ['*.jpg'] },
+      ])
+      const pending = promptIngestionChoices(
+        [
+          docAttachment({ path: '/a.txt', name: 'a.txt', size: 5 }),
+          docAttachment({ path: '/b.jpg', name: 'b.jpg', isText: false }),
+          docAttachment({ path: '/c.txt', name: 'c.txt', size: 11 }),
+        ],
+        10
+      )
+      const seen: string[][] = []
+      for (let i = 0; i < 3; i++) {
+        await vi.waitFor(() =>
+          expect(useAttachmentIngestionPrompt.getState()).toMatchObject({
+            isModalOpen: true,
+            currentIndex: i,
+          })
+        )
+        seen.push(useAttachmentIngestionPrompt.getState().options)
+        useAttachmentIngestionPrompt.getState().choose('copy')
+        await Promise.resolve()
+      }
+      expect(seen).toEqual([
+        ['inline', 'embeddings', 'copy', 'mcp:ssh'],
+        ['embeddings', 'copy', 'mcp:ssh', 'mcp:photos'],
+        ['copy', 'mcp:ssh'],
+      ])
+      expect((await pending)?.size).toBe(3)
     })
 
     it('is undefined as soon as the user cancels', async () => {

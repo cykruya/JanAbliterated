@@ -10,7 +10,8 @@
     "description": "L'assistente vuole utilizzare lo strumento:",
     "securityNotice": "Avviso di sicurezza: strumenti dannosi o il contenuto della conversazione potrebbero ingannare l'assistente spingendolo a compiere azioni nocive. Verifica attentamente ogni chiamata prima di approvarla.",
     "permissionScope": "Puoi consentirlo solo questa volta o ogni volta.",
-    "alwaysAllow": "Consenti sempre"
+    "alwaysAllow": "Consenti sempre",
+    "unconfinedShell": "Questo comando viene eseguito senza il contenitore app ({{mode}}). Leggilo prima di consentirlo."
   },
   "toolCall": {
     "awaitingApproval": "In attesa di approvazione: {{tool}}",

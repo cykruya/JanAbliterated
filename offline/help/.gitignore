@@ -1,0 +1,4 @@
+# The root .gitignore drops npm lock files; this one pins the help build.
+!package-lock.json
+build/
+dist/

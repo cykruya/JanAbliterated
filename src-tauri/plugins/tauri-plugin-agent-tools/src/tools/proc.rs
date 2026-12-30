@@ -4,12 +4,17 @@
 //! top-level shell. Without this, any command that spawns children (a build, a
 //! `foo &`, a pipeline) leaks orphans when the run is torn down.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::process::{Child, Command};
 
 /// User-supplied, plugin-declared credentials, scoped to the project that
@@ -41,16 +46,21 @@ pub fn is_reserved_env_key(key: &str) -> bool {
         || key.starts_with("SUDO_")
 }
 
-/// The command language a resolved shell speaks. It decides how the command is
-/// handed over (see [`spawn_with_stdin`]) and what the model is told to write.
+/// The command language a resolved shell speaks. It decides what the shell is
+/// started with, how the command is put on its standard input (see
+/// [`ShellConfig::input`]) and what the model is told to write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellKind {
-    /// `bash`/`sh` and anything else that takes `-c <command>`.
+    /// `bash`, `sh` and the like.
     Posix,
     /// Windows PowerShell 5.1 (`powershell.exe`) or PowerShell 7 (`pwsh`).
     PowerShell,
-    /// `cmd.exe`, the last resort on a Windows box with neither.
+    /// `cmd.exe`.
     Cmd,
+    Python,
+    /// Any other program that runs what it reads: no arguments, and the command
+    /// as it is.
+    Other,
 }
 
 impl ShellKind {
@@ -67,15 +77,36 @@ impl ShellKind {
                  `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open.",
             ),
             ShellKind::Cmd => Some(
-                "Commands run in cmd.exe: write cmd syntax (e.g. `dir`, `type`, `set`, \
-                 `%VAR%`), not bash/POSIX.",
+                "Commands run in cmd.exe, as a batch file: write batch syntax (e.g. `type`, `copy`, \
+                 `set`, `%VAR%`, and `%%i` in `for`), not bash/POSIX or PowerShell. `setlocal` \
+                 holds until the end of the command. In an app \
+                 container, Windows refuses `dir` and `del`: use `for %%i in (*) do @echo %%i` there, \
+                 and `md _del && move FILE _del && rd /s /q _del` to delete.",
+            ),
+            ShellKind::Python => Some(
+                "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To \
+                 start a program, use `subprocess`.",
+            ),
+            ShellKind::Other => Some(
+                "Commands go to the standard input of the program the user has set as the shell: \
+                 write what that program reads there, not bash/POSIX. It is started anew for \
+                 every command, so nothing carries over to the next one.",
             ),
         }
     }
 }
 
-/// How to invoke the host shell. `program` + `args` are fixed; the command
-/// string is appended as the final argv element.
+/// [`ShellKind::syntax_note`] for the PowerShell that comes with Windows, which
+/// lacks what a model that knows PowerShell 7 likes to write.
+const WINDOWS_POWERSHELL_NOTE: &str = "Commands run in Windows PowerShell 5.1: write PowerShell \
+     syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not \
+     bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use \
+     `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or \
+     writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` \
+     or `Resolve-Path`, which may show a drive other programs cannot open.";
+
+/// How to invoke the host shell. Nothing here depends on the command, which the
+/// shell reads from its standard input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellConfig {
     pub program: PathBuf,
@@ -83,58 +114,143 @@ pub struct ShellConfig {
     /// The language of the shell the command finally runs in. Kept through
     /// [`super::jail::wrap`], whose wrapper program is not the shell itself.
     pub kind: ShellKind,
+    /// `args` is a single one, which is the rest of the command line as it is.
+    /// Windows has no other form of it; what an argument is, is up to the program.
+    pub verbatim: bool,
 }
 
-/// Fixed PowerShell arguments, the command following `-Command`. No profile so
+impl ShellConfig {
+    /// What drives `program`, according to its [`kind_of`].
+    pub fn new(program: PathBuf) -> ShellConfig {
+        let kind = kind_of(&program);
+        let args: &[&str] = match kind {
+            ShellKind::PowerShell => &[
+                POWERSHELL_ARGS,
+                // It would otherwise read the input itself, for `$input`.
+                &["-InputFormat", "None", "-Command", POWERSHELL_READER],
+            ]
+            .concat(),
+            _ => &[],
+        };
+        ShellConfig {
+            program,
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+            kind,
+            verbatim: false,
+        }
+    }
+
+    /// The same shell with `line` as the rest of its command line.
+    pub fn with_command_line(&self, line: &str) -> ShellConfig {
+        let args = match line.trim() {
+            line if cfg!(unix) => split_args(line),
+            "" => Vec::new(),
+            line => vec![line.to_string()],
+        };
+        ShellConfig { verbatim: cfg!(windows) && !args.is_empty(), args, ..self.clone() }
+    }
+
+    /// The same shell with `command` as an argument, for the few that have
+    /// something else on their standard input: hooks and the tools of plugins.
+    pub fn with_command_argument(&self, command: &str) -> ShellConfig {
+        let (args, command): (&[&str], _) = match self.kind {
+            ShellKind::PowerShell => {
+                (&[POWERSHELL_ARGS, &["-Command"]].concat(), powershell_script(command))
+            }
+            _ => (&["-c"], command.to_string()),
+        };
+        ShellConfig {
+            args: args.iter().map(|arg| arg.to_string()).chain([command]).collect(),
+            ..self.clone()
+        }
+    }
+
+    /// What the shell reads to run `command`.
+    pub fn input(&self, command: &str) -> String {
+        match self.kind {
+            // Read to its end before any of it runs, and with nothing left to read
+            // for what it starts, which would otherwise take the rest of the command.
+            // The empty line is for a command that ends in a backslash.
+            ShellKind::Posix => format!("{{ :; {command}\n\n}} </dev/null\n"),
+            ShellKind::PowerShell => powershell_script(command),
+            _ => format!("{command}\n"),
+        }
+    }
+
+    /// What to tell the model about writing commands for this shell.
+    pub fn syntax_note(&self) -> Option<Cow<'static, str>> {
+        let program = self.program.display();
+        let note = match self.kind {
+            ShellKind::PowerShell if file_stem(&self.program) == "powershell" => {
+                return Some(WINDOWS_POWERSHELL_NOTE.into());
+            }
+            // Not what a model expects on Windows.
+            ShellKind::Posix if is_in_windows_folder(&self.program) => format!(
+                "Commands run in `{program}`, the bash of the Windows Subsystem for Linux: write \
+                 bash syntax, not PowerShell or cmd. The drive C: is `/mnt/c` there.",
+            ),
+            ShellKind::Posix if cfg!(windows) => format!(
+                "Commands run in `{program}`: write the syntax of that shell, not PowerShell or \
+                 cmd. Windows paths need quotes or forward slashes (`C:/Users`).",
+            ),
+            ShellKind::Other => format!(
+                "Commands go to the standard input of `{program}`: write what that program reads \
+                 there, not bash/POSIX, PowerShell or cmd. It is started anew for every command, so \
+                 nothing carries over to the next one.",
+            ),
+            kind => return kind.syntax_note().map(Cow::from),
+        };
+        Some(note.into())
+    }
+}
+
+/// Whether `program` belongs to Windows itself.
+fn is_in_windows_folder(program: &Path) -> bool {
+    cfg!(windows)
+        && std::env::var_os("SystemRoot").is_some_and(|windows| {
+            let windows = windows.to_string_lossy().to_ascii_lowercase();
+            program.to_string_lossy().to_ascii_lowercase().starts_with(&format!("{windows}\\"))
+        })
+}
+
+/// What every PowerShell is started with. No profile so
 /// a user's `$PROFILE` cannot change or slow every call; non-interactive so a
 /// prompt fails instead of hanging; `Bypass` so a `.ps1` the agent writes can
 /// run on a client whose default policy is `Restricted`. `-EncodedCommand` is
 /// deliberately not used: with redirected output, Windows PowerShell 5.1 then
 /// writes errors and progress to stderr as `#< CLIXML` records.
-const POWERSHELL_ARGS: &[&str] = &[
-    "-NoLogo",
-    "-NoProfile",
-    "-NonInteractive",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-Command",
-];
+const POWERSHELL_ARGS: &[&str] =
+    &["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"];
 
-/// `/D` skips the AutoRun registry hook, as `-NoProfile` does for PowerShell.
-/// `/S` makes cmd strip exactly the outer quote pair [`cmd_payload`] adds, so
-/// the command's own quotes survive whatever it contains.
-const CMD_ARGS: &[&str] = &["/D", "/S", "/C"];
+/// Runs what is on the standard input. PowerShell's own `-Command -` takes it line
+/// by line, prints nothing of a block without an empty line after it, and reads it
+/// in the OEM code page; `-File -` and no argument at all echo it. Without
+/// cmdlets, which are not there yet inside the AppContainer.
+const POWERSHELL_READER: &str = ". ([ScriptBlock]::Create([IO.StreamReader]::new(\
+     [Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false)).ReadToEnd()))";
 
-/// Classify a shell by its file name, case-insensitively and with either path
-/// separator, so a `JAN_AGENT_SHELL` pointing at PowerShell or cmd is driven as
-/// one rather than handed `-c`.
-pub fn kind_of(program: &Path) -> ShellKind {
+/// The name of a program without its folder and `.exe`, in lower case, with
+/// either path separator.
+fn file_stem(program: &Path) -> String {
     let text = program.to_string_lossy();
     let name = text.rsplit(['/', '\\']).next().unwrap_or(&text).to_ascii_lowercase();
-    match name.strip_suffix(".exe").unwrap_or(&name) {
+    name.strip_suffix(".exe").unwrap_or(&name).to_string()
+}
+
+/// Classify a shell by its file name.
+pub fn kind_of(program: &Path) -> ShellKind {
+    match file_stem(program).as_str() {
         "pwsh" | "powershell" => ShellKind::PowerShell,
         "cmd" => ShellKind::Cmd,
-        _ => ShellKind::Posix,
-    }
-}
-
-/// The fixed arguments a shell of `kind` takes before its command.
-pub fn shell_args(kind: ShellKind) -> Vec<String> {
-    let args: &[&str] = match kind {
-        ShellKind::Posix => &["-c"],
-        ShellKind::PowerShell => POWERSHELL_ARGS,
-        ShellKind::Cmd => CMD_ARGS,
-    };
-    args.iter().map(|s| s.to_string()).collect()
-}
-
-/// The config that drives `program` according to its [`kind_of`].
-fn config_for(program: PathBuf) -> ShellConfig {
-    let kind = kind_of(&program);
-    ShellConfig {
-        program,
-        args: shell_args(kind),
-        kind,
+        "bash" | "sh" | "zsh" | "dash" | "ash" | "ksh" | "mksh" => ShellKind::Posix,
+        "py" => ShellKind::Python,
+        // `python3.12`, too.
+        name => match name.strip_prefix("python") {
+            Some(version) if version.chars().all(|c| c.is_ascii_digit() || c == '.') => {
+                ShellKind::Python
+            }
+            _ => ShellKind::Other,
+        },
     }
 }
 
@@ -204,14 +320,9 @@ const POWERSHELL_CORE_ASSEMBLIES: &str = "'Microsoft.PowerShell.Commands.Managem
 /// the code is then taken after the call: the native code if one was set,
 /// else success.
 pub fn powershell_script(command: &str) -> String {
+    let setup = powershell_setup();
     format!(
-        "$ProgressPreference = 'SilentlyContinue'\n\
-         if ($PSVersionTable.PSVersion.Major -lt 6) {{ Import-Module {POWERSHELL_CORE_MODULES} -ErrorAction SilentlyContinue }}\n\
-         elseif (-not (Get-Command Write-Output -ErrorAction SilentlyContinue)) {{ foreach ($dll in {POWERSHELL_CORE_ASSEMBLIES}) {{ try {{ Import-Module -Assembly ([System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($PSHOME, $dll))) -ErrorAction Stop }} catch {{ [Console]::Error.WriteLine('jan: could not load ' + $dll + ': ' + $_.Exception.Message) }} }} }}\n\
-         try {{ [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) }} catch {{}}\n\
-         $OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n\
-         $JanWs = [Environment]::CurrentDirectory\n\
-         try {{ Set-Location -LiteralPath $JanWs -ErrorAction Stop }} catch {{ try {{ $null = New-PSDrive -Name JanWs -PSProvider FileSystem -Root $JanWs -Scope Global -ErrorAction Stop; Set-Location JanWs:\\ }} catch {{}} }}\n\
+        "{setup}\
          $global:LASTEXITCODE = $null\n\
          $JanExit = $null\n\
          function jan_cmd {{\n\
@@ -224,12 +335,57 @@ pub fn powershell_script(command: &str) -> String {
     )
 }
 
-/// The text appended, unescaped, after [`CMD_ARGS`]. cmd does its own quote
-/// handling rather than the `CommandLineToArgvW` rules every argv quoter
-/// follows, so an escaped `\"` reaches it literally; the command is wrapped in
-/// one quote pair that `/S` removes again instead.
-pub fn cmd_payload(command: &str) -> String {
-    format!("\"{command}\"")
+/// What every PowerShell runs first, for the reasons given at [`powershell_script`].
+fn powershell_setup() -> String {
+    format!(
+        "$ProgressPreference = 'SilentlyContinue'\n\
+         if ($PSVersionTable.PSVersion.Major -lt 6) {{ Import-Module {POWERSHELL_CORE_MODULES} -ErrorAction SilentlyContinue }}\n\
+         elseif (-not (Get-Command Write-Output -ErrorAction SilentlyContinue)) {{ foreach ($dll in {POWERSHELL_CORE_ASSEMBLIES}) {{ try {{ Import-Module -Assembly ([System.Reflection.Assembly]::LoadFrom([System.IO.Path]::Combine($PSHOME, $dll))) -ErrorAction Stop }} catch {{ [Console]::Error.WriteLine('jan: could not load ' + $dll + ': ' + $_.Exception.Message) }} }} }}\n\
+         try {{ [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) }} catch {{}}\n\
+         $OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n\
+         $JanWs = [Environment]::CurrentDirectory\n\
+         try {{ Set-Location -LiteralPath $JanWs -ErrorAction Stop }} catch {{ try {{ $null = New-PSDrive -Name JanWs -PSProvider FileSystem -Root $JanWs -Scope Global -ErrorAction Stop; Set-Location JanWs:\\ }} catch {{}} }}\n"
+    )
+}
+
+/// Give `program` its `args`. A shell inside a sandbox wrapper is not `program`
+/// here: the AppContainer helper does the same for it (see
+/// `appcontainer::command_line`).
+#[cfg(windows)]
+pub(crate) fn set_args(command: &mut std::process::Command, args: &[String], verbatim: bool) {
+    use std::os::windows::process::CommandExt;
+    match args {
+        [line] if verbatim => command.raw_arg(line),
+        _ => command.args(args),
+    };
+}
+
+/// Take a command line apart as a POSIX shell does, which is all that a program gets
+/// where there are no command lines. Without expanding anything.
+fn split_args(line: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut arg: Option<String> = None;
+    let mut quote = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match (c, quote) {
+            (c, Some(end)) if c == end => quote = None,
+            ('\\', None | Some('"')) => match chars.next() {
+                Some(c) if quote.is_none() || matches!(c, '"' | '\\') => {
+                    arg.get_or_insert_default().push(c)
+                }
+                other => arg.get_or_insert_default().extend(['\\'].into_iter().chain(other)),
+            },
+            ('"' | '\'', None) => {
+                quote = Some(c);
+                arg.get_or_insert_default();
+            }
+            (c, None) if c.is_whitespace() => args.extend(arg.take()),
+            (c, _) => arg.get_or_insert_default().push(c),
+        }
+    }
+    args.extend(arg);
+    args
 }
 
 /// User-configured additions to the shell's environment, layered on top of the
@@ -244,21 +400,124 @@ pub struct ShellEnv<'a> {
     pub set: &'a [(String, String)],
 }
 
-/// Resolved shell for this process, computed once. `JAN_AGENT_SHELL` wins;
-/// otherwise `bash` on unix and PowerShell on Windows, with `cmd` only as the
-/// last resort.
+/// The shell where the user has not set another one. The one that comes with
+/// Windows, which is the same on every computer.
+#[cfg(windows)]
+const DEFAULT_SHELL: &str = "powershell.exe";
+
+/// The shell where the user has not set another one, looked up once.
 pub fn shell() -> &'static ShellConfig {
     static SHELL: OnceLock<ShellConfig> = OnceLock::new();
     SHELL.get_or_init(resolve_shell)
 }
 
-/// Whether a `pwsh` at `path` can start inside the AppContainer: only under a
+/// The shell the user has set by `name`: that of a program Windows finds, or a
+/// path, with or without `.exe`.
+pub fn named_shell(name: &str) -> Result<ShellConfig, String> {
+    let name = expand_env(name.trim().trim_matches('"').trim());
+    if name.is_empty() {
+        return Err("no program is set".to_string());
+    }
+    let is_program = |p: &Path| {
+        // An app-execution alias starts, but cannot be opened to look at it.
+        p.is_file() || (is_app_execution_alias(p) && p.symlink_metadata().is_ok())
+    };
+    let with_exe = |p: &Path| PathBuf::from(format!("{}.exe", p.display()));
+    if name.contains(['/', '\\']) {
+        let path = PathBuf::from(&name);
+        if !path.is_absolute() {
+            return Err(format!("{name} is not a full path"));
+        }
+        return [path.clone(), with_exe(&path)]
+            .into_iter()
+            .find(|p| is_program(p))
+            .map(ShellConfig::new)
+            .ok_or_else(|| format!("{name} was not found"));
+    }
+    let file = if name.to_ascii_lowercase().ends_with(".exe") || cfg!(unix) {
+        PathBuf::from(&name)
+    } else {
+        with_exe(Path::new(&name))
+    };
+    let mut folders: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    {
+        // First, so that nothing else on PATH can take their place.
+        let system = system32_dir();
+        match file_stem(&file).as_str() {
+            "powershell" => folders.push(system.join("WindowsPowerShell").join("v1.0")),
+            "cmd" => folders.push(system),
+            _ => {}
+        }
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    folders.extend(std::env::split_paths(&path).filter(|folder| folder.is_absolute()));
+    // Not on the PATH of a Jan that was running while it was installed.
+    folders.extend(
+        std::env::var_os("ProgramFiles")
+            .map(|folder| PathBuf::from(folder).join("PowerShell").join("7")),
+    );
+    let found: Vec<PathBuf> =
+        folders.iter().map(|folder| folder.join(&file)).filter(|p| is_program(p)).collect();
+    // One from the Store does not start inside the AppContainer.
+    found
+        .iter()
+        .find(|p| !is_app_execution_alias(p))
+        .or(found.first())
+        .cloned()
+        .map(ShellConfig::new)
+        .ok_or_else(|| format!("{name} was not found; if it is installed, set its full path"))
+}
+
+/// `%ProgramFiles%` and the like, as Windows writes them.
+fn expand_env(text: &str) -> String {
+    let mut parts = text.split('%');
+    let mut out = parts.next().unwrap_or_default().to_string();
+    let rest: Vec<&str> = parts.collect();
+    let mut i = 0;
+    while i < rest.len() {
+        match std::env::var(rest[i]) {
+            Ok(value) if i + 1 < rest.len() => {
+                out.push_str(&value);
+                out.push_str(rest[i + 1]);
+                i += 2;
+            }
+            _ => {
+                out.push('%');
+                out.push_str(rest[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Whether anything but the place of `shell` keeps it from starting inside the
+/// AppContainer. The shells of Git, MSYS2 and Cygwin cannot create there what they
+/// share with each other (#9101).
+pub fn may_start_in_container(shell: &ShellConfig) -> bool {
+    !(cfg!(windows) && shell.kind == ShellKind::Posix) || is_in_windows_folder(&shell.program)
+}
+
+/// Whether `shell` can start inside the AppContainer, as far as one can tell
+/// without a try.
+pub fn runs_in_container(shell: &ShellConfig) -> bool {
+    let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .collect();
+    may_start_in_container(shell)
+        && (is_in_windows_folder(&shell.program)
+            || container_can_run(&shell.program, &program_files))
+}
+
+/// Whether a program at `path` can start inside the AppContainer: only under a
 /// Program Files folder (`program_files`), which every container may read.
 /// A per-user install (scoop, a zip under the profile, dotnet tool) has no
 /// such grant and fails at startup with "Failed to resolve full path of the
 /// current executable"; a Store alias is a reparse point that cannot start
-/// either. Both would leave 5.1, which always works, unused.
-#[cfg(any(windows, test))]
+/// either.
 fn container_can_run(path: &Path, program_files: &[PathBuf]) -> bool {
     let p = path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
     !is_app_execution_alias(path)
@@ -275,64 +534,40 @@ fn container_can_run(path: &Path, program_files: &[PathBuf]) -> bool {
 /// choosing one leaves the sandboxed shell failing every command while a
 /// working shell later in the order goes unused. String-based so it is
 /// testable on any host.
-#[cfg(any(windows, test))]
 fn is_app_execution_alias(path: &Path) -> bool {
     let p = path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
     p.contains("\\microsoft\\windowsapps\\")
 }
 
+#[cfg(windows)]
+fn resolve_shell() -> ShellConfig {
+    // If it was removed, starting it says so.
+    named_shell(DEFAULT_SHELL).unwrap_or_else(|_| ShellConfig::new(PathBuf::from(DEFAULT_SHELL)))
+}
+
+/// `JAN_AGENT_SHELL` wins; otherwise `bash`.
+#[cfg(unix)]
 fn resolve_shell() -> ShellConfig {
     if let Some(path) = std::env::var_os("JAN_AGENT_SHELL") {
         let p = PathBuf::from(&path);
         if p.exists() {
-            return config_for(p);
+            return ShellConfig::new(p);
         }
     }
-    #[cfg(unix)]
-    {
-        // Prefer the bash on `PATH` over the fixed `/bin/bash`: on NixOS the
-        // shell lives only at a Nix-store path resolved via `which`, so a
-        // hardcoded `/bin/bash` does not exist there and the fixed path would be
-        // wrong.
-        // `/bin/bash` stays as the fallback for systems where `which` is absent
-        // or `PATH` is degenerate but `/bin/bash` is real (e.g. cron); `/bin/sh`
-        // is the guaranteed-POSIX last resort.
-        if let Some(p) = which("bash") {
-            return config_for(p);
-        }
-        if Path::new("/bin/bash").exists() {
-            return config_for(PathBuf::from("/bin/bash"));
-        }
-        config_for(PathBuf::from("/bin/sh"))
+    // Prefer the bash on `PATH` over the fixed `/bin/bash`: on NixOS the
+    // shell lives only at a Nix-store path resolved via `which`, so a
+    // hardcoded `/bin/bash` does not exist there and the fixed path would be
+    // wrong.
+    // `/bin/bash` stays as the fallback for systems where `which` is absent
+    // or `PATH` is degenerate but `/bin/bash` is real (e.g. cron); `/bin/sh`
+    // is the guaranteed-POSIX last resort.
+    if let Some(p) = which("bash") {
+        return ShellConfig::new(p);
     }
-    #[cfg(windows)]
-    {
-        // PowerShell, never a bash: the sandbox is an AppContainer, where the
-        // MSYS runtime behind Git Bash cannot create its objects under
-        // `\BaseNamedObjects` and dies at startup (#9101). 7 (`pwsh`) when
-        // installed under Program Files, else the inbox 5.1 by absolute path so
-        // a PATH entry cannot shadow it.
-        let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
-            .iter()
-            .filter_map(std::env::var_os)
-            .map(PathBuf::from)
-            .collect();
-        if let Some(p) = which_all("pwsh")
-            .into_iter()
-            .find(|p| container_can_run(p, &program_files))
-        {
-            return config_for(p);
-        }
-        let system = system32_dir();
-        let powershell = system
-            .join("WindowsPowerShell")
-            .join("v1.0")
-            .join("powershell.exe");
-        if powershell.exists() {
-            return config_for(powershell);
-        }
-        config_for(system.join("cmd.exe"))
+    if Path::new("/bin/bash").exists() {
+        return ShellConfig::new(PathBuf::from("/bin/bash"));
     }
+    ShellConfig::new(PathBuf::from("/bin/sh"))
 }
 
 /// Locate an executable on PATH via the platform's own resolver. Also used by
@@ -346,12 +581,16 @@ pub(crate) fn which(name: &str) -> Option<PathBuf> {
 }
 
 /// Every match for `name` on PATH, in PATH order.
+#[cfg(any(unix, test))]
 fn which_all(name: &str) -> Vec<PathBuf> {
     #[cfg(unix)]
     let finder = PathBuf::from("which");
     #[cfg(windows)]
     let finder = system32_dir().join("where.exe");
-    let Ok(out) = std::process::Command::new(finder).arg(name).output() else {
+    let mut finder = std::process::Command::new(finder);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut finder, no_window());
+    let Ok(out) = finder.arg(name).output() else {
         return Vec::new();
     };
     if !out.status.success() {
@@ -394,6 +633,8 @@ const SANDBOX_ENV_ALLOW: &[&str] = &[
     "PATHEXT",
     "ProgramFiles",
     "ProgramData",
+    // How scripts tell that they are on Windows.
+    "OS",
     // PowerShell keeps its module-analysis cache under `LOCALAPPDATA`, and
     // npm, pip and most Windows toolchains resolve per-user state through these.
     // Locations, not secrets; also unset on unix.
@@ -566,7 +807,7 @@ pub async fn spawn(
     env: ShellEnv<'_>,
     thread: Option<&str>,
 ) -> std::io::Result<Child> {
-    spawn_with_stdin(cfg, command, cwd, scratch, env, thread, None).await
+    spawn_with_stdin(cfg, command, cwd, scratch, env, thread, &cfg.input(command)).await
 }
 
 /// `path` without the `\\?\` verbatim prefix `canonicalize` adds on Windows:
@@ -588,32 +829,10 @@ pub fn without_verbatim_prefix(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// Append `command` to `cmd` in the form `cfg`'s shell reads it. When `cfg` is a
-/// sandbox wrapper rather than the shell itself, the command travels as a plain
-/// argument and the AppContainer helper re-applies the cmd rule when it builds
-/// the shell's own command line (see `appcontainer::command_line`).
-fn append_command(cmd: &mut Command, cfg: &ShellConfig, command: &str) {
-    match cfg.kind {
-        ShellKind::Posix => {
-            cmd.arg(command);
-        }
-        ShellKind::PowerShell => {
-            cmd.arg(powershell_script(command));
-        }
-        ShellKind::Cmd => {
-            #[cfg(windows)]
-            if kind_of(&cfg.program) == ShellKind::Cmd {
-                cmd.raw_arg(cmd_payload(command));
-                return;
-            }
-            cmd.arg(command);
-        }
-    }
-}
-
-/// [`spawn`] plus a string fed to the child on stdin and then closed. Used by
-/// the hook and plugin-tool runners, whose contract is "JSON in on stdin, JSON
-/// out on stdout".
+/// [`spawn`] for a shell that already has its command as an argument (see
+/// [`ShellConfig::with_command_argument`]), with something else on its standard
+/// input. Used by the hook and plugin-tool runners, whose contract is "JSON in on
+/// stdin, JSON out on stdout". `command` is what the registry shows.
 ///
 /// The write itself happens on a detached task, so this function returns as
 /// soon as the child is spawned and the caller's timeout covers the whole
@@ -625,26 +844,55 @@ pub async fn spawn_with_stdin(
     scratch: Option<&Path>,
     env: ShellEnv<'_>,
     thread: Option<&str>,
-    stdin_payload: Option<&str>,
+    input: &str,
 ) -> std::io::Result<Child> {
-    let mut cmd = Command::new(&cfg.program);
-    cmd.args(&cfg.args);
-    append_command(&mut cmd, cfg, command);
+    let mut cmd = prepare(cfg, cwd, environment(cwd, scratch, env));
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        // Written from a detached task, never awaited here: a payload
+        // larger than the pipe buffer blocks until the child reads it, and
+        // a child that never reads its stdin would wedge the caller *before*
+        // it could arm its timeout. A PostToolUse hook carries a whole tool
+        // result, so this is the common size, not a corner case. Detached,
+        // the write simply fails when the child is killed or exits.
+        let input = input.to_string();
+        tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            if stdin.write_all(input.as_bytes()).await.is_err() {
+                return;
+            }
+            let _ = stdin.write_all(b"\n").await;
+            let _ = stdin.shutdown().await;
+        });
+    }
+
+    if let Some(pid) = child.id() {
+        register(thread, pid, command);
+    }
+    Ok(child)
+}
+
+/// The environment of a shell in `cwd`.
+pub(super) fn environment(
+    cwd: &Path,
+    scratch: Option<&Path>,
+    env: ShellEnv<'_>,
+) -> Vec<(OsString, OsString)> {
     // Strip every inherited variable, then re-add only the allowlist so the
     // sandboxed process holds no host secrets regardless of which backend wraps
-    // it. `current_dir` on the workspace keeps relative work correct.
-    cmd.env_clear();
-    for key in SANDBOX_ENV_ALLOW {
-        if let Some(val) = std::env::var_os(key) {
-            cmd.env(key, val);
-        }
-    }
+    // it.
+    let mut vars: Vec<(OsString, OsString)> = SANDBOX_ENV_ALLOW
+        .iter()
+        .filter_map(|key| Some((key.into(), std::env::var_os(key)?)))
+        .collect();
     // Layer the run's configured pass-through and explicit overrides on top of
     // the base allowlist. Deny-by-default is preserved: nothing here is copied
     // unless the config named it, and a secret-looking host var is never copied
     // by a glob (see [`resolve_env_overrides`]).
     for (key, val) in resolve_env_overrides(std::env::vars(), env) {
-        cmd.env(key, val);
+        vars.push((key.into(), val.into()));
     }
     // Plugin-declared credentials come last so they always win over an
     // allowlist key of the same name (reserved names never get this far --
@@ -654,8 +902,8 @@ pub async fn spawn_with_stdin(
     {
         let root = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
         let projects = PLUGIN_ENV.read().unwrap();
-        if let Some(vars) = projects.get(&root) {
-            cmd.envs(vars);
+        for (key, val) in projects.get(&root).into_iter().flatten() {
+            vars.push((key.into(), val.into()));
         }
     }
     // Point the shell's temp env at the session scratch, overriding the host
@@ -666,48 +914,124 @@ pub async fn spawn_with_stdin(
     // always the host path (see `jail::scratch_env_path`).
     if let Some(scratch) = scratch {
         for key in TEMP_ENV_KEYS {
-            cmd.env(key, scratch);
+            vars.push((key.into(), scratch.into()));
         }
     }
-    cmd.current_dir(without_verbatim_prefix(cwd))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdin(if stdin_payload.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+    vars
+}
+
+/// `cfg` in `cwd`, as a new process group and with `kill_on_drop` armed. Of a
+/// variable that is in `env` twice, the last one counts.
+fn prepare(cfg: &ShellConfig, cwd: &Path, env: Vec<(OsString, OsString)>) -> Command {
+    let mut cmd = Command::new(&cfg.program);
+    #[cfg(windows)]
+    set_args(cmd.as_std_mut(), &cfg.args, cfg.verbatim);
+    #[cfg(unix)]
+    cmd.args(&cfg.args);
+    // `current_dir` on the workspace keeps relative work correct.
+    cmd.env_clear()
+        .envs(env)
+        .current_dir(without_verbatim_prefix(cwd))
         .kill_on_drop(true);
     set_process_group(&mut cmd);
     #[cfg(unix)]
     confine_limits(&mut cmd);
+    cmd
+}
 
+/// A shell that runs, with this side of its pipes.
+pub(super) struct Process {
+    pub pid: u32,
+    /// Where it reads its commands.
+    pub input: Box<dyn AsyncWrite + Send + Unpin>,
+    /// Both what it writes and its error messages: one pipe, so that they are in
+    /// order.
+    pub output: Box<dyn AsyncRead + Send + Unpin>,
+    /// Waits for its end and gives the exit code, if there is one. The process
+    /// ends once this is dropped, but not what it has started.
+    pub exit: Pin<Box<dyn Future<Output = Option<i32>> + Send>>,
+    pub kill: Kill,
+}
+
+/// Ends a process, with everything it has started if `true`.
+pub(super) type Kill = Arc<dyn Fn(bool) + Send + Sync>;
+
+/// Stands in the arguments of a shell for the number of a handle that is open for
+/// reading. Whoever starts the shell puts it there, and the commands come through it
+/// instead of through the standard input. What the shell starts then finds nothing to
+/// read, and cannot take a command away. Not a text anybody can type.
+pub(super) const PIPE_MACRO: &str = "\u{1}PIPE\u{1}";
+
+/// `args` with the number of `pipe` in place of [`PIPE_MACRO`], and with that open to
+/// the process that is started next. `None` if they do not ask for it.
+pub(super) fn with_pipe(
+    args: &[String],
+    pipe: impl FnOnce() -> std::io::Result<String>,
+) -> std::io::Result<Option<Vec<String>>> {
+    if !args.iter().any(|arg| arg.contains(PIPE_MACRO)) {
+        return Ok(None);
+    }
+    let number = pipe()?;
+    Ok(Some(args.iter().map(|arg| arg.replace(PIPE_MACRO, &number)).collect()))
+}
+
+/// Start `cfg` with pipes to it. Unlike [`spawn`], this does not register it.
+pub(super) fn open(
+    cfg: &ShellConfig,
+    cwd: &Path,
+    env: Vec<(OsString, OsString)>,
+) -> std::io::Result<Process> {
+    #[cfg(unix)]
+    use std::os::fd::OwnedFd as Owned;
+    #[cfg(windows)]
+    use std::os::windows::io::OwnedHandle as Owned;
+
+    let (commands, input) = std::io::pipe()?;
+    let (output, writer) = std::io::pipe()?;
+    let args = with_pipe(&cfg.args, || make_inheritable(&commands))?;
+    let (stdin, _until_started) = match args {
+        Some(_) => (Stdio::null(), Some(commands)),
+        None => (Stdio::from(Owned::from(commands)), None),
+    };
+    let cfg = ShellConfig { args: args.unwrap_or_else(|| cfg.args.clone()), ..cfg.clone() };
+    let mut cmd = prepare(&cfg, cwd, env);
+    cmd.stdin(stdin).stdout(writer.try_clone()?).stderr(writer);
     let mut child = cmd.spawn()?;
+    // It holds this side's copies of the other ends.
+    drop(cmd);
+    let pid = child.id().unwrap_or_default();
+    let input = std::process::ChildStdin::from(Owned::from(input));
+    let output = std::process::ChildStdout::from(Owned::from(output));
+    Ok(Process {
+        pid,
+        input: Box::new(tokio::process::ChildStdin::from_std(input)?),
+        output: Box::new(tokio::process::ChildStdout::from_std(output)?),
+        exit: Box::pin(async move { child.wait().await.ok()?.code() }),
+        kill: Arc::new(move |tree| if tree { kill_tree(pid) } else { kill_process(pid) }),
+    })
+}
 
-    if let Some(payload) = stdin_payload {
-        if let Some(mut stdin) = child.stdin.take() {
-            // Written from a detached task, never awaited here: a payload
-            // larger than the pipe buffer blocks until the child reads it, and
-            // a child that never reads its stdin would wedge the caller *before*
-            // it could arm its timeout. A PostToolUse hook carries a whole tool
-            // result, so this is the common size, not a corner case. Detached,
-            // the write simply fails when the child is killed or exits.
-            let payload = payload.to_string();
-            tokio::spawn(async move {
-                use tokio::io::AsyncWriteExt;
-                if stdin.write_all(payload.as_bytes()).await.is_err() {
-                    return;
-                }
-                let _ = stdin.write_all(b"\n").await;
-                let _ = stdin.shutdown().await;
-            });
-        }
+/// Let the next process inherit `pipe`, and say under which number.
+#[cfg(windows)]
+pub(super) fn make_inheritable(
+    pipe: &impl std::os::windows::io::AsRawHandle,
+) -> std::io::Result<String> {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    let handle = pipe.as_raw_handle();
+    if unsafe { SetHandleInformation(handle as _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
+    Ok((handle as usize).to_string())
+}
 
-    if let Some(pid) = child.id() {
-        register(thread, pid, command);
+#[cfg(unix)]
+fn make_inheritable(pipe: &impl std::os::fd::AsRawFd) -> std::io::Result<String> {
+    use nix::libc::{fcntl, F_SETFD};
+    let fd = pipe.as_raw_fd();
+    if unsafe { fcntl(fd, F_SETFD, 0) } == -1 {
+        return Err(std::io::Error::last_os_error());
     }
-    Ok(child)
+    Ok(fd.to_string())
 }
 
 #[cfg(unix)]
@@ -720,7 +1044,20 @@ fn set_process_group(cmd: &mut Command) {
 #[cfg(windows)]
 fn set_process_group(cmd: &mut Command) {
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | no_window());
+}
+
+/// The flag that keeps a shell from opening a console window, needed when this
+/// process has no console the shell would share: the desktop app.
+#[cfg(windows)]
+pub(crate) fn no_window() -> u32 {
+    use windows_sys::Win32::System::Console::GetConsoleWindow;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    if unsafe { GetConsoleWindow() }.is_null() {
+        CREATE_NO_WINDOW
+    } else {
+        0
+    }
 }
 
 /// Kill the process `pid` and every descendant it spawned.
@@ -739,6 +1076,26 @@ pub fn kill_tree(pid: u32) {
     let _ = killpg(Pid::from_raw(pid as i32), Signal::SIGKILL);
 }
 
+/// Kill the process `pid` alone.
+#[cfg(unix)]
+fn kill_process(pid: u32) {
+    use nix::sys::signal::{kill, Signal};
+    let _ = kill(nix::unistd::Pid::from_raw(pid as i32), Signal::SIGKILL);
+}
+
+#[cfg(windows)]
+fn kill_process(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !process.is_null() {
+            TerminateProcess(process, 1);
+            CloseHandle(process);
+        }
+    }
+}
+
 /// `%SystemRoot%\System32`, for spawning system tools by absolute path: a
 /// bare name would be looked up in the application's directory first.
 #[cfg(windows)]
@@ -754,8 +1111,10 @@ fn system32_dir() -> PathBuf {
 
 #[cfg(windows)]
 pub fn kill_tree(pid: u32) {
+    use std::os::windows::process::CommandExt;
     let _ = std::process::Command::new(system32_dir().join("taskkill.exe"))
         .args(["/F", "/T", "/PID", &pid.to_string()])
+        .creation_flags(no_window())
         .output();
 }
 
@@ -766,6 +1125,8 @@ struct ShellProc {
     command: String,
     started: Instant,
     backgrounded: bool,
+    /// How to end it, if not by [`kill_tree`].
+    kill: Option<Kill>,
 }
 
 /// One running background shell, as `snapshot` reports it to the UI. `pid` is
@@ -792,6 +1153,10 @@ fn running() -> &'static Mutex<HashMap<String, HashMap<u32, ShellProc>>> {
 const NO_THREAD: &str = "";
 
 pub fn register(thread: Option<&str>, pid: u32, command: &str) {
+    register_with(thread, pid, command, None);
+}
+
+pub(super) fn register_with(thread: Option<&str>, pid: u32, command: &str, kill: Option<Kill>) {
     running()
         .lock()
         .unwrap()
@@ -803,6 +1168,7 @@ pub fn register(thread: Option<&str>, pid: u32, command: &str) {
                 command: command.to_string(),
                 started: Instant::now(),
                 backgrounded: false,
+                kill,
             },
         );
 }
@@ -853,43 +1219,37 @@ pub fn snapshot() -> Vec<ShellInfo> {
 pub fn kill(pid: u32) -> bool {
     let found = {
         let mut map = running().lock().unwrap();
-        let hit = map.values_mut().any(|set| set.remove(&pid).is_some());
+        let hit = map.values_mut().find_map(|set| set.remove(&pid));
         map.retain(|_, set| !set.is_empty());
         hit
     };
-    if found {
-        kill_tree(pid);
-    }
-    found
+    let known = found.is_some();
+    end_all(found.map(|found| (pid, found)));
+    known
 }
 
 /// Reap every bash tree a session started. The per-session counterpart of
 /// [`kill_all`]: the Stop button drives this so a running or backgrounded shell
 /// is terminated with the run rather than left to finish on the host.
 pub fn kill_thread(thread: &str) {
-    let pids: Vec<u32> = running()
-        .lock()
-        .unwrap()
-        .remove(thread)
-        .map(|set| set.into_keys().collect())
-        .unwrap_or_default();
-    for pid in pids {
-        kill_tree(pid);
+    let running = running().lock().unwrap().remove(thread);
+    end_all(running.into_iter().flatten());
+}
+
+fn end_all(shells: impl IntoIterator<Item = (u32, ShellProc)>) {
+    for (pid, shell) in shells {
+        match shell.kill {
+            Some(kill) => kill(true),
+            None => kill_tree(pid),
+        }
     }
 }
 
 /// Reap every still-running bash command across all sessions. Called on app
 /// shutdown so no shell tree outlives the process that spawned it.
 pub fn kill_all() {
-    let pids: Vec<u32> = running()
-        .lock()
-        .unwrap()
-        .drain()
-        .flat_map(|(_, set)| set.into_keys())
-        .collect();
-    for pid in pids {
-        kill_tree(pid);
-    }
+    let running = std::mem::take(&mut *running().lock().unwrap());
+    end_all(running.into_values().flatten());
 }
 
 #[cfg(test)]
@@ -931,6 +1291,11 @@ mod shell_kind_tests {
                 ShellKind::PowerShell,
             ),
             (r"C:\Windows\System32\cmd.exe", ShellKind::Cmd),
+            (r"C:\Python312\python.exe", ShellKind::Python),
+            ("/usr/bin/python3.12", ShellKind::Python),
+            (r"C:\Windows\py.exe", ShellKind::Python),
+            ("pythonista", ShellKind::Other),
+            ("/usr/bin/fish", ShellKind::Other),
             ("CMD.EXE", ShellKind::Cmd),
         ] {
             assert_eq!(kind_of(Path::new(path)), kind, "{path}");
@@ -939,17 +1304,41 @@ mod shell_kind_tests {
 
     #[test]
     fn each_kind_gets_the_arguments_its_shell_reads() {
-        assert_eq!(config_for(PathBuf::from("/bin/bash")).args, vec!["-c"]);
-        let ps = config_for(PathBuf::from("pwsh.exe"));
-        assert_eq!(ps.kind, ShellKind::PowerShell);
-        assert_eq!(ps.args.last().map(String::as_str), Some("-Command"));
-        assert!(ps.args.iter().any(|a| a == "-NoProfile"));
-        assert!(ps.args.iter().any(|a| a == "-NonInteractive"));
-        assert_eq!(config_for(PathBuf::from("cmd.exe")).args, vec!["/D", "/S", "/C"]);
+        let of = |program: &str| ShellConfig::new(PathBuf::from(program));
+        for plain in ["/bin/bash", r"C:\Program Files\Git\bin\bash.exe", "python.exe"] {
+            assert!(of(plain).args.is_empty(), "{plain}");
+        }
+        for name in ["pwsh.exe", "powershell.exe"] {
+            let ps = of(name);
+            assert_eq!(ps.kind, ShellKind::PowerShell);
+            assert_eq!(ps.args.last().map(String::as_str), Some(POWERSHELL_READER));
+            assert!(ps.args.iter().any(|a| a == "-NoProfile"));
+            assert!(ps.args.iter().any(|a| a == "-NonInteractive"));
+        }
+
+        // Those with something else on their standard input.
+        let given = |program: &str| of(program).with_command_argument("the command").args;
+        assert_eq!(given("/bin/bash"), ["-c", "the command"]);
+        let ps = given("pwsh.exe");
+        assert_eq!(ps[ps.len() - 2..], ["-Command".to_string(), powershell_script("the command")]);
+    }
+
+    /// The command is all that the input depends on, and it is not escaped.
+    #[test]
+    fn the_input_carries_the_command_as_written() {
+        let input = |program: &str, command: &str| {
+            ShellConfig::new(PathBuf::from(program)).input(command)
+        };
+        let command = "echo \"a b\" 'c' \\\\ %x% $y ^& \u{4e2d}";
+        for program in ["bash", "powershell.exe", "python.exe"] {
+            let input = input(program, command);
+            assert!(input.contains(command) && input.ends_with('\n'), "{program}: {input}");
+        }
+        assert_eq!(input("python.exe", "a\nb"), "a\nb\n");
     }
 
     /// Only a pwsh under Program Files can start in the AppContainer: a Store
-    /// alias or a per-user install is skipped, so 5.1 is used instead.
+    /// alias or a per-user install is skipped.
     #[test]
     fn only_a_program_files_pwsh_is_chosen() {
         let pf = [PathBuf::from(r"C:\Program Files"), PathBuf::from(r"C:\Program Files (x86)\")];
@@ -991,15 +1380,6 @@ mod shell_kind_tests {
         }
     }
 
-    /// cmd with `/S` strips exactly the outer pair, so the command's own quotes
-    /// reach it untouched -- the `\"` an argv quoter would produce never does.
-    #[test]
-    fn the_cmd_payload_keeps_the_commands_own_quotes() {
-        let payload = cmd_payload(r#""C:\Program Files\x.exe" "a b" && echo "done""#);
-        assert_eq!(payload, r#"""C:\Program Files\x.exe" "a b" && echo "done"""#);
-        assert!(!payload.contains(r#"\""#));
-    }
-
     #[test]
     fn the_powershell_script_runs_the_command_and_reports_its_exit_code() {
         let script = powershell_script("git status");
@@ -1030,6 +1410,132 @@ mod shell_kind_tests {
         assert!(ShellKind::Posix.syntax_note().is_none());
         assert!(ShellKind::PowerShell.syntax_note().unwrap().contains("PowerShell"));
         assert!(ShellKind::Cmd.syntax_note().unwrap().contains("cmd.exe"));
+        // 5.1 rejects what 7 accepts, so the model is told which it has.
+        let note = |program: &str| ShellConfig::new(PathBuf::from(program)).syntax_note();
+        let inbox = note(r"C:\Windows\System32\WindowsPowerShell\v1.0\PowerShell.EXE").unwrap();
+        assert!(inbox.contains("PowerShell 5.1") && inbox.contains("no `&&`"), "{inbox}");
+        let of_kind = |kind: ShellKind| kind.syntax_note().map(Cow::from);
+        assert_eq!(note(r"C:\Program Files\PowerShell\7\pwsh.exe"), of_kind(ShellKind::PowerShell));
+        assert_eq!(note("cmd.exe"), of_kind(ShellKind::Cmd));
+        // A POSIX shell is what a model expects, except on Windows.
+        assert_eq!(note("/bin/bash").is_some(), cfg!(windows));
+        assert_eq!(note("python.exe"), of_kind(ShellKind::Python));
+        assert!(note("nu.exe").unwrap().contains("standard input of `nu.exe`"));
+    }
+
+    /// What the user may write in the settings.
+    #[test]
+    fn a_shell_can_be_named_by_program_or_path() {
+        let dir = std::env::temp_dir().join(format!("jan_named_shell_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Git bin")).unwrap();
+        let bash = dir.join("Git bin").join("bash.exe");
+        std::fs::write(&bash, "").unwrap();
+        let path = |name: &str| named_shell(name).map(|shell| shell.program);
+
+        for name in ["Git bin/bash", "Git bin/bash.exe"] {
+            let full = dir.join(name);
+            let full = full.to_string_lossy();
+            for name in [full.to_string(), format!("  \"{full}\" ")] {
+                assert_eq!(path(&name).unwrap(), bash, "{name}");
+            }
+        }
+        assert!(path(&dir.to_string_lossy()).is_err(), "a folder");
+        assert!(path("Git bin/bash").unwrap_err().contains("not a full path"));
+        assert!(path("no-such-shell").unwrap_err().contains("set its full path"));
+        assert!(path(" ").is_err());
+        #[cfg(unix)]
+        assert!(path("sh").unwrap().ends_with("sh"));
+        #[cfg(windows)]
+        {
+            assert_eq!(path("powershell").unwrap(), shell().program);
+            assert_eq!(path("CMD.exe").unwrap(), system32_dir().join("CMD.exe"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_command_line_goes_to_the_shell_as_it_is() {
+        let line = r#" -a "b  c\" 'd "e'  "" "#;
+        let shell = ShellConfig::new("sh".into()).with_command_line(line);
+        #[cfg(windows)]
+        assert_eq!((shell.args, shell.verbatim), (vec![line.trim().to_string()], true));
+        #[cfg(unix)]
+        assert_eq!((shell.args, shell.verbatim), (split_args(line.trim()), false));
+        let shell = ShellConfig::new("sh".into()).with_command_line(" ");
+        assert_eq!((shell.args.len(), shell.verbatim), (0, false));
+    }
+
+    #[test]
+    fn arguments_are_split_as_a_shell_does() {
+        assert_eq!(split_args(r#"-c "a 'b' \"c\" \d" '\x "y"' z\ z"" "" "#), [
+            "-c",
+            "a 'b' \"c\" \\d",
+            "\\x \"y\"",
+            "z z",
+            "",
+        ]);
+        assert!(split_args(" \t").is_empty());
+    }
+
+    #[test]
+    fn variables_in_a_path_are_replaced() {
+        let path = std::env::var("PATH").unwrap();
+        assert_eq!(expand_env("%PATH%/x"), format!("{path}/x"));
+        assert_eq!(expand_env("a%PATH%b%PATH%"), format!("a{path}b{path}"));
+        for text in ["100%", "%no such%/x", "%%", "%PATH", ""] {
+            assert_eq!(expand_env(text), text);
+        }
+    }
+
+    #[cfg(unix)]
+    async fn run(program: &str, command: &str) -> (Option<i32>, String, String) {
+        let shell = named_shell(program).unwrap();
+        let child = spawn(&shell, command, &std::env::temp_dir(), None, ShellEnv::default(), None)
+            .await
+            .unwrap();
+        let pid = child.id().unwrap();
+        let out = child.wait_with_output().await.unwrap();
+        unregister(None, pid);
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_posix_shell_runs_what_it_reads() {
+        for shell in ["bash", "sh"] {
+            for (command, code, stdout) in [
+                ("printf '%s|' 'a\\\\b' \"it's \\\"$((1+1))\\\"\" # x\nexit 3", 3, "a\\\\b|it's \"2\"|"),
+                // What the command starts finds nothing to read, rather than the rest of it.
+                ("cat; read x; echo \"after:$x\"", 0, "after:\n"),
+                ("cat <<'END'\none $x\nEND\nfalse", 1, "one $x\n"),
+                ("echo a \\", 0, "a\n"),
+                ("# nothing", 0, ""),
+                ("(exit 4)", 4, ""),
+            ] {
+                let (got, out, err) = run(shell, command).await;
+                assert_eq!((got, out.as_str()), (Some(code), stdout), "{shell}: {command}: {err}");
+            }
+            // Of a command with a mistake in it, nothing is run.
+            let (code, out, err) = run(shell, "echo a\necho 'b").await;
+            assert!(code != Some(0) && out.is_empty() && !err.is_empty(), "{shell}: {err}");
+        }
+        // More than fits into a pipe.
+        let long = "x".repeat(100_000);
+        let (code, out, _) = run("bash", &format!("echo '{long}' | wc -c; echo '{long}' | wc -c")).await;
+        assert_eq!((code, out.replace(' ', "").as_str()), (Some(0), "100001\n100001\n"));
+    }
+
+    /// Any program will do that runs what it reads.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_shell_nobody_has_heard_of_runs_what_it_reads() {
+        if which("python3").is_none() {
+            eprintln!("skipped: no python3");
+            return;
+        }
+        let (code, out, err) = run("python3", "for i in 1, 2:\n  print(i, '\u{4e2d}')\nexit(5)").await;
+        assert_eq!((code, out.as_str()), (Some(5), "1 \u{4e2d}\n2 \u{4e2d}\n"), "{err}");
     }
 
     /// Run the PowerShell script through a real `pwsh` when one is installed
@@ -1045,7 +1551,7 @@ mod shell_kind_tests {
             eprintln!("skipped: no pwsh");
             return;
         };
-        let cfg = config_for(pwsh);
+        let cfg = ShellConfig::new(pwsh);
         let run = |command: &'static str| {
             let cfg = cfg.clone();
             async move {
@@ -1145,7 +1651,7 @@ mod tests {
     fn resolves_a_bash_like_shell() {
         let cfg = shell();
         assert!(cfg.program.exists(), "resolved shell must exist: {cfg:?}");
-        assert!(!cfg.args.is_empty());
+        assert_eq!(cfg.kind, ShellKind::Posix);
     }
 
     #[tokio::test]

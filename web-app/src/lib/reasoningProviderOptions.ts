@@ -43,38 +43,24 @@ function readBudgetLevel(
 
 /**
  * Translate Jan's shared reasoning settings (reasoning on/off/auto + thinking
- * budget level) into the per-request `providerOptions` the AI SDK expects for
- * cloud providers, using each provider's NATIVE options rather than a
- * context-derived token budget (which we can't know for cloud models):
+ * budget level) into the per-request `providerOptions` the AI SDK expects for a
+ * remote endpoint, by its wire format:
  *
- * - Google Gemini: `thinkingConfig.thinkingBudget` -1 (dynamic, model-sized) /
- *   0 (off), plus `includeThoughts` to surface thought summaries.
  * - Anthropic: `thinking` adaptive (model-sized, no token guess) / disabled.
- * - OpenAI: `reasoningEffort` discrete level (no budget).
+ * - OpenAI: `reasoning_effort` discrete level (no budget).
  *
- * Returns undefined when the provider has no mapping or the user left reasoning
- * at its provider default.
+ * Returns undefined when the user left reasoning at the endpoint's default.
  */
 export function buildReasoningProviderOptions(
-  providerId: string,
+  provider: Pick<ModelProvider, 'provider' | 'api_type'> | undefined,
   model: Model | null | undefined
 ): Record<string, JSONObject> | undefined {
+  if (!provider || provider.provider === 'llamacpp') return undefined
+
   const reasoning = readReasoning(model)
   const level = readBudgetLevel(model)
 
-  if (providerId === 'google' || providerId === 'gemini') {
-    if (reasoning === 'off') {
-      return { google: { thinkingConfig: { thinkingBudget: 0 } } }
-    }
-    if (reasoning === 'on' || level) {
-      return {
-        google: { thinkingConfig: { thinkingBudget: -1, includeThoughts: true } },
-      }
-    }
-    return undefined
-  }
-
-  if (providerId === 'anthropic') {
+  if (provider.api_type === 'anthropic') {
     if (reasoning === 'off') {
       return { anthropic: { thinking: { type: 'disabled' } } }
     }
@@ -104,17 +90,9 @@ export function buildReasoningProviderOptions(
     return undefined
   }
 
-  if (providerId === 'openai') {
-    // Reasoning models always reason, so 'off' has no universal equivalent;
-    // only a concrete effort level maps ('unlimited' = model default).
-    // reasoningSummary surfaces the (otherwise hidden) reasoning as summary
-    // parts — it requires the Responses API, which model-factory selects when
-    // an effort level is set.
-    const effort = level ? LEVEL_TO_OPENAI_EFFORT[level] : undefined
-    return effort
-      ? { openai: { reasoningEffort: effort, reasoningSummary: 'auto' } }
-      : undefined
-  }
-
-  return undefined
+  // There is no universal 'off' here; only a concrete effort level maps
+  // ('unlimited' = model default). An endpoint that rejects the field is
+  // retried without it (withReasoningRejectionRetry in model-factory).
+  const effort = level ? LEVEL_TO_OPENAI_EFFORT[level] : undefined
+  return effort ? { openaiCompatible: { reasoningEffort: effort } } : undefined
 }

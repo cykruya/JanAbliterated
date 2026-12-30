@@ -34,12 +34,18 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use super::proc::ShellConfig;
+
 /// Marks a re-exec of this binary as the confined-spawn helper. Must be the
 /// first argument, so a normal launch never looks at anything after it.
 pub const SANDBOX_EXEC_FLAG: &str = "--internal-sandbox-exec";
 
 const NET_ON: &str = "--net";
 const NET_OFF: &str = "--no-net";
+/// What follows is the shell with its arguments, or with the rest of its command line
+/// (see [`ShellConfig::verbatim`]).
+const ARGS: &str = "--";
+const LINE: &str = "--line";
 
 /// Exit code when the helper itself fails, distinct from anything a shell
 /// reports so a setup failure is not mistaken for a command failure.
@@ -81,8 +87,7 @@ pub fn helper_args(
     workspace: &Path,
     scratch: Option<&Path>,
     allow_network: bool,
-    program: &Path,
-    args: &[String],
+    shell: &ShellConfig,
 ) -> Vec<String> {
     let mut out = vec![
         SANDBOX_EXEC_FLAG.to_string(),
@@ -91,10 +96,10 @@ pub fn helper_args(
         scratch
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_default(),
-        "--".to_string(),
-        program.to_string_lossy().to_string(),
+        if shell.verbatim { LINE } else { ARGS }.to_string(),
+        shell.program.to_string_lossy().to_string(),
     ];
-    out.extend(args.iter().cloned());
+    out.extend(shell.args.iter().cloned());
     out
 }
 
@@ -103,7 +108,7 @@ pub fn helper_args(
 /// the C runtime and every mainstream shell parse with: backslashes are literal
 /// except when they precede the closing quote, where they must be doubled.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn quote_arg(arg: &str) -> String {
+pub(super) fn quote_arg(arg: &str) -> String {
     if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
         return arg.to_string();
     }
@@ -134,20 +139,13 @@ fn quote_arg(arg: &str) -> String {
     out
 }
 
-/// Join a program and its arguments into a `CreateProcessW` command line. cmd
-/// does not parse its line with `CommandLineToArgvW`, so for cmd the last
-/// argument -- the command -- is appended in cmd's own form instead of quoted.
+/// Join a program and its arguments into a `CreateProcessW` command line.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn command_line(program: &Path, args: &[String]) -> String {
+fn command_line(program: &Path, args: &[String], verbatim: bool) -> String {
     let mut line = quote_arg(&program.to_string_lossy());
-    let cmd = super::proc::kind_of(program) == super::proc::ShellKind::Cmd;
-    for (i, a) in args.iter().enumerate() {
+    for arg in args {
         line.push(' ');
-        if cmd && i + 1 == args.len() {
-            line.push_str(&super::proc::cmd_payload(a));
-        } else {
-            line.push_str(&quote_arg(a));
-        }
+        line.push_str(&if verbatim { arg.clone() } else { quote_arg(arg) });
     }
     line
 }
@@ -160,6 +158,7 @@ struct Request {
     allow_network: bool,
     program: PathBuf,
     args: Vec<String>,
+    verbatim: bool,
 }
 
 /// Parse the helper's argv, or `None` when this process was not invoked as the
@@ -180,9 +179,11 @@ fn parse_request<I: IntoIterator<Item = String>>(argv: I) -> Option<Request> {
         s if s.is_empty() => None,
         s => Some(PathBuf::from(s)),
     };
-    if it.next()? != "--" {
-        return None;
-    }
+    let verbatim = match it.next()?.as_str() {
+        ARGS => false,
+        LINE => true,
+        _ => return None,
+    };
     let program = PathBuf::from(it.next()?);
     Some(Request {
         workspace,
@@ -190,6 +191,7 @@ fn parse_request<I: IntoIterator<Item = String>>(argv: I) -> Option<Request> {
         allow_network,
         program,
         args: it.collect(),
+        verbatim,
     })
 }
 
@@ -282,13 +284,13 @@ fn spawn_failure(program: &Path, error: &std::io::Error) -> String {
         Some(DENIED) => format!(
             "could not start {} inside the sandbox: {error}. A shell installed \
              under your user profile is unreadable to the sandbox; install it \
-             system-wide (under Program Files), or unset JAN_AGENT_SHELL to use \
-             the built-in Windows PowerShell.",
+             system-wide (under Program Files), or set another one in \
+             Settings > Shell.",
             program.display()
         ),
         Some(ENVVAR_NOT_FOUND) => format!(
             "could not start {} inside the sandbox: {error}. The sandbox could \
-             not build an environment for the shell, which is a bug in Jan \
+             not build an environment for the shell, which is a bug in JanAbliterated \
              rather than a problem with the shell's location; please report it \
              with the app logs.",
             program.display()
@@ -431,8 +433,8 @@ mod win {
     /// SID does not depend on whether network was allowed.
     fn ensure_profile(moniker: &str) -> Result<ContainerSid, String> {
         let name = wide(OsStr::new(moniker));
-        let display = wide(OsStr::new("Jan agent tools"));
-        let description = wide(OsStr::new("Sandbox for the Jan agent's shell tool"));
+        let display = wide(OsStr::new("JanAbliterated"));
+        let description = wide(OsStr::new("Sandbox for the shell of JanAbliterated"));
         let mut sid: PSID = std::ptr::null_mut();
         let hr = unsafe {
             CreateAppContainerProfile(
@@ -693,7 +695,7 @@ mod win {
         startup.StartupInfo.hStdError = stderr;
         startup.lpAttributeList = attributes;
 
-        let mut line = wide(OsStr::new(&command_line(&req.program, &req.args)));
+        let mut line = wide(OsStr::new(&command_line(&req.program, &req.args, req.verbatim)));
         // The moniker and ACEs keep the path as given. The shell's working
         // directory is the long form: a `TEMP`-based workspace is often 8.3
         // (`C:\Users\RUNNER~1\...`), and Windows PowerShell 5.1 expands a short
@@ -713,7 +715,9 @@ mod win {
                 std::ptr::null(),
                 std::ptr::null(),
                 1,
-                EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                EXTENDED_STARTUPINFO_PRESENT
+                    | CREATE_UNICODE_ENVIRONMENT
+                    | crate::tools::proc::no_window(),
                 env.as_ptr() as *const c_void,
                 cwd.as_ptr(),
                 &startup.StartupInfo,
@@ -796,15 +800,14 @@ mod tests {
         assert_ne!(mine, theirs);
     }
 
+    fn shell(program: &str, args: &[&str]) -> ShellConfig {
+        let args = args.iter().map(|arg| arg.to_string()).collect();
+        ShellConfig { args, ..ShellConfig::new(program.into()) }
+    }
+
     #[test]
     fn helper_args_end_with_the_shell_so_the_command_appends_last() {
-        let args = helper_args(
-            &ws(),
-            None,
-            false,
-            Path::new("bash.exe"),
-            &["-c".to_string()],
-        );
+        let args = helper_args(&ws(), None, false, &shell("bash.exe", &["-c"]));
         let sep = args.iter().position(|a| a == "--").expect("separator");
         assert_eq!(
             &args[sep + 1..],
@@ -815,10 +818,10 @@ mod tests {
 
     #[test]
     fn helper_args_carry_the_network_decision() {
-        let denied = helper_args(&ws(), None, false, Path::new("bash.exe"), &[]);
+        let denied = helper_args(&ws(), None, false, &shell("bash.exe", &[]));
         assert!(denied.contains(&NET_OFF.to_string()));
         assert!(!denied.contains(&NET_ON.to_string()));
-        let allowed = helper_args(&ws(), None, true, Path::new("bash.exe"), &[]);
+        let allowed = helper_args(&ws(), None, true, &shell("bash.exe", &[]));
         assert!(allowed.contains(&NET_ON.to_string()));
     }
 
@@ -828,8 +831,7 @@ mod tests {
             &ws(),
             Some(Path::new(r"C:\Temp\jan-agent-s1")),
             true,
-            Path::new(r"C:\Program Files\Git\bin\bash.exe"),
-            &["-c".to_string(), "echo hi".to_string()],
+            &shell(r"C:\Program Files\Git\bin\bash.exe", &["-c", "echo hi"]),
         );
         let req = parse_request(args).expect("parsed");
         assert_eq!(req.workspace, ws());
@@ -840,13 +842,19 @@ mod tests {
         assert!(req.allow_network);
         assert_eq!(req.program, Path::new(r"C:\Program Files\Git\bin\bash.exe"));
         assert_eq!(req.args, vec!["-c".to_string(), "echo hi".to_string()]);
+        assert!(!req.verbatim);
+
+        let line = r#"/D /K "chcp" 65001"#;
+        let cmd = ShellConfig { verbatim: true, ..shell("cmd.exe", &[line]) };
+        let req = parse_request(helper_args(&ws(), None, false, &cmd)).expect("parsed");
+        assert_eq!(command_line(&req.program, &req.args, req.verbatim), format!("cmd.exe {line}"));
     }
 
     /// The scratch has to reach the helper, because the ACE that makes it
     /// writable can only be granted on the far side of the re-exec.
     #[test]
     fn the_helper_round_trips_an_absent_scratch() {
-        let args = helper_args(&ws(), None, false, Path::new("bash.exe"), &[]);
+        let args = helper_args(&ws(), None, false, &shell("bash.exe", &[]));
         let req = parse_request(args).expect("parsed");
         assert_eq!(req.workspace, ws());
         assert_eq!(req.scratch, None);
@@ -893,6 +901,7 @@ mod tests {
         let line = command_line(
             Path::new(r"C:\Program Files\Git\bin\bash.exe"),
             &["-c".to_string(), "ls -la && echo \"done\"".to_string()],
+            false,
         );
         assert_eq!(
             line,
@@ -915,21 +924,6 @@ mod tests {
             PathBuf::from(r"Z:\proj")
         );
         assert_eq!(working_dir(mapped, None), PathBuf::from(r"Z:\proj"));
-    }
-
-    /// cmd reads its own line, not `CommandLineToArgvW`'s: its fixed switches
-    /// are quoted as usual, but the command goes in cmd's `/S` form so its own
-    /// quotes are not turned into `\"`.
-    #[test]
-    fn the_cmd_command_line_hands_the_command_over_in_cmds_form() {
-        let line = command_line(
-            Path::new(r"C:\Windows\System32\cmd.exe"),
-            &["/D".into(), "/S".into(), "/C".into(), r#"echo "a b" && dir"#.into()],
-        );
-        assert_eq!(
-            line,
-            r#"C:\Windows\System32\cmd.exe /D /S /C "echo "a b" && dir""#
-        );
     }
 
     /// The block's entries, with the terminating NULs removed.
@@ -1018,7 +1012,7 @@ mod tests {
         // not appear.
         let env_missing = spawn_failure(shell, &std::io::Error::from_raw_os_error(203));
         assert!(!env_missing.contains("system-wide"), "{env_missing}");
-        assert!(env_missing.contains("bug in Jan"), "{env_missing}");
+        assert!(env_missing.contains("bug in JanAbliterated"), "{env_missing}");
 
         let other = spawn_failure(shell, &std::io::Error::from_raw_os_error(2));
         assert!(!other.contains("system-wide"), "{other}");

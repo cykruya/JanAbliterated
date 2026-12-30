@@ -87,8 +87,38 @@ fn parse_args() -> Result<Args, String> {
     Ok(out)
 }
 
+/// Puts the C runtime into a UTF-8 locale before llama.cpp opens anything.
+///
+/// llama.cpp opens the model, templates and slot files through narrow-string
+/// CRT and `std::filesystem` calls. The embedded manifest makes those decode
+/// UTF-8, but only from Windows 10 1903 on; on 1809 they would still use the
+/// ANSI code page (GBK on a Chinese system), so any non-ASCII path reads as a
+/// missing file. The UCRT itself has understood a UTF-8 `LC_CTYPE` since 1803,
+/// and both the CRT and MSVC's `std::filesystem` follow it. Only `LC_CTYPE` is
+/// touched, so number formatting stays in the "C" locale.
+#[cfg(all(windows, target_env = "msvc"))]
+fn use_utf8_locale() {
+    use std::ffi::{c_char, c_int};
+    extern "C" {
+        fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+    }
+    const LC_CTYPE: c_int = 2;
+    // SAFETY: called first thing in main, before any other thread exists that
+    // could be reading the locale; the argument is a NUL-terminated literal.
+    let applied = unsafe { setlocale(LC_CTYPE, c".UTF8".as_ptr()) };
+    if applied.is_null() {
+        eprintln!("jan-llama-worker: this Windows has no UTF-8 C locale; non-ASCII paths may fail");
+    }
+}
+
+fn main() {
+    #[cfg(all(windows, target_env = "msvc"))]
+    use_utf8_locale();
+    run();
+}
+
 #[tokio::main]
-async fn main() {
+async fn run() {
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {

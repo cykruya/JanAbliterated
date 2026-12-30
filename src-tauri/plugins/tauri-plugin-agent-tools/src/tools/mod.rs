@@ -9,6 +9,7 @@ pub mod appcontainer;
 /// User attachments copied into a session workspace for the agent to read.
 pub mod attachments;
 pub mod cmdscan;
+pub mod elevated;
 pub mod gate;
 pub mod handlers;
 /// Declarative lifecycle hooks: user shell commands fired around tool calls,
@@ -31,7 +32,9 @@ pub mod proc;
 /// kernel-level confinement for spawned commands.
 pub mod sandbox;
 pub mod schema;
+pub mod session;
 pub mod spill;
+pub mod terminal;
 pub mod web;
 
 /// Epoch seconds, saturating to 0 before the epoch, used to stamp spill files.
@@ -138,6 +141,12 @@ pub struct ToolContext<'a> {
     /// gate is then the only thing between the model and the machine, which is
     /// why nothing else about the gate changes when this is off.
     pub sandbox: bool,
+    /// The shell for the `shell` commands of [`Self::thread_id`], which stays for the
+    /// next one, see [`session`]. `None` starts [`proc::shell`] for each.
+    pub terminal: Option<terminal::Terminal>,
+    /// The rights [`Self::terminal`] gets beyond this process's own, with
+    /// [`Self::sandbox`] off.
+    pub elevation: Option<elevated::Elevation>,
     /// Whether this run offers `shell` escalation (see
     /// [`gate::requests_escalation`]). Only tells a sandbox denial to mention
     /// it: the handler never reads `escalate` itself, so a call reaches the
@@ -232,6 +241,8 @@ impl std::fmt::Debug for ToolContext<'_> {
             .field("home_readonly", &self.home_readonly)
             .field("scratch_root", &self.scratch_root)
             .field("sandbox", &self.sandbox)
+            .field("terminal", &self.terminal)
+            .field("elevation", &self.elevation)
             .field("escalation", &self.escalation)
             .field("on_output", &self.on_output.is_some())
             .field("read_roots", &self.read_roots)
@@ -383,6 +394,8 @@ impl<'a> ToolContext<'a> {
             home_readonly: false,
             scratch_root: None,
             sandbox: true,
+            terminal: None,
+            elevation: None,
             escalation: false,
             on_output: None,
             read_roots: &[],
@@ -583,6 +596,18 @@ impl<'a> ToolContext<'a> {
         if !sandbox {
             self.scratch_root = None;
         }
+        self
+    }
+
+    /// See [`Self::terminal`].
+    pub fn with_terminal(mut self, terminal: Option<terminal::Terminal>) -> Self {
+        self.terminal = terminal;
+        self
+    }
+
+    /// See [`Self::elevation`].
+    pub fn with_elevation(mut self, elevation: Option<elevated::Elevation>) -> Self {
+        self.elevation = elevation;
         self
     }
 }

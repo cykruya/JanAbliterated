@@ -5,7 +5,7 @@
   },
   "index": "Overview",
   "quickstart": "Quickstart",
-  "install": "Install 👋 Jan",
+  "install": "Install JanAbliterated",
   "jan-models": "Models",
   "integrations": "Integrations",
   "coreconcepts-separator": {
@@ -16,26 +16,21 @@
   "projects": "Projects",
   "assistants": "Assistants",
   "web-search": "Web Search",
+  "shell": "Shell",
   "file-upload": "File Upload",
-  "manage-models": "Hub",
+  "manage-models": "Managing Models",
   "api-server": "Local API Server",
   "settings": "App Settings",
   "local-engine": "Local AI Engine",
   "model-parameters": "Model Parameters",
-  "privacy-policy": {
-    "type": "page",
-    "display": "hidden",
-    "title": "Privacy Policy"
-  },
+  "privacy": "Privacy",
   "reference-separator": {
     "title": "Reference",
     "type": "separator"
   },
   "api-preference": "API Reference",
-  "cli": "CLI",
   "mcp": "Model Context Protocol",
-  "mcp-routing-telemetry": "MCP routing",
   "remote-models": "Cloud Providers",
-  "data-folder": "Jan Data Folder",
+  "data-folder": "JanAbliterated Data Folder",
   "troubleshooting": "Troubleshooting"
 }

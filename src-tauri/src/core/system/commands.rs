@@ -78,7 +78,7 @@ fn delete_settings(data_folder: &std::path::Path) {
 }
 
 /// Clear the WebKit/WRY webview profile (localStorage, cookies, IndexedDB,
-/// updater state) stored in the bundle-id app-data dir (e.g. `jan.ai.app/`).
+/// updater state) stored in the bundle-id app-data dir (e.g. `jan.abliterated/`).
 /// Distinct from the product-name data folder; only removed on explicit opt-in.
 fn clear_webview_profile<R: Runtime>(
     app_handle: &tauri::AppHandle<R>,
@@ -390,7 +390,7 @@ fn validate_env_vars(env_vars: &[(String, String)]) -> Result<(), String> {
         }
         if is_reserved_env_key(key) {
             return Err(format!(
-                "Jan does not set {}: it changes how Jan or the system finds programs. \
+                "JanAbliterated does not set {}: it changes how JanAbliterated or the system finds programs. \
                  Remove it from the custom environment variables.",
                 key
             ));
@@ -623,17 +623,13 @@ pub fn factory_reset<R: Runtime>(
 
     tauri::async_runtime::block_on(async {
         let _ =
-            stop_mcp_servers_with_context(&app_handle, &state, ShutdownContext::FactoryReset).await;
+            stop_mcp_servers_with_context(&state, ShutdownContext::FactoryReset).await;
 
         {
             let mut active_servers = state.mcp_active_servers.lock().await;
             active_servers.clear();
         }
 
-        use crate::core::mcp::lockfile::cleanup_own_locks;
-        if let Err(e) = cleanup_own_locks(&app_handle) {
-            log::warn!("Failed to cleanup lock files: {}", e);
-        }
         let _ = cleanup_llama_processes(app_handle.clone()).await;
 
         if data_folder.exists() {

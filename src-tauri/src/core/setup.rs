@@ -12,7 +12,6 @@ use tauri_plugin_store::Store;
 
 use crate::core::app::commands::get_jan_data_folder_path;
 use crate::core::mcp::constants::DEFAULT_MCP_CONFIG;
-use crate::core::mcp::helpers::add_server_config;
 
 use super::{mcp::helpers::run_mcp_commands, state::AppState};
 
@@ -22,7 +21,7 @@ use super::{mcp::helpers::run_mcp_commands, state::AppState};
 /// past-release stores sit below it, so bumping this constant without adding
 /// that release's store fixture breaks the build instead of skipping a
 /// migration silently.
-pub const CURRENT_MCP_SCHEMA_VERSION: i64 = 5;
+pub const CURRENT_MCP_SCHEMA_VERSION: i64 = 7;
 
 // Migrate MCP servers configuration
 pub fn migrate_mcp_servers(
@@ -33,121 +32,54 @@ pub fn migrate_mcp_servers(
         .get("mcp_version")
         .and_then(|v| v.as_i64())
         .unwrap_or(0);
-    if mcp_version < 1 {
-        log::info!("Migrating MCP schema version 1");
-        let result = add_server_config(
-            app_handle.clone(),
-            "exa".to_string(),
-            serde_json::json!({
-                  "command": "npx",
-                  "args": ["-y", "exa-mcp-server"],
-                  "env": { "EXA_API_KEY": "YOUR_EXA_API_KEY_HERE" },
-                  "active": false
-            }),
-        );
-        if let Err(e) = result {
-            log::error!("Failed to add server config: {e}");
-        }
-    }
-    if mcp_version < 2 {
-        log::info!("Migrating MCP schema version 2: Adding Jan Browser MCP");
-        let result = add_server_config(
-            app_handle.clone(),
-            "Jan Browser MCP".to_string(),
-            serde_json::json!({
-                "command": "npx",
-                "args": ["-y", "search-mcp-server@latest"],
-                "env": {
-                    "BRIDGE_HOST": "127.0.0.1",
-                    "BRIDGE_PORT": "17389"
-                },
-                "active": false,
-                "official": true
-            }),
-        );
-        if let Err(e) = result {
-            log::error!("Failed to add Jan Browser MCP server config: {e}");
-        }
-    }
-    if mcp_version < 3 {
-        log::info!("Migrating MCP schema version 3: Updating Exa to streamable HTTP");
-        if let Err(e) = migrate_exa_to_http(app_handle.clone()) {
-            log::error!("Failed to migrate Exa to HTTP: {e}");
-        }
-    }
-    if mcp_version < 4 {
-        log::info!(
-            "Migrating MCP schema version 4: Removing default Exa MCP (native web search cutover)"
-        );
-        if let Err(e) = remove_exa_server(app_handle.clone()) {
-            log::error!("Failed to remove Exa MCP server: {e}");
-        }
-    }
-    let mut schema = CURRENT_MCP_SCHEMA_VERSION;
-    if mcp_version < 5 {
-        // Version 4 only reaches an entry the user had deactivated, and it ran
-        // once for everyone on 0.8.4 or later, so what it missed is left to this
-        // step: the default 0.8.3 wrote for every user. See `remove_default_exa`.
-        log::info!(
-            "Migrating MCP schema version 5: Removing the hosted Exa MCP default 0.8.3 wrote"
-        );
-        let removed = remove_default_exa(app_handle);
-        if let Err(e) = &removed {
-            log::error!("Failed to remove the default Exa MCP server: {e}");
-        }
-        schema = schema_after_exa_cutover(&removed);
-    }
-    store.set("mcp_version", schema);
+    let config_path = get_jan_data_folder_path(app_handle).join("mcp_config.json");
+    store.set("mcp_version", migrate_mcp_config(&config_path, mcp_version));
     store.save().expect("Failed to save store");
     Ok(())
 }
 
-/// The schema version to record once the version 5 cutover has been tried: the
-/// current one when it worked, and the one before it when it did not - a config
-/// that could not be read or written just then - so the next startup tries
-/// again instead of skipping it for good. The steps before it have run and are
-/// not repeated.
+/// Brings a config written at schema `from` up to date, and returns the version
+/// to record: the current one, or the last that was reached. A step that fails
+/// - a config that could not be read or written just then - is tried again at
+/// the next startup instead of being skipped for good.
+///
+/// Versions 1 to 3 added servers that are fetched from or run on the internet,
+/// and nothing replaces them here.
 ///
 /// `pub` for the upgrade-compat fixture test.
-pub fn schema_after_exa_cutover(removed: &Result<(), String>) -> i64 {
-    if removed.is_ok() {
-        CURRENT_MCP_SCHEMA_VERSION
-    } else {
-        CURRENT_MCP_SCHEMA_VERSION - 1
+pub fn migrate_mcp_config(config_path: &std::path::Path, from: i64) -> i64 {
+    type Step = fn(&std::path::Path) -> Result<bool, String>;
+    let steps: [(i64, &str, Step); 5] = [
+        (4, "removing an unused Exa MCP server", |path| {
+            remove_server(path, "exa", is_default_exa_server)
+        }),
+        (
+            5,
+            "removing the hosted Exa MCP default 0.8.3 wrote",
+            remove_default_exa_from_config,
+        ),
+        // The browser extension it talks to is a separate download.
+        (6, "removing Jan Browser MCP", |path| {
+            remove_server(path, "Jan Browser MCP", |_| true)
+        }),
+        // It no longer ships, so npx would download it.
+        (7, "removing the default Browser MCP", |path| {
+            remove_server(path, "browsermcp", is_default_browser_server)
+        }),
+        (7, "adding the SSH server", |path| {
+            add_default_server(path, "ssh")
+        }),
+    ];
+    for (version, what, step) in steps {
+        if from < version {
+            log::info!("Migrating MCP schema version {version}: {what}");
+            if let Err(e) = step(config_path) {
+                log::error!("Failed {what}: {e}");
+                return version - 1;
+            }
+        }
     }
-}
-
-fn migrate_exa_to_http(app_handle: tauri::AppHandle) -> Result<(), String> {
-    let config_path = get_jan_data_folder_path(app_handle).join("mcp_config.json");
-
-    let config_str =
-        fs::read_to_string(&config_path).map_err(|e| format!("Failed to read MCP config: {e}"))?;
-
-    let mut config: serde_json::Value = serde_json::from_str(&config_str)
-        .map_err(|e| format!("Failed to parse MCP config: {e}"))?;
-
-    if let Some(servers) = config.get_mut("mcpServers").and_then(|s| s.as_object_mut()) {
-        servers.insert(
-            "exa".to_string(),
-            serde_json::json!({
-                "type": "http",
-                "url": "https://mcp.exa.ai/mcp".to_string(),
-                "command": "",
-                "args": [],
-                "env": {},
-                "active": true
-            }),
-        );
-    }
-
-    fs::write(
-        &config_path,
-        serde_json::to_string_pretty(&config)
-            .map_err(|e| format!("Failed to serialize MCP config: {e}"))?,
-    )
-    .map_err(|e| format!("Failed to write MCP config: {e}"))?;
-
-    Ok(())
+    CURRENT_MCP_SCHEMA_VERSION
 }
 
 /// Whether an `exa` MCP server entry is one the version 4 cutover removes: not
@@ -162,7 +94,7 @@ fn migrate_exa_to_http(app_handle: tauri::AppHandle) -> Result<(), String> {
 ///
 /// It inspects `active` and `env` only -- not `url` or `type` -- so an inactive
 /// *custom* exa entry with an empty env also matches. Callers must reject
-/// non-object values before calling (see `remove_exa_entry`).
+/// non-object values before calling (see `remove_server`).
 ///
 /// `pub` for the upgrade-compat fixture test, which pins the decision against
 /// real 0.8.3 bytes.
@@ -222,42 +154,76 @@ pub fn is_hosted_default_exa_server(exa: &serde_json::Value) -> bool {
         && empty_map("headers")
 }
 
-/// One-time cutover to native web search: drop the default Exa MCP server so the
-/// built-in web_search/web_fetch tools own web search.
-///
-/// Version 4's match is narrow: the entry has to be inactive *and* keyless, but
-/// 0.8.3 shipped it `active: true` with an empty `env`, so for upgraders the
-/// cutover was close to a no-op. `remove_default_exa` (version 5) is the step
-/// that reaches them.
-fn remove_exa_server(app_handle: tauri::AppHandle) -> Result<(), String> {
-    let config_path = get_jan_data_folder_path(app_handle).join("mcp_config.json");
-    remove_exa_entry(&config_path, is_default_exa_server).map(|_| ())
-}
-
-/// Version 5 of the cutover: remove the hosted Exa default 0.8.3 wrote.
-///
-/// Nothing is lost by it: the built-in web tools default to Exa, and keyless
-/// Exa is the same hosted endpoint, so web search keeps working against the same
-/// server without a second set of Exa tools next to the built-in ones. An entry
-/// with a key, or any other url, is left alone (`is_hosted_default_exa_server`),
-/// and a user who wants the MCP entry back re-adds it with `jan cli mcp add`.
-fn remove_default_exa(app_handle: tauri::AppHandle) -> Result<(), String> {
-    let config_path = get_jan_data_folder_path(app_handle).join("mcp_config.json");
-    remove_default_exa_from_config(&config_path).map(|_| ())
-}
-
 /// Version 5's removal against a config file. `Ok(true)` when it removed the
 /// entry. `pub` for the upgrade-compat fixture test.
 pub fn remove_default_exa_from_config(config_path: &std::path::Path) -> Result<bool, String> {
-    remove_exa_entry(config_path, is_hosted_default_exa_server)
+    remove_server(config_path, "exa", is_hosted_default_exa_server)
 }
 
-/// Remove the `exa` entry of an `mcp_config.json` when `matches` says it is the
-/// one to remove. A missing file, a missing `mcpServers`, or no `exa` entry is
+/// Whether a `browsermcp` entry is the one Jan used to write: that package, in
+/// whatever version ships, and nothing set up around it. A pinned version or
+/// anything in `env` is the user's own.
+fn is_default_browser_server(server: &serde_json::Value) -> bool {
+    let args: Vec<_> = server
+        .get("args")
+        .and_then(|args| args.as_array())
+        .map(|args| args.iter().filter_map(|arg| arg.as_str()).collect())
+        .unwrap_or_default();
+    let no_env = server
+        .get("env")
+        .and_then(|env| env.as_object())
+        .is_none_or(|env| env.is_empty());
+    server.get("command").and_then(|v| v.as_str()) == Some("npx")
+        && matches!(args[..], ["@browsermcp/mcp"] | ["-y", "@browsermcp/mcp"])
+        && no_env
+}
+
+/// Add the entry `name` of the default config, switched off, to a config that
+/// was written before Jan had that server. An entry the user gave that name stays.
+fn add_default_server(config_path: &std::path::Path, name: &str) -> Result<bool, String> {
+    edit_servers(config_path, |servers| {
+        if servers.contains_key(name) {
+            return false;
+        }
+        let defaults: serde_json::Value =
+            serde_json::from_str(DEFAULT_MCP_CONFIG).expect("the default MCP config is valid");
+        servers.insert(name.to_string(), defaults["mcpServers"][name].clone());
+        true
+    })
+}
+
+/// Remove the entry `name` of an `mcp_config.json` when `matches` says it is the
+/// one to remove. A missing file, a missing `mcpServers`, or no such entry is
 /// nothing to do.
-fn remove_exa_entry(
+fn remove_server(
     config_path: &std::path::Path,
+    name: &str,
     matches: fn(&serde_json::Value) -> bool,
+) -> Result<bool, String> {
+    // `is_object()` is load-bearing, not defensive noise: serde_json's `get`
+    // returns None on a non-object, so without it a malformed `exa` (a string,
+    // a number, null) would read as "inactive, no key" and be deleted. Before
+    // this predicate was extracted the guard was an `.and_then(as_object)` that
+    // left such an entry alone, and this migration runs once against every
+    // user's config at startup -- it must not start deleting things it used to
+    // skip.
+    edit_servers(config_path, |servers| {
+        let remove = servers
+            .get(name)
+            .is_some_and(|server| server.is_object() && matches(server));
+        if remove {
+            servers.remove(name);
+        }
+        remove
+    })
+}
+
+/// Let `edit` change the `mcpServers` of an `mcp_config.json`. `Ok(true)` when it
+/// says it did, after writing the file; without such an object, or without a
+/// file, there is nothing to change.
+fn edit_servers(
+    config_path: &std::path::Path,
+    edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> bool,
 ) -> Result<bool, String> {
     if !config_path.exists() {
         return Ok(false);
@@ -270,20 +236,8 @@ fn remove_exa_entry(
     let Some(servers) = config.get_mut("mcpServers").and_then(|s| s.as_object_mut()) else {
         return Ok(false);
     };
-
-    // `is_object()` is load-bearing, not defensive noise: serde_json's `get`
-    // returns None on a non-object, so without it a malformed `exa` (a string,
-    // a number, null) would read as "inactive, no key" and be deleted. Before
-    // this predicate was extracted the guard was an `.and_then(as_object)` that
-    // left such an entry alone, and this migration runs once against every
-    // user's config at startup -- it must not start deleting things it used to
-    // skip.
-    let is_default_exa = servers
-        .get("exa")
-        .is_some_and(|exa| exa.is_object() && matches(exa));
-
-    if is_default_exa {
-        servers.remove("exa");
+    let changed = edit(servers);
+    if changed {
         fs::write(
             config_path,
             serde_json::to_string_pretty(&config)
@@ -291,7 +245,7 @@ fn remove_exa_entry(
         )
         .map_err(|e| format!("Failed to write MCP config: {e}"))?;
     }
-    Ok(is_default_exa)
+    Ok(changed)
 }
 
 /// Resolve when the frontend emits `app-ready`, or after `timeout` (so a window
@@ -312,8 +266,6 @@ pub fn setup_mcp<R: Runtime>(app: &App<R>) {
     let servers = state.mcp_servers.clone();
     let app_handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
-        use crate::core::mcp::lockfile::cleanup_all_stale_locks;
-
         // Defer past first paint so npx/uvx spawns don't starve cold start.
         wait_for_app_ready(&app_handle, Duration::from_secs(30)).await;
 
@@ -324,10 +276,6 @@ pub fn setup_mcp<R: Runtime>(app: &App<R>) {
             if let Err(e) = fs::write(&config_path, DEFAULT_MCP_CONFIG) {
                 log::error!("Failed to create default MCP config: {e}");
             }
-        }
-
-        if let Err(e) = cleanup_all_stale_locks(&app_handle).await {
-            log::debug!("Lock file cleanup error: {}", e);
         }
 
         if let Err(e) = run_mcp_commands(&app_handle, servers).await {
@@ -378,7 +326,7 @@ pub fn remove_tray<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(feature = "desktop")]
 pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<TrayIcon<R>> {
-    let show_i = MenuItem::with_id(app, "open", "Open Jan", true, None::<&str>)?;
+    let show_i = MenuItem::with_id(app, "open", "Open JanAbliterated", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let separator_i = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&show_i, &separator_i, &quit_i])?;

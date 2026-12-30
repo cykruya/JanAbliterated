@@ -43,25 +43,11 @@ mod windows {
 
         let system = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
             .join("System32");
-        let shells = [
-            ("resolved", proc::shell().clone()),
-            (
-                "powershell 5.1",
-                ShellConfig {
-                    program: system.join(r"WindowsPowerShell\v1.0\powershell.exe"),
-                    args: proc::shell_args(ShellKind::PowerShell),
-                    kind: ShellKind::PowerShell,
-                },
-            ),
-            (
-                "cmd",
-                ShellConfig {
-                    program: system.join("cmd.exe"),
-                    args: proc::shell_args(ShellKind::Cmd),
-                    kind: ShellKind::Cmd,
-                },
-            ),
-        ];
+        let inbox = system.join(r"WindowsPowerShell\v1.0\powershell.exe");
+        assert_eq!(proc::shell().program, inbox, "5.1 is the default, whatever else is installed");
+        let shells = ["pwsh.exe", "powershell.exe"].map(|name| {
+            (name, proc::named_shell(name).unwrap_or_else(|e| panic!("{name}: {e}")))
+        });
         assert_ne!(
             proc::shell().kind,
             ShellKind::Posix,
@@ -90,7 +76,7 @@ mod windows {
         // 5.1 then fails every external program ("Cannot find drive").
         for (label, shell, command) in [
             (
-                "resolved",
+                "powershell 7",
                 &shells[0].1,
                 "Set-Content -Path rel-a.txt -Value hi; Get-ChildItem rel-a.txt | Out-Null; \
                  Get-Content rel-a.txt; whoami | Out-Null; cmd /c exit 5",
@@ -101,28 +87,38 @@ mod windows {
                 "Set-Content -Path rel-b.txt -Value hi; Get-ChildItem rel-b.txt | Out-Null; \
                  Get-Content rel-b.txt; whoami | Out-Null; cmd /c exit 5",
             ),
-            // The external program here is a nested cmd: `whoami >NUL` is
-            // refused ("Access is denied.") in the container, which is not the
-            // workspace behavior this checks.
-            ("cmd", &shells[2].1, "echo hi> rel-c.txt && type rel-c.txt && cmd /c exit 5"),
         ] {
             let (code, out) = rt.block_on(spawn_code(shell, &ws, command));
             assert_eq!(code, Some(5), "{label}: the external program's code comes back: {out}");
             assert!(out.contains("hi"), "{label}: relative read failed: {out}");
         }
-        for name in ["rel-a.txt", "rel-b.txt", "rel-c.txt"] {
+        for name in ["rel-a.txt", "rel-b.txt"] {
             assert!(ws.join(name).is_file(), "{name} must be written inside the workspace");
         }
         // An error names the command, never the wrapper script around it.
-        for (label, shell) in &shells[..2] {
+        for (label, shell) in &shells {
             let (ok, out) = rt.block_on(spawn(shell, &ws, "Write-Error boom; exit 2"));
             assert!(!ok && out.contains("boom"), "{label}: {out}");
             assert!(!out.contains("SetShouldExit"), "{label}: wrapper leaked: {out}");
         }
-        // cmd keeps a command's own quotes rather than seeing them escaped.
-        let (ok, out) = rt.block_on(spawn(&shells[2].1, &ws, r#"echo "a b""#));
-        assert!(ok && out.contains(r#""a b""#), "cmd quoting: {out}");
+        // All of the command arrives as written, whatever it is made of, and what
+        // it starts finds nothing to read.
+        for (label, shell) in &shells {
+            let command = "$s = \"a \"\"b\"\" 'c' \\\\ ü中文\"\n$s\ncmd /c sort\n\
+                           if ($false) {\n  'in 1'\n}\nelse {\n  'in 2'\n}\ncmd /c exit 6";
+            let (code, out) = rt.block_on(spawn_code(shell, &ws, command));
+            assert_eq!(code, Some(6), "{label}: {out}");
+            assert!(out.contains("a \"b\" 'c' \\\\ ü中文\r\nin 2"), "{label}: {out:?}");
+        }
+        // Git's bash cannot start in there, which the shell tool says up front.
+        // Should it ever, `may_start_in_container` has to go.
+        let bash = proc::named_shell(r"C:\Program Files\Git\bin\bash").expect("the runner has Git");
+        assert!(!proc::may_start_in_container(&bash));
+        let (ok, out) = rt.block_on(spawn(&bash, &ws, "echo it runs"));
+        assert!(!ok && !out.contains("it runs"), "Git's bash works in the container: {out}");
+        eprintln!("sandbox_spawn: Git's bash does not start: {}", out.trim());
 
+        let _ = std::fs::remove_dir_all(scratch(&ws));
         let _ = std::fs::remove_dir_all(&ws);
     }
 
@@ -134,11 +130,19 @@ mod windows {
         (code == Some(0), text)
     }
 
+    /// The folder for temporary files, as every conversation has one.
+    fn scratch(ws: &Path) -> PathBuf {
+        let folder = ws.with_extension("scratch");
+        std::fs::create_dir_all(&folder).expect("create scratch");
+        folder
+    }
+
     /// [`spawn`] with the exit code itself.
     async fn spawn_code(shell: &ShellConfig, ws: &Path, command: &str) -> (Option<i32>, String) {
-        let policy = Policy::new(ws, false);
+        let scratch = scratch(ws);
+        let policy = Policy::new(ws, false).with_scratch_root(&scratch);
         let wrapped = jail::wrap(shell, &policy).expect("AppContainer wrapper");
-        let child = proc::spawn(&wrapped, command, ws, None, ShellEnv::default(), None)
+        let child = proc::spawn(&wrapped, command, ws, Some(&scratch), ShellEnv::default(), None)
             .await
             .expect("spawn the helper");
         let pid = child.id();
@@ -159,12 +163,15 @@ mod windows {
 mod shell_tool {
     use serde_json::json;
     use std::path::{Path, PathBuf};
-    use tauri_plugin_agent_tools::tools::{handlers, jail, lookup, ToolContext};
+    use tauri_plugin_agent_tools::tools::terminal::{self, Terminal};
+    use tauri_plugin_agent_tools::tools::{handlers, jail, lookup, session, ToolContext};
 
     pub fn run() {
         let base = std::env::temp_dir().join(format!("jan_shell_tool_{}", std::process::id()));
         let ws = base.join("ws");
+        let scratch = base.join("scratch");
         std::fs::create_dir_all(&ws).expect("create workspace");
+        std::fs::create_dir_all(&scratch).expect("create scratch");
         // A store under the test's own dir, so nothing lands in the real Jan home.
         let store = tauri_plugin_agent_tools::workspace::project_store_in(&base.join("home"), &ws);
         let rt = tokio::runtime::Runtime::new().expect("runtime");
@@ -173,7 +180,7 @@ mod shell_tool {
             if let (Some(args), Some(extra)) = (args.as_object_mut(), extra.as_object()) {
                 args.extend(extra.clone());
             }
-            let ctx = ToolContext::new(&ws, &store, &[]);
+            let ctx = ToolContext::new(&ws, &store, &[]).with_scratch_root(&scratch);
             rt.block_on(handlers::execute_builtin(
                 lookup("shell").unwrap(),
                 &args,
@@ -227,8 +234,108 @@ mod shell_tool {
         assert!(body.contains("[exit 0]"), "carries the exit marker: {body}");
         let _ = std::fs::remove_file(&path);
 
+        // The shells the user can choose, which stay.
+        let run = |preset: &str, command: &str| {
+            let terminal = terminal::preset(preset).unwrap();
+            run_in(&rt, &ws, &store, &scratch, terminal, preset, command)
+        };
+        for (name, set, get, forbidden) in [
+            ("powershell", "$x = 'ünï 中文'; md sub | Out-Null; cd sub", "$x; Set-Content here.txt $x; cmd /c sort; exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
+            ("pwsh", "$x = 'ünï 中文'; md sub2 | Out-Null; cd sub2", "$x; Set-Content here.txt $x; cmd /c sort; exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
+            ("cmd", "set x=ünï 中文\nmd sub3\ncd sub3", "echo %x%\necho %x%> here.txt\nsort\nexit /b 3", "copy here.txt C:\\Users\\Public\\jan.txt"),
+        ] {
+            assert_eq!(run(name, set), "[new shell]\n\nExit code: 0", "{name}");
+            assert_eq!(run(name, get), "ünï 中文\n\nExit code: 3", "{name}");
+            assert_eq!(run(name, "echo one"), "one\n\nExit code: 0", "{name}");
+            let out = run(name, forbidden);
+            assert!(out.ends_with("\n\nExit code: 1"), "{name}: {out}");
+            assert!(!Path::new("C:\\Users\\Public\\jan.txt").exists(), "{name}: {out}");
+            session::close(Some(name));
+        }
+        for folder in ["sub", "sub2", "sub3"] {
+            assert!(ws.join(folder).join("here.txt").is_file(), "{folder}");
+        }
+
+        // All of the command arrives as written, whatever it is made of.
+        let out = run(
+            "cmd",
+            "echo \"a b\" \\\\ ü中文!\nsort\nif 1==1 (\n  echo in 1\n) else (\n  echo in 2\n)\n\
+             for %%i in (x y) do @echo [%%i]\nmkdir 目录é && echo ü中文> 目录é\\x.txt && type 目录é\\x.txt\ncd nowhere",
+        );
+        assert_eq!(
+            out,
+            "[new shell]\n\"a b\" \\\\ ü中文!\nin 1\n[x]\n[y]\nü中文\n\
+             The system cannot find the path specified.\n\nExit code: 1"
+        );
+        // Of cmd's own commands, Windows refuses some in there: those that look
+        // at the drive, whose root is out of reach. The model is told what to do
+        // instead. What the user attaches comes from outside, later than the
+        // container's access to the folder.
+        let attached = ws.join("Q3 报告 é.txt");
+        std::fs::write(&attached, "attached").unwrap();
+        let out = run(
+            "cmd",
+            "type \"Q3 报告 é.txt\"\necho.\nfor %%i in (*) do @echo %%i\n\
+             md _del && move \"Q3 报告 é.txt\" _del && rd /s /q _del",
+        );
+        assert!(out.starts_with("attached\nQ3 报告 é.txt\n"), "cmd: {out}");
+        assert!(out.ends_with("\n\nExit code: 0"), "cmd: {out}");
+        assert!(!attached.exists() && !ws.join("_del").exists(), "cmd: {out}");
+
+        // The simplest settings that do, with cmd showing what it reads. The folder of
+        // the chat is the one it may write to.
+        let simple = Terminal {
+            shell: "cmd.exe".into(),
+            postfix: "echo $(RNG)".into(),
+            terminator: "$(RNG)".into(),
+            ..Default::default()
+        };
+        let run = |command: &str| run_in(&rt, &ws, &store, &scratch, simple.clone(), "simple", command);
+        assert_eq!(run("echo a b"), "[new shell]\necho a b\na b");
+        let out = run("set y=5\necho [%y%]");
+        assert!(out.ends_with(">echo [%y%]\n[5]"), "{out}");
+        let there = Terminal { prefix: "cd /d \"$(CHATDIR)\"".into(), ..simple.clone() };
+        let out = run_in(&rt, &ws, &store, &scratch, there, "simple", "echo x> chatdir.txt");
+        assert!(ws.join("chatdir.txt").is_file(), "{out}");
+        session::close(None);
+
+        // What is said if the shell cannot start in there.
+        let bash = Terminal {
+            shell: r"C:\Program Files\Git\bin\bash".into(),
+            ..terminal::preset("bash").unwrap()
+        };
+        let out = run_in(&rt, &ws, &store, &scratch, bash, "bash", "echo hi");
+        assert!(
+            out.starts_with("ERROR") && out.contains("does not work inside the AppContainer"),
+            "unexpected: {out}"
+        );
+
+        let left: Vec<_> = std::fs::read_dir(&scratch).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(!left.iter().any(|name| name.to_string_lossy().starts_with("jan-") && name != "jan-bash"), "{left:?}");
+
         eprintln!("sandbox_spawn: shell tool ok");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Run `command` in the shell a conversation keeps.
+    fn run_in(
+        rt: &tokio::runtime::Runtime,
+        ws: &Path,
+        store: &Path,
+        scratch: &Path,
+        terminal: Terminal,
+        thread: &str,
+        command: &str,
+    ) -> String {
+        let ctx = ToolContext::new(ws, store, &[])
+            .with_scratch_root(scratch)
+            .with_thread_id(Some(thread))
+            .with_terminal(Some(terminal));
+        let args = json!({ "command": command, "timeout": 90 });
+        let started = std::time::Instant::now();
+        let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
+        eprintln!("  {thread} {:.2} s: {out:?}", started.elapsed().as_secs_f32());
+        out
     }
 
     /// The backgrounded output file appears only once the command has finished

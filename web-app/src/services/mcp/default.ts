@@ -8,6 +8,8 @@ import type {
   MCPService,
   MCPConfig,
   MCPAuthStatus,
+  MCPServerDetails,
+  MCPUpload,
   ServerSummary,
   ToolCallWithCancellationResult,
 } from './types'
@@ -35,6 +37,25 @@ export class DefaultMCPService implements MCPService {
     return []
   }
 
+  async uploadFile(
+    server: string,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _threadId: string,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _path: string
+  ): Promise<MCPUpload> {
+    throw new Error(`The MCP server ${server} is not running`)
+  }
+
+  async describeServer(
+    name: string,
+    config: MCPServerConfig
+  ): Promise<MCPServerDetails> {
+    void name
+    void config
+    return { tools: [], settingsPage: null }
+  }
+
   async getServerSummaries(): Promise<ServerSummary[]> {
     return []
   }
@@ -59,6 +80,7 @@ export class DefaultMCPService implements MCPService {
     toolName: string
     arguments: object
     cancellationToken?: string
+    threadId?: string
   }): ToolCallWithCancellationResult {
     console.log('callToolWithCancellation called with args:', args)
     return {
@@ -84,10 +106,6 @@ export class DefaultMCPService implements MCPService {
   async deactivateMCPServer(name: string): Promise<void> {
     console.log('deactivateMCPServer called with name:', name)
     // No-op - not implemented in default service
-  }
-
-  async checkJanBrowserExtensionConnected(): Promise<boolean> {
-    return false
   }
 
   /**

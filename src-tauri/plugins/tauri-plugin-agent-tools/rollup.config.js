@@ -8,11 +8,11 @@ const pkg = JSON.parse(readFileSync(join(cwd(), 'package.json'), 'utf8'))
 export default {
   input: 'guest-js/index.ts',
   output: [
-    { file: pkg.exports.import, format: 'esm' },
-    { file: pkg.exports.require, format: 'cjs' }
+    { file: pkg.module, format: 'esm' },
+    { file: pkg.main, format: 'cjs' }
   ],
   plugins: [
-    typescript({ declaration: true, declarationDir: dirname(pkg.exports.import) })
+    typescript({ declaration: true, declarationDir: dirname(pkg.module) })
   ],
   external: [
     /^@tauri-apps\/api/,

@@ -14,6 +14,7 @@ import {
   TODO_TOOL_NAME,
 } from '@/lib/coworkTools'
 import { MONITOR_TOOL_NAME } from '@/lib/coworkMonitor'
+import { prompt } from '@/hooks/usePrompts'
 import { MAX_SUBAGENT_STEPS } from '@/lib/coworkBudget'
 import { createStepMetadata } from '@/lib/stepMetadata'
 import {
@@ -87,10 +88,7 @@ export function formatDispatchedPlan(
     phaseCount > 1
       ? `Dispatched a ${phaseCount}-phase plan of ${totalSubagents} subagents. Phase 1 is now running: ${names}. Later phases start automatically as each phase finishes, each receiving the previous phase's results.`
       : `Dispatched ${totalSubagents} subagent(s) running concurrently in the background: ${names}.`
-  return (
-    `${head}${whereAnswers} These tasks are the subagents' now -- do not do them yourself; ` +
-    "you'll be pinged as each finishes."
-  )
+  return `${head}${whereAnswers} ${prompt('coworkDispatched')}`.trim()
 }
 
 /**
@@ -376,13 +374,7 @@ export function parseDispatchPlan(input: unknown): DispatchPlan | string {
  * verbatim from `subagent.rs::ephemeral_subagent_prompt`.
  */
 function ephemeralSubagentPrompt(name: string): string {
-  return (
-    `You are "${name}", a focused subagent handling one task as part of a larger plan. ` +
-    'Do exactly the task you are given, using your tools as needed, and do not wait for ' +
-    'clarification -- you cannot receive any. When you finish, end with a concise, ' +
-    'self-contained report of what you found or did: it is handed verbatim to the agents in ' +
-    'the next phase, so include the facts, paths, and decisions they will need.'
-  )
+  return prompt('subagentTask', { name })
 }
 
 /** Max bytes of each previous-phase answer folded into a next-phase brief, so a
@@ -435,25 +427,17 @@ export function injectInputs(
   inputs: { name: string; output: string }[]
 ): string {
   if (inputs.length === 0) return task
-  let s =
-    '## Results from the previous phase\n\n' +
-    'The agents before you produced the following; their full outputs are also on ' +
-    'the blackboard at blackboard/<name>.md.\n\n'
-  for (const { name, output } of inputs) {
-    s += `### ${name}\n`
+  const results = inputs.map(({ name, output }) => {
     const { text, truncated } = truncateToBytes(
       output.trim(),
       PHASE_INPUT_MAX_BYTES
     )
-    s += text
-    if (truncated) {
-      s += `\n\n[...truncated; read blackboard/${name}.md for the full output]`
-    }
-    s += '\n\n'
-  }
-  s += '---\n\n'
-  s += task
-  return s
+    const rest = truncated
+      ? `\n\n[...truncated; read blackboard/${name}.md for the full output]`
+      : ''
+    return `### ${name}\n${text}${rest}`
+  })
+  return prompt('subagentResults', { results: results.join('\n\n'), task })
 }
 
 /**

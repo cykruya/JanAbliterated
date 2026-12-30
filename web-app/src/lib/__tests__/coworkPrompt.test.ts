@@ -99,7 +99,7 @@ describe('buildCoworkSystemPrompt', () => {
     )
     expect(p).toContain('# Environment')
     expect(p).toContain('- OS: linux (x86_64)')
-    expect(p).toContain('- App: Jan v0.7.0 (desktop)')
+    expect(p).toContain('- App: JanAbliterated v0.7.0 (desktop)')
     expect(p).toContain("- Today's date: Tue Sep 02 2026")
     expect(p).toContain('- User locale: en-US')
     expect(buildCoworkSystemPrompt(opts())).not.toContain('# Environment')
@@ -182,10 +182,12 @@ describe('buildSubagentSystemPrompt', () => {
   // agent on one errand, not a worker that waits on the shared queue.
   it('names the child in its scope when a name is given', () => {
     const named = buildSubagentSystemPrompt('p', opts, 'kv-review')
-    expect(named).toContain('subagent `kv-review`, running one errand')
+    expect(named).toContain(
+      'You are a subagent running one errand.\nYour name is `kv-review`.'
+    )
     const anon = buildSubagentSystemPrompt('p', opts)
     expect(anon).toContain('a subagent running one errand')
-    expect(anon).not.toContain('subagent `')
+    expect(anon).not.toContain('Your name is')
   })
 
   it('never leaks plan mode, a subagent roster, or memory into a child', () => {

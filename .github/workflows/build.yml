@@ -1,0 +1,368 @@
+name: JanAbliterated
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md', '.github/workflows/shell.yml', '.github/workflows/ssh.yml', 'offline/mcp/test/windows-host.*']
+  workflow_dispatch:
+    inputs:
+      installer:
+        description: Cache key of a finished installer to test and release instead of building one
+
+# A run in progress may be hours into an engine build whose result the next run
+# would reuse, so later pushes wait for it.
+concurrency:
+  group: janabliterated-${{ github.ref }}${{ inputs.installer && '-test' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # The engine takes hours and changes rarely, so its parts are cached under
+  # keys derived only from the files that affect them.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      objs: ${{ steps.k.outputs.objs }}
+      cuda: ${{ steps.k.outputs.cuda }}
+      worker: ${{ steps.k.outputs.worker }}
+      app: ${{ steps.k.outputs.app }}
+      resources: ${{ steps.k.outputs.resources }}
+      installer: ${{ steps.k.outputs.installer }}
+      have_cuda: ${{ steps.k.outputs.have_cuda }}
+      have_worker: ${{ steps.k.outputs.have_worker }}
+      have_app: ${{ steps.k.outputs.have_app }}
+      have_resources: ${{ steps.k.outputs.have_resources }}
+      have_installer: ${{ steps.k.outputs.have_installer }}
+    steps:
+      # Not actions/checkout: these settings also have to hold for the sources that
+      # later steps fetch.
+      - &checkout
+        name: Checkout
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+      - id: k
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLER: ${{ inputs.installer }}
+        run: |
+          set -euo pipefail
+          key() { cat "$@" | sha256sum | cut -c1-16; }
+          p=src-tauri/plugins/tauri-plugin-llamacpp
+          pin=$(mktemp); grep '^pub const LLAMA_CPP_COMMIT' $p/build.rs > "$pin"
+          common="$pin offline/ci/vs2019-env.ps1 offline/engine/patches/*.patch offline/engine/fetch-source.sh"
+          c=offline/engine/cuda
+          objs=cuda-objs-$(key $common $c/versions.psd1 $c/CMakeLists.txt $c/configure.ps1 $c/build-shard.ps1 $c/fetch-toolkit.ps1)
+          cuda=cuda-dll-$(echo "$objs" | cat - $c/link.ps1 | sha256sum | cut -c1-16)
+          worker=worker-$(key $common offline/engine/build-worker.ps1 $c/versions.psd1 rust-toolchain.toml \
+            $p/build.rs $p/Cargo.toml $p/Cargo.lock $p/*.manifest $(git ls-files $p/shim $p/src src-tauri/utils src-tauri/plugins/tauri-plugin-hardware))
+          tree() { git ls-files --format='%(objectmode) %(objecttype) %(objectname)%x09%(path)' -- "$@" | sha256sum | cut -c1-16; }
+          app=app-$(tree core extensions packages web-app src-tauri ':!src-tauri/plugins/*/tests/*' scripts package.json yarn.lock .yarnrc.yml rust-toolchain.toml LICENSE offline/ci)
+          resources=resources-$(tree offline/help offline/mcp ':!offline/mcp/test' docs)
+          i=offline/installer
+          installer=installer-$(echo "$worker $cuda $app $resources $(tree $i/*.nsi $i/*.ps1 $i/*.psd1 $c/versions.psd1 $c/fetch-toolkit.ps1)" | sha256sum | cut -c1-16)
+          installer=${INSTALLER:-$installer}
+          have() { [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$1&ref=$GITHUB_REF" --jq .total_count)" != 0 ] && echo true || echo false; }
+          {
+            echo "objs=$objs"; echo "cuda=$cuda"; echo "worker=$worker"
+            echo "app=$app"; echo "resources=$resources"; echo "installer=$installer"
+            echo "have_cuda=$(have $cuda)"; echo "have_worker=$(have $worker)"; echo "have_app=$([ "$INSTALLER" ] && echo true || have $app)"
+            echo "have_resources=$(have $resources)"; echo "have_installer=$(have $installer)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  worker:
+    needs: plan
+    if: needs.plan.outputs.have_worker != 'true'
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - *checkout
+      - name: Visual Studio 2019 toolset
+        shell: pwsh
+        run: ./offline/ci/vs2019-env.ps1
+      - name: Vulkan SDK
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 5 -o "$env:RUNNER_TEMP\vulkan_sdk.exe" https://sdk.lunarg.com/sdk/download/1.4.370.0/windows/vulkan_sdk.exe
+          if ($LASTEXITCODE) { throw 'Vulkan SDK download failed' }
+          Start-Process -Wait "$env:RUNNER_TEMP\vulkan_sdk.exe" -ArgumentList '--root C:\VulkanSDK --accept-licenses --default-answer --confirm-command install'
+          if (-not (Test-Path C:\VulkanSDK\Bin\glslc.exe)) { throw 'glslc missing' }
+          Add-Content $env:GITHUB_ENV 'VULKAN_SDK=C:\VulkanSDK'
+          Add-Content $env:GITHUB_PATH 'C:\VulkanSDK\Bin'
+      - name: llama.cpp source
+        shell: bash
+        run: bash offline/engine/fetch-source.sh
+      - name: Build the engine worker
+        shell: pwsh
+        run: ./offline/engine/build-worker.ps1 -Out engine-out\worker
+      - uses: actions/cache/save@v4
+        with:
+          path: engine-out/worker
+          key: ${{ needs.plan.outputs.worker }}
+
+  cuda-objects:
+    needs: plan
+    if: needs.plan.outputs.have_cuda != 'true'
+    runs-on: windows-2022
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - *checkout
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: engine-out/objs-${{ matrix.shard }}
+          key: ${{ needs.plan.outputs.objs }}-${{ matrix.shard }}of4
+          lookup-only: true
+      - name: Visual Studio 2019 toolset
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./offline/ci/vs2019-env.ps1
+      - name: CUDA 12 toolkit
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./offline/engine/cuda/fetch-toolkit.ps1 -Root D:\cuda
+      - name: llama.cpp source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash offline/engine/fetch-source.sh
+      - name: Compile
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          ./offline/engine/cuda/configure.ps1 -Build D:\b
+          ./offline/engine/cuda/build-shard.ps1 -Shard ${{ matrix.shard }} -Shards 4 -Build D:\b -Out engine-out\objs-${{ matrix.shard }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engine-out/objs-${{ matrix.shard }}
+          key: ${{ needs.plan.outputs.objs }}-${{ matrix.shard }}of4
+
+  cuda:
+    needs: [plan, cuda-objects]
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - name: Visual Studio 2019 toolset
+        shell: pwsh
+        run: ./offline/ci/vs2019-env.ps1
+      - uses: actions/cache/restore@v4
+        with: { path: engine-out/objs-0, key: "${{ needs.plan.outputs.objs }}-0of4", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: engine-out/objs-1, key: "${{ needs.plan.outputs.objs }}-1of4", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: engine-out/objs-2, key: "${{ needs.plan.outputs.objs }}-2of4", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: engine-out/objs-3, key: "${{ needs.plan.outputs.objs }}-3of4", fail-on-cache-miss: true }
+      - name: CUDA 12 toolkit
+        shell: pwsh
+        run: ./offline/engine/cuda/fetch-toolkit.ps1 -Root D:\cuda
+      - name: llama.cpp source
+        shell: bash
+        run: bash offline/engine/fetch-source.sh
+      - name: Link ggml-cuda.dll
+        shell: pwsh
+        run: |
+          ./offline/engine/cuda/configure.ps1 -Build D:\b
+          ./offline/engine/cuda/link.ps1 -Build D:\b -Objects engine-out -Out engine-out\cuda
+      - uses: actions/cache/save@v4
+        with:
+          path: engine-out/cuda
+          key: ${{ needs.plan.outputs.cuda }}
+
+  # The manual and the MCP servers, neither of which needs Windows to build.
+  resources:
+    needs: plan
+    if: needs.plan.outputs.have_resources != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - name: Manual
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fp-utils
+          cd offline/help && npm ci --no-audit --no-fund && node build.mjs
+      - name: MCP servers
+        run: |
+          cd offline/mcp && npm ci --ignore-scripts --no-audit --no-fund && npm run build
+          curl -fsSL --retry 5 https://nodejs.org/dist/v12.20.1/node-v12.20.1-linux-x64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          npm test -- --node "$RUNNER_TEMP/node-v12.20.1-linux-x64/bin/node"
+      - run: |
+          mkdir -p resources-out/mcp
+          cp offline/help/dist/jan-help.chm resources-out/
+          cp offline/mcp/dist/* resources-out/mcp/
+          find resources-out -type f -size +0 | xargs ls -l
+      - uses: actions/cache/save@v4
+        with:
+          path: resources-out
+          key: ${{ needs.plan.outputs.resources }}
+          enableCrossOsArchive: true
+
+  app:
+    needs: plan
+    if: needs.plan.outputs.have_app != 'true'
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      # Short, for the C libraries among the dependencies.
+      CARGO_TARGET_DIR: D:\t
+      AWS_LC_SYS_PREBUILT_NASM: 1
+    steps:
+      - *checkout
+      - name: Visual Studio 2019 toolset
+        shell: pwsh
+        run: ./offline/ci/vs2019-env.ps1
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            D:\t\release\.fingerprint
+            D:\t\release\build
+            D:\t\release\deps
+          key: cargo-app-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: cargo-app-${{ hashFiles('src-tauri/Cargo.lock') }}-
+      # The image has a Yarn 1 of its own, which would be found first.
+      - name: Yarn
+        shell: bash
+        run: |
+          mkdir -p /d/yarn
+          corepack enable --install-directory 'D:\yarn'
+          echo 'D:\yarn' >> "$GITHUB_PATH"
+      - name: Interface
+        shell: bash
+        run: |
+          yarn --version
+          yarn install --immutable
+          yarn build:tauri:plugin:api
+          yarn build:core
+          yarn build:extensions
+          yarn copy:assets:tauri
+          yarn build:icon
+      - name: Jan-Desktop.exe
+        shell: bash
+        run: |
+          yarn tauri build --no-bundle
+          mkdir -p app-out
+          cp /d/t/release/Jan-Desktop.exe app-out/
+          cp src-tauri/app-icon.ico app-out/icon.ico
+          ls -l app-out
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            D:\t\release\.fingerprint
+            D:\t\release\build
+            D:\t\release\deps
+          key: cargo-app-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.run_id }}
+      - uses: actions/cache/save@v4
+        with:
+          path: app-out
+          key: ${{ needs.plan.outputs.app }}
+
+  installer:
+    needs: [plan, worker, cuda, resources, app]
+    # Parts that were built before are skipped, which is fine.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.plan.result == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+      - id: built
+        uses: actions/cache/restore@v4
+        with: { path: installer-out, key: "${{ needs.plan.outputs.installer }}" }
+      - uses: actions/cache/restore@v4
+        with: { path: resources-out, key: "${{ needs.plan.outputs.resources }}", fail-on-cache-miss: true, enableCrossOsArchive: true }
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with: { path: engine-out/worker, key: "${{ needs.plan.outputs.worker }}", fail-on-cache-miss: true }
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with: { path: engine-out/cuda, key: "${{ needs.plan.outputs.cuda }}", fail-on-cache-miss: true }
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with: { path: app-out, key: "${{ needs.plan.outputs.app }}", fail-on-cache-miss: true }
+      - name: Visual Studio 2019 toolset
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./offline/ci/vs2019-env.ps1
+      - name: Put the installer's contents together
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          ./offline/engine/cuda/fetch-toolkit.ps1 -Root D:\cudart -Purpose runtime
+          ./offline/installer/stage.ps1 -App app-out -Worker engine-out\worker -Cuda engine-out\cuda `
+            -CudaLibs D:\cudart -Resources resources-out -Out D:\stage
+      - name: Pack
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri\tauri.conf.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force installer-out | Out-Null
+          $exe = "$PWD\installer-out\JanAbliterated-$version-x64-setup.exe"
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /DSTAGE=D:\stage /DVERSION=$version "/DOUTFILE=$exe" offline\installer\jan.nsi
+          if ($LASTEXITCODE) { throw 'makensis failed' }
+          '{0:n0} MB' -f ((Get-Item $exe).Length / 1MB)
+          Remove-Item -Recurse -Force D:\stage, D:\cudart
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: installer-out, key: "${{ needs.plan.outputs.installer }}" }
+
+      - name: Install and use it
+        shell: pwsh
+        run: ./offline/installer/smoke/smoke.ps1 -Installer (Get-Item installer-out\*.exe).FullName -Out smoke-out
+      - name: MCP servers on Windows with Node.js 12.20.1
+        if: always() && steps.built.conclusion == 'success'
+        shell: pwsh
+        run: |
+          $d = Import-PowerShellDataFile offline\installer\downloads.psd1
+          curl.exe -fsSL --retry 5 -o "$env:RUNNER_TEMP\node12.exe" $d.Node.Url
+          Set-Location offline\mcp
+          Copy-Item -Recurse ..\..\resources-out\mcp dist
+          npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+          node test/smoke.mjs --node "$env:RUNNER_TEMP\node12.exe"
+          if ($LASTEXITCODE) { throw 'MCP servers failed' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test
+          path: smoke-out
+          retention-days: 7
+          if-no-files-found: ignore
+      # A draft: only those who can write to the repository see it, and it makes
+      # no tag. Too large for the artifact storage.
+      - name: Draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          exe=$(ls installer-out/*.exe); name=$(basename "$exe" .exe)
+          (cd installer-out && sha256sum *.exe > "$name.sha256")
+          printf 'Built from %s\n\n```\n%s\n```\n' "$GITHUB_SHA" "$(cat "installer-out/$name.sha256")" > notes.md
+          if gh release view "$name" >/dev/null 2>&1; then
+            gh release edit "$name" --draft --notes-file notes.md
+          else
+            gh release create "$name" --draft --target "$GITHUB_REF_NAME" --title "$name" --notes-file notes.md
+          fi
+          gh release upload "$name" "$exe" "installer-out/$name.sha256" --clobber

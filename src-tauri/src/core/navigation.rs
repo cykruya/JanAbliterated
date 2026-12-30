@@ -20,13 +20,13 @@ use tauri_plugin_opener::OpenerExt;
 
 /// Hosts the app's own content is served from on Windows and Android, where
 /// custom schemes are spelled `http(s)://<scheme>.localhost`.
-const APP_HOSTS: &[&str] = &["tauri.localhost", "preview.localhost"];
+const APP_HOSTS: &[&str] = &["tauri.localhost", "preview.localhost", "mcp-ui.localhost"];
 
-/// [`APP_HOSTS`] minus `preview.localhost`, for Windows. WebView2's
+/// [`APP_HOSTS`] minus those only frames are for, for Windows. WebView2's
 /// `NavigationStarting`, the only event wry hooks there, fires for main-frame
-/// navigations alone (subframes raise `FrameNavigationStarting`), so the preview
-/// iframes never reach this guard, and a window's main frame has no reason to
-/// show a preview document.
+/// navigations alone (subframes raise `FrameNavigationStarting`), so the previews
+/// and the settings pages of MCP servers, which are iframes, never reach this
+/// guard, and a window's main frame has no reason to show one.
 const MAIN_FRAME_ONLY_APP_HOSTS: &[&str] = &["tauri.localhost"];
 
 /// The `*.localhost` hosts this platform serves the app from. Mirrors Tauri's
@@ -43,7 +43,7 @@ const LOCALHOST_APP_HOSTS: &[&str] = if cfg!(windows) {
 /// Custom schemes the app's frames may load on macOS, Linux and iOS. `asset:`
 /// and `ipc:` are deliberately absent: they serve files and IPC responses, and
 /// no window or frame is ever meant to *navigate* to them.
-const APP_SCHEMES: &[&str] = &["tauri", "preview"];
+const APP_SCHEMES: &[&str] = &["tauri", "preview", "mcp-ui"];
 
 /// Whether a navigation to `url` stays on the app's own content.
 ///
@@ -51,7 +51,8 @@ const APP_SCHEMES: &[&str] = &["tauri", "preview"];
 /// the frontend is served from it.
 ///
 /// The webview asks for subframe navigations too on macOS and Linux, so the
-/// HTML preview frames (`about:srcdoc`, the `preview:` scheme) must pass.
+/// HTML preview frames (`about:srcdoc`, the `preview:` scheme) and the settings
+/// pages of MCP servers (`mcp-ui:`) must pass.
 pub(crate) fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
     is_app_url_on(url, dev_url, LOCALHOST_APP_HOSTS)
 }
@@ -191,6 +192,7 @@ mod tests {
             "tauri://localhost/",
             "tauri://localhost/threads/abc?x=1#y",
             "preview://localhost/%2FUsers%2Fme%2Fdeck.html",
+            "mcp-ui://localhost/2b6f0cc9-1f0a-4c55-a0b8-6e4f1a0b5a4e",
             "about:blank",
             "about:srcdoc",
             "blob:tauri://localhost/2b6f0cc9-1f0a-4c55-a0b8-6e4f1a0b5a4e",
@@ -203,6 +205,7 @@ mod tests {
         "http://tauri.localhost/",
         "https://tauri.localhost/settings",
         "http://preview.localhost/C%3A%2Fdeck.html",
+        "http://mcp-ui.localhost/2b6f0cc9-1f0a-4c55-a0b8-6e4f1a0b5a4e",
         "blob:http://tauri.localhost/2b6f0cc9-1f0a-4c55-a0b8-6e4f1a0b5a4e",
     ];
 
@@ -212,7 +215,7 @@ mod tests {
             assert!(is_app_url_on(&u(url), None, APP_HOSTS), "{url} on Android");
             assert!(!is_app_url_on(&u(url), None, &[]), "{url} on macOS/Linux");
         }
-        for url in LOCALHOST_HOST_URLS.iter().filter(|u| !u.contains("preview.")) {
+        for url in LOCALHOST_HOST_URLS.iter().filter(|u| u.contains("tauri.")) {
             assert!(
                 is_app_url_on(&u(url), None, MAIN_FRAME_ONLY_APP_HOSTS),
                 "{url} on Windows"

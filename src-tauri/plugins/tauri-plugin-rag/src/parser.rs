@@ -8,6 +8,8 @@ use chardetng::EncodingDetector;
 use csv as csv_crate;
 use quick_xml::events::Event;
 use quick_xml::Reader;
+use regex::Regex;
+use std::sync::LazyLock;
 use zip::read::ZipArchive;
 
 pub fn parse_pdf(file_path: &str) -> Result<String, RagError> {
@@ -106,6 +108,8 @@ pub fn parse_document(file_path: &str, file_type: &str) -> Result<String, RagErr
         | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
             parse_docx(file_path)
         }
+        // Text under a name unknown here.
+        _ if is_text_file(file_path)? => parse_text(file_path),
         other => {
             // Try MIME sniffing when extension or MIME is unknown
             match infer::get_from_path(file_path) {
@@ -201,15 +205,11 @@ fn parse_docx(file_path: &str) -> Result<String, RagError> {
 }
 
 fn parse_csv(file_path: &str) -> Result<String, RagError> {
-    let metadata = fs::metadata(file_path)?;
-    if metadata.len() > MAX_PARSE_FILE_SIZE {
-        return Err(RagError::ParseError("File too large (max 200MB)".to_string()));
-    }
+    let text = read_text_auto(file_path)?;
     let mut rdr = csv_crate::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
-        .from_path(file_path)
-        .map_err(|e| RagError::ParseError(e.to_string()))?;
+        .from_reader(text.as_bytes());
     // Re-serialise through the csv writer so a cell holding the delimiter, a
     // quote or a newline stays one cell instead of shifting the columns after it.
     let mut wtr = csv_crate::WriterBuilder::new()
@@ -415,12 +415,53 @@ fn parse_html(file_path: &str) -> Result<String, RagError> {
     Ok(html2text::from_read(Cursor::new(html), 80))
 }
 
-fn read_text_auto(file_path: &str) -> Result<String, RagError> {
-    let metadata = fs::metadata(file_path)?;
-    if metadata.len() > MAX_PARSE_FILE_SIZE {
+/// What says that a file is no UTF-16LE: control characters, and unless it has
+/// the byte order mark also characters that do not exist.
+static NOT_TEXT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\x00-\x08\x0e-\x1a\x1c-\x1f]").unwrap());
+static UNKNOWN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Co}\p{Cn}]").unwrap());
+
+/// The text of a file in UTF-8 or UTF-16LE, with a byte order mark or without
+/// it, as programs of Windows often write it. Whatever is neither is binary.
+fn decode_text(bytes: &[u8]) -> Option<String> {
+    if !bytes.contains(&0) {
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            return Some(text.trim_start_matches('\u{feff}').to_string());
+        }
+    }
+    if bytes.len() % 2 != 0 {
+        return None;
+    }
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+        .collect();
+    let text = String::from_utf16(&units).ok()?;
+    let marked = text.strip_prefix('\u{feff}');
+    if NOT_TEXT.is_match(&text) || (marked.is_none() && UNKNOWN.is_match(&text)) {
+        return None;
+    }
+    Some(marked.map(str::to_string).unwrap_or(text))
+}
+
+fn read_file(file_path: &str) -> Result<Vec<u8>, RagError> {
+    if fs::metadata(file_path)?.len() > MAX_PARSE_FILE_SIZE {
         return Err(RagError::ParseError("File too large (max 200MB)".to_string()));
     }
-    let bytes = fs::read(file_path)?;
+    Ok(fs::read(file_path)?)
+}
+
+/// Whether a file is text, whatever its name says.
+pub fn is_text_file(file_path: &str) -> Result<bool, RagError> {
+    Ok(fs::metadata(file_path)?.len() <= MAX_PARSE_FILE_SIZE
+        && decode_text(&fs::read(file_path)?).is_some())
+}
+
+fn read_text_auto(file_path: &str) -> Result<String, RagError> {
+    let bytes = read_file(file_path)?;
+    if let Some(text) = decode_text(&bytes) {
+        return Ok(text);
+    }
     // Detect encoding
     let mut detector = EncodingDetector::new();
     detector.feed(&bytes, true);
@@ -437,6 +478,55 @@ fn read_text_auto(file_path: &str) -> Result<String, RagError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn utf16le(text: &str) -> Vec<u8> {
+        text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn text_is_told_by_its_content() {
+        for text in ["name=值 😀\r\n", "plain ascii\n", "全是中文没有别的", "\t\u{1b}[0mé", "\u{e000}"] {
+            for mark in ["\u{feff}", ""] {
+                let marked = format!("{mark}{text}");
+                assert_eq!(decode_text(marked.as_bytes()).as_deref(), Some(text), "UTF-8 {marked:?}");
+                // A character only its own program knows needs the mark.
+                let known = !mark.is_empty() || text != "\u{e000}";
+                assert_eq!(decode_text(&utf16le(&marked)).as_deref(), known.then_some(text), "UTF-16LE {marked:?}");
+            }
+        }
+        assert_eq!(decode_text(b"").as_deref(), Some(""));
+        for binary in [
+            &b"MZ\x90\0\x03\0\0\0"[..],
+            b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n",
+            b"PK\x03\x04\x14\0\x06\0",
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR",
+            // "配置文件" in GBK
+            b"\xc5\xe4\xd6\xc3\xce\xc4\xbc\xfe",
+            // Half of a pair
+            b"\xff\xfe\x3d\xd8a\0",
+        ] {
+            assert_eq!(decode_text(binary), None, "{binary:?}");
+        }
+    }
+
+    #[test]
+    fn files_in_utf_16_are_read_whatever_their_name() {
+        for (name, content, expected) in [
+            ("a.txt", "一\r\n二", "一\r\n二"),
+            ("a.csv", "名,值\r\n一,2\r\n", "名,值\n一,2\n"),
+            ("a.html", "<p>值 é</p>", "值 é"),
+            ("a.xyz", "<?xml version=\"1.0\"?><a>值</a>", "<?xml version=\"1.0\"?><a>值</a>"),
+        ] {
+            let path = std::env::temp_dir().join(format!("jan-rag-utf16-{}-{name}", std::process::id()));
+            let path = path.to_str().unwrap();
+            fs::write(path, utf16le(content)).unwrap();
+            let text = is_text_file(path);
+            let parsed = parse_document(path, name.rsplit('.').next().unwrap());
+            let _ = fs::remove_file(path);
+            assert!(text.unwrap(), "{name}");
+            assert_eq!(parsed.unwrap().trim_end(), expected.trim_end(), "{name}");
+        }
+    }
 
     #[test]
     fn date_only_serial_renders_as_iso_date() {

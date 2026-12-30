@@ -1,0 +1,208 @@
+---
+title: Shell
+description: Let a model run commands on your computer, and decide with which rights.
+keywords:
+  [
+    JanAbliterated,
+    shell,
+    PowerShell,
+    commands,
+    AppContainer,
+    sandbox,
+    administrator,
+    TrustedInstaller,
+    UAC,
+    NSudo,
+  ]
+---
+
+import { Callout } from 'nextra/components'
+import { SquareTerminal } from 'lucide-react'
+
+# Shell
+
+With the shell, a model can run commands on your computer: calculate something with a script, look through a
+folder, or change the system.
+
+Three settings decide what happens:
+
+- **Settings > Shell** sets the **mode**: with which rights commands run. It applies to all chats.
+- **Shell program** on the same page sets the shell the commands run in, and how JanAbliterated talks to it; see
+  [Choose the shell](#choose-the-shell).
+- The **shell button** (<SquareTerminal width={16} height={16} style={{display:"inline"}}/>) next to the message
+  box turns the shell on or off for the **current chat**. It is on in a new chat. The button appears only for
+  models with the **Tools** capability (see
+  [Managing Models](/docs/desktop/manage-models#set-the-capabilities)), and not at all while the mode is
+  **Disabled**.
+
+## The modes
+
+| Mode | The commands run | Windows asks (UAC) |
+| --- | --- | --- |
+| **Disabled** | Not at all | |
+| **AppContainer** (default) | Isolated in a Windows app container. They can only change files in the chat's own scratch folder and have no network access | No |
+| **Unrestricted** | With the rights of your account, without the app container | No |
+| **Administrator** | Elevated to administrator, without the app container | Once per chat |
+| **TrustedInstaller** | As TrustedInstaller, the account that owns Windows' own files, without the app container | Once per chat |
+
+JanAbliterated itself runs with ordinary rights. If you start it with more, because UAC is off, or as administrator, or
+with NSudo, the shell has them as well, and a mode whose rights are already there works without a prompt.
+
+## One shell for each chat
+
+The first command in a chat starts the shell, and it stays open for the next ones, as a terminal window does. The
+current folder, variables and functions that one command sets are there for the next one. No other chat sees them.
+
+The shell ends, together with the command it is running, when you:
+
+- turn the shell off in this chat
+- choose another mode, or change anything about the shell program, which ends it in all chats
+- delete the chat
+- close JanAbliterated
+
+Programs that a finished command has started, such as an editor, stay open.
+
+The next command then starts a new shell, and the model sees `[new shell]` in front of the output. That also happens:
+
+- after **Stop**, which ends the shell if a command is running in it
+- after a command that ends the shell, such as `exit` in `cmd.exe` and Bash or `quit()` in Python
+- while a command that takes too long goes on in the old shell
+
+## When Windows asks
+
+In the last two modes, Windows asks for permission (UAC) before the first command in a chat.
+
+- **Yes** holds for this chat. Its next commands run without another prompt, also when you open a different chat and
+  come back, or while the chat goes on in the background. Every other chat asks for itself.
+- **No** holds for this one command. It does not run and the model is told so. The next command asks again.
+
+The permission ends when the shell of the chat is closed for one of the reasons in the first list
+[above](#one-shell-for-each-chat). **Stop**, or a shell that ends itself, does not cost it.
+
+While any chat has permission, a second `JanAbliterated.exe` runs in the background with these rights. It starts the
+shells of all these chats and ends them, which Windows does not let an ordinary program do. If you end it in the Task
+Manager, the shells end with it and the next command asks again.
+
+<Callout type="error">
+**Unrestricted**, **Administrator** and **TrustedInstaller** are not isolated. Models make mistakes, and text they
+read on web pages or in files can mislead them. A single wrong command can delete your files, and in the last two
+modes damage Windows beyond repair. Use them in a virtual machine or on a computer you can set up again, and
+switch back to **AppContainer** when you are done.
+</Callout>
+
+## Change the mode
+
+1. Go to **Settings > Shell**
+2. Choose a mode. For the last three, JanAbliterated shows what can happen and asks you to confirm
+3. Turn the shell on in the chat, if its button is off
+
+As long as one of the last three modes is selected and the shell is on in a chat, a warning is shown above the
+message box: yellow for **Unrestricted** and **Administrator**, red for **TrustedInstaller**.
+
+## Choose the shell
+
+Under **Settings > Shell**, **Presets** offers:
+
+- **Windows PowerShell 5.1**, which comes with Windows. This is the default
+- **PowerShell 7**, if you have installed it
+- **Command Prompt**
+- **Git Bash**, if you have installed it. It does not run in the app container, so choose another mode for it
+- **Python**, if you have installed it. The model then writes Python code
+
+A preset only fills in the fields below it. You can change every one of them, or fill them in yourself for any other
+shell:
+
+| Field | Meaning |
+| --- | --- |
+| **Shell** | The program: its name, if Windows finds it by that, or its full path |
+| **Parameters** | What it is started with |
+| **Prefix** | What JanAbliterated sends to the shell before every command |
+| **Postfix** | What it sends after every command |
+| **Terminator** | The text that ends the output of a command |
+
+For every command, JanAbliterated writes the Prefix, the command and the Postfix to the shell, each on lines of its own.
+Whatever the shell prints from then on, normal output and errors alike, is the output of the command, until the
+Terminator appears. So the Postfix has to make the shell print the Terminator. The simplest example that works:
+
+| Field | Value |
+| --- | --- |
+| **Shell** | `cmd.exe` |
+| **Parameters** | |
+| **Prefix** | |
+| **Postfix** | `echo $(RNG)` |
+| **Terminator** | `$(RNG)` |
+
+- The model sees what the shell prints and nothing else. If it is to know the exit code, print that in the Postfix as
+  well, as all presets do: `echo Exit code: %errorlevel%`. Only when the shell itself ends does JanAbliterated add its
+  exit code, as `[exit 5]`.
+- When the shell starts, JanAbliterated sends the Prefix and the Postfix once without a command and waits up to a minute
+  for the Terminator. This skips the greeting of the shell. If the Terminator does not come, no command is run, and the
+  model is told what the shell printed instead.
+- Without a Terminator, JanAbliterated cannot tell when a command is finished. The shell is then started anew for every
+  command and gets the end of its input after it, and its output ends when the shell does.
+
+### Macros
+
+All fields may contain macros. They work as those in the project settings of Visual Studio do: write `$(Name)`, in upper
+or lower case. Below each field you see the **evaluated value**, and **Macros** lists what there is:
+
+| Macro | Stands for |
+| --- | --- |
+| `$(RNG)` | A random number, so that no output can contain the Terminator by accident. It is the same everywhere in the Prefix, the Postfix and the Terminator of one command, and another one for the next command. In **Shell** and **Parameters**, which are used only when the shell starts, it does not change |
+| `$(CHATDIR)` | The scratch folder of the chat, with a backslash at the end. This is where the shell starts, and the only folder it can change inside the app container. The macro works in all modes |
+| `$(BATCHFILE)` | A batch file with the command in it. If the Prefix or the Postfix contains this macro, the command is not sent to the shell itself |
+| `$(EMPTYFILE)` | An empty file, for programs that would otherwise read the commands to come as their input |
+| `$(PIPE)` | Only for **Parameters**: the number of a handle the shell can read from. If this macro is there, the shell gets everything through that handle, and its standard input is empty |
+| `$(TEMP)`, `$(SystemRoot)`, … | Environment variables |
+
+- A macro that does not exist is replaced with nothing.
+- `%24(RNG)` stands for the text `$(RNG)`, without being replaced.
+- What does not look like a name, such as `$(cat file)`, stays as it is.
+- Macros in the commands of the model are never replaced.
+
+### About the presets
+
+- They run a command so that it can have any number of lines, that a mistake in it does not end the shell, and that
+  what it starts cannot read the commands to come. The simple example above does none of this. `cmd.exe` also cannot
+  read characters outside ASCII that are sent to it, which is why its preset uses `$(BATCHFILE)`.
+- In the PowerShell and Python presets, the first line of the Prefix marks where the command begins. Leave it there, and
+  add what is to run before every command after it.
+- In the **Command Prompt**, the command is therefore a batch file: a loop is written with `%%i`, and `setlocal` holds
+  until the end of the command. `cd`, `pushd` and `set` hold for the next commands, too. In the app container, Windows
+  refuses some of its built-in commands.
+- The model is told which shell it is, so that it writes commands that fit. What it is told can be edited in
+  [**Settings > Prompts**](/docs/desktop/settings#prompts).
+
+## Allow a command
+
+In the last three modes, JanAbliterated shows every command and waits for your answer before it runs:
+
+- **Allow Once**: only this command
+- **Allow in thread**: all shell commands in this chat, as long as the mode stays the same
+- **Always allow**: all shell commands in every chat, as long as the mode stays the same
+- **Deny**: the command does not run
+
+**Allow All MCP Tool Permissions** in **Settings > MCP Servers** does not cover these modes. Commands in the app
+container run without asking.
+
+## Good to know
+
+- Commands start in the chat's scratch folder in the [JanAbliterated Data Folder](/docs/desktop/data-folder), in every mode.
+- Commands have no window and nobody can type into them. A program that waits for input does not continue.
+- **Stop** ends a running command together with the programs that were started in this shell.
+- As TrustedInstaller, `whoami` shows `nt authority\system`: TrustedInstaller is a group this account then
+  belongs to.
+- To avoid the UAC prompts altogether in a virtual machine, lower the level in Windows under **Change User Account
+  Control settings**.
+- [Cowork](/docs/desktop/cowork) has its own settings and always isolates its commands.
+
+## Troubleshooting
+
+- **"The command was not run, because the shell …"**: the shell did not start, or the Terminator did not appear after its
+  start. The message shows what the shell printed. Choose a preset again, or check **Postfix** and **Terminator**.
+- **The button is missing**: check that the mode is not **Disabled** and that **Tools** is turned on for the model.
+- **"Access is denied" in the app container**: the command wants to change something outside the scratch folder.
+  This is what the app container prevents. If you want it to happen, choose another mode.
+- **TrustedInstaller does not start**: this mode uses [NSudo](https://github.com/M2TeamArchived/NSudo), which is
+  installed with JanAbliterated in `resources\nsudo`. Some antivirus programs remove it, because it can give any program
+  these rights. Restore the file or make an exception for it.

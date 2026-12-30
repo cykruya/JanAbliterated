@@ -10,7 +10,8 @@
     "description": "Asystent chce użyć narzędzia:",
     "securityNotice": "Ostrzeżenie Bezpieczeństwa: Złośliwe narzędzia lub treści rozmowy mają potencjał nakłonić agenta do szkodliwych działań. Dokładnie przejrzyj każdą prośbę o użycie narzędzia przed wyrażeniem zgody.",
     "permissionScope": "Możesz zezwolić tylko ten jeden raz lub za każdym razem.",
-    "alwaysAllow": "Zawsze zezwalaj"
+    "alwaysAllow": "Zawsze zezwalaj",
+    "unconfinedShell": "To polecenie działa bez kontenera aplikacji ({{mode}}). Przeczytaj je, zanim na nie zezwolisz."
   },
   "toolCall": {
     "awaitingApproval": "Oczekuje na zgodę: {{tool}}",

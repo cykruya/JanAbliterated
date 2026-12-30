@@ -1,3 +1,4 @@
+import { prompt } from '@/hooks/usePrompts'
 import type { CoworkAttachedFile } from '@/types/coworkSession'
 
 /**
@@ -57,12 +58,5 @@ export function withAttachedFiles(
     const extracted = f.textPath ? ` (extracted text: ${f.textPath})` : ''
     return `- ${f.name}: ${f.workspacePath}${extracted}`
   })
-  return [
-    text,
-    '',
-    'The user attached these files, copied into your workspace. Read the',
-    'extracted text where one is listed; the original is beside it for tools',
-    'that need the file itself.',
-    ...lines,
-  ].join('\n')
+  return `${text}\n\n${prompt('coworkFiles', { files: lines.join('\n') })}`
 }

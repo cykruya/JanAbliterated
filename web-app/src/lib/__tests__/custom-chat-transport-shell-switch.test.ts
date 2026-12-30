@@ -3,14 +3,10 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 // #9222: a user who turns the chat shell off must get neither the tool nor the
 // prompt paragraph that describes it.
 const h = vi.hoisted(() => ({
-  shellEnabled: true,
   sandbox: true,
   schemas: vi.fn(),
 }))
 
-vi.mock('@/hooks/useChatShell', () => ({
-  useChatShell: { getState: () => ({ shellEnabled: h.shellEnabled }) },
-}))
 vi.mock('@/lib/agentTools', () => ({
   CHAT_AGENT_TOOL_NAMES: new Set(['shell']),
   getAgentToolSchemas: h.schemas,
@@ -55,7 +51,7 @@ vi.mock('@/hooks/useMCPServers', () => ({
   },
 }))
 vi.mock('@/hooks/useWebSearchConfig', () => ({
-  useWebSearchConfig: { getState: () => ({ webSearchEnabled: false }) },
+  isWebSearchActive: () => false,
 }))
 vi.mock('@/lib/extension', () => ({
   ExtensionManager: { getInstance: () => ({ get: () => null }) },
@@ -71,12 +67,16 @@ vi.mock('../model-factory', () => ({
 }))
 
 import { CustomChatTransport } from '../custom-chat-transport'
+import { useChatShell } from '@/hooks/useChatShell'
+
+const switchOff = (threadId = 'thread-1') =>
+  useChatShell.getState().setShellEnabled(threadId, false)
 
 describe('chat shell switch (#9222)', () => {
   let transport: CustomChatTransport
 
   beforeEach(() => {
-    h.shellEnabled = true
+    useChatShell.setState({ mode: 'appcontainer', offThreads: {} })
     h.sandbox = true
     h.schemas.mockReset()
     h.schemas.mockResolvedValue([
@@ -99,14 +99,14 @@ describe('chat shell switch (#9222)', () => {
   })
 
   it('withholds the shell and its prompt text once the switch is off', async () => {
-    h.shellEnabled = false
+    switchOff()
     await transport.refreshTools()
     expect(Object.keys(transport.getTools())).not.toContain('shell')
     expect(transport.buildAgentToolsSystemInstruction()).toBe('')
   })
 
   it('does not even ask the sandbox for schemas when the switch is off', async () => {
-    h.shellEnabled = false
+    switchOff()
     await transport.refreshTools()
     expect(h.schemas).not.toHaveBeenCalled()
   })
@@ -114,8 +114,52 @@ describe('chat shell switch (#9222)', () => {
   it('takes effect on the very next send without a new transport', async () => {
     await transport.refreshTools()
     expect(Object.keys(transport.getTools())).toContain('shell')
-    h.shellEnabled = false
+    switchOff()
     await transport.refreshTools()
     expect(Object.keys(transport.getTools())).not.toContain('shell')
+  })
+
+  it("is not affected by another conversation's switch", async () => {
+    switchOff('thread-2')
+    await transport.refreshTools()
+    expect(Object.keys(transport.getTools())).toContain('shell')
+  })
+
+  it('withholds the shell in every conversation when it is disabled', async () => {
+    useChatShell.setState({ mode: 'disabled' })
+    await transport.refreshTools()
+    expect(h.schemas).not.toHaveBeenCalled()
+    expect(transport.buildAgentToolsSystemInstruction()).toBe('')
+  })
+
+  it('tells the model what it may do in each mode', async () => {
+    const text = (mode: 'unrestricted' | 'administrator' | 'trustedinstaller') => {
+      useChatShell.setState({ mode })
+      return transport.buildAgentToolsSystemInstruction()
+    }
+    // These run without a sandbox, so that there is none changes nothing.
+    h.sandbox = false
+    expect(text('unrestricted')).toContain("rights of the user's account")
+    expect(text('unrestricted')).not.toContain('Windows asks')
+    expect(text('administrator')).toContain('as administrator')
+    expect(text('trustedinstaller')).toContain('as TrustedInstaller')
+    for (const mode of ['administrator', 'trustedinstaller'] as const) {
+      expect(text(mode)).toContain('Windows asks the user for permission')
+    }
+    for (const mode of ['unrestricted', 'administrator'] as const) {
+      expect(text(mode)).toContain('Nothing isolates the commands')
+      expect(text(mode)).not.toContain('sandbox')
+    }
+    await transport.refreshTools()
+    expect(h.schemas).toHaveBeenCalledWith(true, undefined)
+    // In the shell the user has set, which is a matter of Windows.
+    vi.stubGlobal('IS_WINDOWS', true)
+    useChatShell.getState().setTerminal({ shell: 'cmd.exe' })
+    await transport.refreshTools()
+    expect(h.schemas).toHaveBeenLastCalledWith(
+      true,
+      expect.objectContaining({ shell: 'cmd.exe', parameters: expect.any(String) })
+    )
+    vi.unstubAllGlobals()
   })
 })

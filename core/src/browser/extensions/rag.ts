@@ -40,6 +40,11 @@ export abstract class RAGExtension extends BaseExtension {
   abstract ingestAttachmentsForProject(projectId: string, files: AttachmentInput[]): Promise<IngestAttachmentsResult>
 
   /**
+   * Whether a file is text in UTF-8 or UTF-16LE, by its content.
+   */
+  abstract isTextFile(path: string): Promise<boolean>
+
+  /**
    * Parse a document into plain text for inline ingestion or preprocessing.
    */
   abstract parseDocument(path: string, type?: string): Promise<string>

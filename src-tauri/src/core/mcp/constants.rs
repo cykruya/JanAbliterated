@@ -8,31 +8,12 @@ pub const DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS: u64 = 30;
 /// the conversation. `0` disables the cap.
 pub const DEFAULT_MCP_MAX_TOOL_OUTPUT_CHARS: u64 = 40_000;
 
-// Browser MCP teardown: how long to wait for the port to free, and the poll cadence.
-pub const MCP_PORT_FREE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2000);
-pub const MCP_PORT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 pub const DEFAULT_MCP_BASE_RESTART_DELAY_MS: u64 = 1000; // Start with 1 second
 pub const DEFAULT_MCP_MAX_RESTART_DELAY_MS: u64 = 30000; // Cap at 30 seconds
 pub const DEFAULT_MCP_BACKOFF_MULTIPLIER: f64 = 2.0; // Double the delay each time
 
 pub const DEFAULT_MCP_CONFIG: &str = r#"{
   "mcpServers": {
-    "Jan Browser MCP": {
-      "command": "npx",
-      "args": ["-y", "search-mcp-server@latest"],
-      "env": {
-        "BRIDGE_HOST": "127.0.0.1",
-        "BRIDGE_PORT": "17389"
-      },
-      "active": false,
-      "official": true
-    },
-    "browsermcp": {
-      "command": "npx",
-      "args": ["@browsermcp/mcp"],
-      "env": {},
-      "active": false
-    },
     "fetch": {
       "command": "uvx",
       "args": ["mcp-server-fetch"],
@@ -59,6 +40,22 @@ pub const DEFAULT_MCP_CONFIG: &str = r#"{
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
       "env": {},
+      "active": false
+    },
+    "ssh": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "ssh-remote-mcp"
+      ],
+      "env": {
+        "SSH_REMOTE_MCP_MODEL_DECIDES": "false",
+        "SSH_REMOTE_MCP_HOST": "",
+        "SSH_REMOTE_MCP_USER": "",
+        "SSH_REMOTE_MCP_PASSWORD": "",
+        "SSH_REMOTE_MCP_SHELL": "powershell.exe",
+        "SSH_REMOTE_MCP_LOCAL_FOLDERS": ""
+      },
       "active": false
     }
   },

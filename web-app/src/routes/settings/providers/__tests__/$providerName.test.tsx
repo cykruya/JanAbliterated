@@ -119,6 +119,8 @@ const h = vi.hoisted(() => {
   }
 
   const params: any = { providerName: 'openai' }
+  const search: any = {}
+  const navigate = vi.fn()
 
   return {
     toastSuccess,
@@ -139,6 +141,8 @@ const h = vi.hoisted(() => {
     dialogSvc,
     modelLoad,
     params,
+    search,
+    navigate,
   }
 })
 
@@ -148,6 +152,8 @@ const h = vi.hoisted(() => {
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (cfg: any) => ({ ...cfg, id: '/settings/providers/$providerName' }),
   useParams: () => h.params,
+  useSearch: () => h.search,
+  useNavigate: () => h.navigate,
   Link: ({ children, to }: any) => <a href={to}>{children}</a>,
 }))
 
@@ -218,12 +224,6 @@ vi.mock('@/containers/dialogs/ImportLlamacppModelDialog', () => ({
   ),
 }))
 
-vi.mock('@/containers/dialogs/ImportMlxModelDialog', () => ({
-  ImportMlxModelDialog: ({ trigger }: any) => (
-    <div data-testid="import-mlx">{trigger}</div>
-  ),
-}))
-
 vi.mock('@/containers/ModelSetting', () => ({
   ModelSetting: () => <div data-testid="model-setting" />,
 }))
@@ -289,15 +289,11 @@ vi.mock('@/lib/utils', () => ({
   getProviderTitle: (name: string) => `Title:${name}`,
   getModelDisplayName: (m: any) => m.name ?? m.id,
   basenameNoExt: (p: string) => p.split('/').pop() ?? p,
-  isLocalProvider: (p: string) => p === 'llamacpp' || p === 'mlx',
-}))
-
-vi.mock('@/constants/providers', () => ({
-  predefinedProviders: [{ provider: 'openai' }],
+  isLocalProvider: (p: string) => p === 'llamacpp',
 }))
 
 vi.mock('@/constants/routes', () => ({
-  route: { hub: { index: '/hub' } },
+  route: {},
 }))
 
 vi.mock('@/hooks/useModelProvider', () => {
@@ -337,6 +333,7 @@ const renderComponent = () => {
 beforeEach(() => {
   vi.clearAllMocks()
   h.params.providerName = 'openai'
+  delete h.search.highlight
   h.appState.activeModels = []
   h.openaiProvider.api_key = 'sk-primary'
   h.openaiProvider.api_key_fallbacks = ['sk-fallback-1']
@@ -383,36 +380,26 @@ beforeEach(() => {
 
 describe('ProviderDetail route', () => {
   describe('Route config', () => {
-    it('validateSearch stringifies the step param', () => {
-      const r = (Route as any).validateSearch({ step: 42 })
-      expect(r.step).toBe('42')
-    })
-
-    it('validateSearch handles missing search', () => {
-      const r = (Route as any).validateSearch({})
-      expect(r.step).toBe('undefined')
+    it('only knows the one highlight', () => {
+      const parse = (Route as any).validateSearch
+      expect(parse({ highlight: 'import' })).toEqual({ highlight: 'import' })
+      expect(parse({ highlight: 'x', step: 1 })).toEqual({})
+      expect(parse({})).toEqual({})
     })
   })
 
   describe('Rendering', () => {
-    it('renders the openai provider title and models (settings card is hidden for predefined)', () => {
+    it('renders a remote provider with its models, and lets it be deleted', () => {
       renderComponent()
       expect(screen.getByTestId('header-page')).toBeInTheDocument()
       expect(screen.getByText('Title:openai')).toBeInTheDocument()
-      expect(screen.queryByTestId('delete-provider')).not.toBeInTheDocument()
+      expect(screen.getByTestId('delete-provider')).toBeInTheDocument()
       expect(screen.getByTestId('edit-gpt-4')).toBeInTheDocument()
       expect(screen.getByTestId('del-gpt-4')).toBeInTheDocument()
       expect(screen.getByTestId('add-model')).toBeInTheDocument()
     })
 
-    it('hides favorite action for predefined provider with no api key', () => {
-      h.openaiProvider.api_key = ''
-      h.openaiProvider.api_key_fallbacks = []
-      renderComponent()
-      expect(screen.queryByTestId('fav-gpt-4')).not.toBeInTheDocument()
-    })
-
-    it('shows favorite action for predefined provider with api key', () => {
+    it('offers the favorite action', () => {
       renderComponent()
       expect(screen.getByTestId('fav-gpt-4')).toBeInTheDocument()
     })
@@ -431,6 +418,27 @@ describe('ProviderDetail route', () => {
       expect(screen.getByTestId('delete-provider')).toHaveTextContent('none')
       // No edit-* / add-model for unknown provider
       expect(screen.queryByTestId('add-model')).not.toBeInTheDocument()
+    })
+
+    it('flashes the import button once when setup sends the user here', () => {
+      h.params.providerName = 'llamacpp'
+      h.search.highlight = 'import'
+      window.HTMLElement.prototype.scrollIntoView = vi.fn()
+      renderComponent()
+      const button = screen.getByTestId('import-vision').querySelector('button')!
+      expect(button.className).toContain('animate-attention-flash')
+
+      fireEvent.animationEnd(button)
+      expect(h.navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ search: {}, replace: true })
+      )
+    })
+
+    it('does not flash the import button otherwise', () => {
+      h.params.providerName = 'llamacpp'
+      renderComponent()
+      const button = screen.getByTestId('import-vision').querySelector('button')!
+      expect(button.className).not.toContain('animate-attention-flash')
     })
 
     it('renders llamacpp-specific UI: import button', () => {
@@ -570,19 +578,6 @@ describe('ProviderDetail route', () => {
 
   describe('Refresh models', () => {
     it('refreshing adds newly fetched models and toasts success', async () => {
-      h.providersSvc.fetch = vi.fn(() =>
-        vi.fn().mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              data: [
-                { id: 'gpt-4', created: 1 },
-                { id: 'gpt-5', created: 2 },
-              ],
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
-          )
-        )
-      )
       renderComponent()
       const addModel = screen.getByTestId('add-model')
       const refreshBtn = addModel.parentElement?.querySelector('button') as HTMLButtonElement
@@ -632,7 +627,9 @@ describe('ProviderDetail route', () => {
     })
 
     it('refresh toasts error on fetch failure', async () => {
-      h.providersSvc.fetch = vi.fn(() => vi.fn().mockRejectedValue(new Error('nope')))
+      h.providersSvc.fetchModelsFromProvider = vi
+        .fn()
+        .mockRejectedValue(new Error('nope'))
       renderComponent()
       const addModel = screen.getByTestId('add-model')
       const refreshBtn = addModel.parentElement?.querySelector('button') as HTMLButtonElement

@@ -133,21 +133,6 @@ describe('migrateLocalStorageToBackend', () => {
     expect(stored).not.toContain('sk-fb1')
   })
 
-  it('extracts the HF token to keyring and strips it', async () => {
-    localStorage.setItem(
-      'setting-general',
-      JSON.stringify({ state: { huggingfaceToken: 'hf_secret', autoUpdateCheck: true } })
-    )
-    await migrateLocalStorageToBackend()
-    expect(invoke).toHaveBeenCalledWith('set_secret', {
-      key: 'huggingface',
-      value: 'hf_secret',
-    })
-    const stored = backend.get('setting-general')!
-    expect(stored).not.toContain('hf_secret')
-    expect(stored).toContain('autoUpdateCheck')
-  })
-
   it('is idempotent: skips entirely when the flag is set', async () => {
     backend.set('__settings_migrated_to_backend__', 'true')
     localStorage.setItem('theme', '{"state":{"activeTheme":"dark"}}')

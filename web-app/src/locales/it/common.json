@@ -22,16 +22,13 @@
   "showProvider": "Mostra fornitore",
   "interface": "Interfaccia",
   "appearance": "Aspetto",
-  "privacy": "Privacy",
   "keyboardShortcuts": "Scorciatoie",
   "newChat": "Nuova chat",
   "newAgentChat": "Nuova chat agente",
   "chats": "Chat",
   "favorites": "Preferiti",
   "recents": "Recenti",
-  "hub": "Hub",
   "helpSupport": "Aiuto e supporto",
-  "helpUsImproveJan": "Aiutaci a migliorare Jan",
   "unstarAll": "Rimuovi preferiti a tutti",
   "unstar": "Rimuovi dai preferiti",
   "deleteAll": "Elimina tutto",
@@ -70,7 +67,6 @@
   "next": "Avanti",
   "finish": "Fine",
   "skip": "Salta",
-  "allow": "Consenti",
   "deny": "Rifiuta",
   "start": "Avvia",
   "stop": "Interrompi",
@@ -87,12 +83,7 @@
   "noResultsFound": "Nessun risultato trovato",
   "noThreadsYet": "Ancora nessuna conversazione",
   "noThreadsYetDesc": "Avvia una nuova conversazione per visualizzare qui la tua cronologia.",
-  "downloads": "Download",
-  "downloading": "Download in corso",
   "uploadingAttachments": "Caricamento allegati in corso…",
-  "cancelDownload": "Annulla download",
-  "downloadCancelled": "Download annullato",
-  "downloadComplete": "Download completato",
   "thinking": "Riflessione in corso...",
   "thought": "Pensiero",
   "callingTool": "Chiamata dello strumento",
@@ -112,7 +103,7 @@
   "noModels": "Nessun modello trovato",
   "customAvatar": "Avatar personalizzato",
   "editAssistant": "Modifica assistente",
-  "jan": "Jan",
+  "jan": "JanAbliterated",
   "metadata": "Metadati",
   "regenerate": "Rigenera",
   "threadImage": "Immagine conversazione",
@@ -151,8 +142,6 @@
   "warning": "Attenzione",
   "conversationNotAvailable": "Conversazione non disponibile",
   "conversationNotAvailableDescription": "La conversazione a cui stai tentando di accedere non è disponibile o è stata eliminata.",
-  "temporaryChat": "Chat temporanea",
-  "temporaryChatTooltip": "La chat temporanea non apparirà nella cronologia",
   "noResultsFoundDesc": "Non abbiamo trovato chat corrispondenti alla tua ricerca. Prova con una parola chiave diversa.",
   "searchModels": "Cerca modelli...",
   "searchStyles": "Cerca stili...",
@@ -166,8 +155,7 @@
     "modelId": "ID modello",
     "enterModelId": "Inserisci ID modello",
     "addModel": "Aggiungi modello",
-    "description": "Aggiungi un nuovo modello al fornitore",
-    "exploreModels": "Vedi l'elenco dei modelli dal fornitore"
+    "description": "Aggiungi un nuovo modello al fornitore"
   },
   "mcpServers": {
     "editServer": "Modifica server",
@@ -230,7 +218,7 @@
     "title": "Elimina fornitore",
     "description": "Elimina questo fornitore e tutti i suoi modelli. Questa azione non può essere annullata.",
     "success": "Il fornitore {{provider}} è stato eliminato definitivamente.",
-      "confirmTitle": "Elimina fornitore: {{provider}}",
+    "confirmTitle": "Elimina fornitore: {{provider}}",
     "confirmDescription": "Sei sicuro di voler eliminare questo fornitore? Questa azione non può essere annullata.",
     "cancel": "Annulla",
     "delete": "Elimina"
@@ -361,10 +349,12 @@
     "tryDifferentSearch": "Prova con un termine di ricerca diverso"
   },
   "attachmentsIngestion": {
-    "title": "Scegli come elaborare gli allegati",
-    "description": "Scegli se includere questi file direttamente nella chat o se indicizzarli come embedding.",
+    "title": "Scegli cosa fare con gli allegati",
+    "description": "Scegli cosa fare con questo file.",
     "inline": "Inserisci nella chat",
-    "embeddings": "Usa gli embedding"
+    "embeddings": "Usa gli embedding",
+    "copy": "Copia nella cartella di lavoro",
+    "mcp": "Affida a {{server}}"
   },
   "attachmentInjectedIndicator": "Inserito nella chat",
   "attachmentEmbeddedIndicator": "Incluso per la RAG",
@@ -398,38 +388,6 @@
     "editMessage": {
       "title": "Modifica messaggio",
       "description": "Messaggio modificato con successo. Attendi la risposta del modello."
-    },
-    "appUpdateDownloaded": {
-      "title": "Aggiornamento app scaricato",
-      "description": "L'aggiornamento dell'app è stato scaricato con successo."
-    },
-    "appUpdateDownloadFailed": {
-      "title": "Download dell'aggiornamento fallito",
-      "description": "Impossibile scaricare l'aggiornamento dell'app. Riprova."
-    },
-    "downloadComplete": {
-      "title": "Download completato",
-      "description": "{{item}} è stato scaricato"
-    },
-    "downloadCancelled": {
-      "title": "Download annullato",
-      "description": "Il processo di download è stato annullato"
-    },
-    "downloadFailed": {
-      "title": "Download fallito",
-      "description": "Download di {{item}} non riuscito"
-    },
-    "modelValidationStarted": {
-      "title": "Validazione del modello",
-      "description": "Scaricato"
-    },
-    "modelValidationFailed": {
-      "title": "Validazione del modello fallita",
-      "description": "Il modello scaricato \"{{modelId}}\" non ha superato la verifica di integrità ed è stato rimosso. Il file potrebbe essere corrotto o manomesso."
-    },
-    "downloadAndVerificationComplete": {
-      "title": "Download completato",
-      "description": "Modello \"{{item}}\" scaricato e verificato con successo"
     },
     "projectCreated": {
       "title": "Progetto creato",
@@ -501,5 +459,6 @@
     "forceQuit": "Uscita forzata",
     "forcing": "Chiusura forzata in corso…",
     "shuttingDown": "Arresto in corso…"
-  }
+  },
+  "prompts": "Prompt"
 }

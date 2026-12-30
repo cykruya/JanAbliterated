@@ -282,82 +282,6 @@ describe('useModelProvider migrations', () => {
     ])
   })
 
-  it('overwrites stale base_url and strips base-url setting for predefined providers', () => {
-    const persistApi = (useModelProvider as any).persist
-    const migrate = persistApi?.getOptions().migrate as
-      | ((state: unknown, version: number) => any)
-      | undefined
-
-    expect(migrate).toBeDefined()
-
-    const persistedState = {
-      providers: [
-        {
-          provider: 'anthropic',
-          models: [],
-          base_url: 'https://api.anthropic.com',
-          settings: [
-            { key: 'api-key', controller_props: { value: 'sk-x' } },
-            {
-              key: 'base-url',
-              controller_props: {
-                value: 'https://api.anthropic.com',
-                placeholder: 'https://api.anthropic.com',
-              },
-            },
-          ],
-        },
-        {
-          provider: 'mistral',
-          models: [],
-          base_url: 'https://api.mistral.ai',
-          settings: [
-            {
-              key: 'base-url',
-              controller_props: { value: 'https://api.mistral.ai' },
-            },
-          ],
-        },
-        {
-          provider: 'my-custom',
-          models: [],
-          base_url: 'https://example.com/v1',
-          settings: [
-            {
-              key: 'base-url',
-              controller_props: { value: 'https://example.com/v1' },
-            },
-          ],
-        },
-      ],
-      selectedProvider: 'anthropic',
-      selectedModel: null,
-      deletedModels: [],
-    }
-
-    const migratedState = migrate!(persistedState, 13)
-    const [anthropic, mistral, custom] = migratedState.providers
-
-    expect(anthropic.base_url).toBe('https://api.anthropic.com/v1')
-    expect(
-      anthropic.settings.find((s: any) => s.key === 'base-url')
-    ).toBeUndefined()
-    expect(
-      anthropic.settings.find((s: any) => s.key === 'api-key')
-    ).toBeDefined()
-
-    expect(mistral.base_url).toBe('https://api.mistral.ai/v1')
-    expect(
-      mistral.settings.find((s: any) => s.key === 'base-url')
-    ).toBeUndefined()
-
-    // Custom providers (not in predefinedProviders) are left alone.
-    expect(custom.base_url).toBe('https://example.com/v1')
-    expect(
-      custom.settings.find((s: any) => s.key === 'base-url')
-    ).toBeDefined()
-  })
-
   it('does not affect other providers during Mistral migration', () => {
     const persistApi = (useModelProvider as any).persist
     const migrate = persistApi?.getOptions().migrate as
@@ -392,7 +316,7 @@ describe('useModelProvider migrations', () => {
     expect(migratedState.providers[1].base_url).toBe('https://api.openai.com/v1')
   })
 
-  it('backfills api_type on the built-in anthropic provider (v15 → v16)', () => {
+  it('keeps the api_type of every remote provider, and gives one to the formerly built-in ones', () => {
     const persistApi = (useModelProvider as any).persist
     const migrate = persistApi?.getOptions().migrate as
       | ((state: unknown, version: number) => any)
@@ -431,8 +355,48 @@ describe('useModelProvider migrations', () => {
     const [anthropic, openai, customAnthropic] = migratedState.providers
 
     expect(anthropic.api_type).toBe('anthropic')
-    expect(openai.api_type).toBeUndefined()
+    expect(openai.api_type).toBe('openai')
     // Pre-set api_type must round-trip untouched.
     expect(customAnthropic.api_type).toBe('anthropic')
+  })
+
+  it('turns the formerly built-in remote providers into custom ones', () => {
+    const migrate = (useModelProvider as any).persist.getOptions().migrate
+    const { providers } = migrate(
+      {
+        providers: [
+          { provider: 'llamacpp', models: [], settings: [{ key: 'ctx' }] },
+          { provider: 'mlx', models: [], settings: [] },
+          {
+            provider: 'groq',
+            models: [{ id: 'm' }],
+            base_url: 'https://api.groq.com/openai/v1',
+            settings: [{ key: 'api-key', controller_props: { value: '' } }],
+          },
+          {
+            provider: 'mine',
+            models: [],
+            api_type: 'openai',
+            base_url: 'https://example.com/v1',
+            settings: [],
+          },
+        ],
+        deletedModels: [],
+      },
+      20
+    )
+    const [llamacpp, groq, mine] = providers
+
+    expect(providers).toHaveLength(3)
+    expect(llamacpp.legacy_built_in).toBeUndefined()
+    expect(llamacpp.settings).toEqual([{ key: 'ctx' }])
+    // Editable like any other, with what the user had.
+    expect(groq.legacy_built_in).toBe(true)
+    expect(groq.api_type).toBe('openai')
+    expect(groq.models).toEqual([{ id: 'm' }])
+    expect(
+      groq.settings.find((s: any) => s.key === 'base-url').controller_props.value
+    ).toBe('https://api.groq.com/openai/v1')
+    expect(mine.legacy_built_in).toBeUndefined()
   })
 })

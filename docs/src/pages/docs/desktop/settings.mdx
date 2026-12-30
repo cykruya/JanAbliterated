@@ -1,172 +1,182 @@
 ---
 title: Settings
-description: Explore how to adjust Jan's settings to suit your specific requirements.
+description: What each settings page does.
 keywords:
   [
-    Jan,
-    Customizable Intelligence, LLM,
-    local AI,
-    privacy focus,
-    free and open source,
-    private and offline,
-    conversational AI,
-    no-subscription fee,
-    large language models,
-    Advanced Settings,
+    JanAbliterated,
+    settings,
+    JanAbliterated settings,
+    appearance,
+    language,
+    data folder,
     HTTPS Proxy,
     SSL,
-    settings,
-    Jan settings,
+    hardware,
+    keyboard shortcuts,
+    factory reset,
   ]
 ---
 
-import { Tabs, Steps, Callout } from 'nextra/components'
-import { Settings, EllipsisVertical, Plus, FolderOpen, Pencil } from 'lucide-react'
-
+import { Callout } from 'nextra/components'
+import { Settings, Plus } from 'lucide-react'
 
 # Settings
 
-To access the **Settings**, click <Settings width={16} height={16} style={{display:"inline"}}/> icon in the bottom left corner of Jan.
+To open the settings, click **Settings** (<Settings width={16} height={16} style={{display:"inline"}}/>) in the
+left sidebar or press <kbd>Ctrl</kbd>+<kbd>,</kbd>.
+
+| Page | What it is for |
+| --- | --- |
+| **General** | Language, data folder, logs, spell check, factory reset |
+| **Appearance** | Theme, font size, chat display |
+| **Assistants** | [Assistants](/docs/desktop/assistants) and their instructions |
+| **Attachments** | How attached documents are read and searched |
+| **Local API Server** | The [API server](/docs/desktop/api-server) for other programs |
+| **HTTPS Proxy** | The proxy JanAbliterated uses for the internet |
+| **Web Search** | The [search service](/docs/desktop/web-search) models may use |
+| **Shell** | With which rights models may [run commands](/docs/desktop/shell) |
+| **Prompts** | What JanAbliterated tells the models, see [below](#prompts) |
+| **Shortcuts** | Keyboard shortcuts |
+| **Hardware** | Processor, memory, graphics cards |
+| **MCP Servers** | [Tools](/docs/desktop/integrations/mcp-servers) for the models |
+| **Claude Code** | Use JanAbliterated's models in [Claude Code](/docs/desktop/integrations/claude-code) |
+| **Model Providers** | [Local models](/docs/desktop/manage-models) and [cloud providers](/docs/desktop/remote-models/custom-endpoint) |
 
 ## Model Management
 
-Manage your installed AI models in **Settings** > **Model Providers**:
+Models and providers are listed under **Model Providers** at the bottom of the settings menu.
 
-### Import Models
-- **From Hugging Face:**
-  - Enter a model's Hugging Face ID (e.g., `org/model_name_or_id`) in the Hub's search bar.
-  - **Note:** Some models require a Hugging Face Access Token. Enter your token in **Settings > Model Providers > Hugging Face Access Token**.
-- **From Local Files:**
-  - Click **Import Model** and select your GGUF files.
-
-### Remove Models
-
-- Click the trash icon next to the **Start** button and then click **Delete**.
-
-### Start Models
-
-1. Open a new chat and select the model you want to start.
-2. Click the **Start** button on the **Settings > Model Providers**
-
-### Hugging Face Access Token
-To download models from Hugging Face that require authentication, for example, like the llama models from meta:
-1. Get your token from [Hugging Face Tokens](https://huggingface.co/docs/hub/en/security-tokens)
-2. Enter it in **Settings > General > Others > HuggingFace Token**.
+- **Llama.cpp** runs models on your computer. Use **Import** on its page to add GGUF files; see
+  [Managing Models](/docs/desktop/manage-models#import-a-model).
+- **+** (<Plus width={16} height={16} style={{display:"inline"}}/>) next to **Model Providers** adds a cloud
+  provider or your own server; see [Custom Endpoints](/docs/desktop/remote-models/custom-endpoint).
 
 ## Model Settings (Gear Icon)
 
-![Model Settings](./_assets/model-settings-gear.png)
+Click the gear icon next to a model to set how it runs and answers.
 
-Click the gear icon next to a model to configure advanced settings:
-- **Context Size**: Maximum prompt context length
-- **GPU Layers**: Number of model layers to offload to GPU. If you have an NVIDIA GPU and notice that your model won't fully load in it, you can reduce this value to load smaller parts of the model and try again.
-- **Temperature**: Controls randomness (higher = more random)
-- **Top K**: Limits token selection to K most likely next tokens (smaller K = more focused responses)
-- **Top P**: Limits token selection to tokens comprising P probability mass (smaller P = more focused responses)
-- **Min P**: Sets a minimum threshold for words the model can select (higher values filter out less likely words)
-- **Repeat Last N**: Determines how many recent words the model checks to avoid repetition
-- **Repeat Penalty**: Controls how strongly the model avoids repeating phrases (higher values reduce repetition)
-- **Presence Penalty**: Discourages reusing words that already appeared in the text (helps with variety)
+![Model Settings](./_assets/model-settings-gear.png#crop=680,160,420,100)
 
-_See [Model Parameters](/docs/desktop/model-parameters) for a more detailed explanation._
+- **Context Size**: how much text the model can take into account
+- **GPU Layers**: how many model layers run on the graphics card. Leave it empty for automatic; reduce it if the
+  model does not fit into graphics memory
+- **Temperature**: randomness (higher = more varied)
+- **Top K**, **Top P**, **Min P**: limit the choice of the next word to the more likely ones
+- **Repeat Last N**, **Repeat Penalty**: how far back and how strongly repetition is avoided
 
+See [Model Parameters](/docs/desktop/model-parameters) for a more detailed explanation.
 
 ## Hardware
 
-Monitor and manage system resources at **Settings > Hardware**:
-- **CPU, RAM, GPU**: View usage and specs
-- **GPU Acceleration**: Enable/disable and configure GPU settings
+**Settings > Hardware** shows the processor, the memory and the graphics cards the engine can use.
 
-![Hardware](./_assets/hardware-settings.png)
+- Turn a graphics card on or off with its switch
+- If a card can be used in more than one way, **Backend API** selects CUDA or Vulkan
+- **Refresh** looks for graphics cards again
+- **System Monitor** at the top right shows the current load
 
-## Preferences
+![Hardware](./_assets/hardware-settings.png#crop=484,106,706,680)
 
-### Interface & Theme
-Control the visual theme of Jan's interface with any color combo you'd like. You can also control the color use in the code blocks.
+## Attachments
 
-![Interface](./_assets/interface-settings.png)
+These settings control what happens to documents you attach to a chat or a project.
 
-### Spell Check
-Jan includes a built-in spell check feature to help catch typing errors in your messages.
+- **Parse preference**: include the document's text in the chat, index it for search, copy the file to the work
+  directory, let an MCP server handle it, decide by content and size, or ask every time. See
+  [What happens to a document](/docs/desktop/file-upload#what-happens-to-a-document)
+- **Max Document Size** and **Max Image Size**. Files that are only copied or handed to an MCP server may be larger
+- **Top-K**, **Affinity Threshold** and **Vector Search Mode**: how many passages are looked up and how well they
+  have to match
+- **Chunk Size** and **Overlap**: how documents are divided for indexing
 
-![Spell Check](./_assets/spell-check-settings.png)
+## Prompts
 
+Besides the instructions of your [assistant](/docs/desktop/assistants) and your message, JanAbliterated sends models texts of its
+own: that there is a shell and in which mode it runs, how to use web search, how to name a chat, what each built-in
+tool does. **Settings > Prompts** shows all of them and lets you edit them.
 
-### Jan Data Folder
-Jan stores your data locally in your own filesystem in a universal file format. See detailed [Jan Folder Structure](/docs/desktop/data-folder#directory-structure).
+- The button next to a text takes it back to its default.
+- JanAbliterated only stores what you have changed. All other texts always follow the defaults, also after an update.
+- Names in double braces, for example `{{conversation}}`, are placeholders. JanAbliterated replaces them; which ones a text can
+  use is shown below it.
 
-**1. Open Jan Data Folder**
+What an [MCP server](/docs/desktop/integrations/mcp-servers#settings-of-a-server) says of its tools is edited in the
+settings of that server.
 
-At **Jan Data Folder**, click <FolderOpen width={16} height={16} style={{display:"inline"}}/> icon to open Jan application's folder:
+## Appearance
 
-![Open Jan Data Folder](./_assets/server-troubleshooting.png)
+Choose the theme, the font size, where notifications appear and how chats are displayed.
 
-**2. Edit Jan Data Folder**
+## Keyboard Shortcuts
 
-1. At **Jan Data Folder**, click <Pencil width={16} height={16} style={{display:"inline"}}/> icon to edit Jan application's folder
-2. Choose a new directory & click **Select**, make sure the new folder is empty
-3. Confirmation pop-up shows up:
+| Shortcut | Action |
+| --- | --- |
+| <kbd>Ctrl</kbd>+<kbd>N</kbd> | New chat |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | New project |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | Search conversations |
+| <kbd>Ctrl</kbd>+<kbd>J</kbd> | Switch the assistant |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Show or hide the left sidebar |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> | Zoom in / out |
+| <kbd>Enter</kbd> | Send the message |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd> | New line |
 
-> Are you sure you want to relocate Jan Data Folder to `new directory`?
-Jan Data Folder will be duplicated into the new location while the original folder remains intact.
-An app restart will be required afterward.
+## Spell Check
 
-4. Click **Yes, Proceed**
+**Settings > General > Spell Check** turns the marking of typing errors in the message input on or off.
 
+## JanAbliterated Data Folder
 
-### HTTPs Proxy
-HTTPS Proxy encrypts data between your browser and the internet, making it hard for outsiders to intercept or read. It also helps you maintain your privacy and security while bypassing regional restrictions on the internet.
+JanAbliterated stores your data on your own disk; see [JanAbliterated Data Folder](/docs/desktop/data-folder) for what is inside.
+**Settings > General** shows its location.
 
-<Callout type="info">
-- Model download speeds may be affected due to the encryption/decryption process and your cloud service provider's networking
-- HTTPS Proxy does not affect the remote model usage.
-</Callout>
+**Open the logs:** next to **App Logs**, click **Open Logs** to read them or **Show in File Explorer** to see the
+file.
 
-1. **Enable** the proxy toggle
-2. Enter your proxy server details in the following format:
-```
-http://<user>:<password>@<domain or IP>:<port>
-```
-Where:
-- `<user>`: Your proxy username (if authentication is required)
-- `<password>`: Your proxy password (if authentication is required)
-- `<domain or IP>`: Your proxy server's domain name or IP address
-- `<port>`: The port number for the proxy server
+**Move the data folder:**
 
-![HTTPs Proxy](./_assets/https-proxy-settings.png)
+1. Next to **App Data**, click **Change Location**
+2. Choose an empty folder. The root of a drive (such as `D:\`) is not accepted
+3. Confirm. JanAbliterated copies your data to the new location and restarts
 
-**Ignore SSL Certificates**
+The old folder is left as it was. Delete it once JanAbliterated works with the new one.
 
-This setting allows Jan to accept self-signed or unverified SSL certificates. This may be necessary when:
-- Working with corporate proxies using internal certificates
-- Testing in development environments
-- Connecting through specialized network security setups
+## HTTPS Proxy
 
-<Callout type="info">
-Only enable this option if you trust your network environment.
-</Callout>
+If your network reaches the internet only through a proxy, enter it in **Settings > HTTPS Proxy**. A chat with a
+local model does not use the network and is not affected.
 
+1. Turn on **Proxy**
+2. Enter the **Proxy URL**, for example `http://proxy.example.com:8080`
+3. If the proxy requires a login, fill in **Username** and **Password**
+4. Under **No Proxy**, list the hosts to reach directly, separated by commas, for example
+   `localhost,127.0.0.1,.local`
 
+![HTTPS Proxy](./_assets/https-proxy-settings.png#crop=515,228,1385,958)
 
-### Factory Reset
-Reset to Factory Settings restores Jan to its initial state by erasing all user data, including downloaded models and chat history. This action is irreversible and should only be used as a last resort when experiencing serious application issues.
+**Ignore SSL Certificates** makes JanAbliterated accept self-signed or unverified certificates. This may be necessary when
+a company proxy uses its own certificates.
 
 <Callout type="warning">
-This action cannot be undone. All data will be permanently deleted.
+Turn this on only if you trust the network. Without certificate checks, others on the way can read and change
+the traffic.
 </Callout>
 
-Only use factory reset if:
-- The application is corrupted
-- You're experiencing persistent technical issues that other solutions haven't fixed
-- You want to completely start fresh with a clean installation
+## Factory Reset
 
-To begin the process:
-1. At  **Reset to Factory Settings**, click **Reset** button
+A factory reset puts JanAbliterated back to its initial state. Use it only as a last resort, when other
+[solutions](/docs/desktop/troubleshooting) have not helped.
 
-![Factory Reset](./_assets/factory-reset.png)
+1. In **Settings > General**, next to **Reset To Factory Settings**, click **Reset**
 
-2. In the confirmation dialog:
-- Type the word **RESET** to confirm
-- Optionally check **Keep the current app data location** to maintain the same data folder
-- Click **Reset Now**
-3. App restart is required upon confirmation
+![Factory Reset](./_assets/factory-reset.png#crop=520,532,1130,205)
+
+2. Choose what to keep:
+   - **Keep application data**: conversations and assistants
+   - **Keep all models and configurations**: the model list and the engine's data
+   - **Clear cached interface data**: also resets the settings of the interface
+3. Click **Reset**. JanAbliterated restarts
+
+<Callout type="warning">
+What you do not keep is deleted permanently.
+</Callout>

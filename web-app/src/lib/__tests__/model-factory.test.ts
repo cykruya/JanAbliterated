@@ -40,13 +40,6 @@ vi.mock('@ai-sdk/anthropic', () => ({
   createAnthropic: vi.fn(() => vi.fn(() => ({ type: 'anthropic' }))),
 }))
 
-vi.mock('@ai-sdk/google', () => ({
-  createGoogleGenerativeAI: vi.fn((cfg: any) => {
-    ;(globalThis as any).__capturedGoogleCfg = cfg
-    return vi.fn(() => ({ type: 'google' }))
-  }),
-}))
-
 vi.mock('ai', () => ({
   wrapLanguageModel: vi.fn(({ model }) => model),
   extractReasoningMiddleware: vi.fn(() => ({})),
@@ -76,9 +69,10 @@ describe('ModelFactory', () => {
   })
 
   describe('createModel', () => {
-    it('should create an Anthropic model for anthropic provider', async () => {
+    it('should create an Anthropic model for the Anthropic API format', async () => {
       const provider: ProviderObject = {
-        provider: 'anthropic',
+        provider: 'my-endpoint',
+        api_type: 'anthropic',
         api_key: 'test-api-key',
         base_url: 'https://api.anthropic.com/v1',
         models: [],
@@ -116,30 +110,6 @@ describe('ModelFactory', () => {
           baseURL: 'https://proxy.example.com/v1',
         })
       )
-    })
-
-    it('routes google and gemini through the native @ai-sdk/google client and strips the /openai suffix', async () => {
-      const { createGoogleGenerativeAI } = await import('@ai-sdk/google')
-      for (const name of ['google', 'gemini'] as const) {
-        vi.mocked(createGoogleGenerativeAI).mockClear()
-        const provider: ProviderObject = {
-          provider: name,
-          api_key: 'test-api-key',
-          base_url: 'https://generativelanguage.googleapis.com/v1beta/openai',
-          models: [],
-          settings: [],
-          active: true,
-        }
-
-        const model = await ModelFactory.createModel('gemini-2.5-flash', provider)
-        expect(model).toEqual({ type: 'google' })
-        expect(createGoogleGenerativeAI).toHaveBeenCalledWith(
-          expect.objectContaining({
-            apiKey: 'test-api-key',
-            baseURL: 'https://generativelanguage.googleapis.com/v1beta',
-          })
-        )
-      }
     })
 
     it('should create an OpenAI-compatible model for openai provider', async () => {
@@ -286,6 +256,7 @@ describe('ModelFactory — missing API key guard', () => {
   it('throws an actionable error instead of sending an empty credential', async () => {
     const provider = {
       provider: 'anthropic',
+      api_type: 'anthropic',
       base_url: 'https://api.anthropic.com/v1',
       api_key: '',
       models: [],

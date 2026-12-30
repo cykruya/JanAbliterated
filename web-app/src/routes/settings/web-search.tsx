@@ -13,46 +13,151 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { Input } from '@/components/ui/input'
-import { EyeOff, Eye, ChevronsUpDown } from 'lucide-react'
+import { Textarea } from '@/components/ui/textarea'
+import { SecretInput } from '@/components/ui/secret-input'
+import { ChevronsUpDown } from 'lucide-react'
 import { useState } from 'react'
-import { cn } from '@/lib/utils'
 import {
   useWebSearchConfig,
-  WEB_SEARCH_PROVIDERS,
-  getProviderMeta,
-  providerFavicon,
+  webSearchSettled,
+  type SearchEngineConfig,
 } from '@/hooks/useWebSearchConfig'
+import presets from '@/constants/webSearchPresets.json'
+import { webSearch, type SearchResult } from '@janhq/tauri-plugin-websearch-api'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const Route = createFileRoute(route.settings.web_search as any)({
   component: WebSearchContent,
 })
 
-const ProviderFavicon = ({ src }: { src: string }) => (
-  <img
-    src={src}
-    alt=""
-    className="size-4 shrink-0 rounded-full border border-border/50 bg-white object-contain"
-  />
-)
+type TextField = Exclude<keyof SearchEngineConfig, 'method' | 'format'>
+
+const METHODS = ['GET', 'POST'] as const
+const FORMATS = ['json', 'html', 'xml', 'regex'] as const
+
+const FORMAT_LABELS: Record<SearchEngineConfig['format'], string> = {
+  json: 'JSON',
+  html: 'HTML',
+  xml: 'XML / RSS',
+  regex: 'RegExp',
+}
+
+/** What a locator looks like in each format. */
+const EXAMPLES: Record<
+  SearchEngineConfig['format'],
+  Partial<Record<TextField, string>>
+> = {
+  json: {
+    results: 'data.items',
+    title: 'title',
+    link: 'url',
+    snippet: 'description||snippets.0',
+    date: 'published',
+  },
+  html: {
+    results: 'div.result',
+    title: 'h2 a',
+    link: 'h2 a@href',
+    snippet: 'p.snippet',
+    date: 'time@datetime',
+  },
+  xml: {
+    results: 'item',
+    title: 'title',
+    link: 'link',
+    snippet: 'description',
+    date: 'pubDate',
+  },
+  regex: {
+    results: 'Title: (?<title>.*)\\nURL: (?<url>.*)\\n(?<text>.*)',
+    title: 'title',
+    link: 'url',
+    snippet: 'text',
+    date: 'date',
+  },
+}
+
+function Choice<T extends string>({
+  testId,
+  value,
+  options,
+  label = (option) => option,
+  onChange,
+}: {
+  testId: string
+  value: T
+  options: readonly T[]
+  label?: (option: T) => string
+  onChange: (value: T) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          data-testid={testId}
+          variant="outline"
+          size="sm"
+          className="justify-between gap-2"
+        >
+          <span className="truncate">{label(value)}</span>
+          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground ml-2" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        {options.map((option) => (
+          <DropdownMenuItem key={option} onSelect={() => onChange(option)}>
+            {label(option)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 function WebSearchContent() {
   const { t } = useTranslation()
-  const [showKey, setShowKey] = useState(false)
   const {
     webSearchEnabled,
-    searchProvider,
-    apiKeys,
-    endpoints,
+    engine,
+    apiKey,
     setWebSearchEnabled,
-    setSearchProvider,
+    updateEngine,
     setApiKey,
-    setEndpoint,
   } = useWebSearchConfig()
 
-  const provider = getProviderMeta(searchProvider)
-  const apiKey = apiKeys[provider.id] ?? ''
-  const endpoint = endpoints[provider.id] ?? ''
+  // A preset is a shortcut for typing: it writes into the same fields the user
+  // edits by hand, and nothing remembers that it was used.
+  const applyPreset = (preset: (typeof presets)[number]) => {
+    updateEngine(preset.config as SearchEngineConfig)
+    // The key was for the engine that was there before.
+    setApiKey('')
+  }
+
+  const text = (field: TextField, multiline = false) => {
+    const Control = multiline ? Textarea : Input
+    return (
+      <CardItem
+        title={t(`settings:webSearch.${field}`)}
+        className="block"
+        description={
+          <div className="space-y-2">
+            <p>{t(`settings:webSearch.${field}Desc`)}</p>
+            <Control
+              data-testid={`web-search-${field}`}
+              aria-label={t(`settings:webSearch.${field}`)}
+              className="w-full font-mono text-xs md:text-xs"
+              spellCheck={false}
+              placeholder={EXAMPLES[engine.format][field]}
+              value={engine[field]}
+              onChange={(
+                e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+              ) => updateEngine({ [field]: e.target.value })}
+            />
+          </div>
+        }
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col h-svh w-full">
@@ -74,6 +179,7 @@ function WebSearchContent() {
                     {t('settings:webSearch.title')}
                   </h1>
                   <Switch
+                    data-testid="web-search-enabled"
                     checked={webSearchEnabled}
                     onCheckedChange={setWebSearchEnabled}
                   />
@@ -85,114 +191,177 @@ function WebSearchContent() {
                 description={t('settings:webSearch.enableDesc')}
               />
               <CardItem
-                title={t('settings:webSearch.provider')}
-                description={t('settings:webSearch.providerDesc')}
+                title={t('settings:webSearch.preset')}
+                description={t('settings:webSearch.presetDesc')}
                 actions={
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
+                        data-testid="web-search-preset"
                         variant="outline"
                         size="sm"
                         className="justify-between gap-2"
                       >
-                        <ProviderFavicon src={providerFavicon(provider)} />
-                        <span className="truncate">{provider.label}</span>
+                        {t('provider:fillFromPreset')}
                         <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground ml-2" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-44">
-                      {WEB_SEARCH_PROVIDERS.map((p) => (
+                      {presets.map((preset) => (
                         <DropdownMenuItem
-                          key={p.id}
-                          className={cn(
-                            'cursor-pointer my-0.5 gap-2',
-                            searchProvider === p.id && 'bg-secondary-foreground/8'
-                          )}
-                          onClick={() => setSearchProvider(p.id)}
+                          key={preset.name}
+                          onSelect={() => applyPreset(preset)}
                         >
-                          <ProviderFavicon src={providerFavicon(p)} />
-                          <span className="truncate">{p.label}</span>
+                          {preset.name}
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 }
               />
-              {provider.requiresEndpoint ? (
-                <CardItem
-                  title={t('settings:webSearch.endpoint', {
-                    provider: provider.label,
-                  })}
-                  className="block"
-                  description={
-                    <div className="space-y-2">
-                      <p>
-                        {t('settings:webSearch.endpointDesc', {
-                          provider: provider.label,
-                        })}
-                      </p>
-                      <Input
-                        type="text"
-                        className="w-full"
-                        placeholder={t('settings:webSearch.endpointPlaceholder')}
-                        value={endpoint}
-                        onChange={(e) =>
-                          setEndpoint(provider.id, e.target.value)
-                        }
-                      />
-                    </div>
-                  }
-                />
-              ) : (
-                <CardItem
-                  title={t('settings:webSearch.apiKey', {
-                    provider: provider.label,
-                  })}
-                  className="block"
-                  description={
-                    <div className="space-y-2">
-                      <p>
-                        {t(
-                          provider.keyless
-                            ? 'settings:webSearch.apiKeyOptional'
-                            : 'settings:webSearch.apiKeyRequired',
-                          { provider: provider.label }
-                        )}
-                      </p>
-                      <div className="relative">
-                        <Input
-                          type={showKey ? 'text' : 'password'}
-                          className="w-full pr-16"
-                          placeholder={t(
-                            'settings:webSearch.apiKeyPlaceholder',
-                            { provider: provider.label }
-                          )}
-                          value={apiKey}
-                          onChange={(e) =>
-                            setApiKey(provider.id, e.target.value)
-                          }
-                        />
-                        <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center gap-1">
-                          <button
-                            onClick={() => setShowKey(!showKey)}
-                            className="p-1 rounded hover:bg-foreground/5 text-foreground/70"
-                          >
-                            {showKey ? (
-                              <EyeOff size={16} />
-                            ) : (
-                              <Eye size={16} />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  }
-                />
-              )}
             </Card>
+
+            <Card title={t('settings:webSearch.request')}>
+              {text('url')}
+              <CardItem
+                title={t('settings:webSearch.method')}
+                actions={
+                  <Choice
+                    testId="web-search-method"
+                    value={engine.method}
+                    options={METHODS}
+                    onChange={(method) => updateEngine({ method })}
+                  />
+                }
+              />
+              {text('headers', true)}
+              {engine.method === 'POST' && text('body', true)}
+              <CardItem
+                title={t('settings:webSearch.apiKey')}
+                className="block"
+                description={
+                  <div className="space-y-2">
+                    <p>{t('settings:webSearch.apiKeyDesc')}</p>
+                    <SecretInput
+                      data-testid="web-search-api-key"
+                      aria-label={t('settings:webSearch.apiKey')}
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                    />
+                  </div>
+                }
+              />
+            </Card>
+
+            <Card title={t('settings:webSearch.response')}>
+              <CardItem
+                title={t('settings:webSearch.format')}
+                description={t(`settings:webSearch.formatDesc.${engine.format}`)}
+                actions={
+                  <Choice
+                    testId="web-search-format"
+                    value={engine.format}
+                    options={FORMATS}
+                    label={(format) => FORMAT_LABELS[format]}
+                    onChange={(format) => updateEngine({ format })}
+                  />
+                }
+              />
+              {text('payload')}
+              {text('results', engine.format === 'regex')}
+              {text('title')}
+              {text('link')}
+              {text('snippet')}
+              {text('date')}
+            </Card>
+
+            <TestSearch disabled={!engine.url.trim()} />
           </div>
         </div>
       </div>
     </div>
+  )
+}
+
+/** Runs a real search, so a hand-written engine can be checked as it is made. */
+function TestSearch({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [results, setResults] = useState<SearchResult[]>()
+
+  const run = async () => {
+    setBusy(true)
+    setError('')
+    setResults(undefined)
+    try {
+      await webSearchSettled()
+      setResults(await webSearch(query))
+    } catch (e) {
+      setError((e as { message?: string })?.message ?? String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card title={t('settings:webSearch.test')}>
+      <CardItem
+        className="block"
+        description={
+          <div className="space-y-2">
+            <p>{t('settings:webSearch.testDesc')}</p>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void run()
+              }}
+            >
+              <Input
+                data-testid="web-search-test-query"
+                aria-label={t('settings:webSearch.test')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <Button
+                data-testid="web-search-test-run"
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={disabled || busy || !query.trim()}
+              >
+                {t('settings:webSearch.testRun')}
+              </Button>
+            </form>
+            {error && (
+              <p
+                data-testid="web-search-test-error"
+                className="text-destructive whitespace-pre-wrap wrap-anywhere"
+              >
+                {error}
+              </p>
+            )}
+            {results?.length === 0 && (
+              <p>{t('settings:webSearch.testEmpty')}</p>
+            )}
+            {!!results?.length && (
+              <ol className="space-y-2" data-testid="web-search-test-results">
+                {results.map((result, i) => (
+                  <li key={i} className="wrap-anywhere">
+                    <p className="font-medium text-foreground">
+                      {result.title || '—'}
+                    </p>
+                    <p className="text-xs">{result.url}</p>
+                    <p className="text-xs line-clamp-3">{result.snippet}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        }
+      />
+    </Card>
   )
 }

@@ -64,7 +64,6 @@ type ProviderApiType = 'openai' | 'anthropic'
 type ProviderObject = {
   active: boolean
   provider: string
-  explore_models_url?: string
   api_key?: string
   /** Extra keys used after `api_key` when the API returns 401, 403, or 429. */
   api_key_fallbacks?: string[]
@@ -73,8 +72,13 @@ type ProviderObject = {
   models: Model[]
   persist?: boolean
   custom_header?: ProviderCustomHeader[] | null
-  /** Wire format of the provider's HTTP API. Missing = 'openai' (default). */
+  /** Wire format of a remote provider's HTTP API. Missing = 'openai'. */
   api_type?: ProviderApiType
+  /**
+   * Set while migrating settings from a stock Jan, until DataProvider has
+   * looked up whether the user ever stored a key for this provider.
+   */
+  legacy_built_in?: boolean
 }
 
 /**

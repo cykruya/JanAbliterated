@@ -2,13 +2,23 @@
  * Utility functions for embedding and extracting file metadata from user prompts
  */
 
+import type { InjectionMode } from '@/types/attachment'
+
+const INJECTION_MODES = new Set<string>([
+  'inline',
+  'embeddings',
+  'copied',
+  'uploaded',
+  'failed',
+] satisfies InjectionMode[])
+
 export interface FileMetadata {
   id: string
   name: string
   type?: string
   size?: number
   chunkCount?: number
-  injectionMode?: 'inline' | 'embeddings'
+  injectionMode?: InjectionMode
 }
 
 const FILE_METADATA_START = '[ATTACHED_FILES]'
@@ -97,8 +107,8 @@ export function extractFilesFromPrompt(prompt: string): {
       fileObj.chunkCount = chunkCount;
     }
     const injectionMode = map['mode']
-    if (injectionMode === 'inline' || injectionMode === 'embeddings') {
-      fileObj.injectionMode = injectionMode
+    if (INJECTION_MODES.has(injectionMode)) {
+      fileObj.injectionMode = injectionMode as InjectionMode
     }
     files.push(fileObj);
   }

@@ -2,7 +2,7 @@ import TextareaAutosize from 'react-textarea-autosize'
 import { cn, formatBytes } from '@/lib/utils'
 import { usePrompt } from '@/hooks/usePrompt'
 import { useThreads } from '@/hooks/useThreads'
-import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react'
+import { useCallback, useEffect, useRef, useState, memo } from 'react'
 import type { ReactNode } from 'react'
 import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
@@ -35,7 +35,6 @@ import {
   IconLoader2,
   IconWorldSearch,
   IconTerminal2,
-  IconBrandChrome,
   IconDots,
 } from '@tabler/icons-react'
 import { generateId } from 'ai'
@@ -61,14 +60,15 @@ import type { ChatStatus } from 'ai'
 import { useRouter } from '@tanstack/react-router'
 import { route } from '@/constants/routes'
 import {
-  TEMPORARY_CHAT_ID,
-  TEMPORARY_CHAT_QUERY_ID,
-  SESSION_STORAGE_KEY,
+  HOME_CHAT_ID,
   SESSION_STORAGE_PREFIX,
 } from '@/constants/chat'
-import { defaultModel } from '@/lib/models'
 import { cancelAgentThreadBash, getSandboxStatus } from '@/lib/agentTools'
-import { useChatShell } from '@/hooks/useChatShell'
+import {
+  isUnconfined,
+  SHELL_MODES,
+  useChatShell,
+} from '@/hooks/useChatShell'
 import { useAssistant } from '@/hooks/useAssistant'
 import { AssistantSwitcher } from '@/containers/AssistantSwitcher'
 import DropdownToolsAvailable from '@/containers/DropdownToolsAvailable'
@@ -98,22 +98,30 @@ import {
 
 import {
   Attachment,
+  type ParseMode,
   createImageAttachment,
   createDocumentAttachment,
   createAudioAttachment,
   createVideoAttachment,
 } from '@/types/attachment'
 import {
+  accepts,
+  extensionsOf,
+  uploadServerOf,
+  uploadServers,
+} from '@/lib/mcpUploads'
+import {
   applyIngestionChoices,
+  isRead,
   needsIngestionChoice,
   promptIngestionChoices,
   resolveAutoInlineBudget,
+  routeOf,
+  withKinds,
 } from '@/lib/attachmentProcessing'
 import { activePathTokens } from '@/lib/message-branching'
-import JanBrowserExtensionDialog from '@/containers/dialogs/JanBrowserExtensionDialog'
-import { useJanBrowserExtension } from '@/hooks/useJanBrowserExtension'
 import { useAgentMode } from '@/hooks/useAgentMode'
-import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
+import { isWebSearchActive, useWebSearchConfig } from '@/hooks/useWebSearchConfig'
 import {
   expandPromptReferences,
   searchFiles,
@@ -313,8 +321,8 @@ const ChatInput = memo(function ChatInput({
   } = useAssistant()
 
   // Agent mode
-  // Use TEMPORARY_CHAT_ID as fallback key on the home screen (same pattern as attachments)
-  const agentModeKey = currentThreadId ?? TEMPORARY_CHAT_ID
+  // Use HOME_CHAT_ID as fallback key on the home screen (same pattern as attachments)
+  const agentModeKey = currentThreadId ?? HOME_CHAT_ID
   const isAgentMode = useAgentMode((state) =>
     state.agentThreads[agentModeKey] === true
   )
@@ -322,11 +330,24 @@ const ChatInput = memo(function ChatInput({
   const effectiveAgentMode = isAgentMode && !projectId
   // Gate for the controls that shape which tools the model is offered.
   const showToolControls = ownsToolSet && !effectiveAgentMode
-  const webSearchEnabled = useWebSearchConfig((s) => s.webSearchEnabled)
-  const setWebSearchEnabled = useWebSearchConfig((s) => s.setWebSearchEnabled)
-  const shellEnabled = useChatShell((s) => s.shellEnabled)
+  const webSearchActive = useWebSearchConfig(isWebSearchActive)
+  const toggleWebSearch = () => {
+    const { engine, setWebSearchEnabled } = useWebSearchConfig.getState()
+    setWebSearchEnabled(!webSearchActive)
+    // Nothing to search with yet: go and describe an engine.
+    if (!engine.url.trim()) router.navigate({ to: route.settings.web_search })
+  }
+  // The switch is this conversation's own; what it switches on is set in
+  // Settings > Shell.
+  const shellMode = useChatShell((s) => s.mode)
+  const shellEnabled = useChatShell((s) => !s.offThreads[agentModeKey])
   const setShellEnabled = useChatShell((s) => s.setShellEnabled)
-  // The shell is only ever offered where a sandbox can confine it, so the
+  const shellUnconfined = isUnconfined(shellMode)
+  const shellLabel = `${t('common:shell')} (${SHELL_MODES[shellMode]})`
+  const shellColor =
+    shellEnabled &&
+    (shellUnconfined ? 'text-amber-600 dark:text-amber-400' : 'text-primary')
+  // A confined shell is only offered where a sandbox can confine it, so the
   // switch is only shown there: with no backend there is nothing to turn off.
   const [sandboxEnforcesShell, setSandboxEnforcesShell] = useState(false)
   useEffect(() => {
@@ -498,34 +519,6 @@ const ChatInput = memo(function ChatInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, projectAssistantId])
 
-  // Jan Browser Extension hook
-  const {
-    hasConfig: hasJanBrowserMCPConfig,
-    isActive: janBrowserMCPActive,
-    isLoading: isJanBrowserMCPLoading,
-    dialogOpen: extensionDialogOpen,
-    dialogState: extensionDialogState,
-    toggleBrowser: handleBrowseClick,
-    disableDueToIncompatibleModel,
-    handleCancel: handleExtensionDialogCancel,
-    setDialogOpen: setExtensionDialogOpen,
-  } = useJanBrowserExtension()
-
-  // Check if model supports browser feature (requires both vision and tools)
-  const modelSupportsBrowser = useMemo(() => {
-    const capabilities = selectedModel?.capabilities || []
-    return capabilities.includes('vision') && capabilities.includes('tools')
-  }, [selectedModel?.capabilities])
-
-  // Auto-disable browser feature when model doesn't support it
-  useEffect(() => {
-    if (janBrowserMCPActive && !modelSupportsBrowser) {
-      disableDueToIncompatibleModel()
-    }
-    // disableDueToIncompatibleModel omitted: its !isActive guard makes stale closures safe.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [janBrowserMCPActive, modelSupportsBrowser])
-
   const attachmentsEnabled = useAttachments((s) => s.enabled)
   const parsePreference = useAttachments((s) => s.parseMode)
   const autoInlineContextRatio = useAttachments(
@@ -623,8 +616,7 @@ const ChatInput = memo(function ChatInput({
   }, [selectedModel, selectedModel?.capabilities, selectedProvider, serviceHub])
 
   // Check if there are active MCP servers
-  const hasActiveMCPServers =
-    tools.filter((tool) => tool.server !== 'Jan Browser MCP').length > 0
+  const hasActiveMCPServers = tools.length > 0
 
   // Get MCP extension and its custom component
   const extensionManager = ExtensionManager.getInstance()
@@ -712,92 +704,71 @@ const ChatInput = memo(function ChatInput({
       // (esp. video). They live in the in-memory attachments store and are
       // transferred to the new thread's key on the detail page (see the
       // transferAttachments effect); processAndSendMessage reads them there.
-      const isTemporaryChat = window.location.search.includes(
-        `${TEMPORARY_CHAT_QUERY_ID}=true`
-      )
-
       const messagePayload = {
         text: effectivePrompt,
         draft: prompt,
         files: [] as Array<{ type: string; mediaType: string; url: string }>,
       }
 
-      if (isTemporaryChat) {
-        // For temporary chat, store message and navigate to temporary thread
-        sessionStorage.setItem(
-          SESSION_STORAGE_KEY.INITIAL_MESSAGE_TEMPORARY,
-          JSON.stringify(messagePayload)
-        )
-        sessionStorage.setItem('temp-chat-nav', 'true')
-        // Transfer agent mode from home screen to temporary thread
-        if (isAgentMode && agentModeKey !== TEMPORARY_CHAT_ID) {
-          useAgentMode.getState().setAgentMode(TEMPORARY_CHAT_ID, true)
-          useAgentMode.getState().removeThread(agentModeKey)
-        }
-        router.navigate({
-          to: route.threadsDetail,
-          params: { threadId: TEMPORARY_CHAT_ID },
-        })
-      } else {
-        // Get project metadata and assistant if projectId is provided
-        let projectMetadata:
-          | { id: string; name: string; updated_at: number }
-          | undefined
-        let projectAssistantId: string | undefined
+      // Get project metadata and assistant if projectId is provided
+      let projectMetadata:
+        | { id: string; name: string; updated_at: number }
+        | undefined
+      let projectAssistantId: string | undefined
 
-        if (projectId) {
-          try {
-            const project = await serviceHub
-              .projects()
-              .getProjectById(projectId)
-            if (project) {
-              projectMetadata = {
-                id: project.id,
-                name: project.name,
-                updated_at: project.updated_at,
-              }
-              projectAssistantId = project.assistantId
+      if (projectId) {
+        try {
+          const project = await serviceHub
+            .projects()
+            .getProjectById(projectId)
+          if (project) {
+            projectMetadata = {
+              id: project.id,
+              name: project.name,
+              updated_at: project.updated_at,
             }
-          } catch (e) {
-            console.warn('Failed to fetch project metadata:', e)
+            projectAssistantId = project.assistantId
           }
+        } catch (e) {
+          console.warn('Failed to fetch project metadata:', e)
         }
-
-        // Only use assistant when chatting via project with an assigned assistant
-        // When no projectId, use the selected assistant from dropdown (if any)
-        const assistant = projectAssistantId
-          ? assistants.find((a) => a.id === projectAssistantId)
-          : assistants.find((a) => a.id === selectedAssistantId)
-
-        setCurrentAssistant(assistant)
-
-        const newThread = await createThread(
-          {
-            id: selectedModel?.id ?? defaultModel(selectedProvider),
-            provider: selectedProvider,
-          },
-          prompt, // Use prompt as thread title
-          assistant,
-          projectMetadata
-        )
-
-        // Transfer agent mode from home screen to the new thread
-        if (isAgentMode) {
-          useAgentMode.getState().setAgentMode(newThread.id, true)
-          useAgentMode.getState().removeThread(agentModeKey)
-        }
-
-        // Store the initial message for the new thread
-        sessionStorage.setItem(
-          `${SESSION_STORAGE_PREFIX.INITIAL_MESSAGE}${newThread.id}`,
-          JSON.stringify(messagePayload)
-        )
-
-        router.navigate({
-          to: route.threadsDetail,
-          params: { threadId: newThread.id },
-        })
       }
+
+      // Only use assistant when chatting via project with an assigned assistant
+      // When no projectId, use the selected assistant from dropdown (if any)
+      const assistant = projectAssistantId
+        ? assistants.find((a) => a.id === projectAssistantId)
+        : assistants.find((a) => a.id === selectedAssistantId)
+
+      setCurrentAssistant(assistant)
+
+      const newThread = await createThread(
+        {
+          id: selectedModel?.id ?? '',
+          provider: selectedProvider,
+        },
+        prompt, // Use prompt as thread title
+        assistant,
+        projectMetadata
+      )
+
+      // Transfer agent mode from home screen to the new thread
+      if (isAgentMode) {
+        useAgentMode.getState().setAgentMode(newThread.id, true)
+        useAgentMode.getState().removeThread(agentModeKey)
+      }
+      useChatShell.getState().adoptThread(newThread.id)
+
+      // Store the initial message for the new thread
+      sessionStorage.setItem(
+        `${SESSION_STORAGE_PREFIX.INITIAL_MESSAGE}${newThread.id}`,
+        JSON.stringify(messagePayload)
+      )
+
+      router.navigate({
+        to: route.threadsDetail,
+        params: { threadId: newThread.id },
+      })
 
       setPrompt('')
       // Don't clear attachments here — document attachments stored under
@@ -884,11 +855,10 @@ const ChatInput = memo(function ChatInput({
   const videoSupported = !!selectedModel?.capabilities?.includes('video')
 
   const processNewDocumentAttachments = useCallback(
-    async (docs: Attachment[]) => {
-      if (!docs.length) return
+    async (docs: Attachment[], maxBytes?: number) => {
+      if (!docs.length || scopeKey) return
 
-      // Only collect the user's inline-vs-embeddings preference via the
-      // dialog.  Actual ingestion is always deferred to send time
+      // Only collect the user's preference via the dialog.  Actual ingestion is always deferred to send time
       // (processAttachmentsForSend inside processAndSendMessage), where
       // 'auto' documents are routed by size when the model's window is known.
       // Same conversation-aware budget as the send path (the active branch,
@@ -912,7 +882,10 @@ const ChatInput = memo(function ChatInput({
       )
 
       if (docsNeedingPrompt.length > 0) {
-        const choices = await promptIngestionChoices(docsNeedingPrompt)
+        const choices = await promptIngestionChoices(
+          docsNeedingPrompt,
+          maxBytes
+        )
 
         if (!choices) {
           // User cancelled — remove all pending docs
@@ -941,6 +914,7 @@ const ChatInput = memo(function ChatInput({
       autoInlineContextRatio,
       currentThreadId,
       parsePreference,
+      scopeKey,
       selectedModel,
       selectedProvider,
       setAttachmentsForThread,
@@ -953,153 +927,25 @@ const ChatInput = memo(function ChatInput({
         toast.info('Attachments are disabled in Settings')
         return
       }
+      // Cowork puts every file into its workspace, whatever is set for chats.
+      const serverName = scopeKey ? undefined : uploadServerOf(parsePreference)
+      const uploadServer =
+        serverName === undefined
+          ? undefined
+          : (await uploadServers()).find(({ name }) => name === serverName)
+      if (serverName !== undefined && !uploadServer) {
+        toast.error(`${serverName} cannot take files`, {
+          description:
+            'Turn this MCP server on, or choose something else in Settings > Attachments.',
+        })
+        return
+      }
       const selection = await serviceHub.dialog().open({
         multiple: true,
         filters: [
-          {
-            name: 'Documents & Code',
-            extensions: [
-              // Documents
-              'pdf',
-              'docx',
-              'txt',
-              'md',
-              'csv',
-              'xlsx',
-              'xls',
-              'ods',
-              'pptx',
-              'html',
-              'htm',
-              // JavaScript / TypeScript
-              'js',
-              'mjs',
-              'cjs',
-              'ts',
-              'mts',
-              'cts',
-              'jsx',
-              'tsx',
-              // Python
-              'py',
-              'pyw',
-              'pyi',
-              // C / C++
-              'c',
-              'h',
-              'cpp',
-              'cc',
-              'cxx',
-              'hpp',
-              'hh',
-              // Systems languages
-              'rs',
-              'go',
-              'swift',
-              'zig',
-              // JVM languages
-              'java',
-              'kt',
-              'kts',
-              'scala',
-              'groovy',
-              // Scripting languages
-              'rb',
-              'php',
-              'lua',
-              'pl',
-              'r',
-              'jl',
-              // .NET
-              'cs',
-              'fs',
-              'vb',
-              'xaml',
-              'csproj',
-              'sln',
-              // CUDA
-              'cu',
-              'cuh',
-              // Shaders
-              'hlsl',
-              'glsl',
-              'cg',
-              'shader',
-              // Shell
-              'sh',
-              'bash',
-              'zsh',
-              'fish',
-              'ps1',
-              'bat',
-              'cmd',
-              'vbs',
-              // More languages
-              'asm',
-              's',
-              'm',
-              'mm',
-              'pas',
-              'pp',
-              'erl',
-              'hrl',
-              'ex',
-              'exs',
-              'clj',
-              'cljs',
-              'hs',
-              'lhs',
-              'ml',
-              'mli',
-              'f',
-              'f90',
-              // Web
-              'css',
-              'scss',
-              'sass',
-              'less',
-              'vue',
-              'svelte',
-              'astro',
-              'php',
-              'asp',
-              'aspx',
-              'jsp',
-              // Data / config formats
-              'json',
-              'jsonc',
-              'yaml',
-              'yml',
-              'toml',
-              'xml',
-              'ini',
-              'cfg',
-              'conf',
-              'env',
-              'properties',
-              'dockerfile',
-              'makefile',
-              'cmake',
-              'lock',
-              // Query / markup
-              'sql',
-              'graphql',
-              'gql',
-              'tex',
-              'rst',
-              'adoc',
-              'textile',
-              // Misc text
-              'log',
-              'diff',
-              'patch',
-              'gitignore',
-            ],
-          },
-          {
-            name: 'All Files',
-            extensions: ['*'],
-          },
+          uploadServer
+            ? { name: uploadServer.name, extensions: extensionsOf(uploadServer) }
+            : { name: 'All Files', extensions: ['*'] },
         ],
       })
       if (!selection) return
@@ -1107,7 +953,7 @@ const ChatInput = memo(function ChatInput({
       if (!paths.length) return
 
       // Prepare attachments with file sizes
-      const preparedAttachments: Attachment[] = []
+      let preparedAttachments: Attachment[] = []
       for (const p of paths) {
         const name = p.split(/[\\/]/).pop() || p
         const fileType = name.split('.').pop()?.toLowerCase()
@@ -1134,9 +980,53 @@ const ChatInput = memo(function ChatInput({
           ? maxFileSizeMB * 1024 * 1024
           : undefined
 
+      if (!scopeKey) {
+        preparedAttachments = await withKinds(preparedAttachments, serviceHub)
+      }
+      const routes = new Map(
+        preparedAttachments.map((att) => [
+          att,
+          scopeKey
+            ? ('auto' as const)
+            : routeOf(att, parsePreference, {
+                threadId: currentThreadId,
+                projectId,
+              }),
+        ])
+      )
+      const refuse = (
+        title: string,
+        isRefused: (att: Attachment, route?: ParseMode) => boolean
+      ) => {
+        const refused = preparedAttachments.filter((att) =>
+          isRefused(att, routes.get(att))
+        )
+        if (!refused.length) return
+        toast.error(title, {
+          description: refused.map((att) => att.name).join(', '),
+        })
+        preparedAttachments = preparedAttachments.filter(
+          (att) => !refused.includes(att)
+        )
+      }
+      refuse(
+        'Only text in UTF-8 or UTF-16LE can be included in a chat',
+        (att, route) => route === 'inline' && att.isText === false
+      )
+      if (uploadServer) {
+        refuse(
+          `${uploadServer.name} does not take files of this kind`,
+          (att) => !accepts(uploadServer, att.name)
+        )
+      }
+      if (!preparedAttachments.length) return
+
       if (maxFileSizeBytes !== undefined) {
         const hasOversized = preparedAttachments.some(
-          (att) => typeof att.size === 'number' && att.size > maxFileSizeBytes
+          (att) =>
+            isRead(routes.get(att) ?? 'auto') &&
+            typeof att.size === 'number' &&
+            att.size > maxFileSizeBytes
         )
         if (hasOversized) {
           toast.error('File too large', {
@@ -1179,7 +1069,7 @@ const ChatInput = memo(function ChatInput({
       }
 
       if (newDocAttachments.length > 0) {
-        await processNewDocumentAttachments(newDocAttachments)
+        await processNewDocumentAttachments(newDocAttachments, maxFileSizeBytes)
       }
     } catch (e) {
       console.error('Failed to attach documents:', e)
@@ -2023,14 +1913,39 @@ const ChatInput = memo(function ChatInput({
 
   const isStreaming = chatStatus === 'submitted' || chatStatus === 'streaming'
 
+  // No switch, no shell: the mode disables it or the model uses no tools.
+  const showShellSwitch =
+    showToolControls &&
+    shellMode !== 'disabled' &&
+    (shellUnconfined || sandboxEnforcesShell) &&
+    selectedModel?.capabilities?.includes('tools')
+  const showShellWarning = showShellSwitch && shellUnconfined && shellEnabled
+
   return (
     <div className="relative">
       <div className="relative">
+        {showShellWarning && (
+          // Reaches behind the box as far as the box's corners are round.
+          <div
+            role="status"
+            data-testid="shell-banner"
+            className={cn(
+              'mx-0.5 -mb-6 rounded-t-3xl px-6 pt-2.5 pb-8 text-sm leading-tight font-medium whitespace-pre-line text-white',
+              shellMode === 'trustedinstaller' ? 'bg-[#ff0000]' : 'bg-[#ffbf00]'
+            )}
+          >
+            {t(`settings:shell.banner.${shellMode}`)}
+          </div>
+        )}
         <div
           className={cn(
             'relative overflow-hidden p-0.5 rounded-3xl'
           )}
         >
+          {showShellWarning && (
+            // The box is translucent in the dark theme.
+            <div className="absolute inset-0.5 z-10 rounded-3xl bg-background" />
+          )}
           {isStreaming && (
             <div className="absolute inset-0">
               <MovingBorder rx="10%" ry="10%">
@@ -2419,7 +2334,6 @@ const ChatInput = memo(function ChatInput({
                 />
                 <SamplerPopover
                   providerId={selectedProvider}
-                  modelId={selectedModel?.id}
                   assistantSwitcher={{
                     assistants,
                     currentThread,
@@ -2428,48 +2342,6 @@ const ChatInput = memo(function ChatInput({
                     updateCurrentThreadAssistant,
                   }}
                 />
-                {showToolControls && hasJanBrowserMCPConfig && modelSupportsBrowser && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        disabled={isJanBrowserMCPLoading}
-                        className={cn(janBrowserMCPActive && "text-primary")}
-                        onClick={
-                          isJanBrowserMCPLoading
-                            ? undefined
-                            : handleBrowseClick
-                        }
-                      >
-                        {isJanBrowserMCPLoading ? (
-                          <IconLoader2
-                            size={18}
-                            className="text-primary animate-spin"
-                          />
-                        ) : (
-                          <IconBrandChrome
-                            size={18}
-                            className={cn(
-                              'text-muted-foreground',
-                              janBrowserMCPActive && 'text-primary'
-                            )}
-                          />
-                        )}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>
-                        {isJanBrowserMCPLoading
-                          ? t('common:starting')
-                          : janBrowserMCPActive
-                            ? t('common:browse') + t('common:activeSuffix')
-                            : t('common:browse')}
-                      </p>
-                    </TooltipContent>
-                  </Tooltip>
-                )}
-
                 {showToolControls && selectedModel?.capabilities?.includes('embeddings') && (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -2558,21 +2430,21 @@ const ChatInput = memo(function ChatInput({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        className={cn(webSearchEnabled && 'text-primary')}
-                        onClick={() => setWebSearchEnabled(!webSearchEnabled)}
+                        className={cn(webSearchActive && 'text-primary')}
+                        onClick={toggleWebSearch}
                       >
                         <IconWorldSearch
                           size={18}
                           className={cn(
                             'text-muted-foreground',
-                            webSearchEnabled && 'text-primary'
+                            webSearchActive && 'text-primary'
                           )}
                         />
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
                       <p>
-                        {webSearchEnabled
+                        {webSearchActive
                           ? t('common:web_search') + t('common:activeSuffix')
                           : t('common:web_search')}
                       </p>
@@ -2580,48 +2452,42 @@ const ChatInput = memo(function ChatInput({
                   </Tooltip>
                 )}
 
-                {showToolControls &&
-                  sandboxEnforcesShell &&
-                  selectedModel?.capabilities?.includes('tools') && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-pressed={shellEnabled}
-                          aria-label={t('common:shell')}
-                          className={cn(shellEnabled && 'text-primary')}
-                          onClick={() => setShellEnabled(!shellEnabled)}
-                        >
-                          <IconTerminal2
-                            size={18}
-                            className={cn(
-                              'text-muted-foreground',
-                              shellEnabled && 'text-primary'
-                            )}
-                          />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>
-                          {shellEnabled
-                            ? t('common:shell') + t('common:activeSuffix')
-                            : t('common:shell')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
+                {showShellSwitch && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-pressed={shellEnabled}
+                        aria-label={shellLabel}
+                        data-testid="shell-switch"
+                        className={cn(shellColor)}
+                        onClick={() =>
+                          setShellEnabled(agentModeKey, !shellEnabled)
+                        }
+                      >
+                        <IconTerminal2
+                          size={18}
+                          className={cn('text-muted-foreground', shellColor)}
+                        />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p>
+                        {shellEnabled
+                          ? shellLabel + t('common:activeSuffix')
+                          : shellLabel}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                )}
 
                 {!effectiveAgentMode &&
-                  (selectedProvider === 'llamacpp' ||
-                    selectedProvider === 'google' ||
-                    selectedProvider === 'gemini' ||
-                    selectedProvider === 'anthropic' ||
-                    selectedProvider === 'openai') &&
+                  selectedModel &&
                   (() => {
                     // The token-budget submenu only applies to local llama.cpp
-                    // (budget resolved against live n_ctx). Cloud providers size
-                    // their own budget dynamically, so on/off/auto is enough.
+                    // (budget resolved against live n_ctx). Remote endpoints
+                    // size their own budget, so on/off/auto is enough.
                     const showThinkingBudget = selectedProvider === 'llamacpp'
                     const reasoningValue =
                       (selectedModel?.settings?.reasoning?.controller_props
@@ -2688,11 +2554,15 @@ const ChatInput = memo(function ChatInput({
                       selectModelProvider(selectedProvider, selectedModel.id)
                     }
 
-                    // OpenAI reasoning models expose a discrete effort (no
-                    // on/off, no token budget). Reuse the thinking_budget_tokens
-                    // level as the effort value; "Default" clears it so the
-                    // model uses its own default effort.
-                    if (selectedProvider === 'openai') {
+                    // The OpenAI wire format takes a discrete effort (no on/off,
+                    // no token budget). Reuse the thinking_budget_tokens level
+                    // as the effort value; "Default" clears it so the model
+                    // uses its own default effort.
+                    if (
+                      !showThinkingBudget &&
+                      getProviderByName(selectedProvider)?.api_type !==
+                        'anthropic'
+                    ) {
                       const rawEffort =
                         selectedModel?.settings?.thinking_budget_tokens
                           ?.controller_props?.value
@@ -3026,13 +2896,6 @@ const ChatInput = memo(function ChatInput({
           <TokenCounter messages={threadMessages || []} source={tokenSource} />
         </div>
       )}
-
-      <JanBrowserExtensionDialog
-        open={extensionDialogOpen}
-        onOpenChange={setExtensionDialogOpen}
-        state={extensionDialogState}
-        onCancel={handleExtensionDialogCancel}
-      />
     </div>
   )
 })

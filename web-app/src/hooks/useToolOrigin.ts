@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useAppState } from '@/hooks/useAppState'
-import { getProviderMeta, useWebSearchConfig } from '@/hooks/useWebSearchConfig'
+import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
+import { hostOf } from '@/lib/webUrl'
 import { resolveToolOrigin, type ToolOrigin } from '@/lib/toolOrigin'
 import { AGENT_TOOL_NAMES, isRecordedShellCall } from '@/lib/agentTools'
 
@@ -16,9 +17,7 @@ export const useToolOrigin = (toolName: string): ToolOrigin | undefined => {
   const isRagTool = useAppState((s) => s.ragToolNames.has(toolName))
   const isAgentTool =
     AGENT_TOOL_NAMES.has(toolName) || isRecordedShellCall(toolName)
-  const webSearchProviderLabel = useWebSearchConfig(
-    (s) => getProviderMeta(s.searchProvider).label
-  )
+  const searchEngine = useWebSearchConfig((s) => hostOf(s.engine.url))
 
   return useMemo(
     () =>
@@ -26,8 +25,8 @@ export const useToolOrigin = (toolName: string): ToolOrigin | undefined => {
         mcpServer,
         isRagTool,
         isAgentTool,
-        webSearchProviderLabel,
+        searchEngine,
       }),
-    [toolName, mcpServer, isRagTool, isAgentTool, webSearchProviderLabel]
+    [toolName, mcpServer, isRagTool, isAgentTool, searchEngine]
   )
 }

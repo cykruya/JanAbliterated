@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   render,
   screen,
@@ -34,14 +34,17 @@ const createThreadMock = vi.fn()
 const getCurrentThreadMock = vi.fn(() => undefined)
 
 vi.mock('@/hooks/useThreads', () => ({
-  useThreads: (selector: any) =>
-    selector({
-      currentThreadId: 'thread-1',
-      getCurrentThread: getCurrentThreadMock,
-      updateCurrentThreadAssistant: updateCurrentThreadAssistantMock,
-      updateCurrentThreadModel: updateCurrentThreadModelMock,
-      createThread: createThreadMock,
-    }),
+  useThreads: Object.assign(
+    (selector: any) =>
+      selector({
+        currentThreadId: 'thread-1',
+        getCurrentThread: getCurrentThreadMock,
+        updateCurrentThreadAssistant: updateCurrentThreadAssistantMock,
+        updateCurrentThreadModel: updateCurrentThreadModelMock,
+        createThread: createThreadMock,
+      }),
+    { getState: () => ({ threads: {} }) }
+  ),
 }))
 
 let appStateOverrides: any = {}
@@ -131,12 +134,14 @@ vi.mock('@/hooks/useTools', () => ({
   useTools: () => undefined,
 }))
 
+let parseMode = 'auto'
 vi.mock('@/hooks/useAttachments', () => ({
   useAttachments: (selector: any) =>
     selector({
       enabled: true,
-      parseMode: 'auto',
+      parseMode,
       maxFileSizeMB: 10,
+      autoInlineContextRatio: 0.5,
     }),
 }))
 
@@ -243,8 +248,10 @@ vi.mock('@janhq/core', () => ({
     existsSync: vi.fn().mockResolvedValue(false),
     readFile: vi.fn().mockResolvedValue(''),
     writeFile: vi.fn().mockResolvedValue(undefined),
+    fileStat: async (path: string) => ({ size: fileSizes[path] ?? 100 }),
   },
 }))
+let fileSizes: Record<string, number> = {}
 
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ navigate: vi.fn() }),
@@ -256,7 +263,12 @@ vi.mock('@/i18n/react-i18next-compat', () => ({
 }))
 
 vi.mock('sonner', () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
+  toast: {
+    info: vi.fn(),
+    error: vi.fn(),
+    success: vi.fn(),
+    warning: vi.fn(),
+  },
 }))
 
 vi.mock('ai', () => ({ generateId: () => 'gen-id-1' }))
@@ -325,6 +337,9 @@ vi.mock('@/lib/platform/utils', () => ({
 
 // Import component AFTER all mocks
 import ChatInput from '../ChatInput'
+import { useChatShell } from '@/hooks/useChatShell'
+import { getServiceHub } from '@/hooks/useServiceHub'
+import { toast } from 'sonner'
 import { useImageAttachmentConfig } from '@/hooks/useImageAttachmentConfig'
 
 // Helpers -------------------------------------------------------------------
@@ -669,6 +684,113 @@ describe('ChatInput', () => {
     })
   })
 
+  describe('documents', () => {
+    const openMock = vi.fn()
+    const attach = async (paths: string[], props: any = {}) => {
+      openMock.mockResolvedValue(paths)
+      renderInput(props)
+      await act(async () => {
+        fireEvent.click(screen.getByText('Add documents or files'))
+        await new Promise((resolve) => setTimeout(resolve))
+      })
+      return setAttachmentsMock.mock.calls
+        .flatMap(([, updater]) => updater([]))
+        .map((attachment: any) => attachment.name)
+    }
+    const shown = () => openMock.mock.calls[0][0].filters
+
+    beforeEach(() => {
+      parseMode = 'auto'
+      fileSizes = {}
+      openMock.mockReset()
+      setAttachmentsMock.mockClear()
+      vi.mocked(toast.error).mockClear()
+      useChatShell.setState({ mode: 'appcontainer', offThreads: {} })
+      selectedModelOverride = {
+        ...selectedModelOverride,
+        settings: { ctx_len: { controller_props: { value: 8192 } } },
+      }
+      Object.assign(getServiceHub(), {
+        dialog: () => ({ open: openMock }),
+        rag: () => ({ isTextFile: async (p: string) => p.endsWith('.txt') }),
+        mcp: () => ({
+          getTools: async () => [
+            {
+              name: 'read',
+              server: 'papers',
+              _meta: {
+                'jan/fileUpload': { accept: ['*.pdf'], pathArgument: 'p' },
+              },
+            },
+          ],
+        }),
+      })
+    })
+
+    it('takes files of every kind', async () => {
+      expect(await attach(['C:\\a.txt', 'C:\\b.exe', '/c'])).toEqual([
+        'a.txt',
+        'b.exe',
+        'c',
+      ])
+      expect(shown()).toEqual([{ name: 'All Files', extensions: ['*'] }])
+    })
+
+    it('limits the size only of what Jan itself reads', async () => {
+      const tooLarge = 11 * 1024 * 1024
+      fileSizes = { '/a.txt': tooLarge, '/b.exe': tooLarge }
+      expect(await attach(['/b.exe'])).toEqual(['b.exe'])
+    })
+
+    it('refuses what is too large for Jan to read', async () => {
+      const tooLarge = 11 * 1024 * 1024
+      fileSizes = { '/a.txt': tooLarge, '/b.exe': tooLarge }
+      expect(await attach(['/a.txt'])).toEqual([])
+    })
+
+    it('limits a file that is to be embedded, as there is no shell', async () => {
+      useChatShell.setState({ mode: 'disabled' })
+      fileSizes = { '/b.exe': 11 * 1024 * 1024 }
+      expect(await attach(['/b.exe'])).toEqual([])
+    })
+
+    it('refuses to include what is no text', async () => {
+      parseMode = 'inline'
+      expect(await attach(['/a.txt', '/b.exe'])).toEqual(['a.txt'])
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('UTF-16LE'),
+        { description: 'b.exe' }
+      )
+    })
+
+    it('shows and takes only the files that the MCP server takes', async () => {
+      parseMode = 'mcp:papers'
+      expect(await attach(['/a.PDF', '/b.exe'])).toEqual(['a.PDF'])
+      expect(shown()).toEqual([{ name: 'papers', extensions: ['pdf'] }])
+      expect(toast.error).toHaveBeenCalledWith(
+        'papers does not take files of this kind',
+        { description: 'b.exe' }
+      )
+    })
+
+    it('says so if the MCP server is off', async () => {
+      parseMode = 'mcp:ssh'
+      expect(await attach(['/a.txt'])).toEqual([])
+      expect(openMock).not.toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith(
+        'ssh cannot take files',
+        expect.anything()
+      )
+    })
+
+    it('changes nothing for Cowork, which imports every file', async () => {
+      parseMode = 'mcp:ssh'
+      expect(await attach(['/a.exe'], { scopeKey: 'cowork-1' })).toEqual([
+        'a.exe',
+      ])
+    })
+  })
+
   // Cowork is not keyed by thread: it passes its session id as scopeKey, and
   // the preview panel writes annotation images under that same id. Reading the
   // thread key here silently dropped every annotation.
@@ -720,6 +842,43 @@ describe('ChatInput', () => {
     it('no longer offers the agent-tools toggle', () => {
       renderInput()
       expect(icons('folder-code')).toBe(0)
+    })
+
+    describe('shell', () => {
+      const banner = () => screen.queryByTestId('shell-banner')
+      afterEach(() =>
+        useChatShell.setState({ mode: 'appcontainer', offThreads: {} })
+      )
+
+      it.each([
+        ['unrestricted', 'bg-[#ffbf00]'],
+        ['administrator', 'bg-[#ffbf00]'],
+        ['trustedinstaller', 'bg-[#ff0000]'],
+      ] as const)('warns above the box while %s is on', (mode, colour) => {
+        useChatShell.setState({ mode })
+        renderInput()
+        expect(banner()).toHaveTextContent(`settings:shell.banner.${mode}`)
+        expect(banner()).toHaveClass(colour)
+
+        fireEvent.click(screen.getByTestId('shell-switch'))
+        expect(banner()).toBeNull()
+        fireEvent.click(screen.getByTestId('shell-switch'))
+        expect(banner()).toBeInTheDocument()
+      })
+
+      it.each([
+        ['is confined', 'appcontainer', {}, ['tools']],
+        ['is disabled', 'disabled', {}, ['tools']],
+        ['is not the chat\'s', 'trustedinstaller', { ownsToolSet: false }, ['tools']],
+        ['is of no use to the model', 'trustedinstaller', {}, []],
+      ] as const)('does not warn if the shell %s', (_, mode, props, capabilities) => {
+        useChatShell.setState({ mode })
+        selectedModelOverride.capabilities = capabilities
+        renderInput(props)
+        expect(banner()).toBeNull()
+        if (mode !== 'appcontainer')
+          expect(screen.queryByTestId('shell-switch')).toBeNull()
+      })
     })
 
     it('withholds MCP controls from a surface that owns its tool set', () => {

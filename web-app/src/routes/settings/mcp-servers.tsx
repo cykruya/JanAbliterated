@@ -8,6 +8,7 @@ import {
   IconPlus,
   IconTrash,
   IconCodeCircle,
+  IconSettings,
 } from '@tabler/icons-react'
 import {
   useMCPServers,
@@ -19,6 +20,9 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import AddEditMCPServer from '@/containers/dialogs/AddEditMCPServer'
 import DeleteMCPServerConfirm from '@/containers/dialogs/DeleteMCPServerConfirm'
 import EditJsonMCPserver from '@/containers/dialogs/EditJsonMCPserver'
+import { McpServerSettings } from '@/containers/dialogs/McpServerSettings'
+import { serverTools, usePrompts } from '@/hooks/usePrompts'
+import { moveUploads } from '@/lib/mcpUploads'
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { twMerge } from 'tailwind-merge'
@@ -136,6 +140,7 @@ function MCPServersDesktop() {
       }
     | undefined
   >(undefined)
+  const [settingsOf, setSettingsOf] = useState<string | null>(null)
   const [connectedServers, setConnectedServers] = useState<string[]>([])
   const [loadingServers, setLoadingServers] = useState<{
     [key: string]: boolean
@@ -242,6 +247,10 @@ function MCPServersDesktop() {
       if (editingKey !== name) {
         toggleServer(editingKey, false)
         renameServer(editingKey, name, config)
+        usePrompts
+          .getState()
+          .renameScope(serverTools(editingKey), serverTools(name))
+        moveUploads(editingKey, name)
         toggleServer(name, true)
         // Restart servers to update tool references with new server name
         syncServersAndRestart()
@@ -258,6 +267,16 @@ function MCPServersDesktop() {
       toggleServer(name, true)
       syncServers()
     }
+  }
+
+  /** What the server's own settings page has changed. */
+  const handleSaveSettings = async (name: string, config: MCPServerConfig) => {
+    editServer(name, config)
+    await syncServers()
+    if (!config.active) return
+    setLoadingServers((prev) => ({ ...prev, [name]: true }))
+    await serviceHub.mcp().deactivateMCPServer(name).catch(() => {})
+    await toggleServer(name, true)
   }
 
   const handleEdit = (serverKey: string) => {
@@ -279,6 +298,8 @@ function MCPServersDesktop() {
       }
 
       deleteServer(serverToDelete)
+      usePrompts.getState().removeScope(serverTools(serverToDelete))
+      moveUploads(serverToDelete)
       toast.success(
         t('mcp-servers:deleteServer.success', { serverName: serverToDelete })
       )
@@ -414,12 +435,12 @@ function MCPServersDesktop() {
     }
   }
 
-  const toggleServer = (serverKey: string, active: boolean) => {
+  const toggleServer = async (serverKey: string, active: boolean) => {
     if (serverKey) {
       setLoadingServers((prev) => ({ ...prev, [serverKey]: true }))
       const config = getServerConfig(serverKey)
       if (active && config) {
-        serviceHub
+        await serviceHub
           .mcp()
           .activateMCPServer(serverKey, {
             ...(config ?? (mcpServers[serverKey] as MCPServerConfig)),
@@ -544,17 +565,6 @@ function MCPServersDesktop() {
                         </Button>
                       </div>
                     </div>
-                    <p className="text-sm mt-1">
-                      {t('mcp-servers:findMore')}{' '}
-                      <a
-                        href="https://mcp.so/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary hover:underline"
-                      >
-                        mcp.so
-                      </a>
-                    </p>
                   </div>
                 }
               >
@@ -761,22 +771,6 @@ function MCPServersDesktop() {
                                       .join(', ')}
                                   </div>
                                 )}
-                              {config.official && (
-                                <div className="mt-2 text-xs text-muted-foreground pt-2">
-                                  <p className="mb-1">
-                                    Requires Jan Browser Extension to be installed
-                                    in your Chrome-based browser.
-                                  </p>
-                                  <a
-                                    href="https://chromewebstore.google.com/detail/jan-browser-mcp/mkciifcjehgnpaigoiaakdgabbpfppal"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-blue-500 hover:underline"
-                                  >
-                                    Install Extension →
-                                  </a>
-                                </div>
-                              )}
                             </>
                           ) : (
                             <>
@@ -808,6 +802,20 @@ function MCPServersDesktop() {
                       }
                       actions={
                         <div className="flex items-center gap-0.5">
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            data-testid={`mcp-settings-${key}`}
+                            onClick={() => setSettingsOf(key)}
+                            title={t('mcp-servers:serverSettings.title', {
+                              serverName: key,
+                            })}
+                          >
+                            <IconSettings
+                              size={18}
+                              className="text-muted-foreground"
+                            />
+                          </Button>
                           <Button
                             size="icon-xs"
                             variant="ghost"
@@ -870,6 +878,13 @@ function MCPServersDesktop() {
         editingKey={editingKey}
         initialData={currentConfig}
         onSave={handleSaveServer}
+      />
+
+      <McpServerSettings
+        serverName={settingsOf}
+        config={settingsOf ? mcpServers[settingsOf] : undefined}
+        onClose={() => setSettingsOf(null)}
+        onSave={(config) => handleSaveSettings(settingsOf!, config)}
       />
 
       {/* Delete confirmation dialog */}

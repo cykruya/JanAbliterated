@@ -4,11 +4,26 @@ import { localStorageKey } from '@/constants/localStorage'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { backendStorage } from '@/lib/backendStorage'
 import { modelSettings } from '@/lib/predefined'
-import { predefinedProviders } from '@/constants/providers'
+import { remoteProviderSettings } from '@/constants/providers'
 import { isLocalProvider } from '@/lib/utils'
 import { API_KEY_FALLBACKS_SETTING_KEY } from '@/lib/provider-api-keys'
 
 const API_KEY_SETTING_KEY = 'api-key'
+
+// Remote providers Jan used to add on its own.
+const LEGACY_BUILT_IN_PROVIDERS = new Set([
+  'openai',
+  'azure',
+  'anthropic',
+  'openrouter',
+  'mistral',
+  'groq',
+  'xai',
+  'gemini',
+  'minimax',
+  'huggingface',
+  'nvidia',
+])
 
 // Secrets live only in the OS keyring (see register_provider_config), never in
 // persisted settings storage. Strip the key chain from every provider before it
@@ -63,13 +78,7 @@ export const useModelProvider = create<ModelProviderState>()(
       },
       setProviders: (providers) =>
         set((state) => {
-          // MLX is Apple-Silicon only; drop it on every other platform so it
-          // can't be reactivated, queried, or shown anywhere in the UI.
-          providers = IS_MACOS
-            ? providers
-            : providers.filter((e) => e.provider !== 'mlx')
           const existingProviders = state.providers
-            .filter((e) => IS_MACOS || e.provider !== 'mlx')
             // Filter out legacy llama.cpp provider for migration
             // Can remove after a couple of releases
             .filter((e) => e.provider !== 'llama.cpp')
@@ -99,12 +108,11 @@ export const useModelProvider = create<ModelProviderState>()(
             ? state.deletedModels
             : []
 
-          // For local providers (llamacpp, mlx) the engine's list() is the
-          // source of truth: a model only appears here if it is on disk. If
-          // an id was previously soft-deleted but reappears in a fresh local
-          // listing, the user has re-downloaded/re-imported it and the
-          // tombstone must be cleared — otherwise the merge below filters it
-          // out forever.
+          // For the local provider the engine's list() is the source of
+          // truth: a model only appears here if it is on disk. If an id was
+          // previously soft-deleted but reappears in a fresh local listing,
+          // the user has re-imported it and the tombstone must be cleared —
+          // otherwise the merge below filters it out forever.
           const locallyPresentIds = new Set<string>()
           for (const p of providers) {
             if (!isLocalProvider(p.provider)) continue
@@ -658,25 +666,6 @@ export const useModelProvider = create<ModelProviderState>()(
           })
         }
 
-        if (version <= 13 && state?.providers) {
-          // Predefined providers no longer carry a user-editable base-url
-          // setting. Force their base_url back to the canonical constant and
-          // strip any leftover base-url entry from persisted settings[].
-          const canonicalByName = new Map(
-            predefinedProviders.map((p) => [p.provider, p.base_url])
-          )
-          state.providers.forEach((provider) => {
-            const canonical = canonicalByName.get(provider.provider)
-            if (!canonical) return
-            provider.base_url = canonical
-            if (provider.settings) {
-              provider.settings = provider.settings.filter(
-                (s) => s.key !== 'base-url'
-              )
-            }
-          })
-        }
-
         if (version <= 12 && state?.providers) {
           // Reset ctx_len from the prior 8192 default to '' so llama.cpp picks
           // (auto-fit when enabled, model default otherwise). Preserve any
@@ -815,9 +804,25 @@ export const useModelProvider = create<ModelProviderState>()(
           })
         }
 
+        if (version <= 20 && state?.providers) {
+          // Only llama.cpp is built in now. Every remote provider is a custom
+          // one, with the same editable base URL and API format.
+          state.providers = state.providers.filter((p) => p.provider !== 'mlx')
+          state.providers.forEach((provider) => {
+            if (!LEGACY_BUILT_IN_PROVIDERS.has(provider.provider)) return
+            provider.api_type ??= 'openai'
+            provider.settings = remoteProviderSettings(
+              provider.api_type,
+              provider.base_url ?? '',
+              ''
+            )
+            provider.legacy_built_in = true
+          })
+        }
+
         return state
       },
-      version: 20,
+      version: 21,
     }
   )
 )

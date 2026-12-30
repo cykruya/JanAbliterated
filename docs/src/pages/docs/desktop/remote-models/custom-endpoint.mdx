@@ -1,10 +1,12 @@
 ---
 title: Custom Endpoints
-description: Connect Jan to any OpenAI-compatible or Anthropic-compatible API endpoint, including self-hosted servers and proxies.
+description: Connect JanAbliterated to any OpenAI-compatible or Anthropic-compatible API, including your own server.
 keywords:
   [
-    Jan,
+    JanAbliterated,
     custom endpoint,
+    add provider,
+    preset,
     OpenAI-compatible,
     Anthropic-compatible,
     self-hosted,
@@ -15,8 +17,6 @@ keywords:
     proxy,
     base URL,
     API key,
-    large language models,
-    integration,
   ]
 ---
 import { Callout, Steps } from 'nextra/components'
@@ -24,183 +24,145 @@ import { Settings, Plus } from 'lucide-react'
 
 # Custom Endpoints
 
-Beyond the built-in cloud providers, Jan can connect to **any endpoint that speaks the OpenAI or
-Anthropic wire format**. This covers self-hosted servers (vLLM, Ollama, LocalAI, llama.cpp server,
-TGI), gateways and proxies (LiteLLM, OpenRouter-style routers, Amazon Bedrock proxies), and any
-provider that exposes an OpenAI- or Anthropic-compatible API.
+Besides the built-in engine, JanAbliterated works with **any server that speaks the OpenAI or Anthropic format**:
 
-## When to use a custom endpoint
+- cloud providers such as OpenAI, Anthropic, Google, Mistral or OpenRouter
+- servers you run yourself, on this computer or in your network: vLLM, Ollama, LocalAI, llama.cpp `llama-server`, Text Generation
+  Inference
+- gateways, for example LiteLLM or one of your company
 
-- You run your own inference server (vLLM, Ollama, LocalAI, TGI, llama.cpp `llama-server`) on your
-  machine or LAN.
-- You use a gateway/proxy (LiteLLM, a Bedrock or Vertex proxy, an internal company gateway).
-- You have a provider that isn't in Jan's built-in list but offers an OpenAI- or Anthropic-compatible API.
+You add all of them in the same way. There are presets for well-known providers, but they only fill in the form.
 
 ## Add a custom provider
 
 <Steps>
 
-### Step 1: Open the Add Provider dialog
+### Step 1: Open the form
 
-1. Navigate to **Settings** (<Settings width={16} height={16} style={{display:"inline"}}/>) > **Model Providers**.
-2. Click the **Add Provider** (<Plus width={16} height={16} style={{display:"inline"}}/>) button next to the providers list.
+1. Open **Settings** (<Settings width={16} height={16} style={{display:"inline"}}/>)
+2. Click **+** (<Plus width={16} height={16} style={{display:"inline"}}/>) next to **Model Providers**
 
-![Add Provider button](../_assets/add-provider-button.png)
+![The + button next to Model Providers](../_assets/add-provider-button.png#crop=0,20,222,90)
 
-### Step 2: Choose the API format
+### Step 2: Choose a preset or start with an empty form
 
-In the **Add Custom Provider** dialog, pick the **API format** your endpoint speaks:
+**Fill from preset** has the settings of these providers: OpenAI, Azure OpenAI, Anthropic, OpenRouter, Mistral, Groq, xAI, Gemini,
+MiniMax, Hugging Face and NVIDIA NIM.
 
-- **OpenAI-compatible** (default) — for vLLM, Ollama, LocalAI, TGI, llama.cpp server, LiteLLM in
-  OpenAI mode, and most third-party providers.
-- **Anthropic-compatible** — for endpoints that expose the Anthropic Messages API (Claude proxies,
-  LiteLLM in Anthropic mode, Bedrock/Vertex Anthropic gateways).
-
-<Callout type="info">
-The API format determines how Jan formats requests and parses responses. Picking the wrong one will
-cause requests to fail even if the base URL and key are correct. If you're unsure, your endpoint's
-docs will say whether it's "OpenAI-compatible" or exposes the "Anthropic Messages API".
-</Callout>
-
-![Add Custom Provider dialog](../_assets/add-provider-dialog.png)
+A preset writes the name, the API format and the base URL into the form. You can change them before you create the provider and at any
+time later. JanAbliterated treats the provider exactly like one you entered by hand.
 
 ### Step 3: Fill in the details
 
-| Field | Description |
+| Field | What to enter |
 | --- | --- |
-| **Provider name** | A unique name for this provider (shown in the model selector). |
-| **Base URL** | The root of the API. For OpenAI-compatible endpoints this is usually the URL ending in `/v1` (e.g. `http://localhost:8000/v1`). For Anthropic-compatible endpoints, use the base your gateway documents. |
-| **API key** | Required. For local servers that don't check auth, enter any non-empty placeholder (e.g. `sk-no-key`). |
+| **Name** | A name of your choice, shown in the model selector |
+| **API format** | **OpenAI-compatible** for most providers and servers, **Anthropic-compatible** for servers with the Anthropic Messages API |
+| **Base URL** | The address of the API, usually ending in `/v1`, for example `http://localhost:8000/v1` |
+| **API key** | Your key. For a local server that does not check it, enter any text, for example `sk-no-key` |
 
-Click **Create** to add the provider.
+Click **Create**.
 
 <Callout type="warning">
-**Base URL must include the version path your server expects.** A common mistake is entering
-`http://localhost:8000` instead of `http://localhost:8000/v1` for OpenAI-compatible servers — the
-request will 404. Trailing slashes are stripped automatically.
+A common mistake is a base URL without the version, such as `http://localhost:8000` instead of `http://localhost:8000/v1`. Every request
+then fails with 404.
 </Callout>
 
-### Step 4: Add models
+### Step 4: Check the models
 
-Jan tries to fetch the available models from `{base_url}/models` when you save. If your endpoint
-doesn't expose that, add models manually: in the provider's **Models** section, click the **+**
-button and enter the model ID exactly as your server expects it (e.g. `llama-3.1-8b-instruct`).
+JanAbliterated asks the server for its models. If it does not provide a list, add them by hand: click **+** in the provider's **Models** section and
+enter the model ID exactly as the server expects it, for example `llama-3.1-8b-instruct`.
 
-![Custom provider settings with model list](../_assets/custom-provider-models.png)
+![The Models section of a provider](../_assets/custom-provider-models.png#crop=0,540,741,173)
 
-<Callout type="info">
-Custom providers aren't capability-detected automatically — Jan can't infer whether a model supports
-tools, vision, or audio. Add each model manually and configure its capabilities per model.
-</Callout>
+Click the pencil next to a model to set what it can do: **Tools**, **Vision**, **Audio**. JanAbliterated cannot always find this out by itself.
 
 </Steps>
 
+To change a provider later, select it in the settings menu. The switch in the list of **Model Providers** hides it without deleting it.
+
 ## Example base URLs
 
-| Server / gateway | API type | Typical base URL |
+| Server | API format | Usual base URL |
 | --- | --- | --- |
-| vLLM | OpenAI-Compatible | `http://localhost:8000/v1` |
-| Ollama | OpenAI-Compatible | `http://localhost:11434/v1` |
-| LocalAI | OpenAI-Compatible | `http://localhost:8080/v1` |
-| llama.cpp `llama-server` | OpenAI-Compatible | `http://localhost:8080/v1` |
-| Text Generation Inference (TGI) | OpenAI-Compatible | `http://localhost:8080/v1` |
-| LiteLLM (OpenAI mode) | OpenAI-Compatible | `http://localhost:4000/v1` |
-| LiteLLM (Anthropic mode) | Anthropic-Compatible | `http://localhost:4000` |
+| vLLM | OpenAI-compatible | `http://localhost:8000/v1` |
+| Ollama | OpenAI-compatible | `http://localhost:11434/v1` |
+| LocalAI | OpenAI-compatible | `http://localhost:8080/v1` |
+| llama.cpp `llama-server` | OpenAI-compatible | `http://localhost:8080/v1` |
+| Text Generation Inference | OpenAI-compatible | `http://localhost:8080/v1` |
+| LiteLLM (OpenAI format) | OpenAI-compatible | `http://localhost:4000/v1` |
+| LiteLLM (Anthropic format) | Anthropic-compatible | `http://localhost:4000` |
 
-<Callout type="info">
-Ports and paths depend on how you launched the server — check its startup logs. The values above
-are defaults and may differ in your setup.
-</Callout>
+The port and the path depend on how the server was started.
 
 ## Use a different llama.cpp version
 
-Jan's built-in llama.cpp engine (**Settings** > **Llama.cpp**) is the version that ships with the app, and it updates together with Jan. If a model misbehaves on that version but works on another one, for example after a llama.cpp regression on your GPU, run the llama.cpp version you need yourself and connect it as a custom endpoint. This works today, with any llama.cpp build.
+The llama.cpp engine in JanAbliterated is a fixed version. If a model needs a newer one, or works badly with it, run the version you want yourself and
+add it as a custom endpoint.
 
 <Steps>
 
 ### Step 1: Get llama.cpp
 
-Open [ggml-org/llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) and pick a numbered build such as `b11514`; GitHub marks these as pre-releases, and the release marked "Latest" has no binaries. Download the `llama-<build>-bin-…` archive for your system and GPU and unpack it, for example:
+Open the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) and choose a numbered build such as `b11514`. Download the
+archive for Windows that suits your hardware and unpack it, for example:
 
-- Windows: `llama-b11514-bin-win-vulkan-x64.zip` or `llama-b11514-bin-win-cuda-13.4-x64.zip`. CUDA builds also need the matching `cudart-llama-bin-win-cuda-13.4-x64.zip`, unpacked into the same folder.
-- Linux: `llama-b11514-bin-ubuntu-vulkan-x64.tar.gz` or `llama-b11514-bin-ubuntu-cuda-13.4-x64.tar.gz`.
-- macOS (Apple Silicon): `llama-b11514-bin-macos-arm64.tar.gz`.
+- `llama-b11514-bin-win-vulkan-x64.zip` for any graphics card
+- `llama-b11514-bin-win-cuda-13.4-x64.zip` for NVIDIA cards. This one also needs the matching
+  `cudart-llama-bin-win-cuda-13.4-x64.zip`, unpacked into the same folder
 
 ### Step 2: Start `llama-server` with your model
 
-```bash
-llama-server -m /path/to/model.gguf --alias my-model --port 8080 -ngl 99 --jinja
+```
+llama-server.exe -m D:\Models\model.gguf --alias my-model --port 8080 -ngl 99 --jinja
 ```
 
-- `--alias` is the model name Jan will show. Without it, the model is listed under its full file path.
-- `-ngl 99` offloads every layer to the GPU; lower it if the model doesn't fit. Recent builds default to `auto`, older ones to CPU only.
-- `--jinja` uses the model's own chat template, which tool calling needs. It is the default in recent builds and harmless to pass.
-- Use a port other than 1337, which Jan's own Local API Server uses by default.
+- `--alias` is the name JanAbliterated shows. Without it, the model is listed under its full path.
+- `-ngl 99` puts all layers on the graphics card. Use a lower number if the model does not fit.
+- `--jinja` uses the chat template of the model, which tool calling needs.
+- Use a port other than 1337, which JanAbliterated's own [API server](/docs/desktop/api-server) uses.
 
-Models you downloaded in Jan are under your Jan data folder, in `llamacpp/models/<model>/model.gguf`.
+### Step 3: Add it to JanAbliterated
 
-### Step 3: Add it to Jan
-
-Follow [Add a custom provider](#add-a-custom-provider) with **OpenAI-compatible**, base URL `http://localhost:8080/v1` and any placeholder API key (e.g. `sk-no-key`). Jan lists the model under its `--alias`; pick it in the chat's model selector.
-
-To let the model call tools, click the pencil next to it in the provider's **Models** list and turn on **Tools** under **Capabilities**. Jan can't detect a custom provider's capabilities on its own.
+[Add a custom provider](#add-a-custom-provider) with the **OpenAI-compatible** format, the base URL `http://localhost:8080/v1` and any text as
+the API key. Then choose the model in a chat. For tools, turn on **Tools** with the pencil next to the model.
 
 </Steps>
 
 <Callout type="info">
-A model served this way is not managed by Jan: its download, load settings and GPU offload are whatever you pass to `llama-server`, and Jan's per-model llama.cpp settings don't apply to it.
+JanAbliterated does not start or stop this server, and its engine settings do not apply to it. The model runs with the options you passed to
+`llama-server`.
 </Callout>
 
 ## API key fallbacks
 
-For remote providers you can configure **multiple API keys**. Jan uses the primary key first and
-automatically retries with the next key **only** on HTTP `401` (unauthorized), `403` (forbidden),
-or `429` (rate limited). Other errors do not trigger a retry.
+You can enter **several API keys** for a provider. JanAbliterated uses the first one and tries the next only if the server answers `401`
+(unauthorized), `403` (forbidden) or `429` (too many requests).
 
-<Steps>
-
-### Configure fallback keys
-
-1. Open the provider in **Settings** > **Model Providers**.
-2. In the **API keys** section, click **Advanced**.
-3. Add keys with **+ Add key** as numbered entries — `#1` is the primary, `#2` and onward are fallbacks.
-4. Click **Test keys** to validate each one. Jan calls `{base_url}/models` per key and reports the
-   result: **OK**, **Invalid/revoked (401)**, **Forbidden (403)**, **Rate limited (429)**, or
-   **Network error**.
+1. Select the provider in **Settings** > **Model Providers**
+2. In the **API keys** section, click **Advanced**
+3. Add keys with **+ Add key**. `#1` is the main key, the others follow in order
+4. **Test keys** checks each one and shows the result next to it
 
 ![API key fallbacks in Advanced mode](../_assets/api-key-fallbacks.png)
 
-</Steps>
-
-<Callout type="info">
-If all keys fail with 401/403, Jan reports that key rotation is exhausted — every configured key is
-bad or unauthorized. A persistent 429 across all keys means you're being rate limited; wait or add
-more keys.
-</Callout>
+If all keys fail with 401 or 403, none of them is valid. If all fail with 429, wait or check your account.
 
 ## Sampling parameters
 
-For local engines (llama.cpp, MLX) and **custom providers**, Jan exposes the full set of sampling
-parameters (temperature, top-K, top-P, min-P, repetition penalty, and more). For built-in cloud
-providers these controls are hidden, because those providers manage or ignore most samplers.
-
-<Callout type="warning">
-Custom endpoints are permissive: Jan sends whatever samplers you set, but **your server may silently
-ignore the ones it doesn't support.** If a parameter seems to have no effect, check whether your
-backend implements it.
-</Callout>
+JanAbliterated sends the [sampling parameters](/docs/desktop/model-parameters#sampling-for-a-chat-or-an-assistant) you set, but a server may ignore the
+ones it does not know, or refuse the request. If a parameter has no effect, check the documentation of the server.
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
+| Problem | Likely cause | What to do |
 | --- | --- | --- |
-| Requests fail immediately | Wrong **API type** for the endpoint | Match OpenAI- vs Anthropic-Compatible to what your server speaks |
-| `404` on every request | Base URL missing `/v1` (or wrong path) | Add the version path your server expects |
-| `401` / `403` | Bad or missing API key | Verify the key; for keyless local servers enter any non-empty placeholder |
-| `429` | Rate limited | Wait, or add fallback keys |
-| Connection refused / network error | Server not running, wrong host/port, or firewall | Confirm the server is up and reachable from your machine |
-| No models listed | Endpoint doesn't expose `/models` | Add the model ID manually |
+| All requests fail, although address and key are right | Wrong **API format** | Choose the format the server speaks |
+| `404` | The base URL lacks `/v1`, or the path is wrong | Correct the base URL |
+| `401`, `403` | The API key is missing or wrong | Check the key |
+| `429` | Too many requests | Wait, or add fallback keys |
+| No connection | The server is not running, wrong address, or a firewall | Open the address in a browser |
+| No models are listed | The server does not provide a list | Add the model ID by hand |
 
-For deeper diagnosis, check [Jan's logs](/docs/desktop/troubleshooting#how-to-get-error-logs).
-
-Need more help? Join our [Discord community](https://discord.gg/FTk2MvZwJH).
+See [Troubleshooting](/docs/desktop/troubleshooting#cloud-provider-and-network-errors) for more, and
+[the log](/docs/desktop/troubleshooting#how-to-get-error-logs) for the exact message.

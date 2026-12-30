@@ -10,6 +10,7 @@ import {
   subagentResultFill,
   blackboardWrite,
   attachmentImport,
+  copyToWorkspace,
   startMonitor,
   stopMonitor,
   listMonitors,
@@ -20,10 +21,12 @@ import {
   type MonitorUpdate,
   type SandboxStatus,
   type ToolImage,
+  type Terminal,
   type ToolSchema,
   type WorkspaceScope,
 } from '@janhq/tauri-plugin-agent-tools-api'
 import { getServiceHub } from '@/hooks/useServiceHub'
+import { chatShellMode, chatTerminal } from '@/hooks/useChatShell'
 
 /**
  * The built-in agent tools the desktop can dispatch.
@@ -65,8 +68,8 @@ export const isRecordedShellCall = (toolName: string): boolean =>
   toolName === 'shell' || toolName === 'bash'
 
 /**
- * The subset the main chat surface advertises and dispatches: the sandboxed
- * shell alone, with no network. The full toolset above is Cowork's — chat is a
+ * The subset the main chat surface advertises and dispatches: the shell alone,
+ * sandboxed and with no network unless Settings > Shell says otherwise. The full toolset above is Cowork's — chat is a
  * conversation that occasionally runs a command, not an agent surface.
  */
 export const CHAT_AGENT_TOOL_NAMES = new Set(['shell'])
@@ -78,7 +81,8 @@ export const CHAT_AGENT_TOOL_NAMES = new Set(['shell'])
  */
 const SANDBOX_REQUIRED_TOOLS = new Set(['shell'])
 
-let schemaCache: ToolSchema[] | null = null
+/** By the settings of the shell, which the description of `shell` depends on. */
+let schemaCache: Record<string, ToolSchema[]> = {}
 let statusCache: Promise<SandboxStatus> | null = null
 
 /**
@@ -109,7 +113,7 @@ let enforcesNow = false
  */
 export function refreshSandboxStatus(): Promise<SandboxStatus> {
   statusCache = null
-  schemaCache = null
+  schemaCache = {}
   return getSandboxStatus()
 }
 
@@ -124,17 +128,20 @@ export function sandboxEnforces(): boolean {
 
 /**
  * Schemas for the advertised subset. Rust's `schema.rs` is the only source, and
- * the sandbox decides whether `shell` is among them.
+ * the sandbox decides whether `shell` is among them, unless it is to run
+ * `unconfined`. It says in which `shell` commands are to be written.
  */
-export async function getAgentToolSchemas(): Promise<ToolSchema[]> {
-  if (schemaCache) return schemaCache
-  const [all, sandbox] = await Promise.all([toolSchemas(), getSandboxStatus()])
-  schemaCache = all.filter(
-    (s) =>
-      AGENT_TOOL_NAMES.has(s.function.name) &&
-      (sandbox.enforces || !SANDBOX_REQUIRED_TOOLS.has(s.function.name))
-  )
-  return schemaCache
+export async function getAgentToolSchemas(
+  unconfined = false,
+  terminal?: Terminal
+): Promise<ToolSchema[]> {
+  const sandbox = await getSandboxStatus()
+  const schemas = (schemaCache[JSON.stringify(terminal ?? null)] ??= (
+    await toolSchemas(terminal)
+  ).filter((s) => AGENT_TOOL_NAMES.has(s.function.name)))
+  return unconfined || sandbox.enforces
+    ? schemas
+    : schemas.filter((s) => !SANDBOX_REQUIRED_TOOLS.has(s.function.name))
 }
 
 export type { MemoryCatalogEntry, ToolImage }
@@ -250,6 +257,7 @@ const messageOf = (e: unknown): string =>
  *
  * `shell` additionally runs under an OS sandbox whose network access is closed
  * unless the caller opens it. Chat never does; Cowork passes its own setting.
+ * Chat's shell can also run without the sandbox, as set in Settings > Shell.
  */
 export async function executeAgentTool(
   toolName: string,
@@ -284,7 +292,7 @@ export async function executeAgentTool(
 ): Promise<AgentToolResult> {
   try {
     const dataFolder = await getServiceHub().app().getJanDataFolder()
-    if (!dataFolder) return { error: 'Jan data folder is unavailable' }
+    if (!dataFolder) return { error: 'JanAbliterated data folder is unavailable' }
     const args =
       input && typeof input === 'object'
         ? (input as Record<string, unknown>)
@@ -299,7 +307,10 @@ export async function executeAgentTool(
       allowNetwork,
       readOnlyProject ?? undefined,
       projectWritable,
-      scope
+      scope,
+      undefined,
+      scope === 'thread' ? chatShellMode(threadId) : undefined,
+      scope === 'thread' ? chatTerminal() : undefined
     )
     if (result.isError) return { error: result.content }
     // The store changed, so the recall injections must not keep serving the
@@ -333,7 +344,7 @@ export async function startAgentMonitor(
 ): Promise<{ output: string; isError?: boolean }> {
   try {
     const dataFolder = await getServiceHub().app().getJanDataFolder()
-    if (!dataFolder) return { output: 'ERROR: Jan data folder is unavailable', isError: true }
+    if (!dataFolder) return { output: 'ERROR: JanAbliterated data folder is unavailable', isError: true }
     const input =
       args && typeof args === 'object' ? (args as Record<string, unknown>) : {}
     const output = await startMonitor(dataFolder, sessionId, input, onUpdate, {
@@ -497,6 +508,19 @@ export async function importAttachment(
     console.warn('[agentTools] Failed to import attachment:', messageOf(e))
     return null
   }
+}
+
+/**
+ * Copy a file the user attached into the folder the conversation's shell works
+ * in. Rejects with the reason if it cannot be.
+ */
+export async function copyToWorkDirectory(
+  threadId: string,
+  source: string
+): Promise<string> {
+  const dataFolder = await getServiceHub().app().getJanDataFolder()
+  if (!dataFolder) throw new Error('There is no data folder')
+  return await copyToWorkspace(dataFolder, threadId, source)
 }
 
 /**

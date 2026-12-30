@@ -1,78 +1,60 @@
 ---
-title: Google
-description: Learn how to integrate Google with Jan for enhanced functionality.
-keywords:
-  [
-    Google API,
-    Gemini,
-    Jan,
-    Jan AI,
-    ChatGPT alternative,
-    conversational AI,
-    large language model,
-    integration,
-    Google integration,
-    API integration
-  ]
+title: Google Gemini
+description: Use the Gemini models of Google in JanAbliterated with your own API key.
+keywords: [JanAbliterated, Google, Gemini, API key, cloud models, provider]
 ---
-
-import { Callout, Steps } from 'nextra/components'
+import { Steps } from 'nextra/components'
 import { Settings, Plus } from 'lucide-react'
 
-# Google
+# Google Gemini
 
-Jan supports [Google](https://ai.google/get-started/our-models/) API integration, allowing you to use Google models (like Gemini series) through Jan's interface.
+Use the [Gemini](https://ai.google.dev/) models of Google in JanAbliterated. They run on the servers of Google.
 
-## Integrate Google API with Jan
+## Set up Gemini
 
 <Steps>
+
 ### Step 1: Get Your API Key
-1. Visit [Google AI Studio](https://aistudio.google.com/app/apikey) and sign in
-2. Create & copy a new API key or copy your existing one
 
-<Callout type='info'>
-Ensure your API key has sufficient credits
-</Callout>
+1. Open [Google AI Studio](https://aistudio.google.com/apikey) and sign in
+2. Create a new API key and copy it
 
-### Step 2: Configure Jan
+### Step 2: Add the provider in JanAbliterated
 
-1. Navigate to the **Settings** page (<Settings width={16} height={16} style={{display:"inline"}}/>)
-2. Under **Model Providers**, select **Gemini**
-3. Insert your **API Key**
+1. Open **Settings** (<Settings width={16} height={16} style={{display:"inline"}}/>) and click **+**
+   (<Plus width={16} height={16} style={{display:"inline"}}/>) next to **Model Providers**
+2. Choose the **Gemini** preset. It fills in the form:
 
-![Google](../_assets/provider-gemini.png)
+| Field | Value |
+| --- | --- |
+| **Name** | `gemini` |
+| **API format** | OpenAI-compatible |
+| **Base URL** | `https://generativelanguage.googleapis.com/v1beta/openai` |
 
-### Step 3: Start Using Google's Models
+3. Paste your API key and click **Create**
 
-1. Got to any existing **Chat** or create a new one
-2. Select an Gemini model from **model selector**
-3. Start chatting
+The preset is only a shortcut: you can enter the same values by hand, and change them before or after you create the
+provider. See [Custom Endpoints](/docs/desktop/remote-models/custom-endpoint) for all fields.
+
+### Step 3: Start chatting
+
+Open a chat, select a Gemini model in the model selector and start chatting.
+
 </Steps>
 
-## Available Google Models
+## Models
 
-Jan automatically includes Google's available models like Gemini series. In case you want to use a specific
-Gemini model that you cannot find in **Jan**, follow instructions in [Add Cloud Models](/docs/desktop/manage-models#add-models-1):
-- See list of available models in [Google Models](https://ai.google.dev/gemini-api/docs/models/gemini).
-- The `id` property must match the model name in the list. For example, `gemini-1.5-pro` or `gemini-2.0-flash-lite-preview`.
+JanAbliterated asks Gemini for the list of models. If one is missing, open the provider in **Settings > Model Providers**, click **+** in the
+**Models** section and enter its ID, for example `gemini-2.5-pro`. The provider's
+[list of models](https://ai.google.dev/gemini-api/docs/models/gemini) has the IDs.
+
+To let a model use tools or look at images, check that the capability is turned on with the pencil next to the model.
 
 ## Troubleshooting
 
-Common issues and solutions:
+- **401 or 403:** the API key is wrong or expired, or it may not use this model.
+- **404:** the model ID or the base URL is wrong.
+- **429:** too many requests, or no credit left. Check your account with Gemini.
 
-**1. API Key Issues**
-- Verify your API key is correct and not expired
-- Check if you have billing set up on your Google account
-- Ensure you have access to the model you're trying to use
-
-**2. Connection Problems**
-- Check your internet connection
-- Verify [Gemini's system status](https://www.google.com/appsstatus/dashboard/)
-- Look for error messages in [Jan's logs](/docs/desktop/troubleshooting#how-to-get-error-logs)
-
-**3. Model Unavailable**
-- Confirm your API key has access to the model
-- Check if you're using the correct model ID
-- Verify your Google account has the necessary permissions
-
-Need more help? Join our [Discord community](https://discord.gg/FTk2MvZwJH).
+See [Cloud Provider and Network Errors](/docs/desktop/troubleshooting#cloud-provider-and-network-errors) for more, and the
+[Gemini API documentation](https://ai.google.dev/gemini-api/docs) for the provider's side.

@@ -5,6 +5,7 @@ Default permissions for the rag plugin
 #### This default permission set includes the following:
 
 - `allow-parse-document`
+- `allow-is-text-file`
 
 ## Permission Table
 
@@ -14,6 +15,32 @@ Default permissions for the rag plugin
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`rag:allow-is-text-file`
+
+</td>
+<td>
+
+Enables the is_text_file command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`rag:deny-is-text-file`
+
+</td>
+<td>
+
+Denies the is_text_file command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>

@@ -9,6 +9,7 @@ describe('useAttachmentIngestionPrompt', () => {
       currentAttachment: null,
       currentIndex: 0,
       totalCount: 0,
+      options: [],
       resolver: null,
     })
   })
@@ -25,7 +26,7 @@ describe('useAttachmentIngestionPrompt', () => {
     // Don't await — it blocks until choose/cancel is called
     const promise = useAttachmentIngestionPrompt
       .getState()
-      .showPrompt(attachment, 0, 3)
+      .showPrompt(attachment, 0, 3, ['inline', 'embeddings'])
 
     const state = useAttachmentIngestionPrompt.getState()
     expect(state.isModalOpen).toBe(true)
@@ -45,7 +46,7 @@ describe('useAttachmentIngestionPrompt', () => {
   it('choose resolves the promise with the selected mode', async () => {
     const promise = useAttachmentIngestionPrompt
       .getState()
-      .showPrompt({ name: 'doc.pdf', size: 100 }, 0, 1)
+      .showPrompt({ name: 'doc.pdf', size: 100 }, 0, 1, ['inline', 'embeddings'])
 
     act(() => {
       useAttachmentIngestionPrompt.getState().choose('embeddings')
@@ -58,7 +59,7 @@ describe('useAttachmentIngestionPrompt', () => {
   it('cancel resolves with undefined', async () => {
     const promise = useAttachmentIngestionPrompt
       .getState()
-      .showPrompt({ name: 'doc.pdf', size: 100 }, 0, 1)
+      .showPrompt({ name: 'doc.pdf', size: 100 }, 0, 1, ['inline', 'embeddings'])
 
     act(() => {
       useAttachmentIngestionPrompt.getState().cancel()

@@ -368,19 +368,6 @@ describe('DataProvider', () => {
     warn.mockRestore()
   })
 
-  it('subscribes to deep link system events and cleans up on unmount', async () => {
-    const { unmount } = render(<DataProvider />)
-    await waitFor(() => {
-      expect(hubState.eventsListen).toHaveBeenCalledWith('deep-link', expect.any(Function))
-    })
-    // Let the listen().then(unsub => unsubscribe = unsub) resolve
-    await act(async () => {
-      await Promise.resolve()
-    })
-    unmount()
-    expect(hubState.unsubscribe).toHaveBeenCalled()
-  })
-
   it('registers remote providers with the backend for active providers', async () => {
     const fetched = [
       {
@@ -458,33 +445,6 @@ describe('DataProvider', () => {
     })
   })
 
-  it('skips update check when in dev mode', async () => {
-    h.isDev.mockReturnValue(true)
-    render(<DataProvider />)
-    // Yield microtasks
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(h.checkForUpdate).not.toHaveBeenCalled()
-  })
-
-  it('defers initial update check off mount and schedules periodic checks outside dev', async () => {
-    vi.useFakeTimers()
-    h.isDev.mockReturnValue(false)
-    render(<DataProvider />)
-    // Initial check is deferred to idle (setTimeout fallback in jsdom), not on mount
-    expect(h.checkForUpdate).not.toHaveBeenCalled()
-    await act(async () => {
-      vi.advanceTimersByTime(1)
-    })
-    expect(h.checkForUpdate).toHaveBeenCalledTimes(1)
-    await act(async () => {
-      vi.advanceTimersByTime(60_000)
-    })
-    expect(h.checkForUpdate).toHaveBeenCalledTimes(2)
-    vi.useRealTimers()
-  })
-
   it('does not start server on mount when enableOnStartup is false', async () => {
     render(<DataProvider />)
     await act(async () => {
@@ -539,35 +499,5 @@ describe('DataProvider', () => {
       expect(h.setServerStatus).toHaveBeenCalledWith('stopped')
     })
     err.mockRestore()
-  })
-
-  it('navigates to hub model route when handling a valid deep link', async () => {
-    const deeplinkUrl = 'jan://host/action/owner/repo'
-    hubState.deeplinkGetCurrent.mockResolvedValue([deeplinkUrl])
-    render(<DataProvider />)
-    await waitFor(() => {
-      expect(h.navigate).toHaveBeenCalledWith({
-        to: '/hub/model',
-        search: { repo: 'owner/repo' },
-      })
-    })
-  })
-
-  it('ignores deep links with insufficient path segments', async () => {
-    hubState.deeplinkGetCurrent.mockResolvedValue(['jan://only'])
-    render(<DataProvider />)
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(h.navigate).not.toHaveBeenCalled()
-  })
-
-  it('ignores null deep link payload', async () => {
-    hubState.deeplinkGetCurrent.mockResolvedValue(null)
-    render(<DataProvider />)
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(h.navigate).not.toHaveBeenCalled()
   })
 })

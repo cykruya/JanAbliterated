@@ -5,7 +5,6 @@
 import { ExtensionManager } from '@/lib/extension'
 import { ConversationalExtension, ExtensionTypeEnum } from '@janhq/core'
 import type { ThreadsService } from './types'
-import { TEMPORARY_CHAT_ID } from '@/constants/chat'
 
 function toModelPayload(model?: Thread['model']) {
   return { id: model?.id ?? '*', engine: model?.provider ?? 'llamacpp' }
@@ -48,10 +47,7 @@ export class DefaultThreadsService implements ThreadsService {
       })
     })
 
-    // Filter out temporary threads from the list
-    const filteredThreads = threads.filter((e) => e.id !== TEMPORARY_CHAT_ID)
-
-    return filteredThreads.map((e) => {
+    return threads.map((e) => {
       const model = fromModelResponse(e.assistants?.[0]?.model)
       const assistants = e.assistants
 
@@ -76,11 +72,6 @@ export class DefaultThreadsService implements ThreadsService {
   }
 
   async createThread(thread: Thread): Promise<Thread> {
-    // For temporary threads, bypass the conversational extension (in-memory only)
-    if (thread.id === TEMPORARY_CHAT_ID) {
-      return thread
-    }
-
     // Build assistants payload - always include model info
     // If there's a real assistant (with instructions), include full assistant data
     // Otherwise, just include minimal model-only entry for storage
@@ -119,11 +110,6 @@ export class DefaultThreadsService implements ThreadsService {
   }
 
   async updateThread(thread: Thread): Promise<void> {
-    // For temporary threads, skip updating via conversational extension
-    if (thread.id === TEMPORARY_CHAT_ID) {
-      return
-    }
-
     await ExtensionManager.getInstance()
       .get<ConversationalExtension>(ExtensionTypeEnum.Conversational)
       ?.modifyThread({
@@ -132,7 +118,7 @@ export class DefaultThreadsService implements ThreadsService {
           ...e,
           model: toModelPayload(thread.model),
         })) ?? [
-          { model: toModelPayload(thread.model), id: 'jan', name: 'Jan' },
+          { model: toModelPayload(thread.model), id: 'jan', name: 'JanAbliterated' },
         ],
         metadata: {
           ...thread.metadata,
@@ -146,11 +132,6 @@ export class DefaultThreadsService implements ThreadsService {
   }
 
   async deleteThread(threadId: string): Promise<void> {
-    // For temporary threads, skip deleting via conversational extension
-    if (threadId === TEMPORARY_CHAT_ID) {
-      return
-    }
-
     await ExtensionManager.getInstance()
       .get<ConversationalExtension>(ExtensionTypeEnum.Conversational)
       ?.deleteThread(threadId)

@@ -105,11 +105,5 @@ vi.mock('@janhq/core', () => ({
     onModelImported: 'onModelImported',
     onBackendVerificationFailed: 'onBackendVerificationFailed',
   },
-  DownloadEvent: {
-    onFileDownloadUpdate: 'onFileDownloadUpdate',
-    onFileDownloadStopped: 'onFileDownloadStopped',
-    onModelValidationStarted: 'onModelValidationStarted',
-    onModelValidationFailed: 'onModelValidationFailed',
-  },
   AIEngine: vi.fn(),
 }))

@@ -71,7 +71,7 @@ describe('getAssistants', () => {
     const result = await ext.getAssistants()
     expect(result).toHaveLength(1)
     expect(result[0].id).toBe('jan')
-    expect(result[0].name).toBe('Jan')
+    expect(result[0].name).toBe('JanAbliterated')
   })
 
   it('falls back to the default assistant when the dir exists but is empty', async () => {

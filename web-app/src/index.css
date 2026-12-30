@@ -60,6 +60,7 @@
   --color-main-view: var(--background);
   --color-main-view-fg: var(--foreground);
   --animate-hue-rotate: hue-rotate 4s infinite;
+  --animate-attention-flash: attention-flash 0.8s ease-in-out 6;
   --font-studio: "StudioFeixenSans";
   --font-sans: "Inter", sans-serif;
 
@@ -78,6 +79,26 @@
   --text-8xl: calc(var(--font-size-base) * 6); /* ~96px */
   --text-9xl: calc(var(--font-size-base) * 8); /* ~128px */
 
+}
+
+/* Draws the eye to a control the user was just sent to (first-run setup points at
+   Import this way). */
+/* The mixed color has a variable of its own: Tailwind loses a keyframe that
+   contains color-mix(). */
+:root {
+  --attention-ring: color-mix(in oklch, var(--primary) 35%, transparent);
+}
+
+@keyframes attention-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: 0 0 0 4px var(--attention-ring);
+  }
 }
 
 /* Chat message zoom. --font-size-base is set inline on this element; the scale

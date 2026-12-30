@@ -16,16 +16,13 @@
   "hiddenProviders": "{{count}} disabled",
   "interface": "Wygląd",
   "appearance": "Wygląd",
-  "privacy": "Prywatność",
   "keyboardShortcuts": "Skróty",
   "newChat": "Nowy Czat",
   "newAgentChat": "Nowy Czat Agenta",
   "chats": "Czaty",
   "favorites": "Ulubione",
   "recents": "Ostatnie",
-  "hub": "Centrum Modeli",
   "helpSupport": "Pomoc i Obsługa",
-  "helpUsImproveJan": "Pomóż nam ulepszyć Jan",
   "unstarAll": "Usuń Wszystkim Gwiazdkę",
   "unstar": "Usuń Gwiazdkę",
   "deleteAll": "Usuń Wszystko",
@@ -58,7 +55,6 @@
   "next": "Dalej",
   "finish": "Zakończ",
   "skip": "Pomiń",
-  "allow": "Pozwól",
   "deny": "Odmów",
   "start": "Uruchom",
   "stop": "Zatrzymaj",
@@ -75,12 +71,7 @@
   "noResultsFound": "Brak wyników",
   "noThreadsYet": "Brak wątków",
   "noThreadsYetDesc": "Rozpocznij nową rozmowę aby zobaczyć tutaj historię wątków.",
-  "downloads": "Pobrane",
-  "downloading": "Pobieranie",
   "uploadingAttachments": "Przesyłanie załączników…",
-  "cancelDownload": "Anuluj Pobieranie",
-  "downloadCancelled": "Pobieranie anulowane",
-  "downloadComplete": "Pobieranie zakończone",
   "thinking": "Myślenie…",
   "thought": "Myśl",
   "callingTool": "Używanie narzędzia",
@@ -97,7 +88,7 @@
   "noModelsFoundFor": "Brak modeli dla \"{{searchValue}}\"",
   "customAvatar": "Własny awatar",
   "editAssistant": "Edytuj Asystenta",
-  "jan": "Jan",
+  "jan": "JanAbliterated",
   "metadata": "Metadane",
   "regenerate": "Odtwórz",
   "threadImage": "Obraz wątku",
@@ -146,8 +137,7 @@
     "modelId": "Identyfikator Modelu",
     "enterModelId": "Wprowadź identyfikator modelu",
     "addModel": "Dodaj Model",
-    "description": "Dodaj nowy model do dostawcy",
-    "exploreModels": "Zobacz listę modeli dostawcy"
+    "description": "Dodaj nowy model do dostawcy"
   },
   "mcpServers": {
     "editServer": "Edytuj Serwer",
@@ -333,38 +323,6 @@
       "title": "Edytuj Wiadomość",
       "description": "Pomyślnie edytowano wiadomość. Proszę poczekać na odpowiedź modelu."
     },
-    "appUpdateDownloaded": {
-      "title": "Aktualizacja Aplikacji Pobrana",
-      "description": "Pomyślnie pobrano aktualizację aplikacji."
-    },
-    "appUpdateDownloadFailed": {
-      "title": "Błąd Pobierania Aktualizacji Aplikacji",
-      "description": "Nie udało się pobrać aktualizacji aplikacji. Proszę spróbować później."
-    },
-    "downloadComplete": {
-      "title": "Ukończono Pobieranie",
-      "description": "Model {{modelId}} został pobrany."
-    },
-    "downloadCancelled": {
-      "title": "Anulowano Pobieranie",
-      "description": "Pobieranie zostało anulowane."
-    },
-    "downloadFailed": {
-      "title": "Błąd Pobierania",
-      "description": "Błąd pobierania {{item}}"
-    },
-    "modelValidationStarted": {
-      "title": "Weryfikacja Modelu",
-      "description": "Pomyślnie pobrano model \"{{modelId}}\". Weryfikowanie integralności..."
-    },
-    "modelValidationFailed": {
-      "title": "Błąd Weryfikacji Modelu",
-      "description": "Pobrany model \"{{modelId}}\" nie przeszedł weryfikacji integralności i został usunięty. Plik może być uszkodzony lub zmodyfikowany."
-    },
-    "downloadAndVerificationComplete": {
-      "title": "Pobieranie Ukończone",
-      "description": "Model \"{{item}}\" został pobrany i pomyślnie zweryfikowany"
-    },
     "projectCreated": {
       "title": "Projekt Utworzony",
       "description": "Projekt \"{{projectName}}\" został pomyślnie utworzony"
@@ -398,13 +356,12 @@
   "noModels": "Nie znaleziono modeli",
   "conversationNotAvailable": "Rozmowa niedostępna",
   "conversationNotAvailableDescription": "Rozmowa, do której próbujesz uzyskać dostęp, nie jest dostępna lub została usunięta.",
-  "temporaryChat": "Tymczasowy Czat",
-  "temporaryChatTooltip": "Tymczasowy czat nie pojawi się w Twojej historii",
   "llamacppBusyOnExit": {
     "title": "llama.cpp is still busy",
     "description": "One or more models did not unload in time. Force-quitting will terminate llama.cpp and may interrupt active responses.",
     "forceQuit": "Force quit",
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
-  }
+  },
+  "prompts": "Prompty"
 }

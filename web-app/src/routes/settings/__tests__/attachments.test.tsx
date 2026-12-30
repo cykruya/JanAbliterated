@@ -42,6 +42,7 @@ vi.mock('@/containers/dynamicControllerSetting', () => ({
 import { Route } from '../attachments'
 import { useImageAttachmentConfig } from '@/hooks/useImageAttachmentConfig'
 import { useAttachments } from '@/hooks/useAttachments'
+import { getServiceHub } from '@/hooks/useServiceHub'
 
 const Page = (Route as unknown as { component: () => JSX.Element }).component
 
@@ -186,5 +187,74 @@ describe('Attachments settings: image size', () => {
       .closest('[title="settings:attachments.maxFileDisabledReason"]')
     expect(holder).not.toBeNull()
     expect(holder?.hasAttribute('inert')).toBe(false)
+  })
+})
+
+describe('Attachments settings: what is done with documents', () => {
+  const getTools = vi.fn()
+  const setParseMode = vi.fn((parseMode) => useAttachments.setState({ parseMode }))
+  const labels = () =>
+    screen.getAllByRole('menuitem').map((item) => item.textContent)
+
+  const openMenu = async () => {
+    render(<Page />)
+    fireEvent.keyDown(screen.getByTestId('parse-mode'), { key: 'Enter' })
+    return await screen.findByRole('menuitem', {
+      name: 'settings:attachments.parseModeMcp',
+    })
+  }
+
+  beforeEach(() => {
+    getTools.mockReset().mockResolvedValue([])
+    Object.assign(getServiceHub(), { mcp: () => ({ getTools }) })
+    useAttachments.setState({
+      settingsDefs: [
+        {
+          key: 'parse_mode',
+          titleKey: 'settings:attachments.parseMode',
+          controllerType: 'dropdown',
+          controllerProps: { value: 'auto' },
+        } as any,
+      ],
+      parseMode: 'auto',
+      setParseMode,
+      enabled: true,
+    })
+  })
+  afterEach(cleanup)
+
+  it('can copy a file to the work directory', async () => {
+    await openMenu()
+    expect(labels()).toEqual(
+      ['Auto', 'Inline', 'Embeddings', 'Copy', 'Prompt', 'Mcp'].map(
+        (mode) => `settings:attachments.parseMode${mode}`
+      )
+    )
+    fireEvent.click(screen.getByText('settings:attachments.parseModeCopy'))
+    expect(setParseMode).toHaveBeenCalledWith('copy')
+    expect(screen.getByTestId('parse-mode')).toHaveTextContent(
+      'settings:attachments.parseModeCopy'
+    )
+  })
+
+  it('lists the MCP servers that take files, and the one that is set', async () => {
+    getTools.mockResolvedValue([
+      { name: 'get', server: 'fetch' },
+      { name: 'up', server: 'files', _meta: { 'jan/fileUpload': { pathArgument: 'p' } } },
+    ])
+    useAttachments.setState({ parseMode: 'mcp:ssh' })
+    const sub = await openMenu()
+    expect(screen.getByTestId('parse-mode')).toHaveTextContent('MCP: ssh')
+    fireEvent.keyDown(sub, { key: 'ArrowRight' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'files' }))
+    expect(screen.queryByText('fetch')).not.toBeInTheDocument()
+    expect(setParseMode).toHaveBeenCalledWith('mcp:files')
+  })
+
+  it('says so if there is none', async () => {
+    fireEvent.keyDown(await openMenu(), { key: 'ArrowRight' })
+    expect(
+      await screen.findByText('settings:attachments.parseModeNoMcp')
+    ).toBeInTheDocument()
   })
 })

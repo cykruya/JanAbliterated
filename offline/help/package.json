@@ -1,0 +1,23 @@
+{
+  "name": "jan-help",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Builds Jan's offline help, dist/jan-help.chm, from docs/src/pages/docs",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "github-slugger": "2.0.0",
+    "remark-frontmatter": "5.0.0",
+    "remark-gfm": "4.0.1",
+    "remark-mdx": "3.1.1",
+    "remark-parse": "11.0.0",
+    "sharp": "0.35.6",
+    "unified": "11.0.5",
+    "yaml": "2.9.1"
+  }
+}

@@ -23,7 +23,7 @@ export default class RagExtension extends RAGExtension {
     overlapChars: 64,
     searchMode: 'auto' as 'auto' | 'ann' | 'linear',
     maxFileSizeMB: 100,
-    parseMode: 'auto' as 'auto' | 'inline' | 'embeddings' | 'prompt',
+    parseMode: 'auto',
     autoInlineContextRatio: 0.75,
   }
 
@@ -515,13 +515,13 @@ export default class RagExtension extends RAGExtension {
         this.config.searchMode = String(value) as 'auto' | 'ann' | 'linear'
         break
       case 'parse_mode':
-        this.config.parseMode = String(value) as
-          | 'auto'
-          | 'inline'
-          | 'embeddings'
-          | 'prompt'
+        this.config.parseMode = String(value)
         break
     }
+  }
+
+  isTextFile(path: string): Promise<boolean> {
+    return ragApi.isTextFile(path)
   }
 
   async parseDocument(path: string, type?: string): Promise<string> {

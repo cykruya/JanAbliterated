@@ -1,16 +1,6 @@
 {
   "editServer": "Modifica server MCP",
   "addServer": "Aggiungi server MCP",
-  "browserExtension": {
-    "connecting": {
-      "checking": "Verifica dello stato dell'estensione..."
-    },
-    "notInstalled": {
-      "title": "Jan completa le attività nel tuo browser",
-      "description": "Installa l'estensione per consentire a Jan l'accesso al browser",
-      "getExtension": "Ottieni estensione"
-    }
-  },
   "serverName": "Nome server",
   "enterServerName": "Inserisci il nome del server",
   "command": "Comando",
@@ -46,7 +36,6 @@
   "title": "Server MCP",
   "experimental": "Sperimentale",
   "editAllJson": "Modifica JSON di tutti i server",
-  "findMore": "Trova altri server MCP su",
   "allowPermissions": "Consenti tutte le autorizzazioni degli strumenti MCP",
   "allowPermissionsDesc": "Se abilitato, tutte le chiamate agli strumenti MCP verranno approvate automaticamente senza mostrare finestre di dialogo di autorizzazione. Questa impostazione si applica a livello globale a tutte le conversazioni, incluse le nuove chat.",
   "noServers": "Nessun server MCP trovato",
@@ -56,11 +45,11 @@
   "serverStatusInactive": "Server {{serverKey}} disattivato con successo",
   "runtimeSettings": {
     "title": "Impostazioni di runtime",
-    "description": "Configura il modo in cui Jan gestisce e tenta nuovamente la connessione ai server MCP.",
+    "description": "Configura il modo in cui JanAbliterated gestisce e tenta nuovamente la connessione ai server MCP.",
     "toolCallTimeout": "Timeout chiamata strumento (secondi)",
     "toolCallTimeoutDesc": "Tempo massimo di attesa per la risposta di uno strumento MCP prima del timeout.",
     "smartToolRouting": "Routing intelligente degli strumenti MCP",
-    "smartToolRoutingDesc": "Se abilitato, Jan seleziona i server MCP pertinenti prima di caricare gli strumenti. Disabilita per caricare sempre l'elenco completo degli strumenti MCP.",
+    "smartToolRoutingDesc": "Se abilitato, JanAbliterated seleziona i server MCP pertinenti prima di caricare gli strumenti. Disabilita per caricare sempre l'elenco completo degli strumenti MCP.",
     "useLightweightRouterModel": "Usa un modello dedicato per il routing",
     "useLightweightRouterModelDesc": "Quando il routing intelligente è attivo, esegui il passaggio di routing con un modello separato (spesso più piccolo) invece del modello di chat. Disattiva per utilizzare sempre il modello di chat attivo per il routing.",
     "routerModel": "Modello di routing",
@@ -69,5 +58,14 @@
     "routerModelSearchPlaceholder": "Cerca modelli…",
     "routerModelEmptyList": "Nessun modello leggero disponibile. Aggiungi un modello più piccolo o configura le chiavi API in Modelli.",
     "routerModelEmptySearch": "Nessuna corrispondenza per “{{query}}”."
+  },
+  "prompts": {
+    "description": "Ciò che questo server dice al modello sui suoi strumenti. Un testo segue il server finché non lo modifichi qui.",
+    "none": "Questo server non offre strumenti."
+  },
+  "serverSettings": {
+    "title": "Impostazioni di {{serverName}}",
+    "loading": "Richiesta delle impostazioni al server…",
+    "failed": "Impossibile avviare il server per chiedere le sue impostazioni: {{error}}"
   }
 }

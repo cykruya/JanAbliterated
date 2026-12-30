@@ -294,7 +294,7 @@ impl UpstreamConverter for OpenAIResponsesConverter {
         let mut headers = vec![
             ("OpenAI-Beta", "responses=experimental".to_string()),
             ("originator", "jan".to_string()),
-            ("User-Agent", concat!("jan/", env!("CARGO_PKG_VERSION")).to_string()),
+            ("User-Agent", concat!("JanAbliterated/", env!("CARGO_PKG_VERSION")).to_string()),
         ];
         if let Some(account_id) = chatgpt_account_id(key) {
             headers.push(("chatgpt-account-id", account_id));

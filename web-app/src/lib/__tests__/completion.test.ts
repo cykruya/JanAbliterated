@@ -78,3 +78,34 @@ describe('newUserThreadContent — audio attachments', () => {
     expect(types).toContain(ContentType.InputAudio)
   })
 })
+
+describe('newUserThreadContent — documents', () => {
+  const doc = (more: Partial<Attachment>): Attachment => ({
+    name: 'a.txt',
+    type: 'document',
+    path: 'C:\\Users\\me\\a.txt',
+    ...more,
+  })
+
+  it('keeps what is included, and what is said of the others', () => {
+    const msg = newUserThreadContent('t1', 'hi', [
+      doc({ injectionMode: 'inline', inlineContent: 'text' }),
+      doc({ name: 'b.zip', injectionMode: 'copied', note: 'at /work/b.zip' }),
+    ])
+    expect(msg.metadata).toEqual({
+      inline_file_contents: [{ name: 'a.txt', content: 'text' }],
+      file_notes: ['at /work/b.zip'],
+    })
+    const text = msg.content[0].text!.value
+    expect(text).toContain('name: b.zip, mode: copied')
+    // Where the original is, is nothing the model has to know.
+    expect(text).not.toContain('Users')
+  })
+
+  it('leaves the metadata out if there is nothing to keep', () => {
+    const msg = newUserThreadContent('t1', 'hi', [
+      doc({ injectionMode: 'embeddings', id: '1' }),
+    ])
+    expect(msg.metadata).toBeUndefined()
+  })
+})

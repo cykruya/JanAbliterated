@@ -10,7 +10,8 @@
     "description": "Asistent chce použít nástroj:",
     "securityNotice": "Bezpečnostní upozornění: Škodlivé nástroje nebo obsah konverzace by mohly potenciálně oklamat asistenta k pokusu o škodlivé akce. Před schválením pečlivě zkontrolujte každé volání nástroje.",
     "permissionScope": "Můžete to povolit jen tentokrát, nebo pokaždé.",
-    "alwaysAllow": "Vždy povolit"
+    "alwaysAllow": "Vždy povolit",
+    "unconfinedShell": "Tento příkaz se spustí bez kontejneru aplikací ({{mode}}). Než ho povolíte, přečtěte si ho."
   },
   "toolCall": {
     "awaitingApproval": "Čeká na schválení: {{tool}}",

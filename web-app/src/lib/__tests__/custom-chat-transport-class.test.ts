@@ -144,6 +144,19 @@ describe('CustomChatTransport', () => {
     expect(messages[0].parts).toEqual([{ type: 'text', text: 'Check this' }])
   })
 
+  it('mapUserInlineAttachments says where the other files are', () => {
+    const [message] = transport.mapUserInlineAttachments([
+      {
+        role: 'user',
+        parts: [{ type: 'text', text: 'Unpack this' }],
+        metadata: { file_notes: ['a.zip is at /work/a.zip'] },
+      },
+    ] as any)
+    expect(message.parts).toEqual([
+      { type: 'text', text: 'Unpack this\n\na.zip is at /work/a.zip' },
+    ])
+  })
+
   it('mapUserInlineAttachments ignores entries without content', () => {
     const messages = [
       {

@@ -60,10 +60,6 @@ vi.mock('@/lib/extension', () => ({
   },
 }))
 
-vi.mock('@/constants/chat', () => ({
-  TEMPORARY_CHAT_ID: 'temporary-chat',
-}))
-
 describe('useThreads - coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -91,22 +87,6 @@ describe('useThreads - coverage', () => {
     expect(result.current.currentThreadId).toBe('test-ulid-123')
   })
 
-  it('should create a temporary thread', async () => {
-    const tempThread = { id: 'temporary-chat', title: 'Temporary Chat', model: { id: 'm1', provider: 'openai' } }
-    mockCreateThread.mockResolvedValue(tempThread)
-
-    const { result } = renderHook(() => useThreads())
-
-    await act(async () => {
-      await result.current.createThread({ id: 'm1', provider: 'openai' } as any, undefined, undefined, undefined, true)
-    })
-
-    expect(mockCreateThread).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'temporary-chat',
-      metadata: expect.objectContaining({ isTemporary: true }),
-    }))
-  })
-
   it('should create thread with project metadata', async () => {
     const thread = { id: 'test-ulid-123', title: 'New Thread' }
     mockCreateThread.mockResolvedValue(thread)
@@ -125,27 +105,6 @@ describe('useThreads - coverage', () => {
     expect(mockCreateThread).toHaveBeenCalledWith(expect.objectContaining({
       title: 'My Thread',
       metadata: { project: { id: 'p1', name: 'Project', updated_at: 1 } },
-    }))
-  })
-
-  it('should create temporary thread with project metadata', async () => {
-    const thread = { id: 'temporary-chat', title: 'Temporary Chat' }
-    mockCreateThread.mockResolvedValue(thread)
-
-    const { result } = renderHook(() => useThreads())
-
-    await act(async () => {
-      await result.current.createThread(
-        { id: 'm1', provider: 'openai' } as any,
-        undefined,
-        undefined,
-        { id: 'p1', name: 'Project', updated_at: 1 },
-        true
-      )
-    })
-
-    expect(mockCreateThread).toHaveBeenCalledWith(expect.objectContaining({
-      metadata: { isTemporary: true, project: { id: 'p1', name: 'Project', updated_at: 1 } },
     }))
   })
 

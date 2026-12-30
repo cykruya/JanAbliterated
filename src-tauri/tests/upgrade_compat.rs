@@ -7,9 +7,13 @@
 //! stable on macOS for its `store.json`), committed
 //! so a schema drift that would silently eat user data fails here instead of
 //! on a user machine. Threads are plain per-thread JSON/JSONL files; the store
-//! marks the MCP schema version (3 on 0.8.3, 4 from 0.8.4, 5 from the release
-//! that removes the default Exa entry) that
+//! marks the MCP schema version (3 on 0.8.3, 4 from 0.8.4, 5 on 0.8.8, which
+//! removes the default Exa entry) that
 //! `core/setup.rs migrate_mcp_servers` migrates against.
+//!
+//! `0.8.8.1` is not a release of Jan: it stands for the first builds of this
+//! offline fork, which call themselves 0.8.8 too, wrote schema 6, and still came
+//! with Browser MCP. Its `mcp_config.json` is the default they wrote.
 //!
 //! When a release intentionally changes one of these schemas, commit the old
 //! release's output as a new fixture directory under
@@ -22,10 +26,11 @@
 // desktop data folders, so the suite belongs to the desktop build.
 #![cfg(not(feature = "cli"))]
 
+use app_lib::core::mcp::constants::DEFAULT_MCP_CONFIG;
 use app_lib::core::mcp::models::McpSettings;
 use app_lib::core::setup::{
-    is_default_exa_server, is_hosted_default_exa_server, remove_default_exa_from_config,
-    schema_after_exa_cutover, CURRENT_MCP_SCHEMA_VERSION,
+    is_default_exa_server, is_hosted_default_exa_server, migrate_mcp_config,
+    remove_default_exa_from_config, CURRENT_MCP_SCHEMA_VERSION,
 };
 use app_lib::core::threads::helpers::read_messages_from_file;
 use app_lib::core::threads::utils::{get_messages_path, get_thread_dir, get_thread_metadata_path};
@@ -83,9 +88,11 @@ fn fixture_mcp_version(release: &str) -> i64 {
         .unwrap_or_else(|e| panic!("{release} store.json fixture missing at {path:?}: {e}"));
     let store: Value = serde_json::from_str(&raw)
         .unwrap_or_else(|e| panic!("{release} store.json must parse: {e}"));
+    // `0.8.8.1`: a build of the fork, see above.
+    let release_of_jan = release.split('.').take(3).collect::<Vec<_>>().join(".");
     assert_eq!(
         store["version"].as_str(),
-        Some(release),
+        Some(release_of_jan.as_str()),
         "fixture directory {release} holds a store.json written by a different release"
     );
     store["mcp_version"].as_i64().unwrap_or(0)
@@ -408,30 +415,89 @@ fn a_failed_exa_cutover_is_retried_at_the_next_startup() {
 
     // A config that cannot be read right now (a directory stands in for it).
     std::fs::create_dir(&path).unwrap();
-    let failed = remove_default_exa_from_config(&path).map(|_| ());
-    assert!(failed.is_err());
-    let recorded = schema_after_exa_cutover(&failed);
-    assert!(
-        recorded < CURRENT_MCP_SCHEMA_VERSION,
-        "a failed cutover recorded as schema {recorded} would never run again"
-    );
+    let recorded = migrate_mcp_config(&path, 3);
+    assert_eq!(recorded, 3, "a failed cutover must be tried again");
 
     // The next startup: the config is readable again, so the cutover runs.
     std::fs::remove_dir(&path).unwrap();
     std::fs::copy(fixture_root("0.8.3").join("mcp_config.json"), &path).unwrap();
-    let retried = remove_default_exa_from_config(&path).map(|_| ());
-    assert!(retried.is_ok());
     assert_eq!(
-        schema_after_exa_cutover(&retried),
+        migrate_mcp_config(&path, recorded),
         CURRENT_MCP_SCHEMA_VERSION
     );
     let config: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert!(config["mcpServers"].get("exa").is_none());
+}
 
-    // Nothing to remove is a success too: no reason to keep retrying.
-    let nothing = remove_default_exa_from_config(&path).map(|_| ());
+/// Only what this build cannot run goes, and the servers it has since gained are
+/// added, switched off: everything else in the config is the user's, and the
+/// servers that ship keep the names they always had.
+#[test]
+fn a_0_8_3_config_loses_the_online_defaults_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp_config.json");
+    std::fs::copy(fixture_root("0.8.3").join("mcp_config.json"), &path).unwrap();
+    let read =
+        || -> Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
+    let mut expected = read();
+    let servers = expected["mcpServers"].as_object_mut().unwrap();
+    assert!(servers.remove("exa").is_some());
+    assert!(servers.remove("Jan Browser MCP").is_some());
+    assert!(servers.remove("browsermcp").is_some());
+    let defaults: Value = serde_json::from_str(DEFAULT_MCP_CONFIG).unwrap();
+    let ssh = defaults["mcpServers"]["ssh"].clone();
+    assert_eq!(ssh["active"], false);
+    assert!(servers.insert("ssh".to_string(), ssh).is_none());
+
+    let version = fixture_mcp_version("0.8.3");
     assert_eq!(
-        schema_after_exa_cutover(&nothing),
+        migrate_mcp_config(&path, version),
         CURRENT_MCP_SCHEMA_VERSION
     );
+    assert_eq!(read(), expected);
+}
+
+/// An installation of the fork's first builds ends up with what a new one has.
+#[test]
+fn the_first_offline_builds_get_the_new_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp_config.json");
+    std::fs::copy(fixture_root("0.8.8.1").join("mcp_config.json"), &path).unwrap();
+    assert_eq!(
+        migrate_mcp_config(&path, fixture_mcp_version("0.8.8.1")),
+        CURRENT_MCP_SCHEMA_VERSION
+    );
+    let migrated: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let defaults: Value = serde_json::from_str(DEFAULT_MCP_CONFIG).unwrap();
+    assert_eq!(migrated, defaults);
+}
+
+/// A Browser MCP the user set up, and an `ssh` server of their own, are theirs.
+#[test]
+fn servers_the_user_set_up_survive_the_changed_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp_config.json");
+    for browser in [
+        serde_json::json!({ "command": "npx", "args": ["@browsermcp/mcp@0.1.3"], "env": {}, "active": true }),
+        serde_json::json!({ "command": "npx", "args": ["-y", "@browsermcp/mcp"], "env": { "A": "b" } }),
+        serde_json::json!({ "command": "npx", "args": ["@browsermcp/mcp", "--port", "9010"], "env": {} }),
+        serde_json::json!({ "command": "node", "args": ["D:\\browsermcp\\index.js"], "env": {} }),
+    ] {
+        let config = serde_json::json!({ "mcpServers": {
+            "browsermcp": browser,
+            "ssh": { "command": "my-ssh", "args": [], "env": {}, "active": true },
+        } });
+        std::fs::write(&path, config.to_string()).unwrap();
+        assert_eq!(migrate_mcp_config(&path, 6), CURRENT_MCP_SCHEMA_VERSION);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), config.to_string());
+    }
+}
+
+/// A first start has no config yet; it is written later, up to date.
+#[test]
+fn a_missing_config_is_current() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp_config.json");
+    assert_eq!(migrate_mcp_config(&path, 0), CURRENT_MCP_SCHEMA_VERSION);
+    assert!(!path.exists());
 }

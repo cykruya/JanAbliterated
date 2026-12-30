@@ -10,7 +10,8 @@
     "description": "Trợ lý muốn sử dụng công cụ:",
     "securityNotice": "Thông báo bảo mật: Các công cụ độc hại hoặc nội dung cuộc trò chuyện có khả năng lừa trợ lý thực hiện các hành động có hại. Hãy xem xét kỹ từng lệnh gọi công cụ trước khi phê duyệt.",
     "permissionScope": "Bạn có thể cho phép chỉ lần này hoặc mọi lần.",
-    "alwaysAllow": "Luôn cho phép"
+    "alwaysAllow": "Luôn cho phép",
+    "unconfinedShell": "Lệnh này chạy không có vùng chứa ứng dụng ({{mode}}). Hãy đọc trước khi cho phép."
   },
   "toolCall": {
     "awaitingApproval": "Đang chờ phê duyệt: {{tool}}",

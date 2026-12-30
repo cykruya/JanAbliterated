@@ -1,0 +1,106 @@
+name: Shell on Windows
+
+# Real shells in each mode: in the AppContainer, as the user, as administrator
+# and as TrustedInstaller. The runner's Windows elevates without asking.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src-tauri/plugins/tauri-plugin-agent-tools/**
+      - '!src-tauri/plugins/tauri-plugin-agent-tools/guest-js/**'
+      - .github/workflows/shell.yml
+  workflow_dispatch:
+
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_TARGET_DIR: D:\t
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Build
+        shell: pwsh
+        working-directory: src-tauri/plugins/tauri-plugin-agent-tools
+        run: |
+          $built = cargo test --no-default-features --test sandbox_spawn --test elevated_spawn --no-run --message-format=json
+          if ($LASTEXITCODE) { throw 'build failed' }
+          foreach ($line in $built) {
+            $o = $line | ConvertFrom-Json
+            if ($o.executable) { "$($o.target.name)=$($o.executable)" | Tee-Object -Append $env:GITHUB_ENV }
+          }
+          $d = (Import-PowerShellDataFile $env:GITHUB_WORKSPACE\offline\installer\downloads.psd1).NSudo
+          $to = New-Item -ItemType Directory "$env:RUNNER_TEMP\nsudo"
+          curl.exe -fsSL --retry 5 -o "$to\nsudo.zip" $d.Url
+          if ((Get-FileHash "$to\nsudo.zip").Hash -ne $d.Sha256) { throw 'NSudo has another checksum' }
+          Expand-Archive "$to\nsudo.zip" $to
+          "JAN_TEST_NSUDO=$to\$($d.Member -replace '/', '\')" >> $env:GITHUB_ENV
+      - name: In the AppContainer
+        shell: pwsh
+        run: '& $env:sandbox_spawn; exit $LASTEXITCODE'
+      - name: Without it, started by an elevated Jan
+        if: always()
+        shell: pwsh
+        run: '& $env:elevated_spawn; exit $LASTEXITCODE'
+      - name: Without it, started by a Jan that runs as TrustedInstaller
+        if: always()
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\jan-shell-ti.log"
+          Set-Content "$env:RUNNER_TEMP\jan-shell-ti.cmd" @"
+          @set JAN_TEST_NSUDO=$env:JAN_TEST_NSUDO
+          @"$env:elevated_spawn" > "$log" 2>&1
+          @echo exit %ERRORLEVEL% >> "$log"
+          "@
+          Start-Process -Wait $env:JAN_TEST_NSUDO `
+            "/U:T /P:E /M:S /Wait /ShowWindowMode:Hide `"$env:RUNNER_TEMP\jan-shell-ti.cmd`""
+          Get-Content $log
+          if (-not (Select-String -Quiet 'TrustedInstaller true' $log)) { throw 'it ran with other rights' }
+          if (-not (Select-String -Quiet '^exit 0' $log)) { throw 'failed' }
+      # As Jan usually runs: with the ordinary rights of someone who may have
+      # more. The runner's own account always has them all, a new one does not.
+      - name: Without it, started by an ordinary Jan
+        if: always()
+        shell: pwsh
+        run: |
+          $log = "$env:PUBLIC\jan-shell.log"
+          Set-Content "$env:PUBLIC\jan-shell.cmd" @"
+          @rem It is started with the environment of the runner's account.
+          @set USERPROFILE=$env:SystemDrive\Users\jan-user
+          @set APPDATA=%USERPROFILE%\AppData\Roaming
+          @set LOCALAPPDATA=%USERPROFILE%\AppData\Local
+          @set TEMP=%LOCALAPPDATA%\Temp
+          @set TMP=%TEMP%
+          @if not exist "%TEMP%" mkdir "%TEMP%"
+          @set JAN_TEST_NSUDO=$env:JAN_TEST_NSUDO
+          @whoami /groups | findstr S-1-16- > "$log"
+          @"$env:elevated_spawn" >> "$log" 2>&1
+          @echo exit %ERRORLEVEL% >> "$log"
+          "@
+          $password = ConvertTo-SecureString "aA1-$(New-Guid)" -AsPlainText -Force
+          New-LocalUser jan-user -Password $password | Out-Null
+          Add-LocalGroupMember Administrators jan-user
+          Start-Process -Wait "$env:PUBLIC\jan-shell.cmd" -WorkingDirectory $env:PUBLIC -LoadUserProfile `
+            -Credential ([pscredential]::new('jan-user', $password))
+          Get-Content $log
+          if (-not (Select-String -Quiet 'S-1-16-8192' $log)) { throw 'it was elevated from the start' }
+          if (-not (Select-String -Quiet '^exit 0' $log)) { throw 'failed' }

@@ -1,0 +1,187 @@
+<!doctype html>
+<!--
+  The settings of the SSH server, as MCP Apps (SEP-1865) shows a page, with
+  two things of Jan's: hostContext["jan/settings"] is what is set, and
+  "jan/settings-changed" says what the user changes. See "A settings page for
+  your server" in docs/src/pages/docs/desktop/integrations/mcp-servers.mdx.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 1px 3px; overflow: hidden;
+    font: 400 var(--font-text-sm-size, 14px)/1.5 var(--font-sans, sans-serif);
+    color: var(--color-text-primary, CanvasText);
+  }
+  .field { margin-bottom: 16px; }
+  label { display: block; margin-bottom: 8px; }
+  p { margin: 8px 0 0; color: var(--color-text-secondary, GrayText); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .row label { margin: 0; font-weight: 500; }
+  .box { position: relative; }
+  .text {
+    width: 100%; height: 36px; padding: 4px 12px; font: inherit; color: inherit;
+    background: transparent; border: 1px solid var(--color-border-primary, GrayText);
+    border-radius: var(--border-radius-md, 8px); outline: none;
+  }
+  .text::placeholder { color: var(--color-text-secondary, GrayText); }
+  .with-button { padding-right: 40px; }
+  .text:focus, .switch:focus-visible, .button:focus-visible { box-shadow: 0 0 0 3px var(--color-ring-primary, Highlight); }
+  .button {
+    position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; padding: 4px; outline: none;
+    border: 0; border-radius: 6px; background: none; color: var(--color-text-secondary, GrayText); cursor: pointer;
+  }
+  .button svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .button:hover, .option:hover, .option.at { background: var(--color-background-secondary, ButtonFace); }
+  .switch {
+    flex: none; position: relative; width: 34px; height: 18px; padding: 0; outline: none; cursor: pointer;
+    border: 0; border-radius: 9px; background: var(--color-border-primary, GrayText); transition: background .15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; left: 1px; top: 1px; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--color-background-primary, Canvas); transition: transform .15s;
+  }
+  .switch[aria-checked="true"] { background: var(--color-background-info, Highlight); }
+  .switch[aria-checked="true"]::after { transform: translateX(16px); }
+  .options {
+    margin: 4px 0 0; padding: 4px; list-style: none;
+    border: 1px solid var(--color-border-primary, GrayText); border-radius: var(--border-radius-md, 8px);
+  }
+  .option { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="field">
+  <div class="row"><label for="modelDecides" data-text="modelDecides"></label><button type="button" class="switch" role="switch" id="modelDecides"></button></div>
+  <p id="decided"></p>
+</div>
+<div id="own">
+  <div class="field"><label for="host" data-text="host"></label><input class="text" id="host" placeholder="192.168.1.10"></div>
+  <div class="field"><label for="user" data-text="user"></label><input class="text" id="user"></div>
+  <div class="field">
+    <label for="password" data-text="password"></label>
+    <div class="box">
+      <input class="text with-button" id="password" type="password">
+      <button type="button" class="button" id="reveal"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M22 12c-2.667 4.667-6 7-10 7s-7.333-2.333-10-7c2.667-4.667 6-7 10-7s7.333 2.333 10 7"/></svg></button>
+    </div>
+    <p data-text="passwordDesc"></p>
+  </div>
+</div>
+<div class="field" style="margin-bottom:0">
+  <label for="shell" data-text="shell"></label>
+  <div class="box">
+    <input class="text with-button" id="shell" placeholder="powershell.exe" role="combobox" aria-controls="shells" aria-expanded="false">
+    <button type="button" class="button" id="presets" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"/></svg></button>
+  </div>
+  <ul class="options" id="shells" role="listbox" hidden></ul>
+  <p data-text="shellDesc"></p>
+</div>
+<script>
+const TEXTS = /*texts*/{};
+const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", shell: "SHELL" };
+const SHELLS = ["powershell.exe", "pwsh.exe", "cmd.exe"];
+const $ = (id) => document.getElementById(id);
+const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+let env = {};
+let text = TEXTS.en;
+
+const get = (id) => env[`SSH_REMOTE_MCP_${NAMES[id]}`] || "";
+function set(id, value) {
+  const name = `SSH_REMOTE_MCP_${NAMES[id]}`;
+  env[name] = value;
+  send({ method: "jan/settings-changed", params: { env: { [name]: value } } });
+  show();
+}
+
+function show() {
+  for (const element of document.querySelectorAll("[data-text]")) element.textContent = text[element.dataset.text];
+  const decides = get("modelDecides").trim() === "true";
+  $("modelDecides").setAttribute("aria-checked", decides);
+  $("decided").textContent = decides ? text.modelDecidesOn : text.modelDecidesOff;
+  $("own").hidden = decides;
+  $("reveal").setAttribute("aria-label", text.password);
+  $("presets").setAttribute("aria-label", text.presets);
+  $("shells").setAttribute("aria-label", text.presets);
+  // Not while it is typed in: the cursor would jump.
+  for (const id of ["host", "user", "password", "shell"]) if ($(id).value !== get(id)) $(id).value = get(id);
+}
+
+function use({ theme, locale, styles, "jan/settings": settings }) {
+  if (theme) document.documentElement.style.colorScheme = theme;
+  if (locale) {
+    document.documentElement.lang = locale;
+    text = TEXTS[locale] || TEXTS[locale.split("-")[0]] || TEXTS[Object.keys(TEXTS).find((key) => key.split("-")[0] === locale.split("-")[0])] || TEXTS.en;
+  }
+  for (const [name, value] of Object.entries((styles && styles.variables) || {})) document.documentElement.style.setProperty(name, value);
+  if (settings) env = { ...settings.env };
+  show();
+}
+
+$("modelDecides").onclick = () => set("modelDecides", String(get("modelDecides").trim() !== "true"));
+for (const id of ["host", "user", "password", "shell"]) {
+  Object.assign($(id), { autocomplete: id === "password" ? "new-password" : "off", spellcheck: false, autocapitalize: "off" });
+  $(id).oninput = () => set(id, $(id).value);
+}
+$("reveal").onclick = () => ($("password").type = $("password").type === "password" ? "text" : "password");
+
+// The shells offered, below the field they fill in. Any other can be typed.
+let at = -1;
+function open(is) {
+  at = -1;
+  $("shells").hidden = !is;
+  $("shell").setAttribute("aria-expanded", is);
+  mark();
+}
+function mark() {
+  [...$("shells").children].forEach((option, index) => {
+    option.classList.toggle("at", index === at);
+    option.setAttribute("aria-selected", index === at);
+  });
+  if (at < 0) $("shell").removeAttribute("aria-activedescendant");
+  else $("shell").setAttribute("aria-activedescendant", `shell-${at}`);
+}
+function pick(shell) {
+  set("shell", shell);
+  open(false);
+  $("shell").focus();
+}
+SHELLS.forEach((shell, index) => {
+  const option = document.createElement("li");
+  Object.assign(option, { className: "option", id: `shell-${index}`, textContent: shell });
+  option.setAttribute("role", "option");
+  option.onmousedown = (event) => event.preventDefault();
+  option.onclick = () => pick(shell);
+  $("shells").append(option);
+});
+$("presets").onmousedown = (event) => event.preventDefault();
+$("presets").onclick = () => { open($("shells").hidden); $("shell").focus(); };
+$("shell").onblur = () => open(false);
+$("shell").onkeydown = (event) => {
+  const isOpen = !$("shells").hidden;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (!isOpen) open(true);
+    at = (at + (event.key === "ArrowDown" ? 1 : at < 0 ? 0 : -1) + SHELLS.length) % SHELLS.length;
+    mark();
+  } else if (isOpen && event.key === "Enter" && at >= 0) pick(SHELLS[at]);
+  else if (isOpen && event.key === "Escape") open(false);
+  else return;
+  event.preventDefault();
+};
+
+addEventListener("message", ({ source, data }) => {
+  if (source !== parent || !data || data.jsonrpc !== "2.0") return;
+  if (data.id === 1 && data.result) {
+    use(data.result.hostContext);
+    send({ method: "ui/notifications/initialized" });
+    new ResizeObserver(() => send({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } })).observe(document.body);
+  }
+  if (data.method === "ui/notifications/host-context-changed") use(data.params);
+});
+show();
+send({ id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "ssh", version: "1.0.0" }, appCapabilities: {} } });
+</script>
+</body>
+</html>

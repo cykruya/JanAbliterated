@@ -9,3 +9,5 @@ pub mod paths;
 // Desktop settings.json store, driven by Tauri commands + a flush thread.
 #[cfg(not(feature = "cli"))]
 pub mod settings_store;
+// What the web tools read from the settings.
+pub mod web_access;

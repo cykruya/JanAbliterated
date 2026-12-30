@@ -35,27 +35,6 @@ vi.mock('@ai-sdk/anthropic', () => ({
   createAnthropic: vi.fn(() => vi.fn(() => ({ type: 'anthropic' }))),
 }))
 
-vi.mock('@ai-sdk/google', () => ({
-  createGoogleGenerativeAI: vi.fn(() => vi.fn(() => ({ type: 'google' }))),
-}))
-
-vi.mock('@ai-sdk/openai', () => ({
-  createOpenAI: vi.fn(() => {
-    const fn: any = vi.fn(() => ({ type: 'openai' }))
-    fn.chat = vi.fn(() => ({ type: 'openai' }))
-    fn.responses = vi.fn(() => ({ type: 'openai' }))
-    return fn
-  }),
-}))
-
-vi.mock('@ai-sdk/xai', () => ({
-  createXai: vi.fn(() => vi.fn(() => ({ type: 'xai' }))),
-}))
-
-vi.mock('@ai-sdk/mistral', () => ({
-  createMistral: vi.fn(() => vi.fn(() => ({ type: 'mistral' }))),
-}))
-
 vi.mock('ai', () => ({
   wrapLanguageModel: vi.fn(({ model }) => model),
   extractReasoningMiddleware: vi.fn(() => ({})),
@@ -233,14 +212,6 @@ describe('ModelFactory - coverage', () => {
     vi.mocked(invoke).mockResolvedValue({ port: 9090, api_key: 'mlx-key' })
     const model = await ModelFactory.createModel('mlx-model', mkProvider('mlx'), {})
     expect(model).toBeDefined()
-  })
-
-  it('throws when no mlx session found', async () => {
-    const { invoke } = await import('@tauri-apps/api/core')
-    vi.mocked(invoke).mockResolvedValue(null)
-    await expect(
-      ModelFactory.createModel('mlx-model', mkProvider('mlx'), {})
-    ).rejects.toThrow('No running MLX session found')
   })
 
 })

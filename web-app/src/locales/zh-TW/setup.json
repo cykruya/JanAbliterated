@@ -1,13 +1,15 @@
 {
-  "welcome": "歡迎來到 Jan",
-  "description": "若要開始使用，請使用 Jan Model 快速啟動，或選擇您自己的本機或遠端提供者",
+  "welcome": "歡迎來到 JanAbliterated",
+  "description": "從電腦匯入一個 GGUF 模型檔案，即可開始聊天。",
   "descriptionWeb": "若要開始使用，您需要使用 API 金鑰連線至雲端模型",
-  "quickStart": "使用 Jan Model 快速啟動",
+  "quickStart": "使用 JanAbliterated Model 快速啟動",
   "quickStartDescription": "無需設定",
-  "quickStartFailed": "發生錯誤。請重試。",
-  "downloading": "正在下載 Jan Model...",
+  "downloading": "正在下載 JanAbliterated Model...",
   "downloadingDescription": "請等待我們下載模型。這可能需要幾分鐘。",
   "orDivider": "或",
   "localModel": "設定本機模型",
-  "remoteProvider": "設定遠端提供者"
+  "remoteProvider": "設定遠端提供者",
+  "importModel": "匯入模型",
+  "checkSearchPreparing": "正在安裝嵌入模型……",
+  "welcomeBody": "請稍候：JanAbliterated 正在啟動推論引擎，並安裝一個用於檔案搜尋的小模型。所需的一切都已在這台電腦上。"
 }

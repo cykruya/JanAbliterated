@@ -363,6 +363,9 @@ vi.mock('@/lib/attachmentProcessing', () => ({
     (doc: any, pref: string) => (doc.parseMode ?? pref) === 'auto'
   ),
   promptIngestionChoices: vi.fn(),
+  withKinds: async (docs: any[]) => docs,
+  routeOf: (doc: any, pref: string) => doc.parseMode ?? pref,
+  isRead: () => true,
   applyIngestionChoices: (atts: any[], choices: Map<string, string>) =>
     atts.map((a) =>
       choices.has(a.path) ? { ...a, parseMode: choices.get(a.path) } : a
@@ -419,11 +422,13 @@ vi.mock('@/hooks/useChatAttachments', () => ({
 vi.mock('@/hooks/useAttachments', () => ({ useAttachments: h.useAttachmentsMock }))
 vi.mock('@/hooks/useToolAvailable', () => ({ useToolAvailable: h.useToolAvailableMock }))
 const shell = vi.hoisted(() => ({
-  enabled: true,
+  mode: 'appcontainer' as string,
   execute: vi.fn(async () => ({ output: 'ok' })),
 }))
 vi.mock('@/hooks/useChatShell', () => ({
-  useChatShell: { getState: () => ({ shellEnabled: shell.enabled }) },
+  chatShellMode: () => shell.mode,
+  isUnconfined: (mode: string) =>
+    mode !== 'disabled' && mode !== 'appcontainer',
 }))
 vi.mock('@/lib/agentTools', () => ({
   CHAT_AGENT_TOOL_NAMES: new Set(['shell']),
@@ -1148,7 +1153,7 @@ describe('ThreadDetail route', () => {
       })
 
     beforeEach(() => {
-      shell.enabled = true
+      shell.mode = 'appcontainer'
       shell.execute.mockClear()
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(false)
     })
@@ -1166,7 +1171,7 @@ describe('ThreadDetail route', () => {
     })
 
     it('does not run the shell, and says why, once the switch is off', async () => {
-      shell.enabled = false
+      shell.mode = 'disabled'
       renderComponent()
       await act(async () => {
         await (h as any).capturedOnToolCall(shellCall('sh2'))
@@ -1191,7 +1196,7 @@ describe('ThreadDetail route', () => {
     // answer could save a permission for it. It is refused before any prompt,
     // on both paths that can open one.
     it('never prompts for a shell call while the switch is off', async () => {
-      shell.enabled = false
+      shell.mode = 'disabled'
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       renderComponent()
       await act(async () => {
@@ -1205,11 +1210,41 @@ describe('ThreadDetail route', () => {
       expect(shell.execute).not.toHaveBeenCalled()
     })
 
+    // Nothing but the user's answer stands between the model and the computer.
+    it('asks before each command once nothing confines the shell', async () => {
+      shell.mode = 'administrator'
+      renderComponent()
+      await act(async () => {
+        await (h as any).capturedOnToolCall(shellCall('sh5'))
+      })
+      expect(h.toolApprovalState.requestApproval).toHaveBeenCalledExactlyOnceWith(
+        'sh5',
+        'shell',
+        expect.any(String),
+        undefined,
+        'administrator'
+      )
+      await act(async () => {
+        await finish()
+      })
+      // Denied, see beforeEach.
+      expect(shell.execute).not.toHaveBeenCalled()
+
+      h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
+      await act(async () => {
+        await (h as any).capturedOnToolCall(shellCall('sh6'))
+      })
+      await act(async () => {
+        await finish()
+      })
+      expect(shell.execute).toHaveBeenCalledTimes(1)
+    })
+
     // Turning the built-in off must not break a user's own MCP tool that happens
     // to be called `shell`: it is not offered by the built-in any more, so the
     // call is served by the MCP server and prompts like any MCP call.
     it('serves an MCP tool named shell while the switch is off', async () => {
-      shell.enabled = false
+      shell.mode = 'disabled'
       h.appStateState.mcpToolNames = new Set(['shell'])
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       const callTool = vi.fn().mockResolvedValue({ error: '', content: [] })

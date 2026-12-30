@@ -10,6 +10,10 @@ pub async fn parse_document<R: tauri::Runtime>(
     log::info!("Parsing document: {} (type: {})", file_path, file_type);
     let res = catch_unwind(AssertUnwindSafe(|| parser::parse_document(&file_path, &file_type)));
     match res {
+        // Its name may say something else than what is in it.
+        Ok(Err(_)) if parser::is_text_file(&file_path).unwrap_or(false) => {
+            parser::parse_text(&file_path)
+        }
         Ok(result) => result,
         Err(payload) => {
             let reason = if let Some(s) = payload.downcast_ref::<&str>() {
@@ -26,4 +30,10 @@ pub async fn parse_document<R: tauri::Runtime>(
             )))
         }
     }
+}
+
+/// Whether the file is text in UTF-8 or UTF-16LE, told by its content.
+#[tauri::command]
+pub async fn is_text_file(file_path: String) -> Result<bool, RagError> {
+    parser::is_text_file(&file_path)
 }

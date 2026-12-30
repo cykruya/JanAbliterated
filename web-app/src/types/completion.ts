@@ -7,4 +7,6 @@ export type MCPTool = {
   description: string
   inputSchema: Record<string, unknown>
   server: string
+  /** What the server says of the tool beyond that. */
+  _meta?: Record<string, unknown>
 }

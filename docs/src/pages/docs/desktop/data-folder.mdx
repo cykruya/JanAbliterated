@@ -1,243 +1,140 @@
 ---
-title: Jan Data Folder
-description: A guide to Jan's data structure.
-sidebar_position: 2
+title: JanAbliterated Data Folder
+description: Where JanAbliterated stores its data, and what the files are.
 keywords:
   [
-    Jan,
-    Customizable Intelligence, LLM,
-    local AI,
-    privacy focus,
-    free and open source,
-    private and offline,
-    conversational AI,
-    no-subscription fee,
-    large language models,
-    quickstart,
-    getting started,
-    using AI model,
+    JanAbliterated,
+    data folder,
+    logs,
+    threads,
+    models,
+    model.yml,
+    settings,
+    backup,
   ]
 ---
 
-import { Tabs } from 'nextra/components'
-import { Callout, Steps } from 'nextra/components'
-import { Settings, FolderOpen } from 'lucide-react'
+import { Callout } from 'nextra/components'
 
+# JanAbliterated Data Folder
 
-# Jan Data Folder
-Jan stores your data locally in JSON format. Your data is yours alone.
+JanAbliterated stores its data on your own disk, mostly as JSON and text files.
 
-## Open Jan Data Folder
+## Open the Data Folder
 
-Via Jan:
-1. Settings (<Settings width={16} height={16} style={{display:"inline"}}/>) > General > App Logs
-2. Click **Open Logs**
+The default location is `%APPDATA%\JanAbliterated\data`. Press <kbd>Win</kbd>+<kbd>R</kbd>, enter this path and press
+<kbd>Enter</kbd>.
 
-![Open Jan Data Folder](./_assets/server-troubleshooting.png)
+**Settings > General** shows the current location next to **App Data**. There you can copy the path or
+[move the folder](/docs/desktop/settings#janabliterated-data-folder). **Show in File Explorer** next to **App Logs** opens the folder
+with the log file.
 
-Via Terminal:
-
-```bash
-# Windows
-cd %APPDATA%/Jan/data
-
-# Mac
-cd ~/Library/Application\ Support/Jan/data
-
-# Linux (default — resolves via XDG_DATA_HOME)
-cd ~/.local/share/Jan/data
-```
-
-<Callout type="info">
-The data folder location can be customised from **Settings > General > Jan Data Folder**. Once changed, the path above no longer applies — check the Settings page for the active location.
-</Callout>
+Where the data folder is, is stored outside of it, in `%APPDATA%\JanAbliterated\settings.json`.
 
 ## Directory Structure
 
-Inside the data folder you will typically find:
+You will typically find:
 
-```sh
-/agent-workspace/
-  /memory/
-  /skills/
-  /subagents/
-  /sessions/<session_id>/
-  /threads/<thread_id>/
-/assistants/
-  /jan/
+```
+agent-workspace\
+  memory\
+  skills\
+  subagents\
+  sessions\<session_id>\
+  threads\<thread_id>\
+assistants\
+  jan\
     assistant.json
-/extensions/
-  extensions.json
-  /@janhq/
-    /assistant-extension/
-    /conversational-extension/
-    /download-extension/
-    /llamacpp-extension/
-    /mlx-extension/
-    /rag-extension/
-    /vector-db-extension/
-/files/
-/logs/
+extensions\
+llamacpp\
+  models\
+    <model>\
+      model.yml
+logs\
   app.log
-/llamacpp/
-  router.preset.ini
-  /backends/<version>/<backend>/    # downloaded llama.cpp builds
-  /models/
-    <org>/<repo>/
-      model.yml
-      model.gguf
-/mlx/
-  /models/
-    <model_id>/
-      model.yml
-/threads/
-  /<thread_id>/
+threads\
+  <thread_id>\
     messages.jsonl
     thread.json
+mcp_config.json
+mcp_oauth.json
+settings.json
+store.json
 ```
 
-### `agent-workspace/`
-The agent workspace, shared by the [Cowork](/docs/desktop/cowork) surface
-(`nightly` channel only) and the [Jan Agent](/docs/agent). Memories (`memory/`),
-skills (`skills/`), and saved subagent definitions (`subagents/`) live here
-permanently. Each Cowork session gets an ephemeral sandbox under
-`sessions/<session_id>/`, and chat threads that use agent tools get one under
-`threads/<thread_id>/` — the agent can only write inside its own sandbox.
+### `agent-workspace`
 
-### `assistants/`
-Where AI personalities live. The default one (`/assistants/jan/`):
+The files of the [Cowork](/docs/desktop/cowork) agent. Its [memories](/docs/agent/memory),
+[skills](/docs/agent/skills) and saved [subagents](/docs/agent/subagents) are kept permanently. Each Cowork session has a
+working folder under `sessions`, and chats that use the [shell](/docs/desktop/shell) have one under `threads`.
 
-```json
-{
-  "avatar": "👋",
-  "id": "jan",
-  "object": "assistant",
-  "created_at": 1750945742.536,
-  "name": "Jan",
-  "description": "Jan is a helpful AI assistant that can use tools and help complete tasks for its users.",
-  "model": "*",
-  "instructions": "You have access to a set of tools to help you answer the user’s question. You can use only one tool per message, and you’ll receive the result of that tool in the user’s next response. To complete a task, use tools step by step—each step should be guided by the outcome of the previous one.\nTool Usage Rules:\n1. Always provide the correct values as arguments when using tools. Do not pass variable names—use actual values instead.\n2. You may perform multiple tool steps to complete a task.\n3. Avoid repeating a tool call with exactly the same parameters to prevent infinite loops.",
-  "tools": [
-    {
-      "type": "retrieval",
-      "enabled": false,
-      "useTimeWeightedRetriever": false,
-      "settings": {
-        "top_k": 2,
-        "chunk_size": 1024,
-        "chunk_overlap": 64,
-        "retrieval_template": "Use the following pieces of context to answer the question at the end.\n----------------\nCONTEXT: {CONTEXT}\n----------------\nQUESTION: {QUESTION}\n----------------\nHelpful Answer:"
-      }
-    }
-  ],
-  "file_ids": []
-}
-```
+### `assistants`
 
-Parameters:
+One folder for each [assistant](/docs/desktop/assistants), with an `assistant.json`:
 
-| Parameter               | Description                                                  | Type    | Default |
-|------------------------|--------------------------------------------------------------|---------|---------|
-| id                     | Assistant identifier                                         | string  | jan     |
-| avatar                 | Assistant image                                              | string  | None    |
-| object                 | OpenAI API compatibility marker                              | string  | None    |
-| created_at             | Creation timestamp                                          | string  | None    |
-| name                   | Display name                                                | string  | Jan     |
-| description            | Role description                                            | string  | Default |
-| model                  | Allowed models (* = all)                                    | string  | *       |
-| instructions           | Default thread instructions                                 | string  | None    |
-| file_ids              | OpenAI compatibility field                                  | string  | None    |
-| tools                  | Available tools (retrieval only currently)                  | array   | retrieval|
-| type                   | Tool type                                                   | string  | retrieval|
-| enabled               | Tool status                                                 | boolean | true    |
-| useTimeWeightedRetriever| Time-weighted retrieval toggle                            | boolean | false   |
-| settings              | Tool configuration                                          | object  | None    |
-| top_k                 | Max retrieval results                                       | number  | 2       |
-| chunk_size            | Text chunk size                                             | number  | 1024    |
-| chunk_overlap         | Chunk overlap amount                                        | number  | 64      |
-| retrieval_template    | Response format template                                    | string  | None    |
+| Key | Meaning |
+| --- | --- |
+| `id` | Identifier of the assistant |
+| `name`, `description`, `avatar` | How it is shown in JanAbliterated |
+| `instructions` | What the model is told at the beginning of each conversation |
+| `parameters` | Model parameters that override the model's own |
+| `created_at` | When it was created |
 
-### `extensions/`
-Add-on central. Organization extensions live in `@janhq/`, solo ones in root.
+### `extensions`
 
-### `logs/`
-Debugging headquarters (`/logs/app.log`):
-- **[APP]**: Core logs
-- **[SERVER]**: API drama
-- **[SPECS]**: Hardware confessions
+Parts of JanAbliterated that are installed with the app. There is no need to change anything here.
 
-### `llamacpp/models/` and `mlx/models/`
-Installed models, organised per engine. Each model has its own `model.yml`:
+### `llamacpp\models`
+
+One folder for each model, with a `model.yml` that describes it:
 
 ```yaml
-model_path: llamacpp/models/janhq/Jan-v3-4B-base-instruct-gguf/Jan-v3-4b-base-instruct-Q4_K_XL.gguf
-name: Jan-v3-4B-base-instruct-gguf
+model_path: D:\Models\Jan-v3-4B-base-instruct-Q4_K_M.gguf
+name: Jan-v3-4B-base-instruct-Q4_K_M
 size_bytes: 2999182272
 embedding: false
-model_sha256: 1dc700f26bfb10e53d1b2daebd86d4c5f2accc50fe13acd863c59453f9abfa48
 ```
 
-<Callout type="info">
-Full parameters: [here](/docs/desktop/model-parameters)
+`model_path` is the file you imported. It stays where it is; only this description is in the data folder.
+
+### `logs`
+
+`app.log` contains the messages of the app, the API server and the engine. When it reaches 10 MB, JanAbliterated starts a new one and keeps
+the last five. See [How to get error logs](/docs/desktop/troubleshooting#how-to-get-error-logs).
+
+### `threads`
+
+Your conversations, one folder each. `messages.jsonl` holds the messages, one per line, `thread.json` the title, the model and the
+assistant:
+
+| Key | Meaning |
+| --- | --- |
+| `id` | Identifier of the conversation |
+| `title` | Its name in the sidebar |
+| `assistants` | A copy of the assistant it uses |
+| `model` | The model it uses |
+| `created`, `updated` | When it was started and last changed |
+| `metadata` | Additional data, such as the project it belongs to |
+
+### Settings files
+
+- `mcp_config.json`: the [MCP servers](/docs/desktop/integrations/mcp-servers), `mcp_oauth.json`: their sign-ins
+- `settings.json` and `store.json`: settings of the app
+- `provider_secrets.enc`: the API keys of your cloud providers, encrypted. It exists only if they cannot be stored in the Windows
+  Credential Manager, where JanAbliterated normally keeps them
+
+## Back Up and Move
+
+To back up everything, quit JanAbliterated and copy the data folder. Model files you imported are not in it; copy them separately if you
+need to.
+
+To move the folder, use **Change Location** in [**Settings > General**](/docs/desktop/settings#janabliterated-data-folder).
+
+## Delete JanAbliterated Data
+
+See [Uninstall JanAbliterated](/docs/desktop/install/windows#uninstall-janabliterated), or [Factory Reset](/docs/desktop/settings#factory-reset) to start
+over without uninstalling.
+
+<Callout type="warning">
+Deleted data cannot be recovered.
 </Callout>
-
-### `threads/`
-Chat archive. Each thread (`/threads/jan_unixstamp/`) contains:
-
-- `messages.jsonl`:
-```json
-  {
-    "completed_at": 0,
-    "content": [
-      {
-        "text": {
-          "annotations": [],
-          "value": "Hello! I can help you with various tasks. I can search for information on the internet, including news, videos, images, shopping, and more. I can also scrape webpages to extract specific information. Let me know what you need!"
-        },
-        "type": "text"
-      }
-    ],
-    "created_at": 1751012639307,
-    "id": "01JYR7S0JB5ZBGMJV52KWMW5VW",
-    "metadata": {
-      "assistant": {
-        "avatar": "👋",
-        "id": "jan",
-        "instructions": "You have access to a set of tools to help you answer the user's question. You can use only one tool per message, and you'll receive the result of that tool in the user's next response. To complete a task, use tools step by step—each step should be guided by the outcome of the previous one.\nTool Usage Rules:\n1. Always provide the correct values as arguments when using tools. Do not pass variable names—use actual values instead.\n2. You may perform multiple tool steps to complete a task.\n3. Avoid repeating a tool call with exactly the same parameters to prevent infinite loops.",
-        "name": "Jan",
-        "parameters": ""
-      },
-      "tokenSpeed": {
-        "lastTimestamp": 1751012637097,
-        "message": "01JYR7S0GW5M9PSHMRE7T8VQJM",
-        "tokenCount": 49,
-        "tokenSpeed": 22.653721682847895
-      }
-    },
-    "object": "thread.message",
-    "role": "assistant",
-    "status": "ready",
-    "thread_id": "8f2c9922-db49-4d1e-8620-279c05baf2d0",
-    "type": "text"
-  }
-```
-
-- `thread.json`:
-
-| Parameter   | Description                                    |
-|------------|------------------------------------------------|
-| assistants | Assistant configuration clone                  |
-| created    | Creation timestamp                             |
-| id         | Thread identifier                              |
-| metadata   | Additional thread data                         |
-| model      | Active model settings                          |
-| object     | OpenAI compatibility marker                    |
-| title      | Thread name                                    |
-| updated    | Updated timestamp                              |
-
-
-
-
-## Delete Jan Data
-Uninstall guides: [Mac](/docs/desktop/install/mac#step-2-clean-up-data-optional),
-[Windows](/docs/desktop/install/windows#step-2-handle-jan-data), or [Linux](docs/desktop/install/linux#uninstall-jan).

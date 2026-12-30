@@ -22,12 +22,22 @@ Conversation.displayName = 'Conversation'
 
 export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content>
 
-export const ConversationContent = memo(({ className, ...props }: ConversationContentProps) => (
-  <StickToBottom.Content
-    className={cn('flex flex-col gap-x-8 gap-y-2 px-2', className)}
-    {...props}
-  />
-))
+export const ConversationContent = memo(({ className, ...props }: ConversationContentProps) => {
+  const { escapedFromLock } = useStickToBottomContext()
+  return (
+    <StickToBottom.Content
+      className={cn(
+        'flex flex-col gap-x-8 gap-y-2 px-2',
+        // On the way to the bottom, a pixel that the browser scrolls back to
+        // keep the text in place would look like the user scrolling up, and
+        // the conversation would stop there.
+        !escapedFromLock && '[overflow-anchor:none]',
+        className
+      )}
+      {...props}
+    />
+  )
+})
 
 ConversationContent.displayName = 'ConversationContent'
 

@@ -1,5 +1,6 @@
 import type { UIMessage } from '@ai-sdk/react'
 import { generateText, type LanguageModel } from 'ai'
+import { prompt } from '@/hooks/usePrompts'
 import { stripToolImageSentinels } from './tool-image-sentinel'
 
 /**
@@ -73,7 +74,10 @@ function messageToText(message: UIMessage): string {
   }
 
   const metadata = message.metadata as
-    | { inline_file_contents?: Array<{ name?: string; content?: string }> }
+    | {
+        inline_file_contents?: Array<{ name?: string; content?: string }>
+        file_notes?: string[]
+      }
     | undefined
   if (Array.isArray(metadata?.inline_file_contents)) {
     for (const file of metadata.inline_file_contents) {
@@ -82,6 +86,8 @@ function messageToText(message: UIMessage): string {
       }
     }
   }
+
+  parts.push(...(metadata?.file_notes ?? []))
 
   return parts.join('\n')
 }
@@ -169,11 +175,6 @@ export function trimMessages(
   }
 }
 
-const COMPACT_SYSTEM_PROMPT =
-  'You are a conversation summarizer. Produce a concise summary that preserves ' +
-  'key facts, decisions, code snippets, and action items. Use bullet points. ' +
-  'Keep the summary under 500 words.'
-
 /**
  * Summarize older messages that would be trimmed, then prepend the summary
  * as a system-style user message so the model retains context.
@@ -223,9 +224,10 @@ export async function compactMessages(
   // excerpt + summary output. Cap the excerpt to ~70% of the context budget
   // (in characters, using the same heuristic) so the call doesn't exceed limits.
   const summaryOutputTokens = 512
+  const instructions = prompt('compactInstructions')
   const summaryBudgetTokens = Math.max(
     1024,
-    maxContextTokens - summaryOutputTokens - estimateTokens(COMPACT_SYSTEM_PROMPT)
+    maxContextTokens - summaryOutputTokens - estimateTokens(instructions)
   )
   const maxExcerptChars = Math.floor(summaryBudgetTokens * CHARS_PER_TOKEN)
 
@@ -237,8 +239,8 @@ export async function compactMessages(
   try {
     const { text: summary } = await generateText({
       model,
-      system: COMPACT_SYSTEM_PROMPT,
-      prompt: `Summarize this conversation excerpt:\n\n${truncated}`,
+      system: instructions || undefined,
+      prompt: prompt('compactRequest', { conversation: truncated }),
       maxOutputTokens: summaryOutputTokens,
     })
 
@@ -250,7 +252,7 @@ export async function compactMessages(
       parts: [
         {
           type: 'text',
-          text: `[Previous conversation summary]\n${summary}`,
+          text: prompt('compactSummary', { summary }),
         },
       ],
     }

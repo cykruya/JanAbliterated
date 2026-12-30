@@ -50,32 +50,6 @@ const withDiscreteGpu = (
     ],
   })
 
-describe('parseFileSize', () => {
-  it('parses common decimal units', () => {
-    expect(parseFileSize('4.7 GB')).toBeCloseTo(4.7 * 1000 ** 3)
-    expect(parseFileSize('158 MB')).toBeCloseTo(158 * 1000 ** 2)
-    expect(parseFileSize('2.5GB')).toBeCloseTo(2.5 * 1000 ** 3)
-  })
-
-  it('parses binary units distinctly from decimal', () => {
-    expect(parseFileSize('1 GiB')).toBe(1024 ** 3)
-    expect(parseFileSize('1 GB')).toBe(1000 ** 3)
-  })
-
-  it('returns null for unparseable input', () => {
-    expect(parseFileSize('')).toBeNull()
-    expect(parseFileSize(undefined)).toBeNull()
-    expect(parseFileSize(null)).toBeNull()
-    expect(parseFileSize('not a size')).toBeNull()
-    expect(parseFileSize('4.7 ZB')).toBeNull()
-  })
-
-  it('accepts numbers as bytes', () => {
-    expect(parseFileSize(5_000_000)).toBe(5_000_000)
-    expect(parseFileSize(-1)).toBeNull()
-  })
-})
-
 describe('estimateKvCacheBytes', () => {
   it('scales linearly with context length', () => {
     const base = estimateKvCacheBytes(10 * GB, 4096)

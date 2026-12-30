@@ -1,6 +1,7 @@
 import { generateText } from 'ai'
 import { ModelFactory } from './model-factory'
 import { useModelProvider } from '@/hooks/useModelProvider'
+import { prompt } from '@/hooks/usePrompts'
 import { BACKGROUND_THREAD_ID, CHAT_SLOT_ID } from '@/constants/models'
 
 const MAX_TITLE_WORDS = 10
@@ -11,7 +12,7 @@ function buildSummarizePrompt(transcript: string): string {
     transcript.length > MAX_PROMPT_LENGTH
       ? transcript.slice(0, MAX_PROMPT_LENGTH) + '...'
       : transcript
-  return `Summarize the following conversation into a concise title of at most ${MAX_TITLE_WORDS} words. Capture the overall topic, not just the latest turn. Output the title only, no quotes, no explanation.\n\nConversation:\n${truncated}`
+  return prompt('title', { conversation: truncated })
 }
 
 /**
@@ -70,9 +71,6 @@ export async function generateThreadTitle(
       console.warn('[ThreadTitle] No model/provider selected')
       return null
     }
-
-    // MLX models often emit reasoning that can't be reliably suppressed; fall back to default title.
-    if (selectedProvider === 'mlx') return null
 
     const provider = getProviderByName(selectedProvider)
     if (!provider) {

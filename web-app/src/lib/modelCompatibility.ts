@@ -1,5 +1,4 @@
 import type { HardwareData } from '@/hooks/useHardware'
-import type { CatalogModel } from '@/services/models/types'
 
 export type FitTier = 'green' | 'yellow' | 'red' | 'unknown'
 
@@ -14,44 +13,6 @@ const APPLE_SILICON_VARIABLE_RATIO = 0.1
 const APPLE_SILICON_COMFORTABLE_RATIO = 0.85
 
 const MIB = 1024 * 1024
-const UNIT_BYTES: Record<string, number> = {
-  b: 1,
-  kb: 1000,
-  kib: 1024,
-  mb: 1000 ** 2,
-  mib: 1024 ** 2,
-  gb: 1000 ** 3,
-  gib: 1024 ** 3,
-  tb: 1000 ** 4,
-  tib: 1024 ** 4,
-}
-
-export function parseFileSize(input?: string | number | null): number | null {
-  if (input == null) return null
-  if (typeof input === 'number') {
-    return Number.isFinite(input) && input >= 0 ? input : null
-  }
-  const trimmed = input.trim()
-  if (!trimmed) return null
-  const match = trimmed.match(/^([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)?$/)
-  if (!match) return null
-  const value = parseFloat(match[1])
-  if (!Number.isFinite(value) || value < 0) return null
-  const unitKey = (match[2] || 'b').toLowerCase()
-  const multiplier = UNIT_BYTES[unitKey]
-  if (multiplier === undefined) return null
-  return value * multiplier
-}
-
-// MLX models are split across multiple safetensors shards; sum them to get
-// the on-device weight footprint that should be fed into estimateModelFit.
-export function sumMlxModelBytes(model: CatalogModel): number {
-  return (model.safetensors_files ?? []).reduce(
-    (acc, f) => acc + (parseFileSize(f.file_size) ?? 0),
-    0
-  )
-}
-
 export function estimateKvCacheBytes(
   fileSizeBytes: number,
   ctxLength: number = DEFAULT_CTX_LENGTH

@@ -6,7 +6,8 @@ import {
 } from '@/components/ui/hover-card'
 import { useWebCitationStore } from '@/stores/web-citation-store'
 import { cn } from '@/lib/utils'
-import { faviconForUrl, hostOf } from '@/lib/webUrl'
+import { hostOf } from '@/lib/webUrl'
+import { SiteIcon } from '@/components/SiteIcon'
 import { ExternalAnchor } from '@/components/ExternalAnchor'
 
 export const WebCitationChip = memo(
@@ -15,7 +16,6 @@ export const WebCitationChip = memo(
       messageId ? s.byMessageId[messageId]?.[url] : undefined
     )
     const host = hostOf(url)
-    const favicon = citation?.favicon || faviconForUrl(url)
     return (
       <HoverCard openDelay={80} closeDelay={120}>
         <HoverCardTrigger asChild>
@@ -24,10 +24,9 @@ export const WebCitationChip = memo(
             className="mx-0.5 inline-flex translate-y-[-0.15em] align-baseline no-underline"
             title={citation?.title || url}
           >
-            <img
-              src={favicon}
-              alt=""
-              className="inline-block size-3.5 rounded-full border border-border/60 bg-white object-contain hover:ring-2 hover:ring-primary/40"
+            <SiteIcon
+              url={url}
+              className="size-3.5 text-[8px] hover:ring-2 hover:ring-primary/40"
             />
           </ExternalAnchor>
         </HoverCardTrigger>
@@ -37,11 +36,7 @@ export const WebCitationChip = memo(
           className="w-72 space-y-2 p-3 text-xs"
         >
           <div className="flex items-center gap-2">
-            <img
-              src={favicon}
-              alt=""
-              className="size-4 shrink-0 rounded-full border border-border/60 bg-white object-contain"
-            />
+            <SiteIcon url={url} />
             <span className="truncate text-muted-foreground">{host}</span>
           </div>
           <ExternalAnchor

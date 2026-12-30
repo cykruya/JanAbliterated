@@ -40,7 +40,10 @@ pub const SCREENSHOT_WINDOW_LABEL_PREFIX: &str = "jan-shot-";
 /// normal launch, but it must be called before anything else in `main`: the
 /// helper's whole job is to spawn and wait, so starting the app first would run a
 /// second copy of it per shell command.
-pub use tools::appcontainer::run_helper_if_requested as run_sandbox_helper_if_requested;
+pub fn run_sandbox_helper_if_requested() {
+    tools::appcontainer::run_helper_if_requested();
+    tools::elevated::run_helper_if_requested();
+}
 
 #[cfg(feature = "tauri")]
 pub use commands::{AgentToolsError, ToolResult};
@@ -68,11 +71,13 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             commands::memory_catalog,
             commands::memory_delete,
             commands::tool_schemas,
+            commands::check_shell,
             commands::sandbox_status,
             commands::subagent_result_reserve,
             commands::subagent_result_fill,
             commands::blackboard_write,
             commands::attachment_import,
+            commands::copy_to_workspace,
             commands::execute_tool,
             commands::execute_tool_streaming,
             commands::start_monitor,
@@ -81,6 +86,7 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             commands::session_monitor_ids,
             commands::stop_session_monitors,
             commands::cancel_thread_bash,
+            commands::close_shell,
             commands::preview_register_root,
             commands::preview_unregister_root,
             commands::open_artifact

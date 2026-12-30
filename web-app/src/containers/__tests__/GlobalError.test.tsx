@@ -64,16 +64,6 @@ describe('GlobalError Component', () => {
     ;(window as any).location = originalLocation
   })
 
-  it('should render contact us link with correct href', () => {
-    const error = new Error('Test error')
-    render(<GlobalError error={error} />)
-
-    const contactLink = screen.getByText('contact us')
-    expect(contactLink).toHaveAttribute('href', 'https://discord.gg/FTk2MvZwJH')
-    expect(contactLink).toHaveAttribute('target', '_blank')
-    expect(contactLink).toHaveAttribute('rel', 'noopener noreferrer')
-  })
-
   it('should log error to console', () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const error = new Error('Test error')

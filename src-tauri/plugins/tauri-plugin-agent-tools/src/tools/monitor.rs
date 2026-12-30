@@ -500,7 +500,7 @@ fn match_update(monitor_id: &str, name: &str, content: &str) -> MonitorUpdate {
 /// "not yet" and are retried on the next poll.
 async fn eval_script(ctx: &MonitorCtx, script: &str) -> Option<String> {
     let tool_ctx = ctx.as_tool_context();
-    let (shell, sandbox_tmp, _policy) = crate::tools::handlers::confined_shell(&tool_ctx).ok()?;
+    let (shell, sandbox_tmp, _policy) = crate::tools::handlers::confined_shell(&tool_ctx, None).ok()?;
     // A poll child is short-lived and re-spawned each interval; it is not tied
     // to a session's Stop, so it registers in the process-wide bucket.
     let mut child = crate::tools::proc::spawn(

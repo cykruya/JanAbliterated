@@ -120,18 +120,26 @@ windows = { version = "0.61", features = [
 ], optional = true }
 
 # AppContainer confinement for the `bash` tool: profile creation, workspace ACLs
-# and the `STARTUPINFOEX` spawn that carries the lowbox token.
+# and the `STARTUPINFOEX` spawn that carries the lowbox token. And its elevation,
+# if the user turns that on: the UAC prompt and the pipe to what it starts.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60.2", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
   "Win32_Security_Isolation",
   "Win32_Storage_FileSystem",
+  "Win32_System_Com",
   "Win32_System_Console",
+  "Win32_System_IO",
   "Win32_System_JobObjects",
   "Win32_System_Memory",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
   "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 # Real shells started inside the Windows sandbox. Its own `main`, because the
@@ -139,4 +147,9 @@ windows-sys = { version = "0.60.2", features = [
 # that re-exec by running the suite again.
 [[test]]
 name = "sandbox_spawn"
+harness = false
+
+# The same for the shells without the sandbox.
+[[test]]
+name = "elevated_spawn"
 harness = false

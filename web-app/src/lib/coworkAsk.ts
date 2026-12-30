@@ -4,6 +4,7 @@ import type {
   AskRequestPayload,
 } from '@/types/coworkSession'
 import type { ToolOutcome } from '@/lib/coworkRunner'
+import { prompt } from '@/hooks/usePrompts'
 
 /**
  * The `ask` tool: suspend the run until the user answers.
@@ -64,8 +65,7 @@ export function parseAskRequest(input: unknown): AskRequestPayload | string {
 export function renderAskResult(answers: AskAnswer[] | null): ToolOutcome {
   if (answers === null) {
     return {
-      output:
-        'The user did not answer. Proceed with your best judgement, and do not ask again unless something new depends on it.',
+      output: prompt('coworkUnanswered'),
     }
   }
   return { output: JSON.stringify(answers) }

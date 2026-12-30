@@ -9,7 +9,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { IconMoodSmile } from '@tabler/icons-react'
-import EmojiPicker, { EmojiClickData, Theme } from 'emoji-picker-react'
+import EmojiPicker, {
+  EmojiClickData,
+  EmojiStyle,
+  Theme,
+} from 'emoji-picker-react'
 
 import { Textarea } from '@/components/ui/textarea'
 import { type ParamDef } from '@/lib/predefinedParams'
@@ -200,7 +204,10 @@ export default function AddEditAssistant({
                   theme={isDark ? ('dark' as Theme) : ('light' as Theme)}
                   className="absolute!s z-40! overflow-y-auto! top-2"
                   height={350}
-                  lazyLoadEmojis
+                  // The other styles load their pictures from the internet.
+                  emojiStyle={'native' as EmojiStyle}
+                  // What the font of Windows 10 1809 has.
+                  emojiVersion="11.0"
                   previewConfig={{ showPreview: false }}
                   onEmojiClick={(emojiData: EmojiClickData) => {
                     // For custom emojis, use the imageUrl instead of the emoji name

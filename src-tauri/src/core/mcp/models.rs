@@ -169,6 +169,22 @@ pub struct ToolWithServer {
     #[serde(rename = "inputSchema")]
     pub input_schema: serde_json::Value,
     pub server: String,
+    /// What the server says of the tool beyond that (`jan/fileUpload`).
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<serde_json::Value>,
+}
+
+#[cfg(not(feature = "cli"))]
+impl ToolWithServer {
+    pub fn new(tool: rmcp::model::Tool, server: &str) -> Self {
+        Self {
+            name: tool.name.to_string(),
+            description: tool.description.as_ref().map(|d| d.to_string()),
+            input_schema: serde_json::Value::Object((*tool.input_schema).clone()),
+            server: server.to_string(),
+            meta: tool.meta.and_then(|meta| serde_json::to_value(meta).ok()),
+        }
+    }
 }
 
 /// Lightweight server metadata used by the frontend orchestrator for tool routing

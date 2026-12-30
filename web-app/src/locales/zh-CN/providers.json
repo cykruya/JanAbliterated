@@ -12,7 +12,7 @@
   "stop": "停止",
   "start": "开始",
   "noModelFound": "未找到模型",
-  "noModelFoundDesc": "可用模型将在此处列出。如果您还没有任何模型，请访问中心下载。",
+  "noModelFoundDesc": "可用模型将在此处列出。如果您还没有任何模型，请导入 GGUF 文件。",
   "configuration": "配置",
   "apiEndpoint": "API 端点",
   "testConnection": "测试连接",
@@ -21,7 +21,6 @@
     "description": "向 {{provider}} 提供商添加新模型。",
     "modelId": "模型 ID",
     "enterModelId": "输入模型 ID",
-    "exploreModels": "查看 {{provider}} 的模型列表",
     "addModel": "添加模型",
     "modelExists": "模型已存在",
     "modelExistsDesc": "请选择不同的模型 ID。"
@@ -58,5 +57,9 @@
   },
   "addProvider": "添加提供商",
   "addOpenAIProvider": "添加 OpenAI 提供商",
-  "enterNameForProvider": "输入提供商名称"
+  "enterNameForProvider": "输入提供商名称",
+  "deleteAllModels": {
+    "title": "删除 JanAbliterated 数据文件夹中的所有模型？",
+    "importedExcluded": "从其他位置导入的 {{count}} 个模型将会保留（它们的文件不在数据文件夹中）。"
+  }
 }

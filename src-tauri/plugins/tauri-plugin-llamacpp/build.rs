@@ -107,92 +107,34 @@ mod engine {
         "vendor-hash",
     ];
 
-    /// Windows needs a generator that is not Visual Studio, and a compiler
-    /// named in the environment rather than found by one.
-    ///
-    /// ggml builds `vulkan-shaders-gen` as an `ExternalProject`, which
-    /// reconfigures itself with the parent's generator *and nothing else* --
-    /// verified from a generated `-cfgcmd.txt`, whose whole command line is the
-    /// cache args the caller listed plus `-G<parent generator>`. Under the
-    /// Visual Studio generator that child configure runs inside MSBuild, where
-    /// it cannot identify a compiler at all ("The C compiler identification is
-    /// unknown", then "No CMAKE_C_COMPILER could be found") and the engine
-    /// build dies. Ninja keeps both configures flat and non-recursive, and
-    /// `CC`/`CXX` reach the child because it inherits this environment -- the
-    /// one channel ExternalProject cannot strip. clang-cl rather than cl
-    /// because it locates the MSVC toolchain and Windows SDK itself, so no
-    /// developer prompt is needed, while staying an MSVC-ABI, MSVC-naming
-    /// compiler: the archives here link into a Rust `*-pc-windows-msvc` binary,
-    /// which a GNU-driver clang would break by emitting `libllama.a`.
-    fn windows_generator(cmd: &mut Command, src: &Path) {
+    /// Windows builds with cl from the Visual Studio 2019 toolset (v142,
+    /// 14.29) through Ninja. Ninja rather than the Visual Studio generator
+    /// because ggml builds `vulkan-shaders-gen` as an `ExternalProject`, whose
+    /// nested configure cannot identify a compiler inside MSBuild. The caller
+    /// has to enter the developer environment first
+    /// (`vcvarsall x64 <sdk> -vcvars_ver=14.29`); both the main configure and
+    /// the nested one then find the same cl on PATH.
+    fn windows_generator(cmd: &mut Command) {
         if env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() != "windows" {
             return;
         }
-        if !on_path("ninja") {
-            println!(
-                "cargo:warning=ninja is not on PATH, so cmake will pick the Visual Studio \
-                 generator, whose nested vulkan-shaders-gen configure cannot find a compiler"
-            );
-            return;
-        }
-        cmd.args(["-G", WINDOWS_GENERATOR]);
-        // One per target arch, both clang. The arm64 file also pins
-        // `-march=armv8.7-a`, upstream's baseline for its own ARM64 releases.
-        let toolchain = if env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default() == "aarch64" {
-            "cmake/arm64-windows-llvm.cmake"
-        } else {
-            "cmake/x64-windows-llvm.cmake"
-        };
-        cmd.arg(format!(
-            "-DCMAKE_TOOLCHAIN_FILE={}",
-            cmake_path(&src.join(toolchain))
-        ));
-        windows_cuda_host_compiler(cmd);
-    }
-
-    /// nvcc needs a host compiler for the non-device half of every `.cu`, and
-    /// cmake infers it from the host arch -- wrong when the target is ARM64.
-    /// Upstream's `cmake/arm64-windows-msvc-cuda.cmake` fixes that but leaves
-    /// `CMAKE_C_COMPILER` unset, so C/C++ falls to `cl.exe`, which ggml-cpu
-    /// rejects for ARM. So the clang toolchain file stays authoritative and
-    /// only the CUDA host compiler is overridden here.
-    ///
-    /// `VCToolsInstallDir` is the arch-independent toolset root, set by any VS
-    /// developer environment. Left alone when absent, so cmake reports the
-    /// missing compiler rather than a path that does not exist.
-    fn windows_cuda_host_compiler(cmd: &mut Command) {
-        if env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default() != "aarch64" {
-            return;
-        }
-        if !feature_enabled("engine-cuda") {
-            return;
-        }
-        println!("cargo:rerun-if-env-changed=VCToolsInstallDir");
-        let Ok(tools) = env::var("VCToolsInstallDir") else {
-            println!(
-                "cargo:warning=VCToolsInstallDir is unset, so cmake will guess the CUDA host \
-                 compiler from the host arch; run from a Visual Studio developer prompt if the \
-                 CUDA configure fails"
-            );
-            return;
-        };
-        // Probed, not assumed: ARM64 is reachable from either host.
-        let root = PathBuf::from(tools);
-        for host in ["Hostarm64", "Hostx64"] {
-            let cl = root.join("bin").join(host).join("arm64").join("cl.exe");
-            if cl.is_file() {
-                cmd.arg(format!(
-                    "-DCMAKE_CUDA_HOST_COMPILER={}",
-                    cmake_path(&cl)
-                ));
-                return;
-            }
-        }
-        println!(
-            "cargo:warning=no arm64 cl.exe under {}/bin/Host*/arm64 -- install the MSVC ARM64 \
-             toolset (Microsoft.VisualStudio.Component.VC.Tools.ARM64)",
-            root.display()
+        assert!(
+            on_path("ninja") && on_path("cl"),
+            "the Windows engine build needs ninja and cl on PATH; run it from a \
+             Visual Studio 2019 (v142) developer environment"
         );
+        println!("cargo:rerun-if-env-changed=VCToolsVersion");
+        let tools = env::var("VCToolsVersion").unwrap_or_default();
+        assert!(
+            tools.starts_with("14.2"),
+            "VCToolsVersion is '{tools}', expected the Visual Studio 2019 toolset 14.2x"
+        );
+        cmd.args([
+            "-G",
+            WINDOWS_GENERATOR,
+            "-DCMAKE_C_COMPILER=cl",
+            "-DCMAKE_CXX_COMPILER=cl",
+        ]);
     }
 
     /// cmake takes forward slashes on every platform and treats a backslash as
@@ -209,24 +151,7 @@ mod engine {
             .any(|dir| dir.join(exe).is_file() || dir.join(format!("{exe}.exe")).is_file())
     }
 
-    /// upstream llama.cpp's own Windows recipe for this exact configuration
-    /// (`GGML_BACKEND_DL` plus `GGML_CPU_ALL_VARIANTS`), down to the generator
-    /// and toolchain file, and it is what its release job runs on this very
-    /// image -- its ccache key says `windows-2025-vs2026`.
-    ///
-    /// Both halves are load-bearing. Ninja keeps the vulkan-shaders-gen
-    /// ExternalProject out of MSBuild, which cannot identify a compiler when
-    /// nested. The toolchain file sets `CMAKE_SYSTEM_NAME`, which makes
-    /// `CMAKE_CROSSCOMPILING` true, which is what makes ggml generate a host
-    /// toolchain and *pass it to that child* -- the only channel by which the
-    /// child gets a compiler at all, since ExternalProject forwards nothing but
-    /// the generator. It also selects clang's GNU driver, whose branch in
-    /// ggml-cpu/CMakeLists.txt carries the per-variant `-mavxvnni` flags; the
-    /// MSVC branch beside it only defines `__AVXVNNI__` and adds no flag, so
-    /// clang-cl refused `_mm256_dpbusd_avx_epi32` in the alderlake variant.
-    /// Artifact naming stays MSVC (`ggml.lib`, no `lib` prefix) because that
-    /// follows the target, not the driver, which is what lets these archives
-    /// link into a Rust `*-pc-windows-msvc` binary.
+    /// See `windows_generator`.
     const WINDOWS_GENERATOR: &str = "Ninja Multi-Config";
 
     /// The cmake configuration. Named on every build and install step, not
@@ -282,7 +207,12 @@ mod engine {
         // the NVIDIA driver (#9189). Read on the prebuilt path too: the prebuilt
         // key includes the full nvcc version, so a cache hit is built with the
         // toolkit that is on this host.
-        if feature_enabled("engine-cuda") {
+        println!("cargo:rerun-if-env-changed=JAN_ENGINE_CUDA_TOOLKIT");
+        if let Ok(v) = env::var("JAN_ENGINE_CUDA_TOOLKIT") {
+            // The CUDA backend module is compiled by separate jobs
+            // (offline/engine/cuda) and staged next to the worker.
+            println!("cargo:rustc-env=JAN_ENGINE_CUDA_TOOLKIT={v}");
+        } else if feature_enabled("engine-cuda") {
             if let Some((_, v)) = nvcc_version() {
                 println!("cargo:rustc-env=JAN_ENGINE_CUDA_TOOLKIT={}.{}", v.0, v.1);
             }
@@ -450,32 +380,8 @@ mod engine {
         // value would silently keep building the old tree, so key off that.
         discard_stale_ggml_cache(&build, &src.join("ggml"));
 
-        // ggml builds vulkan-shaders-gen as an ExternalProject and, when
-        // cross-compiling -- which the Windows toolchain file makes true --
-        // hands it a host toolchain. Left to itself it runs `find_program(NAMES
-        // cl gcc clang)`, and with no developer environment there is no `cl`,
-        // so it settles on the GNU-driver clang: cmake then asks for a GNU
-        // depfile, whose directory Ninja Multi-Config has not created, and the
-        // child dies on `opening dependency file ...obj.d`. Naming an
-        // MSVC-frontend compiler instead puts it back on /showIncludes, which
-        // needs no such file -- and needs no vcvars either, since clang-cl
-        // finds the MSVC headers and libraries by itself.
-        let host_toolchain = root.join("vulkan-shaders-gen-host.cmake");
-        if env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "windows" {
-            fs::write(
-                &host_toolchain,
-                "set(CMAKE_BUILD_TYPE Release)\n\
-                 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n\
-                 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY NEVER)\n\
-                 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE NEVER)\n\
-                 set(CMAKE_C_COMPILER clang-cl)\n\
-                 set(CMAKE_CXX_COMPILER clang-cl)\n",
-            )
-            .expect("could not write the shader-generator host toolchain");
-        }
-
         let mut cfg = Command::new("cmake");
-        windows_generator(&mut cfg, src);
+        windows_generator(&mut cfg);
         cfg.arg("-S").arg(&wrapper).arg("-B").arg(&build);
         cfg.arg(format!(
             "-DJAN_GGML_SRC={}",
@@ -537,12 +443,6 @@ mod engine {
             "macos" | "ios" | "windows"
         ) {
             cfg.arg("-DCMAKE_INSTALL_RPATH=$ORIGIN");
-        }
-        if host_toolchain.is_file() {
-            cfg.arg(format!(
-                "-DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN={}",
-                cmake_path(&host_toolchain)
-            ));
         }
         if cpu_all_variants_supported() {
             cfg.arg("-DGGML_CPU_ALL_VARIANTS=ON");
@@ -676,7 +576,7 @@ mod engine {
         fs::create_dir_all(&out).expect("could not create the cmake build dir");
 
         let mut cfg = Command::new("cmake");
-        windows_generator(&mut cfg, src);
+        windows_generator(&mut cfg);
         cfg.arg("-S").arg(src).arg("-B").arg(&out);
         cfg.arg(format!(
             "-DCMAKE_PREFIX_PATH={}",

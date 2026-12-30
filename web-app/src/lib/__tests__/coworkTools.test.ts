@@ -195,7 +195,7 @@ describe('allowedToolNames', () => {
       const serialized = JSON.stringify(schema)
       expect(serialized).not.toContain('system_prompt')
       expect(serialized).not.toContain('subagent_name')
-      expect(task.description).toContain('No saved subagents yet')
+      expect(task.description).toContain('Saved subagents: none yet.')
     })
 
     it('lists the saved definitions when there are any', async () => {

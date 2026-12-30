@@ -4,116 +4,105 @@ import { localStorageKey } from '@/constants/localStorage'
 import { backendStorage } from '@/lib/backendStorage'
 import { getServiceHub } from '@/hooks/useServiceHub'
 
-export type WebSearchProviderMeta = {
-  id: string
-  label: string
-  keyless: boolean
-  secretKey: string
-  homepage: string
-  requiresEndpoint?: boolean
+/**
+ * How to ask a search engine and where the results are in its answer. The
+ * websearch plugin reads this same object from settings.json
+ * (`src-tauri/plugins/tauri-plugin-websearch/src/config.rs`).
+ */
+export type SearchEngineConfig = {
+  url: string
+  method: 'GET' | 'POST'
+  headers: string
+  body: string
+  format: 'json' | 'html' | 'xml' | 'regex'
+  payload: string
+  results: string
+  title: string
+  link: string
+  snippet: string
+  date: string
 }
 
-export const WEB_SEARCH_PROVIDERS: WebSearchProviderMeta[] = [
-  {
-    id: 'exa',
-    label: 'Exa',
-    keyless: true,
-    secretKey: 'exa-api-key',
-    homepage: 'exa.ai',
-  },
-  {
-    id: 'tavily',
-    label: 'Tavily',
-    keyless: false,
-    secretKey: 'tavily-api-key',
-    homepage: 'tavily.com',
-  },
-  {
-    id: 'searxng',
-    label: 'SearXNG',
-    keyless: true,
-    secretKey: '',
-    homepage: 'searxng.org',
-    requiresEndpoint: true,
-  },
-  {
-    id: 'you',
-    label: 'You.com',
-    keyless: true,
-    secretKey: 'you-api-key',
-    homepage: 'you.com',
-  },
-]
+export const EMPTY_SEARCH_ENGINE: SearchEngineConfig = {
+  url: '',
+  method: 'GET',
+  headers: '',
+  body: '',
+  format: 'json',
+  payload: '',
+  results: '',
+  title: '',
+  link: '',
+  snippet: '',
+  date: '',
+}
 
-export const DEFAULT_SEARCH_PROVIDER = 'exa'
-
-export const providerFavicon = (meta: WebSearchProviderMeta): string =>
-  `https://www.google.com/s2/favicons?domain=${meta.homepage}&sz=64`
-
-export const getProviderMeta = (id: string): WebSearchProviderMeta =>
-  WEB_SEARCH_PROVIDERS.find((p) => p.id === id) ?? WEB_SEARCH_PROVIDERS[0]
+/** Where the backend looks for the key; never written to settings.json. */
+const API_KEY_SECRET = 'web-search-api-key'
 
 type WebSearchConfigState = {
   webSearchEnabled: boolean
-  searchProvider: string
-  apiKeys: Record<string, string>
-  endpoints: Record<string, string>
+  engine: SearchEngineConfig
+  apiKey: string
   setWebSearchEnabled: (value: boolean) => void
-  setSearchProvider: (value: string) => void
-  setApiKey: (providerId: string, value: string) => void
-  setEndpoint: (providerId: string, value: string) => void
+  updateEngine: (changes: Partial<SearchEngineConfig>) => void
+  setApiKey: (value: string) => void
 }
+
+// One write at a time, so that the last keystroke is the one that stays.
+let keyWrite: Promise<unknown> = Promise.resolve()
 
 export const useWebSearchConfig = create<WebSearchConfigState>()(
   persist(
-    (set, get) => ({
-      webSearchEnabled: true,
-      searchProvider: DEFAULT_SEARCH_PROVIDER,
-      apiKeys: {},
-      endpoints: {},
+    (set) => ({
+      webSearchEnabled: false,
+      engine: EMPTY_SEARCH_ENGINE,
+      apiKey: '',
       setWebSearchEnabled: (webSearchEnabled) => set({ webSearchEnabled }),
-      setSearchProvider: (searchProvider) => set({ searchProvider }),
-      setApiKey: (providerId, value) => {
-        set({ apiKeys: { ...get().apiKeys, [providerId]: value } })
-        const secretKey = getProviderMeta(providerId).secretKey
-        if (!secretKey) return
-        // Canonical secret store is the OS keyring, not settings.json.
-        getServiceHub()
-          .core()
-          .invoke('set_secret', { key: secretKey, value })
+      updateEngine: (changes) =>
+        set((state) => ({ engine: { ...state.engine, ...changes } })),
+      setApiKey: (apiKey) => {
+        set({ apiKey })
+        keyWrite = keyWrite
+          .then(() =>
+            getServiceHub()
+              .core()
+              .invoke('set_secret', { key: API_KEY_SECRET, value: apiKey })
+          )
           .catch((err) =>
-            console.warn('Failed to persist web search API key to keyring:', err)
+            console.warn('Failed to save the web search API key:', err)
           )
       },
-      // Instance URLs are not secrets; they persist in settings.json.
-      setEndpoint: (providerId, value) =>
-        set({ endpoints: { ...get().endpoints, [providerId]: value } }),
     }),
     {
       name: localStorageKey.settingWebSearch,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
-      // Never write API keys to plaintext settings.json; they live in the keyring.
       partialize: (state) => ({
         webSearchEnabled: state.webSearchEnabled,
-        searchProvider: state.searchProvider,
-        endpoints: state.endpoints,
+        engine: state.engine,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return
-        for (const provider of WEB_SEARCH_PROVIDERS) {
-          getServiceHub()
-            .core()
-            .invoke<string | null>('get_secret', { key: provider.secretKey })
-            .then((value) => {
-              if (!value) return
-              useWebSearchConfig.setState((s) => ({
-                apiKeys: { ...s.apiKeys, [provider.id]: value },
-              }))
-            })
-            .catch(() => {})
-        }
+        getServiceHub()
+          .core()
+          .invoke<string | null>('get_secret', { key: API_KEY_SECRET })
+          .then((apiKey) => {
+            if (apiKey) useWebSearchConfig.setState({ apiKey })
+          })
+          .catch(() => {})
       },
     }
   )
 )
+
+/** Resolves once every change made so far is where the backend reads it. */
+export const webSearchSettled = (): Promise<unknown> => keyWrite
+
+/** Whether models are offered the web tools: switched on, with an engine. */
+export const isWebSearchActive = (
+  state: Pick<
+    WebSearchConfigState,
+    'webSearchEnabled' | 'engine'
+  > = useWebSearchConfig.getState()
+): boolean => state.webSearchEnabled && state.engine.url.trim() !== ''

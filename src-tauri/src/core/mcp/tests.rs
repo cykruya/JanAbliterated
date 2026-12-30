@@ -1,4 +1,3 @@
-use super::commands::is_extension_not_connected_error;
 use super::helpers::{
     add_server_config, add_server_config_with_path, jan_client_info, run_mcp_commands,
 };
@@ -367,6 +366,7 @@ async fn test_get_tools_falls_back_to_last_known_when_server_enabled_but_disconn
                 description: Some("search the web".to_string()),
                 input_schema: serde_json::json!({}),
                 server: "exa".to_string(),
+                meta: None,
             }],
         );
     }
@@ -404,6 +404,7 @@ async fn test_get_tools_omits_disabled_server_even_with_stale_last_known_entry()
                 description: None,
                 input_schema: serde_json::json!({}),
                 server: "old_server".to_string(),
+                meta: None,
             }],
         );
     }
@@ -476,7 +477,7 @@ async fn test_background_cleanup_with_empty_state() {
     });
 
     let state = app.state::<AppState>();
-    background_cleanup_mcp_servers(app.handle(), &state).await;
+    background_cleanup_mcp_servers(&state).await;
 
     let servers = state.mcp_servers.lock().await;
     assert!(servers.is_empty());
@@ -498,7 +499,7 @@ async fn test_stop_mcp_servers_with_context_empty_servers() {
 
     let state = app.state::<AppState>();
     let result =
-        stop_mcp_servers_with_context(app.handle(), &state, ShutdownContext::AppExit).await;
+        stop_mcp_servers_with_context(&state, ShutdownContext::AppExit).await;
 
     assert!(result.is_ok());
 }
@@ -522,65 +523,13 @@ async fn test_stop_mcp_servers_prevents_concurrent_shutdown() {
     }
 
     let result =
-        stop_mcp_servers_with_context(app.handle(), &state, ShutdownContext::AppExit).await;
+        stop_mcp_servers_with_context(&state, ShutdownContext::AppExit).await;
 
     assert!(result.is_ok());
 
     {
         let shutdown_flag = state.mcp_shutdown_in_progress.lock().await;
         assert!(*shutdown_flag);
-    }
-}
-
-// ============================================================================
-// Extension Connection Error Detection Tests
-// ============================================================================
-
-#[test]
-fn test_extension_disconnected_error_detection() {
-    // Real error messages from Jan Browser MCP server when extension is not connected
-    let disconnected_errors = [
-        // Direct error messages from MCP server
-        "Browser extension not connected to bridge",
-        "Browser extension not responding to ping",
-        "extension not connected",
-        // Error with different casing (case insensitive)
-        "BROWSER EXTENSION NOT CONNECTED TO BRIDGE",
-        // Tool not found errors (older extension without ping tool)
-        "tool ping not found",
-        "Tool 'browser_snapshot' not found in available tools",
-        // Wrapped error messages
-        "Error: Browser extension not connected to bridge. Please retry.",
-        "[MCP] extension not connected - check browser",
-    ];
-
-    for msg in disconnected_errors {
-        assert!(
-            is_extension_not_connected_error(msg),
-            "Should detect as disconnected: {msg}"
-        );
-    }
-}
-
-#[test]
-fn test_extension_connected_response_detection() {
-    // Valid responses when extension IS connected - should NOT trigger error detection
-    let connected_responses = [
-        "pong",                   // Successful ping response
-        "Success",                // Generic success
-        "Connected successfully", // Connection confirmation
-        "",                       // Empty response (not an error)
-        "Screenshot captured",    // Successful browser_snapshot
-        "Page loaded",            // Browser action success
-        "browser",                // Single keyword (not an error pattern)
-        "tool",                   // Single keyword (not an error pattern)
-    ];
-
-    for msg in connected_responses {
-        assert!(
-            !is_extension_not_connected_error(msg),
-            "Should NOT detect as disconnected: {msg}"
-        );
     }
 }
 
@@ -779,6 +728,7 @@ fn test_tool_with_server_serialization_uses_input_schema_camel_case() {
         description: Some("d".into()),
         input_schema: serde_json::json!({"type": "object"}),
         server: "srv".into(),
+        meta: None,
     };
     let json = serde_json::to_string(&t).unwrap();
     assert!(json.contains("\"inputSchema\":"));
@@ -801,244 +751,6 @@ fn test_server_summary_round_trip() {
     assert_eq!(parsed.name, "fs");
     assert_eq!(parsed.capabilities, vec!["filesystem", "files"]);
     assert_eq!(parsed.description, "Read files");
-}
-
-// ============================================================================
-// lockfile.rs Tests
-// ============================================================================
-
-#[test]
-fn test_mcp_lock_file_serde_round_trip() {
-    use super::lockfile::McpLockFile;
-    let lock = McpLockFile {
-        pid: 4242,
-        jan_pid: std::process::id(),
-        port: 17389,
-        server_name: "Jan Browser MCP".to_string(),
-        created_at: "2026-01-01T00:00:00+00:00".to_string(),
-        hostname: "test-host".to_string(),
-    };
-    let json = serde_json::to_string_pretty(&lock).unwrap();
-    let parsed: McpLockFile = serde_json::from_str(&json).unwrap();
-    assert_eq!(parsed.pid, 4242);
-    assert_eq!(parsed.port, 17389);
-    assert_eq!(parsed.server_name, "Jan Browser MCP");
-    assert_eq!(parsed.created_at, "2026-01-01T00:00:00+00:00");
-    assert_eq!(parsed.hostname, "test-host");
-}
-
-#[test]
-fn test_mcp_lock_file_rejects_malformed_json() {
-    use super::lockfile::McpLockFile;
-    assert!(serde_json::from_str::<McpLockFile>("{").is_err());
-    // Missing required fields
-    assert!(serde_json::from_str::<McpLockFile>(r#"{"pid": 1}"#).is_err());
-}
-
-#[test]
-fn test_is_process_alive_for_current_process() {
-    use super::lockfile::is_process_alive;
-    let me = std::process::id();
-    assert!(is_process_alive(me), "current process must be alive");
-}
-
-#[cfg(unix)]
-#[test]
-fn test_is_process_alive_for_almost_certainly_dead_pid() {
-    use super::lockfile::is_process_alive;
-    // PID 0 is the scheduler / not a real signalable process on Linux/macOS
-    // and PID 999999 is extremely unlikely to exist
-    // (i32::MAX as u32) exceeds Linux pid_max → kernel returns ESRCH/EINVAL
-    assert!(!is_process_alive(i32::MAX as u32));
-}
-
-#[test]
-fn test_create_read_delete_lock_file_round_trip() {
-    use super::lockfile::{create_lock_file, delete_lock_file, read_lock_file};
-    let app = mock_app();
-    // Use an unusual port to avoid colliding with other tests
-    let port: u16 = 53_111;
-    // Ensure clean slate
-    let _ = delete_lock_file(app.handle(), port);
-
-    let fake_child_pid = std::process::id().wrapping_add(1);
-    create_lock_file(app.handle(), port, "test-server", fake_child_pid).expect("create_lock_file");
-    let lock = read_lock_file(app.handle(), port).expect("read_lock_file");
-    assert_eq!(lock.port, port);
-    assert_eq!(lock.server_name, "test-server");
-    assert_eq!(lock.pid, fake_child_pid);
-    assert_eq!(lock.jan_pid, std::process::id());
-    assert!(!lock.created_at.is_empty());
-    assert!(!lock.hostname.is_empty());
-
-    delete_lock_file(app.handle(), port).expect("delete_lock_file");
-    assert!(read_lock_file(app.handle(), port).is_none());
-}
-
-#[test]
-fn test_read_lock_file_returns_none_for_missing_port() {
-    use super::lockfile::{delete_lock_file, read_lock_file};
-    let app = mock_app();
-    let port: u16 = 53_112;
-    // Make sure it does not exist
-    let _ = delete_lock_file(app.handle(), port);
-    assert!(read_lock_file(app.handle(), port).is_none());
-}
-
-#[test]
-fn test_delete_lock_file_is_idempotent_when_missing() {
-    use super::lockfile::delete_lock_file;
-    let app = mock_app();
-    let port: u16 = 53_113;
-    // Calling delete on a non-existent file should still return Ok(())
-    assert!(delete_lock_file(app.handle(), port).is_ok());
-    assert!(delete_lock_file(app.handle(), port).is_ok());
-}
-
-#[tokio::test]
-async fn test_check_and_cleanup_stale_lock_no_lock_returns_false() {
-    use super::lockfile::{check_and_cleanup_stale_lock, delete_lock_file};
-    let app = mock_app();
-    let port: u16 = 53_114;
-    let _ = delete_lock_file(app.handle(), port);
-    let cleaned = check_and_cleanup_stale_lock(app.handle(), port)
-        .await
-        .unwrap();
-    assert!(!cleaned);
-}
-
-#[tokio::test]
-async fn test_check_and_cleanup_stale_lock_keeps_live_lock() {
-    use super::lockfile::{
-        check_and_cleanup_stale_lock, create_lock_file, delete_lock_file, read_lock_file,
-    };
-    let app = mock_app();
-    let port: u16 = 53_115;
-    let _ = delete_lock_file(app.handle(), port);
-    create_lock_file(app.handle(), port, "live", std::process::id()).unwrap();
-    // Lock pid is the current process (alive) → must NOT be removed
-    let cleaned = check_and_cleanup_stale_lock(app.handle(), port)
-        .await
-        .unwrap();
-    assert!(!cleaned);
-    assert!(read_lock_file(app.handle(), port).is_some());
-    let _ = delete_lock_file(app.handle(), port);
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn test_check_and_cleanup_stale_lock_removes_dead_pid_lock() {
-    use super::lockfile::{check_and_cleanup_stale_lock, read_lock_file, McpLockFile};
-    use tauri::Manager;
-    let app = mock_app();
-    let port: u16 = 53_116;
-    // Use the SAME directory the lockfile module uses
-    let app_data_dir = app.handle().path().app_data_dir().expect("app data dir");
-    std::fs::create_dir_all(&app_data_dir).ok();
-    let lock_path = app_data_dir.join(format!("mcp_lock_{}.json", port));
-
-    // PID above pid_max guarantees ESRCH/EINVAL on Unix → reported as not alive
-    let dead_pid: u32 = i32::MAX as u32;
-    let lock = McpLockFile {
-        pid: dead_pid,
-        jan_pid: std::process::id(),
-        port,
-        server_name: "ghost".to_string(),
-        created_at: "2020-01-01T00:00:00+00:00".to_string(),
-        hostname: "x".to_string(),
-    };
-    std::fs::write(&lock_path, serde_json::to_string(&lock).unwrap()).unwrap();
-    assert!(
-        read_lock_file(app.handle(), port).is_some(),
-        "seed lock readable"
-    );
-
-    let cleaned = check_and_cleanup_stale_lock(app.handle(), port)
-        .await
-        .unwrap();
-    assert!(cleaned, "stale lock for dead PID must be cleaned");
-    assert!(read_lock_file(app.handle(), port).is_none());
-}
-
-#[test]
-fn test_cleanup_own_locks_removes_only_current_pid_locks() {
-    use super::lockfile::{
-        cleanup_own_locks, create_lock_file, delete_lock_file, read_lock_file, McpLockFile,
-    };
-    use tauri::Manager;
-    let app = mock_app();
-    let own_port: u16 = 53_117;
-    let other_port: u16 = 53_118;
-    let _ = delete_lock_file(app.handle(), own_port);
-    let _ = delete_lock_file(app.handle(), other_port);
-
-    // Lock owned by us (jan_pid matches current process)
-    let fake_child_pid = std::process::id().wrapping_add(1);
-    create_lock_file(app.handle(), own_port, "ours", fake_child_pid).unwrap();
-
-    // Lock owned by a different Jan instance — write directly into the SAME dir lockfile uses
-    let app_data_dir = app.handle().path().app_data_dir().expect("app data dir");
-    std::fs::create_dir_all(&app_data_dir).ok();
-    let other_path = app_data_dir.join(format!("mcp_lock_{}.json", other_port));
-    let foreign_jan_pid = if std::process::id() == 1 { 2 } else { 1 };
-    let foreign = McpLockFile {
-        pid: foreign_jan_pid,
-        jan_pid: foreign_jan_pid,
-        port: other_port,
-        server_name: "theirs".into(),
-        created_at: "2020-01-01T00:00:00+00:00".into(),
-        hostname: "x".into(),
-    };
-    std::fs::write(&other_path, serde_json::to_string(&foreign).unwrap()).unwrap();
-    assert!(read_lock_file(app.handle(), other_port).is_some());
-
-    cleanup_own_locks(app.handle()).expect("cleanup_own_locks");
-
-    // Our lock removed, foreign lock untouched
-    assert!(read_lock_file(app.handle(), own_port).is_none());
-    assert!(
-        read_lock_file(app.handle(), other_port).is_some(),
-        "foreign-PID lock must be preserved"
-    );
-
-    // Cleanup
-    let _ = std::fs::remove_file(&other_path);
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn terminate_browser_mcp_reaps_process_group() {
-    use super::helpers::terminate_browser_mcp;
-    use std::os::unix::process::CommandExt;
-    use std::process::Command;
-
-    // Group leader (pgid == pid) that keeps a backgrounded grandchild alive.
-    // killpg must reap the whole group, not just the leader.
-    let mut child = {
-        let mut cmd = Command::new("sh");
-        cmd.arg("-c").arg("sleep 30 & wait");
-        cmd.process_group(0);
-        cmd.spawn().expect("spawn group leader")
-    };
-    let pid = child.id();
-
-    // A port nothing binds → terminate kills the group, finds the port already
-    // free, and returns. (We're the leader's parent, so after the kill it sits as
-    // a zombie until we wait() below.)
-    let free_port = {
-        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let p = l.local_addr().unwrap().port();
-        drop(l);
-        p
-    };
-
-    terminate_browser_mcp(Some(pid), free_port).await;
-
-    let status = child.wait().expect("reap leader");
-    assert!(
-        !status.success(),
-        "group leader should have been signalled, got {status:?}"
-    );
 }
 
 /// What a server sees in `initialize.clientInfo` when Jan connects: Jan and its
@@ -1070,6 +782,6 @@ async fn initialize_identifies_the_client_as_jan() {
     client.cancel().await.expect("client closes");
 
     let seen = server_task.await.expect("server task");
-    assert_eq!(seen.name, "Jan");
+    assert_eq!(seen.name, "JanAbliterated");
     assert_eq!(seen.version, env!("CARGO_PKG_VERSION"));
 }

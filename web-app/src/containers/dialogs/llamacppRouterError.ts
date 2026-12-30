@@ -5,7 +5,7 @@ import { useModelProvider } from '@/hooks/useModelProvider'
 // Router errors are only user-facing when they could have killed an in-flight
 // llamacpp generation. At launch/idle the router can emit startup noise with no
 // active request — surfacing it would banner a provider the user never invoked
-// (e.g. MLX selected on macOS).
+// (e.g. a remote provider selected).
 export function hasActiveLlamacppRequest(): boolean {
   if (useModelProvider.getState().selectedProvider !== 'llamacpp') return false
   const app = useAppState.getState()

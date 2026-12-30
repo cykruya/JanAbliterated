@@ -5,6 +5,8 @@ import { Card, CardItem } from '@/containers/Card'
 import { useAttachments } from '@/hooks/useAttachments'
 import type { SettingComponentProps } from '@janhq/core'
 import { useTranslation } from '@/i18n/react-i18next-compat'
+import { ParseModeMenu } from '@/containers/ParseModeMenu'
+import type { ParseMode } from '@/types/attachment'
 import { DynamicControllerSetting } from '@/containers/dynamicControllerSetting'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -179,7 +181,7 @@ function AttachmentsSettings() {
         else if (key === 'search_mode')
           sel.setSearchMode(val as 'auto' | 'ann' | 'linear')
         else if (key === 'parse_mode')
-          sel.setParseMode(val as 'auto' | 'inline' | 'embeddings' | 'prompt')
+          sel.setParseMode(val as ParseMode)
         return
       }
 
@@ -324,12 +326,19 @@ function AttachmentsSettings() {
           // The tooltip sits on an outer element so it still receives hover.
           <div title={disabledReason}>
             <div inert={disabledReason ? true : undefined}>
-              <DynamicControllerSetting
-                controllerType={d.controllerType}
-                controllerProps={props}
-                disabledReason={disabledReason}
-                onChange={(val) => debouncedSet(d.key, val, d)}
-              />
+              {d.key === 'parse_mode' ? (
+                <ParseModeMenu
+                  value={sel.parseMode}
+                  onChange={(val) => debouncedSet(d.key, val, d)}
+                />
+              ) : (
+                <DynamicControllerSetting
+                  controllerType={d.controllerType}
+                  controllerProps={props}
+                  disabledReason={disabledReason}
+                  onChange={(val) => debouncedSet(d.key, val, d)}
+                />
+              )}
             </div>
           </div>
         }

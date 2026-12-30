@@ -3,7 +3,7 @@ import { useTranslation } from '@/i18n/react-i18next-compat'
 import { ChevronRightIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Citations, type WebCitation } from '@/components/Citations'
-import { faviconForUrl } from '@/lib/webUrl'
+import { SiteIcon } from '@/components/SiteIcon'
 
 export const WebSourcesRow = memo(
   ({ citations }: { citations: WebCitation[] }) => {
@@ -35,12 +35,7 @@ export const WebSourcesRow = memo(
         >
           <span className="flex -space-x-1.5">
             {preview.map((c) => (
-              <img
-                key={c.url}
-                src={c.favicon || faviconForUrl(c.url)}
-                alt=""
-                className="size-4 rounded-full border border-border/60 bg-white object-contain"
-              />
+              <SiteIcon key={c.url} url={c.url} />
             ))}
           </span>
           <span className="font-medium">

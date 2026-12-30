@@ -41,7 +41,6 @@ describe('effectiveContextWindow', () => {
   })
 })
 
-
 describe('normalizeToolInputSchema', () => {
   it('adds empty properties for object schemas without properties', () => {
     expect(normalizeToolInputSchema({ type: 'object' })).toEqual({
@@ -872,7 +871,6 @@ describe('hasGenuineUserQuery', () => {
 describe('isLocalChatServer', () => {
   it.each([
     ['llamacpp', undefined],
-    ['mlx', undefined],
     ['custom', 'http://localhost:11434/v1'],
     ['custom', 'http://127.0.0.1:8080/v1'],
     ['custom', 'http://127.0.0.2:8080/v1'],

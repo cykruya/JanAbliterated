@@ -2,19 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   webFetch: vi.fn(),
+  webSearch: vi.fn(),
   mcp: {
     settings: { maxToolOutputChars: 40000 } as { maxToolOutputChars?: number },
   },
 }))
 
 vi.mock('@janhq/tauri-plugin-websearch-api', () => ({
-  webSearch: vi.fn(),
+  webSearch: h.webSearch,
   webFetch: h.webFetch,
-}))
-vi.mock('@/hooks/useWebSearchConfig', () => ({
-  useWebSearchConfig: {
-    getState: () => ({ apiKeys: {}, endpoints: {}, searchProvider: 'default' }),
-  },
 }))
 vi.mock('@/hooks/useMCPServers', () => ({
   useMCPServers: { getState: () => h.mcp },
@@ -41,6 +37,36 @@ const fetchText = async (maxOutputChars?: number) => {
 beforeEach(() => {
   h.webFetch.mockReset()
   h.mcp.settings = { maxToolOutputChars: 40000 }
+})
+
+describe('web_search', () => {
+  it('returns the results as citations, with no request for icons', async () => {
+    h.webSearch.mockResolvedValue([
+      { title: 'T', url: 'https://a.test/', snippet: 's', published_at: '2026' },
+    ])
+    const out = await executeWebTool('web_search', { query: 'q', count: 3 })
+
+    expect(h.webSearch).toHaveBeenCalledWith('q', 3)
+    expect(out.content).toEqual({
+      kind: 'web',
+      query: 'q',
+      results: [
+        {
+          url: 'https://a.test/',
+          title: 'T',
+          text: 's',
+          published_date: '2026',
+        },
+      ],
+    })
+  })
+
+  it('passes on what the engine complained about', async () => {
+    h.webSearch.mockRejectedValue({ message: 'example.com answered HTTP 403' })
+    expect(await executeWebTool('web_search', { query: 'q' })).toEqual({
+      error: 'example.com answered HTTP 403',
+    })
+  })
 })
 
 describe('web_fetch output is held to the same budget as an MCP result', () => {

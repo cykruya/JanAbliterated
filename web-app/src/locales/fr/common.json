@@ -16,16 +16,13 @@
   "hiddenProviders": "{{count}} disabled",
   "interface": "Interface",
   "appearance": "Interface",
-  "privacy": "Confidentialité",
   "keyboardShortcuts": "Raccourcis Clavier",
   "newChat": "Nouvelle discussion",
   "newAgentChat": "Nouvelle discussion Agent",
   "chats": "Discussions",
   "favorites": "Favoris",
   "recents": "Récents",
-  "hub": "Concentrateur Hub",
   "helpSupport": "Aide & Support",
-  "helpUsImproveJan": "Aidez-nous à améliorer Jan",
   "unstarAll": "Enlever toutes les étoiles",
   "unstar": "Désélectionner",
   "deleteAll": "Tout supprimer",
@@ -58,7 +55,6 @@
   "next": "Suivant",
   "finish": "Terminer",
   "skip": "Passer",
-  "allow": "Autoriser",
   "deny": "Refuser",
   "start": "Démarrer",
   "stop": "Arrêter",
@@ -75,12 +71,7 @@
   "noResultsFound": "Aucun résultat trouvé",
   "noThreadsYet": "Aucune discussion pour le moment",
   "noThreadsYetDesc": "Commencez une nouvelle conversation pour voir l'historique de vos discussions ici.",
-  "downloads": "Téléchargements",
-  "downloading": "Téléchargement en cours",
   "uploadingAttachments": "Téléversement des pièces jointes…",
-  "cancelDownload": "Annuler le téléchargement",
-  "downloadCancelled": "Téléchargement annulé",
-  "downloadComplete": "Téléchargement terminé",
   "thinking": "Réflexion...",
   "thought": "Pensée",
   "callingTool": "Appel de l'outil",
@@ -99,7 +90,7 @@
   "noModels": "Aucun modèle trouvé",
   "customAvatar": "Avatar personnalisé",
   "editAssistant": "Modifier l'assistant",
-  "jan": "Jan",
+  "jan": "JanAbliterated",
   "metadata": "Métadonnées",
   "regenerate": "Régénérer",
   "threadImage": "Image de la discussion",
@@ -138,8 +129,6 @@
   "warning": "Avertissement",
   "conversationNotAvailable": "Conversation non disponible",
   "conversationNotAvailableDescription": "La conversation que vous essayez d'accéder n'est pas disponible ou a été supprimée.",
-  "temporaryChat": "Discussion temporaire",
-  "temporaryChatTooltip": "La discussion temporaire n'apparaîtra pas dans votre historique",
   "noResultsFoundDesc": "Nous n'avons trouvé aucune discussion correspondant à votre recherche. Essayez un autre mot-clé.",
   "searchModels": "Rechercher des modèles...",
   "searchStyles": "Rechercher des styles...",
@@ -152,8 +141,7 @@
     "modelId": "ID du modèle",
     "enterModelId": "Entrez l'ID du modèle",
     "addModel": "Ajouter un modèle",
-    "description": "Ajouter un nouveau modèle au fournisseur",
-    "exploreModels": "Voir la liste des modèles du fournisseur"
+    "description": "Ajouter un nouveau modèle au fournisseur"
   },
   "mcpServers": {
     "editServer": "Modifier le serveur",
@@ -338,38 +326,6 @@
       "title": "Modifier le message",
       "description": "Message modifié avec succès. Veuillez attendre la réponse du modèle."
     },
-    "appUpdateDownloaded": {
-      "title": "Mise à jour de l'application téléchargée",
-      "description": "La mise à jour de l'application a été téléchargée avec succès."
-    },
-    "appUpdateDownloadFailed": {
-      "title": "Échec du téléchargement de la mise à jour de l'application",
-      "description": "Échec du téléchargement de la mise à jour de l'application. Veuillez réessayer."
-    },
-    "downloadComplete": {
-      "title": "Téléchargement terminé",
-      "description": "{{item}} a été téléchargé"
-    },
-    "downloadCancelled": {
-      "title": "Téléchargement annulé",
-      "description": "Le processus de téléchargement a été annulé"
-    },
-    "downloadFailed": {
-      "title": "Échec du téléchargement",
-      "description": "Le téléchargement de {{item}} a échoué"
-    },
-    "modelValidationStarted": {
-      "title": "Validation du modèle",
-      "description": "Modèle \"{{modelId}}\" téléchargé avec succès. Vérification de l'intégrité..."
-    },
-    "modelValidationFailed": {
-      "title": "Échec de la validation du modèle",
-      "description": "Le modèle téléchargé \"{{modelId}}\" a échoué à la vérification d'intégrité et a été supprimé. Le fichier peut être corrompu ou altéré."
-    },
-    "downloadAndVerificationComplete": {
-      "title": "Téléchargement terminé",
-      "description": "Le modèle \"{{item}}\" a été téléchargé et vérifié avec succès"
-    },
     "projectCreated": {
       "title": "Projet créé",
       "description": "Le projet \"{{projectName}}\" a été créé avec succès"
@@ -409,5 +365,6 @@
     "forceQuit": "Force quit",
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
-  }
+  },
+  "prompts": "Prompts"
 }

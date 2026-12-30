@@ -6,7 +6,10 @@ import { useToolApproval } from '../useToolApproval'
 // useToolApproval persists via backendStorage; stub the persist layer so the
 // import is inert and no disk I/O happens in tests.
 vi.mock('@/constants/localStorage', () => ({
-  localStorageKey: { toolApproval: 'tool-approval-settings' },
+  localStorageKey: {
+    toolApproval: 'tool-approval-settings',
+    settingChatShell: 'setting-chat-shell',
+  },
 }))
 vi.mock('zustand/middleware', () => ({
   persist: (fn: any) => fn,
@@ -54,6 +57,33 @@ describe('useToolApprovalRequests', () => {
 
     await expect(p!).resolves.toBe(true)
     expect(result.current.pending['tc1']).toBeUndefined()
+  })
+
+  // That switch is about MCP tools, and is no yes to commands as administrator.
+  it('asks for an unconfined shell even when allowAllMCPPermissions is set', () => {
+    useToolApproval.setState({ allowAllMCPPermissions: true })
+    const { requestApproval } = useToolApprovalRequests.getState()
+    void requestApproval('tc1', 'shell', 't1', undefined, 'administrator')
+    expect(useToolApprovalRequests.getState().pending['tc1']).toMatchObject({
+      toolName: 'shell (Administrator)',
+      shellMode: 'administrator',
+    })
+  })
+
+  it('does not carry a permission over to another shell mode', async () => {
+    const { requestApproval, resolveApproval } =
+      useToolApprovalRequests.getState()
+    const pending = () => Object.keys(useToolApprovalRequests.getState().pending)
+    const first = requestApproval('tc1', 'shell', 't1', undefined, 'unrestricted')
+    resolveApproval('tc1', 'allow-always')
+    await expect(first).resolves.toBe(true)
+
+    void requestApproval('tc2', 'shell', 't1', undefined, 'unrestricted')
+    expect(pending()).toEqual([])
+    void requestApproval('tc3', 'shell', 't1', undefined, 'trustedinstaller')
+    // An MCP tool that happens to have the same name.
+    void requestApproval('tc4', 'shell', 't1')
+    expect(pending()).toEqual(['tc3', 'tc4'])
   })
 
   it('auto-resolves true (no pending) when the tool is already approved for the thread', async () => {

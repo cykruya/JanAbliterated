@@ -14,6 +14,8 @@ export interface RAGService {
   }): Promise<MCPToolCallResult>
   // Convenience: return tool names for routing
   getToolNames(): Promise<string[]>
+  // Whether a file is text, by its content; rejects if it cannot be read
+  isTextFile: (path: string) => Promise<boolean>
   // Parse a document to text for inline injection decisions
   parseDocument?: (path: string, type?: string) => Promise<string>
   // Embed a batch of texts using the configured embedding model

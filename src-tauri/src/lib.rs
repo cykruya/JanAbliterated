@@ -14,7 +14,6 @@ pub mod core;
 #[cfg(not(feature = "cli"))]
 use core::{
     app::commands::get_jan_data_folder_path,
-    downloads::models::DownloadManagerState,
     mcp::models::McpSettings,
     setup::{self, setup_mcp},
     state::AppState,
@@ -69,7 +68,6 @@ macro_rules! invoke_commands_with_extras {
         core::server::provider_secrets::get_secret,
         // System commands
         core::system::commands::relaunch,
-        core::system::shutdown::shutdown_for_update,
         core::system::commands::factory_reset,
         core::system::commands::take_pending_webdata_reset,
         core::system::commands::read_logs,
@@ -101,7 +99,6 @@ macro_rules! invoke_commands_with_extras {
         core::server::remote_provider_commands::register_provider_config,
         core::server::remote_provider_commands::unregister_provider_config,
         core::server::remote_provider_commands::delete_provider_keys,
-        core::server::remote_provider_commands::set_model_param_defaults,
         core::server::remote_provider_commands::get_provider_config,
         core::server::remote_provider_commands::get_provider_keys,
         core::server::remote_provider_commands::list_provider_configs,
@@ -117,10 +114,11 @@ macro_rules! invoke_commands_with_extras {
         core::mcp::commands::get_mcp_configs,
         core::mcp::commands::activate_mcp_server,
         core::mcp::commands::deactivate_mcp_server,
+        core::mcp::details::describe_mcp_server,
+        core::mcp::uploads::upload_to_mcp_server,
         core::mcp::commands::get_mcp_auth_status,
         core::mcp::commands::authorize_mcp_server,
         core::mcp::commands::clear_mcp_auth,
-        core::mcp::commands::check_jan_browser_extension_connected,
         // Threads
         core::threads::commands::list_threads,
         core::threads::commands::create_thread,
@@ -133,10 +131,9 @@ macro_rules! invoke_commands_with_extras {
         core::threads::commands::get_thread_assistant,
         core::threads::commands::create_thread_assistant,
         core::threads::commands::modify_thread_assistant,
-        // Download
-        core::downloads::commands::download_files,
-        core::downloads::commands::cancel_download_task,
-        core::downloads::commands::pause_download_task,
+        // Files that ship with the app
+        core::bundled::install_bundled_embedder,
+        core::bundled::open_help,
         // App lifecycle
         confirm_exit,
         // Theme
@@ -210,7 +207,7 @@ async fn handle_graceful_exit<R: tauri::Runtime>(
     use std::sync::atomic::Ordering;
     // Reap any still-running agent bash command trees before we tear down, so
     // no shell (or child it spawned) outlives the app.
-    tauri_plugin_agent_tools::tools::proc::kill_all();
+    tauri_plugin_agent_tools::tools::session::close_all();
     let mut emitted = false;
     loop {
         if SHUTTING_DOWN.load(Ordering::SeqCst) {
@@ -266,6 +263,8 @@ pub fn run() {
         crate::core::agent::hooks_config::resolve_hooks_for(project)
     }));
 
+    core::app::web_access::install();
+
     let builder = tauri::Builder::default();
     // Shadowed rather than mutated: under `e2e` the plugin below is the only
     // thing that touched `builder`, and a `mut` binding would then be unused --
@@ -278,11 +277,10 @@ pub fn run() {
     // WebDriver server ever bound.
     #[cfg(all(desktop, not(feature = "e2e")))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, argv, _cwd| {
-        println!("a new app instance was opened with {argv:?} and the deep link event was already triggered");
-        // when defining deep link schemes at runtime, you must also check `argv` here
+        println!("a new app instance was opened with {argv:?}");
     }));
 
-    let mut app_builder = builder
+    let app_builder = builder
         // First, so no other plugin's hook sees a navigation it refuses.
         .plugin(core::navigation::init())
         .plugin(tauri_plugin_os::init())
@@ -298,37 +296,17 @@ pub fn run() {
         .plugin(tauri_plugin_websearch::init())
         .plugin(tauri_plugin_agent_tools::init());
 
-    #[cfg(feature = "deep-link")]
-    {
-        app_builder = app_builder.plugin(tauri_plugin_deep_link::init());
-    }
-
     // e2e builds only: the embedded WebDriver server @wdio/tauri-service drives.
     // Gated behind the `e2e` feature so no release binary exposes it.
     #[cfg(feature = "e2e")]
-    {
-        app_builder = app_builder.plugin(tauri_plugin_wdio_webdriver::init());
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        app_builder = app_builder.plugin(tauri_plugin_mlx::init());
-    }
+    let app_builder = app_builder.plugin(tauri_plugin_wdio_webdriver::init());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        app_builder = app_builder.plugin(tauri_plugin_hardware::init());
-    }
+    let app_builder = app_builder.plugin(tauri_plugin_hardware::init());
 
-    // Desktop: include updater commands
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let app_builder = app_builder.invoke_handler(invoke_commands_with_extras![
-        // Custom updater commands (desktop only)
-        core::updater::commands::check_for_app_updates,
-        core::updater::commands::is_update_available,
-    ]);
+    let app_builder = app_builder.invoke_handler(invoke_commands_with_extras![]);
 
-    // Mobile: no updater commands
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let app_builder = app_builder.invoke_handler(invoke_commands_with_extras![
         // Mobile-specific remote provider commands
@@ -336,10 +314,15 @@ pub fn run() {
     ]);
 
     let app = app_builder
+        .manage(core::mcp::details::McpPages::default())
+        .register_uri_scheme_protocol(core::mcp::details::PAGE_SCHEME, |ctx, request| {
+            ctx.app_handle()
+                .state::<core::mcp::details::McpPages>()
+                .response(request.uri().path())
+        })
         .manage(AppState {
             app_token: Some(generate_app_token()),
             mcp_servers: Arc::new(Mutex::new(HashMap::new())),
-            download_manager: Arc::new(Mutex::new(DownloadManagerState::default())),
             mcp_active_servers: Arc::new(Mutex::new(HashMap::new())),
             server_handle: Arc::new(Mutex::new(None)),
             tool_call_cancellations: Arc::new(Mutex::new(HashMap::new())),
@@ -350,7 +333,6 @@ pub fn run() {
             background_cleanup_handle: Arc::new(Mutex::new(None)),
             mcp_server_pids: Arc::new(Mutex::new(HashMap::new())),
             provider_configs: Arc::new(Mutex::new(HashMap::new())),
-            model_param_defaults: Arc::new(Mutex::new(HashMap::new())),
             mcp_reconnect_notify: Arc::new(tokio::sync::Notify::new()),
             mcp_last_known_tools: Arc::new(Mutex::new(HashMap::new())),
         })
@@ -380,13 +362,8 @@ pub fn run() {
                     ])
                     .build(),
             )?;
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            app.handle()
-                .plugin(tauri_plugin_updater::Builder::new().build())?;
-
-            // Reap engines a previous Jan left running: the llama-server router of
-            // a 0.8.4 that was updated in place, or an mlx-server whose app was
-            // killed. Neither can be stopped by the version that started it.
+            // Reap the llama-server router a 0.8.4 that was updated in place left
+            // running. It cannot be stopped by the version that started it.
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
                 let data_folder = get_jan_data_folder_path(app.handle().clone());
@@ -395,25 +372,6 @@ pub fn run() {
                     if killed > 0 {
                         log::warn!("Reaped {killed} engine process(es) left by a previous Jan");
                     }
-                });
-            }
-
-            // A SIGTERM ends the process without RunEvent::Exit, so the exit
-            // cleanup never ran and mlx-server, which does not watch its
-            // parent, was left running. Turn the signal into a normal exit.
-            #[cfg(target_os = "macos")]
-            {
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    use tokio::signal::unix::{signal, SignalKind};
-                    let Ok(mut term) = signal(SignalKind::terminate()) else {
-                        log::warn!("Could not listen for SIGTERM");
-                        return;
-                    };
-                    term.recv().await;
-                    log::info!("Received SIGTERM; shutting down");
-                    SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
-                    handle.exit(0);
                 });
             }
 
@@ -440,23 +398,6 @@ pub fn run() {
             if setup::tray_always_visible() {
                 log::info!("Enabling system tray icon");
                 let _ = setup::setup_tray(app.handle());
-            }
-
-            // Not in e2e builds: on Windows `register_all` writes HKCU
-            // Software\Classes\jan\shell\open\command and points it at the
-            // running exe, so every run would repoint the developer's real
-            // `jan://` handler at target/debug/Jan-Desktop.exe. The registry is
-            // outside everything the harness's env overrides can reach. (On
-            // Linux it writes into `data_dir()/applications`, which XDG_DATA_HOME
-            // does redirect -- but no spec opens a deep link, so skip both.)
-            #[cfg(all(
-                feature = "deep-link",
-                not(feature = "e2e"),
-                any(windows, target_os = "linux")
-            ))]
-            {
-                use tauri_plugin_deep_link::DeepLinkExt;
-                app.deep_link().register_all()?;
             }
 
             // Initialize SQLite database for mobile platforms

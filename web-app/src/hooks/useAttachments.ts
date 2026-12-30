@@ -5,6 +5,7 @@ import {
   type RAGExtension,
   type SettingComponentProps,
 } from '@janhq/core'
+import type { ParseMode } from '@/types/attachment'
 
 export type AttachmentsSettings = {
   enabled: boolean
@@ -14,7 +15,7 @@ export type AttachmentsSettings = {
   chunkSizeChars: number
   overlapChars: number
   searchMode: 'auto' | 'ann' | 'linear'
-  parseMode: 'auto' | 'inline' | 'embeddings' | 'prompt'
+  parseMode: ParseMode
   autoInlineContextRatio: number
 }
 
@@ -29,7 +30,7 @@ type AttachmentsStore = AttachmentsSettings & {
   setChunkSizeChars: (v: number) => void
   setOverlapChars: (v: number) => void
   setSearchMode: (v: 'auto' | 'ann' | 'linear') => void
-  setParseMode: (v: 'auto' | 'inline' | 'embeddings' | 'prompt') => void
+  setParseMode: (v: ParseMode) => void
   setAutoInlineContextRatio: (v: number) => void
 }
 

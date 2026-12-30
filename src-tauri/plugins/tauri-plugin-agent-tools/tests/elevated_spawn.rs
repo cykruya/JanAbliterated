@@ -1,0 +1,367 @@
+//! The `shell` tool in the modes without the AppContainer: with the user's
+//! rights, as administrator and as TrustedInstaller, each with a real shell.
+//!
+//! `harness = false` for the reason given in `sandbox_spawn.rs`. It runs only if
+//! `JAN_TEST_NSUDO` holds the path of `NSudoLG.exe`: on a computer that asks the
+//! user before it elevates, every conversation would bring up a prompt.
+
+fn main() {
+    tauri_plugin_agent_tools::run_sandbox_helper_if_requested();
+    #[cfg(windows)]
+    match std::env::var_os("JAN_TEST_NSUDO") {
+        Some(nsudo) => windows::run(nsudo.into()),
+        None => eprintln!("elevated_spawn: JAN_TEST_NSUDO is not set, nothing to run"),
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use serde_json::json;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+    use tauri_plugin_agent_tools::tools::elevated::{Elevation, ShellMode, UNCONFINED_ENV};
+    use tauri_plugin_agent_tools::tools::terminal::{preset, Terminal};
+    use tauri_plugin_agent_tools::tools::{handlers, lookup, proc, session, ToolContext};
+
+    const TRUSTED_INSTALLER: &str =
+        "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+    const INTEGRITY_HIGH: &str = "S-1-16-12288";
+    const INTEGRITY_SYSTEM: &str = "S-1-16-16384";
+
+    struct Shell {
+        name: &'static str,
+        elevation: Option<Elevation>,
+        base: PathBuf,
+        rt: tokio::runtime::Runtime,
+    }
+
+    impl Shell {
+        fn ws(&self) -> PathBuf {
+            self.base.join("work space é")
+        }
+
+        fn run(&self, command: &str, timeout: u64) -> String {
+            self.run_in(self.name, command, timeout)
+        }
+
+        fn run_in(&self, thread: &str, command: &str, timeout: u64) -> String {
+            self.run_with(Terminal::standard(), thread, command, timeout)
+        }
+
+        fn run_with(
+            &self,
+            terminal: Terminal,
+            thread: &str,
+            command: &str,
+            timeout: u64,
+        ) -> String {
+            let ws = self.ws();
+            let store =
+                tauri_plugin_agent_tools::workspace::project_store_in(&self.base.join("home"), &ws);
+            let env: Vec<String> = UNCONFINED_ENV.iter().map(|s| s.to_string()).collect();
+            let ctx = ToolContext::new(&ws, &store, &[])
+                .with_sandbox(false)
+                .with_env_passthrough(&env)
+                .with_thread_id(Some(thread))
+                .with_terminal(Some(terminal))
+                .with_elevation(self.elevation.clone());
+            let started = Instant::now();
+            let args = json!({ "command": command, "timeout": timeout });
+            let out = self
+                .rt
+                .block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx))
+                .0;
+            eprintln!("  {:.1} s  {}", started.elapsed().as_secs_f32(), command.lines().next().unwrap());
+            out
+        }
+    }
+
+    fn wait_for(path: &Path, seconds: u64) -> bool {
+        (0..seconds * 10).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            path.exists()
+        })
+    }
+
+    pub fn run(nsudo: PathBuf) {
+        let new = |name, elevation| {
+            let base = std::env::temp_dir().join(format!("jan_{name}_{}", std::process::id()));
+            let shell = Shell { name, elevation, base, rt: tokio::runtime::Runtime::new().unwrap() };
+            std::fs::create_dir_all(shell.ws()).expect("create workspace");
+            eprintln!("{name}: {}", proc::shell().program.display());
+            shell
+        };
+        if has_all_rights() {
+            // The user started Jan with NSudo: its own child already has them.
+            let shell = new("trustedinstaller", ShellMode::TrustedInstaller.elevation());
+            check(&shell);
+            assert_eq!(killer(&shell, shell.name), std::process::id());
+            session::close_all();
+            let _ = std::fs::remove_dir_all(&shell.base);
+            eprintln!("elevated_spawn: ok");
+            return;
+        }
+        for (name, elevation) in [
+            ("unrestricted", None),
+            ("administrator", Some(Elevation::Administrator)),
+            ("trustedinstaller", Some(Elevation::TrustedInstaller(nsudo))),
+        ] {
+            let shell = new(name, elevation);
+            check(&shell);
+            check_state(&shell);
+            check_programs(&shell);
+            if shell.elevation.is_some() {
+                check_killer(&shell);
+            }
+            session::close_all();
+            let _ = std::fs::remove_dir_all(&shell.base);
+        }
+        eprintln!("elevated_spawn: ok");
+    }
+
+    fn check(shell: &Shell) {
+        let who = shell.run("whoami; whoami /groups /fo csv /nh; $env:USERPROFILE", 90);
+        let has = |sid: &str| who.contains(sid);
+        eprintln!("{}", who.lines().filter(|l| !l.contains(',') || l.contains("S-1-16-")).collect::<Vec<_>>().join("\n"));
+        assert!(who.ends_with("Exit code: 0"), "{who}");
+        match shell.name {
+            "administrator" => assert!(has(INTEGRITY_HIGH) && !has(TRUSTED_INSTALLER), "{who}"),
+            "trustedinstaller" => assert!(has(INTEGRITY_SYSTEM) && has(TRUSTED_INSTALLER), "{who}"),
+            _ => assert!(!has(TRUSTED_INSTALLER), "{who}"),
+        }
+        // The user's own folders, not those of the account the shell runs as.
+        assert!(who.contains(&std::env::var("USERPROFILE").unwrap()), "{who}");
+
+        // Works in the folder it was given; quotes, line breaks and other
+        // characters arrive as written, and so does the exit code.
+        let out = shell.run(
+            "$s = \"a \"\"b\"\" 'c'  ünï 中文\"\nSet-Content -Path rel.txt -Value 'x'\n$s; [Console]::Error.WriteLine('oops')\ncmd /c exit 7",
+            90,
+        );
+        assert!(out.contains("a \"b\" 'c'  ünï 中文") && out.contains("oops"), "{out}");
+        assert!(out.ends_with("oops\n\nExit code: 7"), "{out}");
+        assert!(shell.ws().join("rel.txt").is_file(), "{out}");
+
+        let out = shell.run("1..20000 | ForEach-Object { \"line $_ of it\" }", 90);
+        assert!(out.contains("line 20000 of it") && out.contains("Exit code: 0"), "{out}");
+
+        // What not even an administrator may write to.
+        let probe = r"C:\Windows\servicing\jan-elevated-spawn.txt";
+        let out = shell.run(
+            &format!("Set-Content -Path {probe} -Value x -ErrorAction Stop; Remove-Item {probe}"),
+            90,
+        );
+        assert_eq!(out.contains("Exit code: 0"), shell.name == "trustedinstaller", "{out}");
+
+        // Stop ends all of it, although it has more rights than the one stopping it.
+        let (alive, late) = (shell.ws().join("alive.txt"), shell.ws().join("late.txt"));
+        let out = shell.run(
+            "powershell -NoProfile -Command \"Set-Content alive.txt x; Start-Sleep 6; Set-Content late.txt x\"",
+            0,
+        );
+        assert!(out.contains("still running"), "{out}");
+        assert!(wait_for(&alive, 60), "the command does not run in the background");
+        proc::kill_thread(shell.name);
+        assert!(!wait_for(&late, 9), "the command outlived its end");
+    }
+
+    /// What a command sets is there for the next one, in every shell.
+    fn check_state(shell: &Shell) {
+        let run = |name: &str, commands: &[(&str, &str)]| {
+            for (command, expected) in commands {
+                let out = shell.run_with(preset(name).unwrap(), "state", command, 90);
+                assert_eq!(out, *expected, "{name}: {command}");
+            }
+        };
+        for name in ["powershell", "pwsh"] {
+            run(name, &[
+                ("$x = 'ünï 中文'; function f($y) { \"f $y\" }; pushd C:\\Windows", "[new shell]\n\nExit code: 0"),
+                ("$x; f 1; $PWD.Path; cmd /c cd; popd", "ünï 中文\nf 1\nC:\\Windows\nC:\\Windows\n\nExit code: 0"),
+                ("cmd /c exit 7", "\nExit code: 7"),
+                ("$LASTEXITCODE", "7\n\nExit code: 0"),
+                ("return 4", "4\n\nExit code: 0"),
+                ("cmd /c sort; 'nothing to read'", "nothing to read\n\nExit code: 0"),
+                ("'bye'; exit 5; 'no'", "bye\n\nExit code: 5"),
+                ("exit", "\nExit code: 0"),
+                ("$x # comment", "ünï 中文\n\nExit code: 0"),
+            ]);
+            for (command, message) in
+                [("throw 'boom'; 'no'", "boom"), ("Write-Error nope", "nope"), ("if (1 {", "{"), ("gi C:\\nowhere", "nowhere")]
+            {
+                let out = shell.run_with(preset(name).unwrap(), "state", command, 90);
+                eprintln!("{out}");
+                assert!(out.contains(message) && out.ends_with("\n\nExit code: 1"), "{name}: {out}");
+                assert!(!out.contains("Jan") && !out.lines().any(|line| line == "no"), "{name}: {out}");
+            }
+        }
+        run("cmd", &[
+            ("set x=ünï 中文\npushd C:\\Windows", "[new shell]\n\nExit code: 0"),
+            ("echo %x%\ncd\npopd", "ünï 中文\nC:\\Windows\n\nExit code: 0"),
+            ("setlocal enabledelayedexpansion\nset y=1\nfor %%i in (a b) do (set /a y+=1 >nul & echo %%i !y!)", "a 2\nb 3\n\nExit code: 0"),
+            ("echo [%y%]", "[]\n\nExit code: 0"),
+            ("cmd /c exit 7", "\nExit code: 7"),
+            ("echo %errorlevel%", "7\n\nExit code: 7"),
+            ("echo one", "one\n\nExit code: 0"),
+            ("echo on", "\nExit code: 0"),
+            ("exit /b 3", "\nExit code: 3"),
+            ("sort\necho nothing to read", "nothing to read\n\nExit code: 0"),
+            ("echo bye\nexit 5\necho no", "bye\n[exit 5]"),
+            ("echo [%x%]", "[new shell]\n[]\n\nExit code: 0"),
+        ]);
+        let cmd = || preset("cmd").unwrap();
+        let out = shell.run_with(cmd(), "state", "echo a\nif 1==1 (\necho b ) )\necho c", 90);
+        eprintln!("a syntax error in cmd: {out}");
+        assert!(out.starts_with("a\n") && !out.contains("\nc\n") && out.contains("\nExit code: "), "{out}");
+        let out = shell.run_with(cmd(), "state", "echo it goes on", 90);
+        assert_eq!(out, "it goes on\n\nExit code: 0");
+
+        run("bash", &[
+            ("cd /c/Windows; x='ünï 中文'", "[new shell]\n\nExit code: 0"),
+            ("pwd; echo \"$x\"; cat; (exit 3)", "/c/Windows\nünï 中文\n\nExit code: 3"),
+            ("echo bye; exit 5", "bye\n[exit 5]"),
+            ("echo \"[$x]\"", "[new shell]\n[]\n\nExit code: 0"),
+        ]);
+        run("python", &[
+            ("import os\nx = 'ünï 中文'\nos.chdir('C:/Windows')", "[new shell]\n\nExit code: 0"),
+            ("print(x)\nos.system('sort & cd')\n1 / 2", "ünï 中文\nC:\\Windows\n0.5\n\nExit code: 0"),
+            ("print('bye'); quit(4)", "bye\n[exit 4]"),
+            ("'x' in globals()", "[new shell]\nFalse\n\nExit code: 0"),
+        ]);
+        let out = shell.run_with(preset("python").unwrap(), "state", "f(1)", 90);
+        assert!(out.contains("NameError") && out.ends_with("\nExit code: 1"), "{out}");
+        eprintln!("  what a command sets is kept");
+
+        // What goes on in the background does not hold up the shell, and is not
+        // ended with one that is at no command.
+        let out = shell.run_in("state", "(Start-Process ping '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden).Id", 90);
+        let ping: u32 = out.lines().nth(1).and_then(|line| line.trim().parse().ok()).expect(&out);
+        let id = number(&shell.run_in("state", "\"shell=$PID\"", 90), "shell=");
+        session::close(Some("state"));
+        assert!(ends(id), "the shell is still there");
+        assert!(runs(ping), "what it had started went with it");
+        let out = shell.run_in("state", &format!("Stop-Process -Force -Id {ping}"), 90);
+        assert!(out.contains("Exit code: 0") && ends(ping), "{out}");
+        session::close(Some("state"));
+    }
+
+    /// Other settings: a path without `.exe`, one that takes a single command, and the
+    /// simplest one for cmd.
+    fn check_programs(shell: &Shell) {
+        let run = |terminal: Terminal, command: &str| shell.run_with(terminal, shell.name, command, 90);
+        let bash = Terminal {
+            shell: r"C:\Program Files\Git\bin\bash".into(),
+            ..preset("bash").unwrap()
+        };
+        let command = "printf '%s|' 'a \"b\" \\\\ \\\"' \"$((1+1)) \\\\\" '中文' # it's\n\
+                       cat; pwd -W; exit 5";
+        let out = run(bash, command);
+        assert!(out.contains("a \"b\" \\\\ \\\"|2 \\|中文|"), "{out}");
+        assert!(out.contains("work space é") && out.ends_with("[exit 5]"), "{out}");
+
+        // One that is no shell, but runs what it reads.
+        let node = Terminal { shell: "node".into(), prefix: "const b = 1".into(), ..Default::default() };
+        let out = run(node, "const a = '中文'\nconsole.log(`${a} ${b + 1}`)\nprocess.exit(5)");
+        assert_eq!(out, "中文 2\n[exit 5]");
+
+        let simple = Terminal {
+            shell: "cmd".into(),
+            postfix: "echo $(RNG)".into(),
+            terminator: "$(RNG)".into(),
+            ..Default::default()
+        };
+        assert_eq!(run(simple.clone(), "set x=5"), "[new shell]\nset x=5");
+        let out = run(simple, "echo [%x%]");
+        assert_eq!(out, "echo [%x%]\n[5]");
+
+        // After the line that this preset begins the command with.
+        let there = Terminal { prefix: "$(RNG)\ncd \"$(CHATDIR)\"".into(), ..Terminal::standard() };
+        assert_eq!(run(there.clone(), "cd C:\\"), "[new shell]\n\nExit code: 0");
+        let out = run(there, "$PWD.Path; exit 5");
+        assert!(out.contains("work space é") && out.ends_with("\n\nExit code: 5"), "{out}");
+        eprintln!("  a path, node, the simplest cmd");
+    }
+
+    /// The process that started the shell: the killer.
+    fn killer(shell: &Shell, thread: &str) -> u32 {
+        let out = shell.run_in(
+            thread,
+            "\"killer=$((Get-CimInstance Win32_Process -Filter \"ProcessId=$PID\").ParentProcessId)\"",
+            90,
+        );
+        number(&out, "killer=")
+    }
+
+    fn number(out: &str, name: &str) -> u32 {
+        let id = out.split(name).nth(1).and_then(|s| s.lines().next()?.trim().parse().ok());
+        id.unwrap_or_else(|| panic!("no {name} in {out}"))
+    }
+
+    fn runs(id: u32) -> bool {
+        let list = std::process::Command::new("tasklist")
+            .args(["/nh", "/fi", &format!("PID eq {id}")])
+            .output()
+            .expect("tasklist");
+        String::from_utf8_lossy(&list.stdout).contains(&format!(" {id} "))
+    }
+
+    fn ends(id: u32) -> bool {
+        (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            !runs(id)
+        })
+    }
+
+    /// One killer for all conversations, as long as any of them has a permission.
+    fn check_killer(shell: &Shell) {
+        let (this, other) = (shell.name, "another conversation");
+        let first = killer(shell, this);
+        assert_eq!(killer(shell, other), first, "a second one");
+        assert_eq!(killer(shell, this), first);
+
+        // Stop ends the command, not the permission.
+        session::cancel(this);
+        proc::kill_thread(this);
+        assert_eq!(killer(shell, this), first, "Stop ended the killer");
+
+        // Closing ends what runs, and leaves the other conversation alone.
+        let (alive, late) = (shell.ws().join("alive2.txt"), shell.ws().join("late2.txt"));
+        let out = shell.run("Set-Content alive2.txt x; Start-Sleep 6; Set-Content late2.txt x", 0);
+        assert!(out.contains("still running"), "{out}");
+        assert!(wait_for(&alive, 60), "the command does not run in the background");
+        let kept = number(&shell.run_in(other, "\"shell=$PID\"", 90), "shell=");
+        session::close(Some(this));
+        assert!(!wait_for(&late, 9), "the command outlived the shell");
+        assert!(runs(first) && runs(kept), "the other conversation lost its shell");
+        assert_eq!(killer(shell, this), first);
+
+        // It goes with the last shell, whether that is at a command or not.
+        session::close(Some(this));
+        session::close(Some(other));
+        assert!(ends(kept) && ends(first), "still there");
+        let second = killer(shell, this);
+        assert_ne!(second, first);
+
+        // Ended from outside, it takes the shells along and is asked for again.
+        let id = number(&shell.run("\"shell=$PID\"", 90), "shell=");
+        shell.run_in(other, &format!("Stop-Process -Force -Id {second}"), 90);
+        assert!(ends(second) && ends(id), "a shell outlived the killer");
+        let third = killer(shell, this);
+        session::close_all();
+        assert!(ends(third), "the killer is still there");
+        eprintln!("  one killer for all");
+    }
+
+    /// What Jan already may do itself needs no question and no killer. Whether that
+    /// is what TrustedInstaller may do.
+    fn has_all_rights() -> bool {
+        let out = std::process::Command::new("whoami").args(["/groups", "/fo", "csv", "/nh"]).output();
+        let groups = String::from_utf8_lossy(&out.unwrap().stdout).into_owned();
+        let trusted = groups.contains(TRUSTED_INSTALLER);
+        let administrator = trusted || groups.contains(INTEGRITY_HIGH);
+        eprintln!("rights of its own: administrator {administrator}, TrustedInstaller {trusted}");
+        assert_eq!(ShellMode::Administrator.elevation().is_none(), administrator, "{groups}");
+        assert_eq!(ShellMode::TrustedInstaller.elevation().is_none(), trusted, "{groups}");
+        assert_eq!(ShellMode::Unrestricted.elevation(), None);
+        trusted
+    }
+}

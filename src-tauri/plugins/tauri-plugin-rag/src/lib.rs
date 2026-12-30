@@ -15,6 +15,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("rag")
         .invoke_handler(tauri::generate_handler![
             commands::parse_document,
+            commands::is_text_file,
         ])
         .setup(|_app, _api| Ok(()))
         .build()

@@ -10,7 +10,8 @@
     "description": "El asistente quiere usar la herramienta:",
     "securityNotice": "Aviso de seguridad: Herramientas maliciosas o contenido de conversación podrían engañar al asistente para que intente acciones dañinas. Revisa cada llamada a herramienta cuidadosamente antes de aprobar.",
     "permissionScope": "Puedes permitirlo solo esta vez o siempre.",
-    "alwaysAllow": "Permitir siempre"
+    "alwaysAllow": "Permitir siempre",
+    "unconfinedShell": "Este comando se ejecuta sin el contenedor de aplicaciones ({{mode}}). Léelo antes de permitirlo."
   },
   "toolCall": {
     "awaitingApproval": "Esperando aprobación: {{tool}}",

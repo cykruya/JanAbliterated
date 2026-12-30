@@ -55,11 +55,6 @@ export enum AppRoute {
 }
 
 export enum AppEvent {
-  onAppUpdateNotAvailable = 'onAppUpdateNotAvailable',
-  onAppUpdateAvailable = 'onAppUpdateAvailable',
-  onAppUpdateDownloadUpdate = 'onAppUpdateDownloadUpdate',
-  onAppUpdateDownloadError = 'onAppUpdateDownloadError',
-  onAppUpdateDownloadSuccess = 'onAppUpdateDownloadSuccess',
   onModelImported = 'onModelImported',
 
   onUserSubmitQuickAsk = 'onUserSubmitQuickAsk',
@@ -73,16 +68,6 @@ export enum AppEvent {
   onBackendUpdateQueued = 'onBackendUpdateQueued',
 }
 
-export enum DownloadEvent {
-  onFileDownloadUpdate = 'onFileDownloadUpdate',
-  onFileDownloadError = 'onFileDownloadError',
-  onFileDownloadSuccess = 'onFileDownloadSuccess',
-  onFileDownloadStopped = 'onFileDownloadStopped',
-  onFileDownloadStarted = 'onFileDownloadStarted',
-  onModelValidationStarted = 'onModelValidationStarted',
-  onModelValidationFailed = 'onModelValidationFailed',
-  onFileDownloadAndVerificationSuccess = 'onFileDownloadAndVerificationSuccess',
-}
 export enum ExtensionRoute {
   baseExtensions = 'baseExtensions',
   getActiveExtensions = 'getActiveExtensions',
@@ -129,10 +114,6 @@ export type AppEventFunctions = {
   [K in AppEvent]: ApiFunction
 }
 
-export type DownloadEventFunctions = {
-  [K in DownloadEvent]: ApiFunction
-}
-
 export type ExtensionRouteFunctions = {
   [K in ExtensionRoute]: ApiFunction
 }
@@ -148,7 +129,6 @@ export type FileManagerRouteFunctions = {
 export type APIFunctions = NativeRouteFunctions &
   AppRouteFunctions &
   AppEventFunctions &
-  DownloadEventFunctions &
   ExtensionRouteFunctions &
   FileSystemRouteFunctions &
   FileManagerRoute
@@ -163,7 +143,7 @@ export const CoreRoutes = [
 ]
 
 export const APIRoutes = [...CoreRoutes, ...Object.values(NativeRoute)]
-export const APIEvents = [...Object.values(AppEvent), ...Object.values(DownloadEvent)]
+export const APIEvents = Object.values(AppEvent)
 export type PayloadType = {
   messages: ChatCompletionMessage[]
   model: string

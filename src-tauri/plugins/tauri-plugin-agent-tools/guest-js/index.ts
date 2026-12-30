@@ -2,6 +2,7 @@ import { invoke, Channel } from '@tauri-apps/api/core'
 import {
   MemoryCatalogEntry,
   MonitorUpdate,
+  ShellMode,
   SkillMeta,
   ToolOutputChunk,
   ToolResult,
@@ -12,6 +13,7 @@ import {
 export {
   MemoryCatalogEntry,
   MonitorUpdate,
+  ShellMode,
   SkillMeta,
   ToolImage,
   ToolOutputChunk,
@@ -356,11 +358,63 @@ export async function attachmentImport(
 }
 
 /**
+ * Copy a file the user attached to a chat into the folder its shell works in,
+ * and return the path of the copy.
+ */
+export async function copyToWorkspace(
+  dataFolder: string,
+  threadId: string,
+  source: string
+): Promise<string> {
+  return await invoke('plugin:agent-tools|copy_to_workspace', {
+    dataFolder,
+    threadId,
+    source,
+  })
+}
+
+/**
+ * How a chat's shell is started and talked to: the form in Settings > Shell. Every
+ * field may contain macros such as `$(RNG)`, see `terminal.rs`.
+ */
+export type Terminal = {
+  /** A program: its name, if Windows finds it by that, or its full path. */
+  shell: string
+  /** The rest of its command line. */
+  parameters: string
+  /** What it reads before each command. */
+  prefix: string
+  /** And after it. */
+  postfix: string
+  /** Where the output ends. Without one, the shell is started anew for each command. */
+  terminator: string
+}
+
+/**
  * Function schemas for every built-in tool. Callers pick which subset to
  * advertise; the schemas are never re-typed in TypeScript.
  */
-export async function toolSchemas(): Promise<ToolSchema[]> {
-  return await invoke('plugin:agent-tools|tool_schemas')
+export async function toolSchemas(terminal?: Terminal): Promise<ToolSchema[]> {
+  return await invoke('plugin:agent-tools|tool_schemas', { terminal })
+}
+
+/** What comes out of the settings of the shell. */
+export type ShellCheck = {
+  /** Where the program is, if it was found. */
+  path: string | null
+  /** Whether it can start inside the AppContainer. */
+  runsInContainer: boolean
+  /** The settings with all macros replaced. */
+  evaluated: Terminal
+  /** The macros that are Jan's own, with an example of what they stand for. */
+  macros: [name: string, value: string][]
+}
+
+export async function checkShell(
+  dataFolder: string,
+  terminal: Terminal
+): Promise<ShellCheck> {
+  return await invoke('plugin:agent-tools|check_shell', { dataFolder, terminal })
 }
 
 /** Which OS sandbox, if any, can confine a shell on this machine. */
@@ -417,7 +471,9 @@ export async function executeTool(
   readOnlyProject?: string,
   projectWritable?: boolean,
   scope?: WorkspaceScope,
-  callId?: string
+  callId?: string,
+  shellMode?: ShellMode,
+  terminal?: Terminal
 ): Promise<ToolResult> {
   return await invoke('plugin:agent-tools|execute_tool', {
     dataFolder,
@@ -431,6 +487,8 @@ export async function executeTool(
     projectWritable,
     scope,
     callId,
+    shellMode,
+    terminal,
   })
 }
 
@@ -455,6 +513,8 @@ export async function executeToolStreaming(
     projectWritable?: boolean
     scope?: WorkspaceScope
     callId?: string
+    shellMode?: ShellMode
+    terminal?: Terminal
   }
 ): Promise<ToolResult> {
   return await invoke('plugin:agent-tools|execute_tool_streaming', {
@@ -470,6 +530,8 @@ export async function executeToolStreaming(
     projectWritable: options?.projectWritable,
     scope: options?.scope,
     callId: options?.callId,
+    shellMode: options?.shellMode,
+    terminal: options?.terminal,
   })
 }
 
@@ -545,4 +607,13 @@ export async function stopSessionMonitors(threadId: string): Promise<void> {
  */
 export async function cancelThreadBash(threadId: string): Promise<void> {
   await invoke('plugin:agent-tools|cancel_thread_bash', { threadId })
+}
+
+/**
+ * End the shell a chat keeps, or those of all chats without an id, with the
+ * command it is at. The next command starts another one, which brings up the UAC
+ * prompt again if the shell is to have more rights than Jan.
+ */
+export async function closeShell(threadId?: string): Promise<void> {
+  await invoke('plugin:agent-tools|close_shell', { threadId })
 }

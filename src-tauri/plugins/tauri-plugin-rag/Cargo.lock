@@ -3200,6 +3200,7 @@ dependencies = [
  "log",
  "pdf-extract",
  "quick-xml 0.31.0",
+ "regex",
  "serde",
  "serde_json",
  "tauri",

@@ -247,8 +247,8 @@ pub fn scratch_env_path(backend: Backend, policy: &Policy) -> Option<PathBuf> {
 }
 
 /// Wrap `cfg` so the shell it describes runs confined. The returned config keeps
-/// the same shape -- program, fixed args, command appended last -- so the spawn
-/// path is unchanged. Returns `None` when no backend can enforce the policy, in
+/// the same shape -- program and args, with the command on the standard input,
+/// which the wrapper leaves to the shell -- so the spawn path is unchanged. Returns `None` when no backend can enforce the policy, in
 /// which case the caller must not run the command.
 pub fn wrap(cfg: &ShellConfig, policy: &Policy) -> Option<ShellConfig> {
     match backend() {
@@ -256,11 +256,13 @@ pub fn wrap(cfg: &ShellConfig, policy: &Policy) -> Option<ShellConfig> {
             program: bwrap_path()?,
             args: bwrap_args(policy, cfg),
             kind: cfg.kind,
+            verbatim: false,
         }),
         Backend::Seatbelt => Some(ShellConfig {
             program: PathBuf::from(seatbelt_program()),
             args: seatbelt_args(policy, cfg),
             kind: cfg.kind,
+            verbatim: false,
         }),
         // AppContainer is a token attribute on the spawn rather than an argv
         // prefix, and `tokio::process::Command` cannot set one, so the wrapper is
@@ -273,10 +275,10 @@ pub fn wrap(cfg: &ShellConfig, policy: &Policy) -> Option<ShellConfig> {
                 &policy.workspace,
                 policy.scratch_root.as_deref(),
                 policy.allow_network,
-                &cfg.program,
-                &cfg.args,
+                cfg,
             ),
             kind: cfg.kind,
+            verbatim: false,
         }),
         Backend::None => None,
     }
@@ -818,6 +820,7 @@ mod tests {
             program: PathBuf::from("/bin/bash"),
             args: vec!["-c".to_string()],
             kind: super::super::proc::ShellKind::Posix,
+            verbatim: false,
         }
     }
 

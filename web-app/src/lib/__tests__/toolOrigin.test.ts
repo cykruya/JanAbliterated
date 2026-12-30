@@ -4,24 +4,24 @@ import { resolveToolOrigin } from '../toolOrigin'
 const context = {
   isRagTool: false,
   isAgentTool: false,
-  webSearchProviderLabel: 'Exa',
+  searchEngine: 'bing.com',
 }
 
 describe('resolveToolOrigin', () => {
-  it('attributes web_search to the configured provider', () => {
+  it('attributes web_search to the configured search engine', () => {
     expect(resolveToolOrigin('web_search', context)).toEqual({
       kind: 'web-search',
-      detail: 'Exa',
+      detail: 'bing.com',
     })
   })
 
-  it('tracks a provider change', () => {
+  it('tracks a change of search engine', () => {
     expect(
       resolveToolOrigin('web_search', {
         ...context,
-        webSearchProviderLabel: 'Tavily',
+        searchEngine: 'localhost',
       })
-    ).toEqual({ kind: 'web-search', detail: 'Tavily' })
+    ).toEqual({ kind: 'web-search', detail: 'localhost' })
   })
 
   it('recognises web_fetch', () => {
@@ -47,7 +47,7 @@ describe('resolveToolOrigin', () => {
   it('prefers the native web tool over a same-named MCP tool', () => {
     expect(
       resolveToolOrigin('web_search', { ...context, mcpServer: 'someserver' })
-    ).toEqual({ kind: 'web-search', detail: 'Exa' })
+    ).toEqual({ kind: 'web-search', detail: 'bing.com' })
   })
 
   it('prefers RAG over MCP when both somehow match', () => {

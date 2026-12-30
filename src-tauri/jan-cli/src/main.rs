@@ -33,10 +33,7 @@ where you chat with a model that can run tools in your project.\n\n\
 The `jan cli` subcommand is the non-interactive fallback: run folder-based\n\
 agents headlessly and manage threads and providers.\n\n\
 Models are served by remote providers configured in ~/.jan/config.toml\n\
-(see `jan config set`), a project's agent.toml, or the Jan desktop app.\n\n\
-Once every 24h this sends an anonymous usage ping (version, OS/arch, a random\n\
-install id) to the same endpoint as the update check. Set JAN_CLI_NO_UPDATE_CHECK\n\
-to opt out of both.",
+(see `jan config set`), a project's agent.toml, or the Jan desktop app.",
     after_help = "Examples:\n  \
   jan                                                    # open the interactive agent console (TUI)\n  \
   jan --safe                                             # TUI that asks before writes and commands\n  \
@@ -50,8 +47,7 @@ to opt out of both.",
   jan cli models refresh                                 # re-read every provider's model list\n  \
   jan cli threads list                                   # list saved conversation threads\n  \
   jan cli mcp list                                      # list configured MCP servers\n  \
-  jan cli mcp add my-server --command npx --arg -y --arg my-mcp \n  \
-  jan update                                             # install the latest build of this channel"
+  jan cli mcp add my-server --command npx --arg -y --arg my-mcp"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -288,16 +284,6 @@ enum Commands {
         /// terminal auth method `initialize` offers
         #[arg(long)]
         login: bool,
-    },
-    /// Update this binary to the latest build of the channel it was built for
-    #[command(display_order = 8)]
-    Update {
-        /// Report whether an update exists without installing it
-        #[arg(long)]
-        check: bool,
-        /// Reinstall even when already on the latest version
-        #[arg(long, conflicts_with = "check")]
-        force: bool,
     },
 }
 
@@ -760,26 +746,24 @@ async fn main() {
     }))
     .init();
 
+    app_lib::core::app::web_access::install();
+
     // Inference requests name this client, so a gateway can tell Jan Agent's
     // traffic from the desktop's, which sends none. Set before anything sends.
-    app_lib::core::agent::request_headers::set_user_agent(app_lib::core::cli::telemetry::user_agent(
-        app_lib::core::cli::updater::build_version(),
+    app_lib::core::agent::request_headers::set_user_agent(app_lib::core::agent::request_headers::agent_user_agent(
+        app_lib::core::cli::version::build_version(),
     ));
 
     // Inject the logo at runtime so we can use ANSI styling.
     let logo = make_logo();
     let matches = Cli::command()
-        .version(app_lib::core::cli::updater::build_version())
+        .version(app_lib::core::cli::version::build_version())
         .before_help(logo.clone())
         .before_long_help(logo)
         .get_matches();
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
 
     let Some(command) = cli.command else {
-        // No stderr notice on this path: the TUI's alternate screen would wipe
-        // it, and blocking on the check here would delay the first frame. The
-        // TUI runs the same check itself and notes it in the transcript.
-        // The usage ping is likewise deferred to the TUI's own background task.
         let overrides = cli.providers.into_overrides();
         let result = cli_agent_ui(
             &cli.project,
@@ -807,27 +791,6 @@ async fn main() {
         }
         return;
     };
-
-    // `jan update` reports the same thing itself, in more detail. The check
-    // doubles as the usage record (see `updater::fetch_manifest`), so there is
-    // no separate ping to fire here; `JAN_CLI_NO_UPDATE_CHECK` opts out of both.
-    // `jan mcp serve` is driven by another program, not a person: nobody reads
-    // the notice, and an update fetch on every spawn is a cost the peer pays.
-    // `jan cli agent rpc` is the same deal - the peer owns the process, and a
-    // notice on stdout would land inside the protocol channel.
-    if !matches!(
-        command,
-        Commands::Update { .. }
-            | Commands::Mcp { .. }
-            | Commands::Acp { .. }
-            | Commands::Cli {
-                cmd: CliCommands::Agent {
-                    cmd: AgentCommands::Rpc
-                }
-            }
-    ) {
-        app_lib::core::cli::updater::print_update_notice_if_available().await;
-    }
 
     match command {
         Commands::Cli { cmd } => handle_cli(cmd).await,
@@ -858,7 +821,6 @@ async fn main() {
         Commands::Plugin { cmd } => handle_plugin(cmd).await,
         Commands::Mcp { cmd } => handle_mcp_serve(cmd).await,
         Commands::Acp { login } => handle_acp(login).await,
-        Commands::Update { check, force } => handle_update(check, force).await,
     }
     app_lib::core::agent::otel::shutdown().await;
 }
@@ -908,39 +870,6 @@ async fn handle_mcp_serve(cmd: McpServeCommands) {
         token,
     };
     if let Err(e) = cli_mcp_serve(&project, transport, flags).await {
-        eprintln!("Error: {e}");
-        std::process::exit(1);
-    }
-}
-
-// ── Update handler ─────────────────────────────────────────────────────────
-
-async fn handle_update(check: bool, force: bool) {
-    use app_lib::core::cli::updater::{self, UpdateOutcome};
-
-    let result = if check {
-        updater::check_for_update(std::time::Duration::from_secs(10))
-            .await
-            .map(|u| {
-                if u.is_newer() {
-                    println!("{}", u.summary());
-                } else {
-                    println!("Already on the latest {} build ({})", u.channel, u.current);
-                }
-            })
-    } else {
-        updater::self_update(force)
-            .await
-            .map(|outcome| match outcome {
-                UpdateOutcome::UpToDate { version } => {
-                    println!("Already up to date ({version})");
-                }
-                UpdateOutcome::Installed { from, to, path } => {
-                    println!("Updated {} from {from} to {to}", path.display());
-                }
-            })
-    };
-    if let Err(e) = result {
         eprintln!("Error: {e}");
         std::process::exit(1);
     }
@@ -1842,24 +1771,6 @@ mod tests {
         assert_eq!(exit_code("reached the 8-turn limit while the model was still calling tools"), 53);
         assert_eq!(exit_code("reached the end of the response stream"), 1);
         assert_eq!(exit_code("upstream returned 500"), 1);
-    }
-
-    #[test]
-    fn update_command_parses() {
-        let cli = Cli::parse_from(["jan", "update"]);
-        assert!(matches!(
-            cli.command,
-            Some(Commands::Update {
-                check: false,
-                force: false
-            })
-        ));
-        let cli = Cli::parse_from(["jan", "update", "--check"]);
-        assert!(matches!(
-            cli.command,
-            Some(Commands::Update { check: true, .. })
-        ));
-        assert!(Cli::try_parse_from(["jan", "update", "--check", "--force"]).is_err());
     }
 
     #[test]

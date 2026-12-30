@@ -3,7 +3,7 @@ title: Lucy
 description: Compact 1.7B model optimized for web search with tool calling
 keywords:
   [
-    Jan,
+    JanAbliterated,
     Lucy,
     Jan Models,
     web search,
@@ -21,26 +21,6 @@ import { Callout } from 'nextra/components'
 ## Overview
 
 Lucy is a 1.7B parameter model built on Qwen3-1.7B, optimized for web search through tool calling. The model has been trained to work effectively with search APIs like Serper, enabling web search capabilities in resource-constrained environments.
-
-<a
-  href="jan://models/huggingface/Menlo/Lucy-128k-gguf"
-  style={{
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '8px',
-    padding: '10px 20px',
-    backgroundColor: '#000',
-    color: '#fff',
-    borderRadius: '8px',
-    fontWeight: '600',
-    fontSize: '15px',
-    textDecoration: 'none',
-    marginTop: '8px',
-  }}
->
-  Open in Jan
-</a>
-
 
 ## Performance
 
@@ -61,23 +41,24 @@ The benchmark shows Lucy (1.7B) compared against models ranging from 4B to 600B+
 - **Hardware**: Runs on CPU or GPU
 
 <Callout type="info">
-To use Lucy's web search capabilities, you'll need a Serper API key. Get one at [serper.dev](https://serper.dev).
+Lucy was trained with the search service Serper. Get an API key at [serper.dev](https://serper.dev).
 </Callout>
 
 ## Using Lucy
 
 ### Quick Start
 
-1. Download Jan Desktop
-2. Download Lucy from the Hub
-3. Configure Serper MCP with your API key
-4. Start using web search through natural language
+1. Download a GGUF file from [Hugging Face](https://huggingface.co/Menlo/Lucy-128k-gguf)
+2. [Import it](/docs/desktop/manage-models#import-a-model) in **Settings > Model Providers > Llama.cpp**
+3. Click the pencil next to the model and turn on **Tools**
+4. In **Settings > MCP Servers**, enter your key for the **serper** server and turn it on; see
+   [MCP Servers](/docs/desktop/integrations/mcp-servers#servers-that-come-with-janabliterated)
+5. Open a new chat, select Lucy and ask a question about something current
 
-### Demo
+### Run it without JanAbliterated
 
-![Lucy Demo](https://catalog.jan.ai/docs/lucy_demo.gif)
-
-### Deployment Options
+A server started like this can also be added to JanAbliterated as a
+[custom endpoint](/docs/desktop/remote-models/custom-endpoint).
 
 **Using vLLM:**
 ```bash
@@ -103,10 +84,10 @@ llama-server model.gguf \
 ### Recommended Parameters
 
 ```yaml
-Temperature: 0.7
-Top-p: 0.9
-Top-k: 20
-Min-p: 0.0
+temperature: 0.7
+top_p: 0.9
+top_k: 20
+min_p: 0.0
 ```
 
 ## What Lucy Does Well
@@ -129,7 +110,7 @@ Min-p: 0.0
 
 ## Citation
 
-```bibtex
+```
 @misc{dao2025lucyedgerunningagenticweb,
       title={Lucy: edgerunning agentic web search on mobile with machine generated task vectors},
       author={Alan Dao and Dinh Bach Vu and Alex Nguyen and Norapat Buppodom},

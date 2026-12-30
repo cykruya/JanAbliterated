@@ -172,6 +172,11 @@ export type BashOutput = {
 
 /** Global: the exit marker is not always last, so every match is considered. */
 const EXIT_LINE = /\n?\[exit (-?\d+)\]/g
+/**
+ * The exit code as the shells of a chat print it themselves (`shell-presets.json`).
+ * Only the end of the output, or it is something the command has printed.
+ */
+const SAID_EXIT_LINE = /(?:^|\n)\s*Exit code: (-?\d+)\s*$/
 const SIGNAL_LINE = /\n?\[terminated by signal\]/
 const TRUNCATION_NOTICE = /\n?\[output truncated[^\]]*\]/
 const SANDBOX_NOTICE = /\n?\[sandbox: ([^\]]*)\]/
@@ -179,7 +184,7 @@ const SANDBOX_NOTICE = /\n?\[sandbox: ([^\]]*)\]/
 const CONFIG_NOTICE = /\n?^\[hook config: (.*)\]$/gm
 
 /**
- * Split `shell`'s `[exit N]` / `[terminated by signal]` status and its trailing
+ * Split `shell`'s `[exit N]`, `Exit code: N` or `[terminated by signal]` status and its trailing
  * notices off its output (see the tool description in `schema.rs`), so the
  * terminal can show a status of its own instead of leaving markers in the
  * scrollback. Absent or partial markers are normal: the run may still be going.
@@ -210,10 +215,13 @@ export function parseBashOutput(output: unknown): BashOutput {
     .replace(TRUNCATION_NOTICE, '')
     .replace(SANDBOX_NOTICE, '')
     .replace(CONFIG_NOTICE, '')
+  const said = exitMatch ? undefined : body.match(SAID_EXIT_LINE)
+  if (said) body = body.slice(0, said.index)
+  const exit = (exitMatch ?? said)?.[1]
 
   return {
     text: body.replace(/\s+$/, ''),
-    exit: exitMatch ? Number(exitMatch[1]) : undefined,
+    exit: exit === undefined ? undefined : Number(exit),
     signaled,
     truncated,
     sandboxNote,

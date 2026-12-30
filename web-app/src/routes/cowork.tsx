@@ -21,8 +21,6 @@ import { cn } from '@/lib/utils'
 import { getLoadedModels } from '@janhq/tauri-plugin-llamacpp-api'
 import { sessionWorkspacePath } from '@janhq/tauri-plugin-agent-tools-api'
 import { getModelDisplayName, getProviderTitle } from '@/lib/utils'
-import { predefinedProviders } from '@/constants/providers'
-import { providerHasRemoteApiKeys } from '@/lib/provider-api-keys'
 import { runSlashCommand, SLASH_COMMANDS } from '@/lib/coworkCommands'
 import {
   compactMessages,
@@ -110,7 +108,7 @@ import { isPlatformTauri } from '@/lib/platform'
 import { monitorLaneFor, type MonitorLane } from '@/lib/coworkMonitor'
 import { CoworkParkedNotice } from '@/containers/CoworkParkedNotice'
 import type { MonitorView } from '@/types/coworkSession'
-import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
+import { isWebSearchActive } from '@/hooks/useWebSearchConfig'
 import { MAX_AGENT_STEPS } from '@/lib/coworkBudget'
 import {
   abortRun,
@@ -602,7 +600,7 @@ function CoworkPage() {
       await getSandboxStatus()
       // Read once per run, not subscribed: the advertised set is frozen for the
       // run anyway, so a mid-run flip in Settings would only desync the prompt.
-      const webSearch = useWebSearchConfig.getState().webSearchEnabled
+      const webSearch = isWebSearchActive()
       // One snapshot per run, shared with every child this run dispatches.
       const environment = await getCoworkEnvironment()
       const failedReadPaths = current?.planMode ? new Set<string>() : undefined
@@ -1169,21 +1167,12 @@ function CoworkPage() {
   const [menuIndex, setMenuIndex] = useState(0)
 
   // Switchable models for /models — mirrors DropdownModelProvider's filtering
-  // (active providers, no embedding models, remote providers only with a key),
+  // (active providers, no embedding models),
   // narrowed to tool-capable models since runRequest refuses the rest anyway.
   const allModels = useMemo(() => {
     const items: { providerName: string; id: string; label: string }[] = []
     providers.forEach((p) => {
       if (!p.active) return
-      const isPredefined = predefinedProviders.some((e) =>
-        e.provider.includes(p.provider)
-      )
-      if (
-        p.provider !== 'llamacpp' &&
-        !providerHasRemoteApiKeys(p) &&
-        (isPredefined || p.models.length === 0)
-      )
-        return
       p.models.forEach((m) => {
         if (!m.capabilities?.includes('tools')) return
         items.push({

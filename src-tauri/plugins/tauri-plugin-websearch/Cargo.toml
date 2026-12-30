@@ -2,7 +2,7 @@
 name = "tauri-plugin-websearch"
 version = "0.8.3"
 authors = ["Jan <service@jan.ai>"]
-description = "Tauri plugin providing native, provider-neutral web_search / web_fetch tools (Exa backend by default)"
+description = "Tauri plugin providing the web_search / web_fetch tools, for any search engine the user describes"
 license = "Apache-2.0"
 repository = "https://github.com/janhq/jan"
 edition = "2021"
@@ -13,18 +13,28 @@ links = "tauri-plugin-websearch"
 [features]
 default = ["tauri"]
 # The Tauri command/plugin surface. Disabled by the headless `jan` CLI, which
-# consumes `provider` directly and must not link any GUI crate.
+# uses this crate directly and must not link any GUI crate.
 tauri = ["dep:tauri"]
 
 [dependencies]
-async-trait = "0.1"
-log = "0.4"
+base64 = "0.22"
+ego-tree = "0.11"
+encoding_rs = "0.8"
+percent-encoding = "2.3"
+regex = "1"
+roxmltree = "0.21"
+scraper = { version = "0.29", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tauri = { version = "2.5.0", default-features = false, features = [], optional = true }
 thiserror = "2.0.12"
+url = "2.5"
+# Both sets of roots: the operating system's hold the certificates of a private
+# network, the bundled ones cover a Windows whose own list is out of date.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "socks"] }
+
+[dev-dependencies]
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 [build-dependencies]
 tauri-plugin = { version = "2.3.1", features = ["build"] }

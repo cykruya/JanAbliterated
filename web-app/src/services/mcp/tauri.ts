@@ -6,7 +6,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { MCPTool } from '@/types/completion'
 import { DEFAULT_MCP_SETTINGS } from '@/hooks/useMCPServers'
 import type { MCPServerConfig, MCPServers, MCPSettings } from '@/hooks/useMCPServers'
-import type { MCPAuthStatus, MCPConfig, ServerSummary } from './types'
+import type {
+  MCPAuthStatus,
+  MCPConfig,
+  MCPServerDetails,
+  MCPUpload,
+  ServerSummary,
+} from './types'
 import { DefaultMCPService } from './default'
 
 export class TauriMCPService extends DefaultMCPService {
@@ -71,6 +77,21 @@ export class TauriMCPService extends DefaultMCPService {
     return invoke('get_tools_for_servers', { serverNames })
   }
 
+  async uploadFile(
+    name: string,
+    threadId: string,
+    source: string
+  ): Promise<MCPUpload> {
+    return invoke('upload_to_mcp_server', { name, threadId, source })
+  }
+
+  async describeServer(
+    name: string,
+    config: MCPServerConfig
+  ): Promise<MCPServerDetails> {
+    return invoke('describe_mcp_server', { name, config })
+  }
+
   async getServerSummaries(): Promise<ServerSummary[]> {
     return invoke('get_server_summaries')
   }
@@ -94,6 +115,8 @@ export class TauriMCPService extends DefaultMCPService {
     arguments: object
     cancellationToken?: string
     maxOutputChars?: number
+    /** The conversation, for servers that deal with its files. */
+    threadId?: string
   }): {
     promise: Promise<{ error: string; content: { text: string }[] }>
     cancel: () => Promise<void>
@@ -126,10 +149,6 @@ export class TauriMCPService extends DefaultMCPService {
 
   async deactivateMCPServer(name: string): Promise<void> {
     return await invoke('deactivate_mcp_server', { name })
-  }
-
-  async checkJanBrowserExtensionConnected(): Promise<boolean> {
-    return await invoke('check_jan_browser_extension_connected')
   }
 
   async getMCPAuthStatus(name: string): Promise<MCPAuthStatus> {

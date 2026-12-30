@@ -1,25 +1,109 @@
 ---
 title: MCP Servers
-description: Extend Jan with Model Context Protocol servers
-keywords: [Jan, MCP, Model Context Protocol, tools, integrations, agents]
+description: The MCP servers that come with JanAbliterated, and how to add others
+keywords: [JanAbliterated, MCP, Model Context Protocol, tools, integrations, filesystem, fetch, serper, SSH, OAuth]
 ---
 
 import { Steps, Callout } from 'nextra/components'
 
 # MCP Servers
 
-Jan supports the [Model Context Protocol](https://modelcontextprotocol.io), letting you connect any MCP-compatible server to extend what your AI can do — web search, browser control, code execution, databases, and more.
+MCP servers give models tools: reading files, opening web pages, working on a server and more. See
+[Model Context Protocol](/docs/desktop/mcp) for the idea behind them and what to watch out for.
 
-![MCP Servers Settings](../_assets/mcp-server-settings.png)
+## Servers that come with JanAbliterated
 
-## Settings
+These are installed with the app and start without an internet connection. All of them are off at first; turn on
+what you need in **Settings > MCP Servers**.
 
-- **Allow All MCP Tool Permissions** — When enabled, all MCP tool calls are automatically approved without showing permission dialogs. Applies globally to all conversations.
-- **Tool call timeout** — Maximum time (in seconds) to wait for an MCP tool response before timing out. Default is 30 seconds.
-- **Smart MCP tool routing** — When enabled, Jan narrows which MCP servers are queried for tools on each turn when you have more than a small number of connected servers, reducing context size. You can optionally use a **dedicated lightweight model** for that routing step.
-- **Routing model** — Single picker for provider + model; only lightweight models are listed. Requires smart routing and “Use a dedicated model for routing” to be on.
+| Server | What it does | Before you turn it on |
+| --- | --- | --- |
+| **filesystem** | Reads, writes and searches files in the folders you allow | Set the folder, see below |
+| **sequential-thinking** | Helps a model work through a problem step by step | - |
+| **fetch** | Opens a web page and returns its text | Needs access to the site |
+| **serper** | Searches the web with Google | Needs an API key from [serper.dev](https://serper.dev) |
+| **ssh** | Runs commands and reads and writes files on another computer over SSH | Enter the computer, see [below](#ssh) |
 
-For developers tuning routing behavior (latency, fallbacks, token usage), see [MCP routing](../mcp-routing-telemetry).
+**filesystem**: click the pencil next to the server and replace the last argument, `/path/to/other/allowed/dir`, with a
+folder on your computer, for example `D:\Documents`. Add further arguments for more folders. The model can only use
+files in these folders.
+
+**serper**: click the pencil and enter your key as the value of `SERPER_API_KEY`.
+
+They run on Node.js, which JanAbliterated finds or brings itself: if Visual Studio 2019 with its Node.js component is installed, that
+copy is used, otherwise the one from JanAbliterated's own folder. You do not have to install anything.
+
+### SSH
+
+The **ssh** server ([ssh-remote-mcp](https://github.com/wcbup/ssh-remote-mcp)) lets a model work on another computer
+without giving it a [shell](/docs/desktop/shell) on yours. The other computer can run Linux, another Unix, or Windows
+with its OpenSSH server.
+
+<Steps>
+
+#### Open its settings
+
+In **Settings > MCP Servers**, click the gear next to **ssh**.
+
+#### Say where to connect
+
+While **Let the model decide where to connect** is off, enter the **Address**, **User name** and **Password** of one
+account on one computer. The model can only use that one, and sees neither of the three. It can still find out what a
+command tells it: `echo %username%` prints the user name.
+
+- If the computer uses another port than 22, add it to the address: `192.168.1.10:2222`.
+- Leave the password empty to log in with a key. Keys work as with `ssh`: those in `.ssh` in your user folder, the ones
+  your `.ssh\config` names, and the ones in the OpenSSH agent of Windows. The names you gave computers in
+  `.ssh\config` can be entered as the address too.
+
+If you turn the switch on, the model decides which computer it connects to and as whom. It then has to know the
+address, the user name and the password: tell it in the chat, or in the instructions of the
+[assistant](/docs/desktop/assistants).
+
+#### Choose the shell
+
+**Shell on the other computer** is the program that runs the model's commands there. Pick one from the list, or enter
+the name or the full path of another, for example `C:\Program Files\Git\bin\bash`. The list is for Windows computers; on
+others, its entries stand for the login shell of the account.
+
+#### Save and turn it on
+
+Click **Save**, turn the server on and ask for something in a chat, for example "How full are the disks of my server?"
+JanAbliterated asks before each command.
+
+</Steps>
+
+To send files, choose **Let MCP handle file uploads > ssh** in
+[**Settings > Attachments**](/docs/desktop/file-upload#what-happens-to-a-document). What you attach to a message then goes
+to the home folder of the account, under its own name, or as `name (2)` if there is such a file already. JanAbliterated's temporary
+copy is deleted as soon as the file has arrived and its checksum is right. If the model decides where to connect and has not
+connected yet, it sends the file itself once it has.
+
+The first time, JanAbliterated accepts the key the other computer shows and remembers it in `.ssh\known_hosts` in your user folder.
+From then on it refuses to connect if the key is a different one. To check the key beforehand, connect once yourself
+with `ssh me@192.168.1.10` in PowerShell and compare the fingerprint it shows. If you want JanAbliterated to connect only to
+computers you have checked, put `StrictHostKeyChecking yes` into `.ssh\config`.
+
+A few more settings are environment variables. Click the pencil next to the server to add them:
+
+| Variable | Value |
+| --- | --- |
+| `SSH_REMOTE_MCP_LOCAL_FOLDERS` | More folders on your computer the model may copy files from and to, separated by semicolons. Without any, it can only reach the work directory of the chat. |
+| `SSH_REMOTE_MCP_PASSPHRASE` | The passphrase of your key, if it has one |
+| `SSH_REMOTE_MCP_AUDIT_LOG` | `off` to keep no record. Otherwise, what was done is noted in `.config\ssh-remote-mcp\audit.jsonl` in your user folder. It stays on your computer. |
+
+To let a model only look at files on a computer, and neither change them nor run commands, create the file
+`.config\ssh-remote-mcp\hosts.json` in your user folder:
+
+```json
+{ "hosts": { "192.168.1.10": { "readOnly": true } } }
+```
+
+<Callout type="warning">
+On the other computer, the model can do whatever the account can do. Use an account with few rights rather than `root`
+or an administrator. Your password is stored as plain text in `mcp_config.json` in the
+[JanAbliterated Data Folder](/docs/desktop/data-folder); a key with a passphrase in the agent is safer.
+</Callout>
 
 ## Add an MCP Server
 
@@ -27,53 +111,163 @@ For developers tuning routing behavior (latency, fallbacks, token usage), see [M
 
 ### Open Settings
 
-Go to **Settings** → **MCP Servers**.
-
-### Add server
-
-Click **+ Add MCP Server** in the top right corner.
+Go to **Settings** > **MCP Servers** and click **+ Add MCP Server** in the top right corner.
 
 ### Configure
 
-Enter the server details:
-- **Transport**: `STDIO` (local process), `HTTP` (Streamable HTTP), or `SSE` (Server-Sent Events)
-- **Command / URL**: the command to run or the server endpoint
-- **Args**: any arguments to pass
-- **Env**: environment variables (e.g. API keys)
+- **Server Name**: any name you like
+- **Transport**: `STDIO` for a program on your computer, `HTTP` (Streamable HTTP) or `SSE` (Server-Sent Events) for a
+  server on the network
+- **Command** and **Arguments**, or the **URL**
+- **Environment Variables**, for example API keys
 
-### Enable
+**Edit All Servers JSON** opens the whole configuration as text, for pasting an example from a server's documentation.
 
-Toggle the server on. It will appear in the list with a green indicator when active.
+### Turn it on
+
+Turn the server on. A green indicator shows that it is connected.
 
 </Steps>
 
+<Callout type="info">
+The commands `npx` and `uvx` work without installing Node.js or Python, because JanAbliterated includes Bun and uv for them. They
+download the server and everything it needs when it first starts, so they need an internet connection.
+</Callout>
+
+## Settings of a Server
+
+The gear next to a server opens its settings. A server that is off is started for a moment, so that JanAbliterated can ask it for
+them.
+
+- At the top, there is the server's own settings page, if it brings one. What you change there counts once you click
+  **Save**. A server that is on then starts again.
+- Below, under **Prompts**, you can edit what the model is told of each tool and of everything the tool takes. The
+  button next to a text takes it back to its default. Texts you do not change always follow the server, also when a new
+  version of it says something else.
+
+What JanAbliterated itself tells the models can be edited in [**Settings > Prompts**](/docs/desktop/settings#prompts).
+
+## Settings for All Servers
+
+- **Allow All MCP Tool Permissions**: run every tool without asking. Applies to all conversations.
+- **Tool call timeout**: how long to wait for a tool, 30 seconds by default.
+- **Max tool output characters**: longer results are cut, so that a single one cannot fill the model's context. The
+  default is 40,000; `0` turns the limit off.
+- **Smart MCP tool routing**: with many servers turned on, JanAbliterated first asks the model which of them the message needs and
+  loads only their tools. This saves context but takes an extra step.
+- **Use a dedicated model for routing** and **Routing model**: let a smaller, faster model do that step.
+
 ## Authentication
 
-Each remote (`HTTP` / `SSE`) server shows an **Auth** line with its current state and the actions
-that state allows.
+Servers on the network (`HTTP` or `SSE`) show an **Auth** line with their current state.
 
-- **Sign in** runs OAuth against the server: Jan discovers the provider's metadata, registers itself
-  dynamically, and completes the authorization-code flow with PKCE against a loopback redirect. Your
-  browser opens automatically; if it does not, use the **Open the sign-in page** link that appears
-  while the flow is pending. The wait times out after five minutes.
-- **Clear authentication** forgets the stored tokens and disconnects the server, since the live
-  connection still holds the old token. The server stays configured, so signing back in brings it up
-  again.
+- **Sign in** opens the server's sign-in page in your browser. If it does not open, use the **Open the sign-in page**
+  link. JanAbliterated waits up to five minutes.
+- **Clear authentication** forgets the sign-in and disconnects the server. The server itself stays in the list.
 
-A server that fails to connect purely for want of a sign-in says so, instead of showing a transport
-error - Jan asks the server whether it advertises OAuth rather than guessing from the failure.
+A server that only lacks a sign-in says so instead of showing a connection error. JanAbliterated renews a sign-in automatically if
+the server allows it. Changing the URL of a server or removing it also deletes its sign-in.
 
-Tokens are stored in `mcp_oauth.json` in the Jan data folder, next to `mcp_config.json` and never
-inside it, with owner-only permissions. They are refreshed automatically shortly before they expire
-when the provider issued a refresh token. Changing a server's URL invalidates its tokens rather than
-sending credentials issued for a different endpoint, and removing a server clears them too.
+The sign-in data is stored in `mcp_oauth.json` in the [JanAbliterated Data Folder](/docs/desktop/data-folder), the servers in
+`mcp_config.json`.
 
 <Callout type="info">
-If you set an `Authorization` header on a server yourself, that credential is used as-is: OAuth is
-never attempted and never reported as missing, because wrapping it would put two credentials on one
-request.
+If you set an `Authorization` header on a server yourself, JanAbliterated uses it as it is and does not offer to sign in.
 </Callout>
 
-<Callout type="info">
-Find more MCP servers at [mcp.so](https://mcp.so).
-</Callout>
+More servers are listed at [mcp.so](https://mcp.so) and in the
+[MCP servers repository](https://github.com/modelcontextprotocol/servers).
+
+## File Uploads for Your Own Server
+
+Any MCP server can take the files a user attaches to a message. The **ssh** server uses exactly what is described here.
+
+Mark the tool that takes a file in the answer to `tools/list` with `jan/fileUpload`:
+
+```json
+{
+  "name": "convert",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "file": { "type": "string" } },
+    "required": ["file"]
+  },
+  "_meta": {
+    "jan/fileUpload": { "accept": ["*.pdf", "*.docx"], "pathArgument": "file" }
+  }
+}
+```
+
+- `accept` lists the names of the files the tool takes, with `*` and `?` as wildcards. `*.*` stands for all files, also
+  for those without an extension.
+- `pathArgument` is the argument of the tool that is the path of the file. The tool must not require any other.
+
+While the server is on, it is listed in **Settings > Attachments** under **Let MCP handle file uploads**. When the user
+sends a message with a file, JanAbliterated copies the file, calls the tool with the path of the copy, and then gives the model the
+message together with what the tool answered. The copy belongs to the server: delete it when you no longer need it. If the
+tool reports an error (`isError`), JanAbliterated tells the model why and where the copy is, so that it can call the tool again.
+
+Every call the model makes to a tool of this server has the folders of the chat in its `_meta`:
+
+```json
+{ "jan/fileUpload": { "workFolder": "C:\\...", "uploadFolder": "C:\\...\\uploads" } }
+```
+
+`workFolder` is the folder the chat's [shell](/docs/desktop/shell) works in, `uploadFolder` the one in it with the copies.
+If your server restricts which files the model may name, let it use these.
+
+## A Settings Page for Your Own Server
+
+Any MCP server can bring its own settings page. The **ssh** server uses exactly what is described here.
+
+Offer the page as a resource, and mark it in the answer to `resources/list` with `jan/settings`:
+
+```json
+{
+  "uri": "ui://my-server/settings",
+  "name": "settings",
+  "mimeType": "text/html;profile=mcp-app",
+  "_meta": { "jan/settings": true }
+}
+```
+
+`resources/read` returns the page as text: one HTML document with everything in it. JanAbliterated shows it in a sandboxed frame.
+It can run its own inline scripts and styles and use `data:` images and fonts, but has no network, no storage and no
+access to JanAbliterated. If your page is to work with this version of JanAbliterated, it has to work in Chromium 96.
+
+The page and JanAbliterated talk as in [MCP Apps](https://github.com/modelcontextprotocol/ext-apps): with JSON-RPC messages sent by
+`postMessage` to and from `window.parent`.
+
+1. The page sends the request `ui/initialize`. JanAbliterated's answer has a `hostContext` with:
+   - `jan/settings`: the current settings, as `{ "env": { ... }, "headers": { ... } }`. `env` has the environment
+     variables of a server that runs on your computer, `headers` the HTTP headers of one on the network
+   - `theme` (`light` or `dark`), `locale` (for example `en` or `zh-CN`) and `styles.variables`, the colors and fonts of
+     JanAbliterated as CSS variables
+2. Whenever the user changes something, the page sends the notification `jan/settings-changed` with only what is new.
+   `null` removes a value. JanAbliterated saves it when the user clicks **Save**.
+3. The page tells its height with `ui/notifications/size-changed`. JanAbliterated sends `ui/notifications/host-context-changed` if
+   the theme or the language changes.
+
+A page with a single field:
+
+```html
+<label>Token <input id="token"></label>
+<script>
+  const send = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+  const token = document.getElementById('token')
+  addEventListener('message', ({ data }) => {
+    if (data.id !== 1) return
+    const { env } = data.result.hostContext['jan/settings']
+    token.value = env.MY_TOKEN || ''
+    send({ method: 'ui/notifications/initialized' })
+    send({
+      method: 'ui/notifications/size-changed',
+      params: { height: document.documentElement.scrollHeight },
+    })
+  })
+  token.addEventListener('input', () =>
+    send({ method: 'jan/settings-changed', params: { env: { MY_TOKEN: token.value } } })
+  )
+  send({ id: 1, method: 'ui/initialize', params: {} })
+</script>
+```

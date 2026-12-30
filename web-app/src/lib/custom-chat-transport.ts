@@ -27,14 +27,21 @@ import { useAssistant } from '@/hooks/useAssistant'
 import { useThreads } from '@/hooks/useThreads'
 import { useAttachments } from '@/hooks/useAttachments'
 import { useMCPServers } from '@/hooks/useMCPServers'
-import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
-import { useChatShell } from '@/hooks/useChatShell'
+import { isWebSearchActive } from '@/hooks/useWebSearchConfig'
 import {
-  WEB_SEARCH_DESCRIPTION,
-  WEB_SEARCH_INPUT_SCHEMA,
-  WEB_FETCH_DESCRIPTION,
-  WEB_FETCH_INPUT_SCHEMA,
-} from '@/lib/webSearchTool'
+  chatShellMode,
+  chatTerminal,
+  isUnconfined,
+  type ShellMode,
+} from '@/hooks/useChatShell'
+import {
+  CHAT_TOOLS,
+  describeTool,
+  prompt,
+  serverTools,
+} from '@/hooks/usePrompts'
+import type { PromptId } from '@/lib/prompts'
+import { WEB_TOOLS } from '@/lib/webSearchTool'
 import {
   CHAT_AGENT_TOOL_NAMES,
   getAgentToolSchemas,
@@ -76,9 +83,7 @@ import {
   hasVideoSentinel,
   parseVideoDataUrl,
 } from '@/lib/video-sentinel'
-import { isPredefinedRemoteProvider } from '@/lib/providerCaps'
 import { PING_OPEN } from '@/lib/coworkPing'
-import { paramsSettings } from '@/lib/predefinedParams'
 import { CHAT_SLOT_ID } from '@/constants/models'
 import { createStepMetadata } from '@/lib/stepMetadata'
 
@@ -685,11 +690,6 @@ export function coalesceMessagesForAlternation(
   return out
 }
 
-const LOCAL_ENGINE_PROVIDERS: Record<string, true> = {
-  llamacpp: true,
-  mlx: true,
-}
-
 const LOOPBACK_HOSTS: Record<string, true> = {
   localhost: true,
   // What some local servers print as their listen address.
@@ -699,7 +699,7 @@ const LOOPBACK_HOSTS: Record<string, true> = {
 }
 
 /**
- * Jan's own engines and any server on this machine (Ollama, LM Studio, a
+ * Jan's own engine and any server on this machine (Ollama, LM Studio, a
  * local llama-server). Their 5xx is deterministic and a retry re-runs the
  * whole prompt, so such requests are not retried.
  */
@@ -707,7 +707,7 @@ export function isLocalChatServer(
   providerId: string,
   baseUrl: string | undefined
 ): boolean {
-  if (LOCAL_ENGINE_PROVIDERS[providerId]) return true
+  if (providerId === 'llamacpp') return true
   if (!baseUrl) return false
   try {
     const host = new URL(baseUrl).hostname
@@ -851,6 +851,31 @@ function prependContinuationToUIStream(
       reader.cancel()
     },
   })
+}
+
+/**
+ * What the model is told about its shell. Stating the limits up front is cheaper
+ * than letting the model discover them by having a command refused.
+ */
+const SHELL_PROMPTS: Record<Exclude<ShellMode, 'disabled'>, PromptId> = {
+  appcontainer: 'shellAppcontainer',
+  unrestricted: 'shellUnrestricted',
+  administrator: 'shellAdministrator',
+  trustedinstaller: 'shellTrustedinstaller',
+}
+
+/** A tool as the AI SDK takes it, with the descriptions the user wants. */
+const toolFor = (
+  scope: string,
+  name: string,
+  description: string | undefined,
+  inputSchema: unknown
+): Tool => {
+  const tool = describeTool(scope, name, description, inputSchema)
+  return {
+    description: tool.description,
+    inputSchema: jsonSchema(normalizeToolInputSchema(tool.schema)),
+  } as Tool
 }
 
 export class CustomChatTransport implements ChatTransport<UIMessage> {
@@ -1079,12 +1104,12 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
               const serverName =
                 (tool as { server?: string }).server || 'unknown'
               if (!isToolDisabled(serverName, tool.name)) {
-                toolsRecord[tool.name] = {
-                  description: tool.description,
-                  inputSchema: jsonSchema(
-                    normalizeToolInputSchema(tool.inputSchema as Record<string, unknown>)
-                  ),
-                } as Tool
+                toolsRecord[tool.name] = toolFor(
+                  CHAT_TOOLS,
+                  tool.name,
+                  tool.description,
+                  tool.inputSchema
+                )
               }
             })
           }
@@ -1153,12 +1178,12 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
               )
             }
             seenBy.set(tool.name, serverName)
-            toolsRecord[tool.name] = {
-              description: tool.description,
-              inputSchema: jsonSchema(
-                normalizeToolInputSchema(tool.inputSchema as Record<string, unknown>)
-              ),
-            } as Tool
+            toolsRecord[tool.name] = toolFor(
+              serverTools(serverName),
+              tool.name,
+              tool.description,
+              tool.inputSchema
+            )
           })
         }
       } catch (error) {
@@ -1166,31 +1191,28 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       }
 
       // Native web tools, provided by the websearch plugin (not an MCP server).
-      // Advertised whenever the user has web search enabled.
-      if (useWebSearchConfig.getState().webSearchEnabled) {
-        toolsRecord['web_search'] = {
-          description: WEB_SEARCH_DESCRIPTION,
-          inputSchema: jsonSchema(WEB_SEARCH_INPUT_SCHEMA as Record<string, unknown>),
-        } as Tool
-        toolsRecord['web_fetch'] = {
-          description: WEB_FETCH_DESCRIPTION,
-          inputSchema: jsonSchema(WEB_FETCH_INPUT_SCHEMA as Record<string, unknown>),
-        } as Tool
+      // Advertised once the user has set up a search engine and switched it on.
+      if (isWebSearchActive()) {
+        for (const { name, description, inputSchema } of WEB_TOOLS) {
+          toolsRecord[name] = toolFor(CHAT_TOOLS, name, description, inputSchema)
+        }
       }
 
-      // The main chat offers exactly one built-in agent tool: the sandboxed
-      // shell, with no network. The full toolset lives in Cowork. Schemas come
-      // from Rust so they are never re-typed here, and `getAgentToolSchemas`
-      // already withholds shell when no sandbox backend can confine it. A user
-      // who switched it off (#9222) gets none of it.
+      // The main chat offers exactly one built-in agent tool: the shell, by
+      // default sandboxed and with no network. The full toolset lives in Cowork.
+      // Schemas come from Rust so they are never re-typed here, and
+      // `getAgentToolSchemas` already withholds shell when no sandbox backend
+      // can confine it. A user who switched it off (#9222) gets none of it.
       try {
-        const shellOn = useChatShell.getState().shellEnabled
-        for (const schema of shellOn ? await getAgentToolSchemas() : []) {
+        const mode = chatShellMode(this.threadId)
+        const schemas =
+          mode === 'disabled'
+            ? []
+            : await getAgentToolSchemas(isUnconfined(mode), chatTerminal())
+        for (const schema of schemas) {
           if (!CHAT_AGENT_TOOL_NAMES.has(schema.function.name)) continue
-          toolsRecord[schema.function.name] = {
-            description: schema.function.description,
-            inputSchema: jsonSchema(schema.function.parameters),
-          } as Tool
+          const { name, description, parameters } = schema.function
+          toolsRecord[name] = toolFor(CHAT_TOOLS, name, description, parameters)
         }
       } catch (error) {
         console.warn('Failed to load agent tools:', error)
@@ -1401,14 +1423,6 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         ...(inferenceParams ?? {}),
         ...reasoningParams,
       }
-      // This only strips the raw-body injection. The output cap still reaches
-      // these providers through streamText's maxOutputTokens, which lets each
-      // SDK map it (Anthropic adds the thinking budget, OpenAI reasoning
-      // models need max_completion_tokens); a body max_tokens would clobber
-      // that. The context budget params are read client-side only.
-      if (isPredefinedRemoteProvider(effectiveProviderName)) {
-        for (const key of Object.keys(paramsSettings)) delete mergedParams[key]
-      }
       // Pin chat to slot 0 so llama-server reuses this thread's cached KV
       // prefix across turns. Cowork and background tasks share the same slot;
       // what keeps them from destroying this prefix is thread_id below.
@@ -1554,8 +1568,8 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         )
       )
     )
-    // Anthropic, Gemini and OpenAI Responses build their own request, so a tool
-    // image sentinel would reach them as text; the others decode it in the fetch.
+    // The Anthropic SDK builds its own request, so a tool image sentinel would
+    // reach it as text; the others decode it in the fetch.
     const baseMessages = buildsOwnToolImageRequest(provider)
       ? toContentToolOutputs(convertedMessages)
       : convertedMessages
@@ -1591,10 +1605,10 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     const modelSupportsTools = selectedModel?.capabilities?.includes('tools') ?? this.modelSupportsTools
     const shouldEnableTools = hasTools && modelSupportsTools
 
-    // Cloud providers take reasoning via the AI SDK's per-request
+    // Remote endpoints take reasoning via the AI SDK's per-request
     // providerOptions (native thinking config), not the raw body.
     const reasoningProviderOptions = buildReasoningProviderOptions(
-      providerId,
+      provider,
       selectedModel
     )
 
@@ -1704,7 +1718,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       (toolName) =>
         CHAT_AGENT_TOOL_NAMES.has(toolName) &&
         !(toolName in this.tools) &&
-        !useChatShell.getState().shellEnabled
+        chatShellMode(this.threadId) === 'disabled'
     )
   }
 
@@ -1794,33 +1808,18 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         )
     )
     if (!hasAttachedFiles) return ''
-    return [
-      'Some user messages contain an [ATTACHED_FILES] block listing files',
-      'attached to that turn (file_id, name, type, size, chunk count, mode).',
-      'Use the available retrieval tools with those file_ids when their',
-      'contents are relevant to the request.',
-    ].join(' ')
+    return prompt('attachedFiles')
   }
 
   /**
    * Static instruction teaching the model to use the native web tools and cite
-   * sources inline with [[cite:URL]] markers (rendered as favicon chips). Only
+   * sources inline with [[cite:URL]] markers (rendered as chips). Only
    * added when web search is enabled so it doesn't affect prompt caching for
    * users who keep it off.
    */
   buildWebSearchSystemInstruction(): string {
-    if (!useWebSearchConfig.getState().webSearchEnabled) return ''
-    return [
-      '# Web Access',
-      'You can search the web with web_search and read pages with web_fetch.',
-      'Use them whenever the request needs current, external, or verifiable',
-      'information, then base your answer on what you find. When a statement',
-      'relies on a web source, cite it inline immediately after that statement',
-      'using the exact marker [[cite:URL]], where URL is the full source URL',
-      'from a web_search result (for example: [[cite:https://example.com/page]]).',
-      'Cite each distinct source you rely on; do not add a separate references',
-      'or sources section.',
-    ].join(' ')
+    if (!isWebSearchActive()) return ''
+    return prompt('webSearch')
   }
 
   /**
@@ -1832,36 +1831,21 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
   buildMemorySystemInstruction(): string {
     const digest = memoryDigestNow()
     if (!digest) return ''
-    return [
-      '# Background Memory',
-      'Notes the user previously chose to keep, from earlier conversations.',
-      'They may be stale; prefer what this conversation itself establishes.',
-      '',
-      digest,
-    ].join('\n')
+    return prompt('memory', { notes: digest })
   }
 
   /**
-   * Static instruction for the one built-in tool chat offers: the sandboxed
-   * shell. Empty when no sandbox backend enforces or when the user has turned
-   * the shell off, because shell is then withheld too — stating limits for a
+   * Static instruction for the one built-in tool chat offers: the shell. Empty
+   * when the user has turned it off or when it needs a sandbox and no backend
+   * enforces one, because shell is then withheld too — stating limits for a
    * tool that is not offered would only confuse the model, and an empty string
    * keeps the prompt prefix stable.
    */
   buildAgentToolsSystemInstruction(): string {
+    const mode = chatShellMode(this.threadId)
     // Describing a tool the model was not given only invites it to ask for it.
-    if (!useChatShell.getState().shellEnabled || !sandboxEnforces()) return ''
-    // Stating the limits up front is cheaper than letting the model discover
-    // them by having a command refused.
-    return [
-      '# Shell',
-      'shell runs commands in an isolated scratch workspace under an OS',
-      'sandbox: it starts there, can only write there, and cannot read files',
-      "in the user's home directory. The workspace belongs to this",
-      'conversation alone and is deleted with it, so do not keep anything',
-      'there that should last. It has no network access, so commands that',
-      'download or upload will fail.',
-    ].join(' ')
+    if (mode === 'appcontainer' && !sandboxEnforces()) return ''
+    return mode === 'disabled' ? '' : prompt(SHELL_PROMPTS[mode])
   }
 
   mapUserInlineAttachments(messages: UIMessage[]): UIMessage[] {
@@ -1870,20 +1854,28 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         const metadata = message.metadata as
           | {
               inline_file_contents?: Array<{ name?: string; content?: string }>
+              file_notes?: string[]
             }
           | undefined
+        const notes = metadata?.file_notes ?? []
         const inlineFileContents = Array.isArray(metadata?.inline_file_contents)
           ? metadata.inline_file_contents.filter((f) => f?.content)
           : []
         // Tool messages have content as array of ToolResultPart
-        if (inlineFileContents.length > 0) {
-          const buildInlineText = (base: string) => {
-            if (!inlineFileContents.length) return base
-            const formatted = inlineFileContents
-              .map((f) => `File: ${f.name || 'attachment'}\n${f.content ?? ''}`)
+        if (inlineFileContents.length > 0 || notes.length > 0) {
+          const buildInlineText = (base: string) =>
+            [
+              base,
+              ...inlineFileContents.map((f) =>
+                prompt('fileInMessage', {
+                  name: f.name || 'attachment',
+                  content: f.content ?? '',
+                })
+              ),
+              ...notes,
+            ]
+              .filter(Boolean)
               .join('\n\n')
-            return base ? `${base}\n\n${formatted}` : formatted
-          }
 
           if (message.parts.length > 0) {
             const parts = message.parts.map((part) => {

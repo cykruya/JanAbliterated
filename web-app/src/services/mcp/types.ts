@@ -50,6 +50,21 @@ export interface MCPAuthStatus {
   expiresAt: number | null
 }
 
+/** What an MCP server did with a file it was given. */
+export type MCPUpload = {
+  tool: string
+  /** Its answer, or why there is none. */
+  text: string
+  /** Jan's copy of the file, if the server did not take it. */
+  kept: string | null
+}
+
+export type MCPServerDetails = {
+  tools: MCPTool[]
+  /** Where its settings page is under the `mcp-ui://` scheme, if it has one. */
+  settingsPage: string | null
+}
+
 export interface MCPService {
   updateMCPConfig(configs: string): Promise<void>
   restartMCPServers(): Promise<void>
@@ -57,6 +72,10 @@ export interface MCPService {
   getTools(): Promise<MCPTool[]>
   /** Fetch tools from a specific subset of servers. */
   getToolsForServers(serverNames: string[]): Promise<MCPTool[]>
+  /** Hands a copy of a file to a server that deals with uploads. */
+  uploadFile(server: string, threadId: string, path: string): Promise<MCPUpload>
+  /** Starts the server for the moment if it is not running. */
+  describeServer(name: string, config: MCPServerConfig): Promise<MCPServerDetails>
   /** Return name/capabilities/description for all connected servers. */
   getServerSummaries(): Promise<ServerSummary[]>
   getConnectedServers(): Promise<string[]>
@@ -77,13 +96,14 @@ export interface MCPService {
     arguments: object
     cancellationToken?: string
     maxOutputChars?: number
+    /** The conversation, for servers that deal with its files. */
+    threadId?: string
   }): ToolCallWithCancellationResult
   cancelToolCall(cancellationToken: string): Promise<void>
 
   // MCP Server lifecycle management
   activateMCPServer(name: string, config: MCPServerConfig): Promise<void>
   deactivateMCPServer(name: string): Promise<void>
-  checkJanBrowserExtensionConnected(): Promise<boolean>
 
   // OAuth for remote (http/sse) servers
   /** Local read, no network: safe to call per row. */

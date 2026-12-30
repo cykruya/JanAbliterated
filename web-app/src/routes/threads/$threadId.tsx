@@ -73,16 +73,19 @@ import {
 } from '@/hooks/useChatAttachments'
 import {
   applyIngestionChoices,
+  isRead,
   needsIngestionChoice,
   processAttachmentsForSend,
   promptIngestionChoices,
   resolveAutoInlineBudget,
+  routeOf,
+  withKinds,
 } from '@/lib/attachmentProcessing'
 import { usePrompt } from '@/hooks/usePrompt'
 import { useAttachments } from '@/hooks/useAttachments'
 import { PromptProgress } from '@/components/PromptProgress'
 import { useToolAvailable } from '@/hooks/useToolAvailable'
-import { useChatShell } from '@/hooks/useChatShell'
+import { chatShellMode, isUnconfined } from '@/hooks/useChatShell'
 import {
   OUT_OF_CONTEXT_SIZE,
   isContextOverflowMessage,
@@ -215,25 +218,40 @@ function serverForTool(toolName: string): string | undefined {
 // tool the user turned off could save a permission for it. With the switch off
 // the built-in is not offered, so an MCP tool of the same name is the user's
 // own: it is served as an MCP tool and prompts like any other.
-function chatShellRoute(toolName: string): 'builtin' | 'disabled' | 'other' {
+function chatShellRoute(
+  toolName: string,
+  threadId: string
+): 'builtin' | 'disabled' | 'other' {
   if (!CHAT_AGENT_TOOL_NAMES.has(toolName)) return 'other'
-  if (useChatShell.getState().shellEnabled) return 'builtin'
+  if (chatShellMode(threadId) !== 'disabled') return 'builtin'
   return useAppState.getState().mcpToolNames.has(toolName) ? 'other' : 'disabled'
 }
 
-function isDisabledChatAgentTool(toolName: string): boolean {
-  return chatShellRoute(toolName) === 'disabled'
+function isDisabledChatAgentTool(toolName: string, threadId: string): boolean {
+  return chatShellRoute(toolName, threadId) === 'disabled'
 }
 
 // Internal tools never prompt: RAG and the native web tools are Jan's own, and
-// the built-in shell is gated in Rust (execute_tool refuses anything needing
-// approval), so only workspace-confined calls ever reach here.
-function isAutoAllowedTool(toolName: string): boolean {
+// the sandbox confines the built-in shell. Without a sandbox it does prompt.
+function isAutoAllowedTool(toolName: string, threadId: string): boolean {
   return (
     useAppState.getState().ragToolNames.has(toolName) ||
     WEB_TOOL_NAMES.has(toolName) ||
-    chatShellRoute(toolName) === 'builtin'
+    (chatShellRoute(toolName, threadId) === 'builtin' &&
+      !isUnconfined(chatShellMode(threadId)))
   )
+}
+
+function requestToolApproval(
+  toolCallId: string,
+  toolName: string,
+  threadId: string
+): Promise<boolean> {
+  const mode = chatShellMode(threadId)
+  const { requestApproval } = useToolApprovalRequests.getState()
+  return chatShellRoute(toolName, threadId) === 'builtin' && isUnconfined(mode)
+    ? requestApproval(toolCallId, toolName, threadId, undefined, mode)
+    : requestApproval(toolCallId, toolName, threadId, serverForTool(toolName))
 }
 
 // Persist the out-of-context error onto the latest user message so the banner
@@ -377,7 +395,7 @@ function ThreadDetail() {
 
   // These signals come from the llamacpp router via global Tauri events.
   // Mask them when the active provider isn't llamacpp so a router crash
-  // doesn't decorate chats running against MLX / OpenAI / Anthropic / etc.
+  // doesn't decorate chats running against OpenAI / Anthropic / etc.
   const isLlamacppActive = selectedProvider === 'llamacpp'
   const oomError = isLlamacppActive ? oomErrorRaw : undefined
   const backendError = isLlamacppActive ? backendErrorRaw : undefined
@@ -704,7 +722,7 @@ function ThreadDetail() {
           try {
             const toolName = toolCall.toolName
 
-            if (isDisabledChatAgentTool(toolName)) {
+            if (isDisabledChatAgentTool(toolName, threadId)) {
               record({
                 state: 'output-error',
                 tool: toolCall.toolName,
@@ -714,17 +732,10 @@ function ThreadDetail() {
               continue
             }
 
-            const approved = isAutoAllowedTool(toolName)
+            const approved = isAutoAllowedTool(toolName, threadId)
               ? true
               : await (approvalsOf(threadId).get(toolCall.toolCallId) ??
-                  useToolApprovalRequests
-                    .getState()
-                    .requestApproval(
-                      toolCall.toolCallId,
-                      toolName,
-                      threadId,
-                      serverForTool(toolName)
-                    ))
+                  requestToolApproval(toolCall.toolCallId, toolName, threadId))
             approvalsOf(threadId).delete(toolCall.toolCallId)
             // Only an explicit Stop skips the result. Leaving the thread also
             // resolves a pending approval as denied; that denial must still be
@@ -767,10 +778,10 @@ function ThreadDetail() {
                   return await executeWebTool(toolName, toolCall.input, {
                     maxOutputChars,
                   })
-                } else if (chatShellRoute(toolName) === 'builtin') {
-                  // Chat's shell runs with the sandbox network closed: the
-                  // default `allowNetwork = false` is the contract here, not an
-                  // accident.
+                } else if (chatShellRoute(toolName, threadId) === 'builtin') {
+                  // In its sandbox, chat's shell runs with the network closed:
+                  // the default `allowNetwork = false` is the contract here, not
+                  // an accident.
                   const agentResult = await executeAgentTool(
                     toolName,
                     toolCall.input,
@@ -803,6 +814,7 @@ function ThreadDetail() {
                     toolName,
                     arguments: toolCall.input,
                     maxOutputChars,
+                    threadId,
                   })
                   const cancel = () => void call.cancel().catch(() => {})
                   stopSignal.addEventListener('abort', cancel, { once: true })
@@ -965,20 +977,17 @@ function ThreadDetail() {
       // never prompt (see isAutoAllowedTool).
       sessionData.tools.push(toolCall)
       if (
-        !isAutoAllowedTool(toolCall.toolName) &&
-        !isDisabledChatAgentTool(toolCall.toolName) &&
+        !isAutoAllowedTool(toolCall.toolName, threadId) &&
+        !isDisabledChatAgentTool(toolCall.toolName, threadId) &&
         !approvalsOf(threadId).has(toolCall.toolCallId)
       ) {
         approvalsOf(threadId).set(
           toolCall.toolCallId,
-          useToolApprovalRequests
-            .getState()
-            .requestApproval(
-              toolCall.toolCallId,
-              toolCall.toolName,
-              threadId,
-              serverForTool(toolCall.toolName)
-            )
+          requestToolApproval(
+            toolCall.toolCallId,
+            toolCall.toolName,
+            threadId
+          )
         )
       }
     },
@@ -1347,7 +1356,10 @@ function ThreadDetail() {
       // Combine media attachments with document attachments from the store
       let combinedAttachments = [
         ...mediaAttachments,
-        ...allAttachments.filter((a) => a.type === 'document'),
+        ...(await withKinds(
+          allAttachments.filter((a) => a.type === 'document'),
+          serviceHub
+        )),
       ]
 
       const projectId = thread?.metadata?.project?.id
@@ -1367,6 +1379,10 @@ function ThreadDetail() {
       // conversation grown), so 'auto' documents that would now silently
       // fall back to embeddings are put to the user. Project files always
       // embed, so there is nothing to ask.
+      const restoreDraft = () => {
+        setAttachmentsForThread(attachmentsKey, allAttachments)
+        usePrompt.getState().setPrompt(draft)
+      }
       const unrouted =
         projectId || contextThreshold !== undefined
           ? []
@@ -1381,8 +1397,7 @@ function ThreadDetail() {
           // ChatInput cleared the input on submit; hand the draft back so
           // cancelling only cancels the send. `text` has @path references
           // expanded, so restore what the user actually typed.
-          setAttachmentsForThread(attachmentsKey, allAttachments)
-          usePrompt.getState().setPrompt(draft)
+          restoreDraft()
           return
         }
         combinedAttachments = applyIngestionChoices(
@@ -1399,6 +1414,7 @@ function ThreadDetail() {
         (a) =>
           a.type === 'document' &&
           !a.processed &&
+          isRead(routeOf(a, parsePreference, { threadId, projectId })) &&
           a.parseMode !== 'inline'
       )
 
@@ -1426,6 +1442,9 @@ function ThreadDetail() {
       if (combinedAttachments.length > 0) {
         if (hasEmbeddingDocuments) {
           useAppState.getState().setThreadEmbedding(threadId, true)
+        }
+        // Copying a large file, or sending it somewhere, takes its time too.
+        if (hasDocuments) {
           useAppState.getState().setThreadBusy(threadId, true)
         }
         try {
@@ -1466,6 +1485,8 @@ function ThreadDetail() {
               prev.filter((m) => m.id !== messageId)
             )
           }
+          // Unless the user has gone on writing.
+          if (!usePrompt.getState().prompt) restoreDraft()
           return
         } finally {
           useAppState.getState().setThreadEmbedding(threadId, false)

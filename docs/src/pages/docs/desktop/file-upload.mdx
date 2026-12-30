@@ -1,9 +1,9 @@
 ---
 title: File Upload
-description: Upload images and documents to chat with Jan
+description: Attach images, audio and documents to a chat or a project
 keywords:
   [
-    Jan,
+    JanAbliterated,
     file upload,
     image upload,
     PDF,
@@ -15,40 +15,74 @@ keywords:
 
 # File Upload
 
-Jan supports two ways to work with files — attaching them to a single message in chat, or uploading them to a Project so they are available as context across all conversations in that project.
+There are two ways to work with files: attach them to a single message, or add them to a project so that all
+of its conversations can use them.
 
 ## Project Files
 
-Upload documents to a Project and Jan will chunk and index them for retrieval across every conversation in that project.
+JanAbliterated divides the documents you add to a [project](/docs/desktop/projects) into chunks and indexes them, so that
+the model can look up passages in every conversation of that project.
 
-![File Upload](./_assets/file-upload.png)
+![File Upload](./_assets/file-upload.png#crop=350,60,740,741)
 
-1. Open a Project from the left sidebar
+1. Open a project from the left sidebar
 2. Click **Add** in the **Files** panel on the right
-3. Select your file — a progress bar shows chunking progress (e.g. 1/5 pages processed)
-4. Once complete, the file appears with its size and chunk count and is available as context in all project conversations
+3. Select your file and wait until it is processed
+4. The file appears with its size and number of chunks and is available in all conversations of the project
 
-Supported formats include PDFs, Markdown, Office documents (DOCX, XLSX, PPTX), code files, and more.
+Supported are PDF, Markdown and text files, Office documents (DOCX, XLSX, PPTX), code files and more.
 
 ## Chat Attachments
 
-Attach images, audio, or documents directly to a single message in any chat.
+Attach images, audio or documents to a message in any chat.
 
 1. Click the **+** button at the bottom left of the chat input
-2. Choose **Add Images**, **Add Audio**, or **Add documents or files**
-3. Select your file — a progress bar will appear while it uploads
-4. Type your question and send
+2. Choose **Add Images**, **Add Audio** or **Add documents or files**
+3. Select your file and wait until it is ready
+4. Type your question and send it
 
-You can also drag and drop files onto the chat input or paste images from your clipboard.
+You can also drag files onto the chat input or paste images from the clipboard.
 
-### Vision Model Required for Images
+### What happens to a document
 
-The **Add Images** option only appears when the active model has the `vision` capability. If your current model isn't vision-capable, the option is hidden — switch to a vision model (for example **Jan-v2-VL**, available in the Hub) to enable image attachments.
+**Parse preference** in [**Settings > Attachments**](/docs/desktop/settings#attachments) decides:
 
-### Audio Requires an Audio-Capable Model
+| Choice | What JanAbliterated does | Files |
+| --- | --- | --- |
+| **Auto** | Text that is short enough goes into the message as a whole, longer text is indexed and searched. Everything else is copied to the work directory if the chat's [shell](/docs/desktop/shell) is on, and otherwise indexed and searched. | All |
+| **Include in chat** | The whole text goes into the message, however long it is | Only text |
+| **Ingest as embeddings** | The text is indexed, and the model looks up passages in it | Text, PDF, Office documents |
+| **Copy to work directory** | The file is copied into the folder the chat's shell works in, and the model is told where it is | All |
+| **Let MCP handle file uploads** | The file is handed to the [MCP server](/docs/desktop/integrations/mcp-servers) you choose in the submenu | What the server takes |
+| **Ask every time** | JanAbliterated asks for each file | All |
 
-The **Add Audio** option only appears when the active model supports audio input. Supported formats are **WAV** and **MP3**. Audio files show a preview chip with the filename and duration before sending.
+JanAbliterated recognizes text by what is in a file, not by its name: a file is text if all of it can be read as UTF-8 or as
+UTF-16LE, with or without a byte order mark. PDF and Office documents are not text in this sense. "Short enough" depends
+on the context size of the model and what the chat already uses of it.
+
+**Copy to work directory** is for files a program has to open, for example an archive the model is to unpack, or a table
+it is to evaluate with a script. Each chat has a work directory of its own, which is deleted along with the chat. The model
+works on the copy; your own file stays as it is.
+
+**Let MCP handle file uploads** lists the servers that are turned on and take files. Of those that come with JanAbliterated, it is
+[**ssh**](/docs/desktop/integrations/mcp-servers#ssh), which sends the file to the other computer. When you send the
+message, JanAbliterated makes a copy of the file and gives the server its path, before the model reads the message. If the server
+cannot take the file, for example because the other computer is off, the copy stays, and both you and the model are told
+why.
+
+In a project, documents are indexed for all of its chats. Only **Copy to work directory** and **Let MCP handle file
+uploads** work as in other chats.
+
+### Images need a vision model
+
+**Add Images** appears only when the selected model has the **Vision** capability. For a local model, import it
+together with its **mmproj** file; see [Import a model](/docs/desktop/manage-models#import-a-model).
+
+### Audio needs an audio-capable model
+
+**Add Audio** appears only when the selected model accepts audio. The supported formats are **WAV** and **MP3**.
 
 ## Privacy
 
-All files are processed locally on your machine. When using a local model, your files never leave your device. If you use a cloud provider (e.g. OpenAI, Anthropic), files are sent to that provider's API as part of the request.
+Files are processed on your computer. With a local model they never leave it, unless you hand them to an MCP server that
+sends them somewhere. With a cloud provider, the attached content is sent to that provider as part of the request.

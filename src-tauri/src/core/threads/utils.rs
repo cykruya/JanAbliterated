@@ -24,9 +24,9 @@ fn is_windows_device_name(name: &str) -> bool {
 
 /// A thread id names a single directory under `threads/`, so it may only hold
 /// ASCII letters, digits, `-` and `_`. That covers every id Jan produces (UUIDs
-/// from the backend and the CLI, ULIDs from the web app, and fixed names such as
-/// `temporary-chat`) and rules out separators, `.`/`..`, drive prefixes and
-/// empty names, so the id can never resolve outside its own directory.
+/// from the backend and the CLI, ULIDs from the web app) and rules out
+/// separators, `.`/`..`, drive prefixes and empty names, so the id can never
+/// resolve outside its own directory.
 pub fn validate_thread_id(thread_id: &str) -> Result<(), String> {
     if thread_id.is_empty() {
         return Err("Invalid thread id: empty".to_string());

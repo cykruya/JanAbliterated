@@ -14,11 +14,7 @@ import ProvidersAvatar from '@/containers/ProvidersAvatar'
 import { AddProviderDialog } from '@/containers/dialogs'
 import { Switch } from '@/components/ui/switch'
 import { useCallback } from 'react'
-import {
-  openAIProviderSettings,
-  anthropicProviderSettings,
-} from '@/constants/providers'
-import cloneDeep from 'lodash/cloneDeep'
+import { createRemoteProvider } from '@/constants/providers'
 import { toast } from 'sonner'
 import { useServiceHub } from '@/hooks/useServiceHub'
 
@@ -49,37 +45,14 @@ function ModelProviders() {
       if (
         providers.some((e) => e.provider.toLowerCase() === name.toLowerCase())
       ) {
-        toast.error(t('providerAlreadyExists', { name }))
+        toast.error(t('provider:providerAlreadyExists', { name }))
         return
       }
-      const template =
-        apiType === 'anthropic'
-          ? anthropicProviderSettings
-          : openAIProviderSettings
-      const settings = cloneDeep(template) as ProviderSetting[]
-      for (const s of settings) {
-        if (s.key === 'base-url') {
-          (s.controller_props as { value: string }).value = baseUrl
-        } else if (s.key === 'api-key') {
-          (s.controller_props as { value: string }).value = apiKey
-        }
-      }
-      const newProvider: ProviderObject = {
-        provider: name,
-        active: true,
-        models: [],
-        settings,
-        api_key: apiKey,
-        base_url: baseUrl,
-        ...(apiType === 'anthropic' ? { api_type: 'anthropic' as const } : {}),
-      }
-      addProvider(newProvider)
+      addProvider(createRemoteProvider(name, baseUrl, apiKey, apiType))
       setTimeout(() => {
         navigate({
           to: route.settings.providers,
-          params: {
-            providerName: name,
-          },
+          params: { providerName: name },
         })
       }, 0)
     },
@@ -140,7 +113,7 @@ function ModelProviders() {
                 </div>
               }
             >
-              {providers.filter((provider) => IS_MACOS || provider.provider !== 'mlx').map((provider, index) => (
+              {providers.map((provider, index) => (
                 <CardItem
                   key={index}
                   title={

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { localStorageKey } from '@/constants/localStorage'
 import { backendStorage } from '@/lib/backendStorage'
+import { setThemeColor } from '@/lib/themeColor'
 import { useTheme } from './useTheme'
 import {
   getDefaultNotificationPosition,
@@ -98,11 +99,8 @@ const applyAccentColorToDOM = (colorValue: string, isDark: boolean) => {
   const color = ACCENT_COLORS.find((c) => c.value === colorValue)
   if (!color) return
 
-  const root = document.documentElement
-  const sidebarColor = isDark ? color.sidebar.dark : color.sidebar.light
-
-  root.style.setProperty('--sidebar', sidebarColor)
-  root.style.setProperty('--primary', color.primary)
+  setThemeColor('--sidebar', isDark ? color.sidebar.dark : color.sidebar.light)
+  setThemeColor('--primary', color.primary)
 }
 
 export const MESSAGE_ZOOM_LEVELS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]

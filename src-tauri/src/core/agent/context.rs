@@ -314,7 +314,6 @@ fn runtime_environment_block(project_root: &Path, scratch: Option<&Path>) -> Str
     let resolved = tauri_plugin_agent_tools::tools::proc::shell();
     let shell = display_path(&resolved.program);
     let shell_note = resolved
-        .kind
         .syntax_note()
         .map(|note| format!("\n{note}"))
         .unwrap_or_default();
@@ -1268,8 +1267,8 @@ mod tests {
             block.contains(&format!("Shell: `{}`", display_path(&resolved.program))),
             "got: {block}"
         );
-        match resolved.kind.syntax_note() {
-            Some(note) => assert!(block.contains(note)),
+        match resolved.syntax_note() {
+            Some(note) => assert!(block.contains(&*note)),
             None => assert!(!block.contains("not bash/POSIX")),
         }
         let _ = std::fs::remove_dir_all(&root);

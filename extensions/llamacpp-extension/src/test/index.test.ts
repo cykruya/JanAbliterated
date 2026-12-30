@@ -239,38 +239,6 @@ describe('llamacpp_extension', () => {
       await expect(extension.import('test-model', { modelPath: '/path/to/model' }))
         .rejects.toThrow('Model test-model already exists')
     })
-
-    it('should import model from URL', async () => {
-      const { getJanDataFolderPath, joinPath, fs } = await import('@janhq/core')
-      const { invoke } = await import('@tauri-apps/api/core')
-      const apiModule = await import('@janhq/tauri-plugin-llamacpp-api')
-      vi.mocked(apiModule.readGgufMetadata).mockResolvedValue({
-        version: 3,
-        tensor_count: 1,
-        metadata: { 'general.architecture': 'llama' },
-      } as any)
-      
-      const mockDownloadManager = {
-        downloadFiles: vi.fn().mockResolvedValue(undefined)
-      }
-      
-      window.core.extensionManager.getByName = vi.fn().mockReturnValue(mockDownloadManager)
-      
-      vi.mocked(getJanDataFolderPath).mockResolvedValue('/path/to/jan')
-      vi.mocked(joinPath).mockImplementation((paths) => Promise.resolve(paths.join('/')))
-      vi.mocked(fs.existsSync).mockResolvedValue(false)
-      vi.mocked(fs.fileStat).mockResolvedValue({ size: 1000000 })
-      vi.mocked(fs.mkdir).mockResolvedValue(undefined)
-      vi.mocked(invoke).mockResolvedValue(undefined)
-
-      await extension.import('test-model', { 
-        modelPath: 'https://example.com/model.gguf' 
-      })
-
-      expect(mockDownloadManager.downloadFiles).toHaveBeenCalled()
-      expect(fs.mkdir).toHaveBeenCalled()
-      expect(invoke).toHaveBeenCalledWith('write_yaml', expect.any(Object))
-    })
   })
 
   describe('load', () => {
@@ -935,6 +903,9 @@ describe('bootstrapDefaultEmbedder', () => {
         { id: 'chat-model', embedding: false },
         { id: 'sentence-transformer-mini', embedding: true },
       ] as never)
+    vi.mocked(invoke).mockImplementation(async (cmd: string) =>
+      cmd === 'install_bundled_embedder' ? '/data/mini/model.gguf' : undefined
+    )
     const importSpy = vi
       .spyOn(extension, 'import')
       .mockResolvedValue(undefined as never)
@@ -942,17 +913,19 @@ describe('bootstrapDefaultEmbedder', () => {
     await extension['bootstrapDefaultEmbedder']()
 
     expect(list).toHaveBeenCalled()
-    expect(importSpy).toHaveBeenCalledWith(
-      'sentence-transformer-mini',
-      expect.objectContaining({ modelPath: expect.stringContaining('MiniLM') })
-    )
+    expect(invoke).toHaveBeenCalledWith('install_bundled_embedder', {
+      modelId: 'sentence-transformer-mini',
+    })
+    expect(importSpy).toHaveBeenCalledWith('sentence-transformer-mini', {
+      modelPath: '/data/mini/model.gguf',
+    })
     expect(setBackendSetting).toHaveBeenCalledWith(
       'llamacpp-embedder-bootstrapped',
       'true'
     )
   })
 
-  it('skips the download when an embedder is already installed but still marks done', async () => {
+  it('installs nothing when an embedder is already installed but still marks done', async () => {
     vi.mocked(getBackendSetting).mockResolvedValue(null)
     vi.spyOn(extension, 'list').mockResolvedValue([
       { id: 'custom-embedder', embedding: true },
@@ -978,10 +951,10 @@ describe('bootstrapDefaultEmbedder', () => {
     expect(setBackendSetting).not.toHaveBeenCalled()
   })
 
-  it('does not mark done when the download fails, so it retries next launch', async () => {
+  it('does not mark done when the install fails, so it retries next launch', async () => {
     vi.mocked(getBackendSetting).mockResolvedValue(null)
     vi.spyOn(extension, 'list').mockResolvedValue([] as never)
-    vi.spyOn(extension, 'import').mockRejectedValue(new Error('offline'))
+    vi.spyOn(extension, 'import').mockRejectedValue(new Error('disk full'))
 
     await expect(
       extension['bootstrapDefaultEmbedder']()
@@ -1016,7 +989,7 @@ describe('verifyEmbeddingModel', () => {
   // error it produces downstream is not.
   it('prefers the bootstrap error over the downstream load error', async () => {
     vi.spyOn(extension as never, 'getEmbedderBootstrapError').mockReturnValue(
-      'download failed: HTTP 403' as never
+      'model file is missing' as never
     )
     vi.spyOn(extension as never, 'ensureEmbeddingModelLoaded').mockRejectedValue(
       new Error('model not found in router preset') as never
@@ -1025,7 +998,7 @@ describe('verifyEmbeddingModel', () => {
     const result = await extension.verifyEmbeddingModel()
 
     expect(result.status).toBe('warning')
-    expect(result.error).toBe('download failed: HTTP 403')
+    expect(result.error).toBe('model file is missing')
   })
 
   it('reports the model id and dimension of a healthy embedder', async () => {
@@ -1170,11 +1143,11 @@ describe('bootstrapDefaultEmbedder failure reporting', () => {
   it('records why the bootstrap failed instead of only logging it', async () => {
     vi.mocked(getBackendSetting).mockResolvedValue(null)
     vi.spyOn(extension, 'list').mockResolvedValue([] as never)
-    vi.spyOn(extension, 'import').mockRejectedValue(new Error('offline'))
+    vi.spyOn(extension, 'import').mockRejectedValue(new Error('disk full'))
 
     await extension['bootstrapDefaultEmbedder']()
 
-    expect(extension.getEmbedderBootstrapError()).toContain('offline')
+    expect(extension.getEmbedderBootstrapError()).toContain('disk full')
   })
 
   it('leaves no error recorded on success', async () => {
@@ -1191,7 +1164,7 @@ describe('bootstrapDefaultEmbedder failure reporting', () => {
   it('clears a previous error once a later attempt succeeds', async () => {
     vi.mocked(getBackendSetting).mockResolvedValue(null)
     vi.spyOn(extension, 'list').mockResolvedValue([] as never)
-    vi.spyOn(extension, 'import').mockRejectedValue(new Error('offline'))
+    vi.spyOn(extension, 'import').mockRejectedValue(new Error('disk full'))
     await extension['bootstrapDefaultEmbedder']()
     expect(extension.getEmbedderBootstrapError()).toBeDefined()
 
@@ -1202,23 +1175,6 @@ describe('bootstrapDefaultEmbedder failure reporting', () => {
     await extension['bootstrapDefaultEmbedder']()
 
     expect(extension.getEmbedderBootstrapError()).toBeUndefined()
-  })
-
-  // A cancelled download resolves without throwing. Trusting that resolution
-  // marked the one-shot bootstrap done for a model that was never installed, so
-  // it never retried and the embedder stayed permanently missing.
-  it('does not mark done when the import resolves without installing anything', async () => {
-    vi.mocked(getBackendSetting).mockResolvedValue(null)
-    vi.spyOn(extension, 'list').mockResolvedValue([] as never)
-    const importSpy = vi
-      .spyOn(extension, 'import')
-      .mockResolvedValue(undefined as never)
-
-    await extension['bootstrapDefaultEmbedder']()
-
-    expect(importSpy).toHaveBeenCalled()
-    expect(setBackendSetting).not.toHaveBeenCalled()
-    expect(extension.getEmbedderBootstrapError()).toContain('did not complete')
   })
 })
 
@@ -1309,46 +1265,6 @@ describe('reportMissingLibrariesFromError', () => {
   })
 })
 
-describe('createDownloadTaskId', () => {
-  let extension: llamacpp_extension
-
-  beforeEach(() => {
-    vi.clearAllMocks()
-    extension = new llamacpp_extension()
-  })
-
-  const taskId = (modelId: string) =>
-    extension['createDownloadTaskId'](modelId) as string
-
-  // The id becomes the Tauri event name `download-<taskId>`, which rejects dots.
-  it('contains no dots', () => {
-    expect(taskId('Jan-v3.5-4B-Q4_K_XL')).not.toContain('.')
-  })
-
-  // Truncating at the first dot collapsed every quant of a dotted model name onto
-  // one id. Rust cancels an in-flight task whose id repeats and deletes its
-  // partial file, so downloading one quant destroyed another's.
-  it('keeps quants of the same dotted model distinct', () => {
-    expect(taskId('Jan-v3.5-4B-Q4_K_XL')).not.toBe(
-      taskId('Jan-v3.5-4B-Q8_0')
-    )
-  })
-
-  it('keeps different versions of the same family distinct', () => {
-    expect(taskId('Jan-v3.5-4B-Q4_K_XL')).not.toBe(
-      taskId('Jan-v3.6-4B-Q4_K_XL')
-    )
-  })
-
-  it('namespaces by provider and preserves the rest of the id', () => {
-    expect(taskId('some/model-q4_k_m')).toBe('llamacpp/some/model-q4_k_m')
-  })
-
-  it('is stable for the same model id', () => {
-    expect(taskId('Jan-v3.5-4B-Q4_K_XL')).toBe(taskId('Jan-v3.5-4B-Q4_K_XL'))
-  })
-})
-
 describe('import deduplication', () => {
   let extension: llamacpp_extension
 
@@ -1405,13 +1321,13 @@ describe('import deduplication', () => {
   it('rejects every joined caller and clears the slot', async () => {
     const runImport = vi
       .spyOn(extension as never, 'runImport')
-      .mockRejectedValue(new Error('offline') as never)
+      .mockRejectedValue(new Error('disk full') as never)
 
     const first = extension.import('m', { modelPath: 'u' } as never)
     const second = extension.import('m', { modelPath: 'u' } as never)
 
-    await expect(first).rejects.toThrow('offline')
-    await expect(second).rejects.toThrow('offline')
+    await expect(first).rejects.toThrow('disk full')
+    await expect(second).rejects.toThrow('disk full')
     expect(runImport).toHaveBeenCalledTimes(1)
 
     runImport.mockResolvedValue(undefined as never)

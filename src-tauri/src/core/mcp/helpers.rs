@@ -19,6 +19,7 @@ use tokio::{
 
 use crate::core::{
     app::commands::get_jan_data_folder_path,
+    mcp::bundled::resolve as resolve_bundled,
     mcp::models::{extract_active_status, extract_command_args, McpSettings},
     mcp::oauth,
     mcp::progress::JanClientHandler,
@@ -396,12 +397,14 @@ pub async fn start_mcp_server<R: Runtime>(
     }
 }
 
-async fn schedule_mcp_start_task<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    servers: SharedMcpServers,
-    name: String,
-    config: Value,
-) -> Result<(), String> {
+/// Connects to the MCP server `name`, after starting it if it is a program,
+/// whose process id is then kept under `id`.
+pub(super) async fn connect_mcp_server<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    name: &str,
+    config: &Value,
+) -> Result<RunningMcpService, String> {
     let app_path = get_jan_data_folder_path(app.clone());
     let exe_path = env::current_exe().expect("Failed to get current exe path");
     let exe_parent_path = exe_path
@@ -409,7 +412,7 @@ async fn schedule_mcp_start_task<R: Runtime>(
         .expect("Executable must have a parent directory");
     let bin_path = exe_parent_path.to_path_buf();
 
-    let config_params = extract_command_args(&config)
+    let config_params = extract_command_args(config)
         .ok_or_else(|| format!("Failed to extract command args from config for {name}"))?;
 
     if let (Some(transport @ ("http" | "sse")), Some(url)) = (
@@ -430,7 +433,7 @@ async fn schedule_mcp_start_task<R: Runtime>(
         // there is no OAuth here -- nothing stored, or the user configured their
         // own `Authorization` header, which the base client already sends.
         let authorized =
-            oauth::authorized_client(&app_path, &name, &url, &config, base.clone())
+            oauth::authorized_client(&app_path, name, &url, config, base.clone())
                 .await
                 .map_err(|detail| oauth::NEEDS_AUTH_PREFIX.to_string() + &detail)?;
         let had_credentials = authorized.is_some();
@@ -444,7 +447,7 @@ async fn schedule_mcp_start_task<R: Runtime>(
                  connecting over Streamable HTTP instead"
             );
         }
-        let handler = JanClientHandler::new(jan_client_info(), name.clone(), app.clone());
+        let handler = JanClientHandler::new(jan_client_info(), name.to_string(), app.clone());
 
         let client = match authorized {
             Some(c) => serve_http(c, &url, handler).await,
@@ -454,9 +457,7 @@ async fn schedule_mcp_start_task<R: Runtime>(
         match client {
             Ok(client) => {
                 log::info!("Connected to server: {:?}", client.peer_info());
-                servers.lock().await.insert(name.clone(), client);
-
-                emit_mcp_update_event(&app, &name);
+                Ok(client)
             }
             Err(e) => {
                 log::error!("Failed to connect to server: {e}");
@@ -470,34 +471,10 @@ async fn schedule_mcp_start_task<R: Runtime>(
                         oauth::NEEDS_AUTH_PREFIX
                     ));
                 }
-                return Err(format!("Failed to connect to server: {e}"));
+                Err(format!("Failed to connect to server: {e}"))
             }
         }
     } else {
-        if name == "Jan Browser MCP" {
-            if let Some(port_str) = config_params.envs.get("BRIDGE_PORT") {
-                if let Some(port_str) = port_str.as_str() {
-                    if let Ok(port) = port_str.parse::<u16>() {
-                        if !jan_utils::network::is_port_available(port) {
-                            log::warn!("Port {} occupied, attempting cleanup", port);
-                            match kill_orphaned_mcp_process_with_app(&app, port).await {
-                                Ok(true) => {
-                                    log::info!("Cleaned up orphaned process on port {}", port);
-                                }
-                                Ok(false) => {
-                                    return Err(format!(
-                                        "Port {} is already in use. Please close the application using this port or restart Jan.",
-                                        port
-                                    ));
-                                }
-                                Err(e) => return Err(e),
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         let bun_x_path = if cfg!(windows) {
             bin_path.join("bun.exe")
         } else {
@@ -509,13 +486,18 @@ async fn schedule_mcp_start_task<R: Runtime>(
             bin_path.join("uv")
         };
 
+        // One of the servers that ship with the app, which need neither.
+        let bundled = resolve_bundled(&config_params.command, &config_params.args, &bin_path)?;
+
         // Whether the configured command would be rewritten to the bundled
         // `bun x` / `uv tool run`. If the override-based handshake fails we fall
         // back to the system `npx`/`uvx`, whose stdio plumbing differs and is
         // what most published MCP servers are tested against.
-        let override_available = (config_params.command == "npx"
-            && can_override_npx(bun_x_path.display().to_string()))
-            || (config_params.command == "uvx" && can_override_uvx(uv_path.display().to_string()));
+        let override_available = bundled.is_none()
+            && ((config_params.command == "npx"
+                && can_override_npx(bun_x_path.display().to_string()))
+                || (config_params.command == "uvx"
+                    && can_override_uvx(uv_path.display().to_string())));
 
         let build_cmd = |use_override: bool| -> Command {
             let mut cmd = Command::new(config_params.command.clone());
@@ -540,6 +522,9 @@ async fn schedule_mcp_start_task<R: Runtime>(
                 cmd.arg("run");
                 cmd.env("UV_CACHE_DIR", cache_dir.to_str().unwrap());
             }
+            if let Some(server) = &bundled {
+                cmd = Command::new(&server.node);
+            }
             #[cfg(windows)]
             {
                 cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW: prevents shell window on Windows
@@ -552,13 +537,14 @@ async fn schedule_mcp_start_task<R: Runtime>(
                 cmd.process_group(0);
             }
             cmd.kill_on_drop(true);
-            config_params
-                .args
-                .iter()
-                .filter_map(Value::as_str)
-                .for_each(|arg| {
-                    cmd.arg(arg);
-                });
+            match &bundled {
+                Some(server) => {
+                    cmd.args(&server.args);
+                }
+                None => {
+                    cmd.args(config_params.args.iter().filter_map(Value::as_str));
+                }
+            }
             config_params.envs.iter().for_each(|(k, v)| {
                 if let Some(v_str) = v.as_str() {
                     cmd.env(k, v_str);
@@ -581,10 +567,10 @@ async fn schedule_mcp_start_task<R: Runtime>(
                 log::info!("MCP server {name} spawned with PID {pid}");
                 let app_state = app.state::<AppState>();
                 let mut pids = app_state.mcp_server_pids.lock().await;
-                pids.insert(name.clone(), pid);
+                pids.insert(id.to_string(), pid);
             }
 
-            let handler = JanClientHandler::new(jan_client_info(), name.clone(), app.clone());
+            let handler = JanClientHandler::new(jan_client_info(), name.to_string(), app.clone());
             match handler.serve(process).await {
                 Ok(server) => break (server, stderr),
                 Err(e) => {
@@ -620,7 +606,7 @@ async fn schedule_mcp_start_task<R: Runtime>(
         // Keep the stderr pipe alive to prevent the child process from
         // receiving SIGPIPE and to capture diagnostic output.
         if let Some(mut stderr_stream) = stderr {
-            let stderr_name = name.clone();
+            let stderr_name = name.to_string();
             tokio::spawn(async move {
                 let mut buf = [0u8; 1024];
                 while let Ok(n) = stderr_stream.read(&mut buf).await {
@@ -638,10 +624,20 @@ async fn schedule_mcp_start_task<R: Runtime>(
             });
         }
         log::trace!("Connected to server: {:#?}", server.peer_info());
-        servers
-            .lock()
-            .await
-            .insert(name.clone(), server);
+        Ok(server)
+    }
+}
+
+async fn schedule_mcp_start_task<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    servers: SharedMcpServers,
+    name: String,
+    config: Value,
+) -> Result<(), String> {
+    let server = connect_mcp_server(&app, &name, &name, &config).await?;
+    servers.lock().await.insert(name.clone(), server);
+
+    if !matches!(config.get("type").and_then(Value::as_str), Some("http" | "sse")) {
         log::info!("Server {name} started successfully.");
 
         // Wait a short time to verify the server is stable before marking as connected
@@ -715,31 +711,9 @@ async fn schedule_mcp_start_task<R: Runtime>(
         }
         // If all attempts failed, we still proceed to emit the event.
         // The health monitor will handle ongoing reconnection.
-
-        if name == "Jan Browser MCP" {
-            if let Some(port_str) = config_params.envs.get("BRIDGE_PORT") {
-                if let Some(port_str) = port_str.as_str() {
-                    if let Ok(port) = port_str.parse::<u16>() {
-                        use crate::core::mcp::lockfile::create_lock_file;
-                        let child_pid = app
-                            .state::<AppState>()
-                            .mcp_server_pids
-                            .lock()
-                            .await
-                            .get(&name)
-                            .copied();
-                        if let Some(pid) = child_pid {
-                            if let Err(e) = create_lock_file(&app, port, &name, pid) {
-                                log::warn!("Failed to create lock file for port {}: {}", port, e);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        emit_mcp_update_event(&app, &name);
     }
+
+    emit_mcp_update_event(&app, &name);
     Ok(())
 }
 
@@ -787,7 +761,7 @@ fn header_map(headers: &serde_json::Map<String, Value>) -> reqwest13::header::He
 pub(crate) fn jan_client_info() -> ClientInfo {
     ClientInfo::new(
         ClientCapabilities::default(),
-        Implementation::new("Jan", env!("CARGO_PKG_VERSION")),
+        Implementation::new("JanAbliterated", env!("CARGO_PKG_VERSION")),
     )
 }
 
@@ -849,105 +823,6 @@ pub async fn restart_active_mcp_servers<R: Runtime>(
     Ok(())
 }
 
-pub async fn kill_orphaned_mcp_process_with_app<R: Runtime>(
-    app: &AppHandle<R>,
-    port: u16,
-) -> Result<bool, String> {
-    use crate::core::mcp::lockfile::{
-        check_and_cleanup_stale_lock, is_process_alive, read_lock_file,
-    };
-
-    // Check lock file first (fast path)
-    if let Some(lock) = read_lock_file(app, port) {
-        log::debug!("Found lock file for port {}: PID={}", port, lock.pid);
-
-        if !is_process_alive(lock.pid) {
-            log::info!("Lock file stale, process {} is dead", lock.pid);
-            check_and_cleanup_stale_lock(app, port).await?;
-            // Fall through — port may still be held by a grandchild that outlived this PID.
-        } else {
-            // Process from lock file is alive - verify it's still the MCP process
-            if let Some(process_info) = jan_utils::network::get_process_info_by_pid(lock.pid) {
-                if jan_utils::network::is_orphaned_mcp_process(&process_info) {
-                    log::info!(
-                        "Lock file PID {} verified as MCP process, attempting kill",
-                        lock.pid
-                    );
-                    kill_process_by_pid(lock.pid).await?;
-
-                    use crate::core::mcp::lockfile::delete_lock_file;
-                    delete_lock_file(app, port)?;
-
-                    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-
-                    if jan_utils::network::is_port_available(port) {
-                        log::info!("Cleaned up orphaned process via lock file");
-                        return Ok(true);
-                    }
-                } else {
-                    log::warn!(
-                    "Lock file PID {} is alive but NOT an MCP process (name: {}, cmd: {:?}). Lock file is stale.",
-                    lock.pid,
-                    process_info.name,
-                    process_info.cmd
-                );
-                    // PID reused by another process, clean up stale lock file
-                    check_and_cleanup_stale_lock(app, port).await?;
-                }
-            } else {
-                log::debug!(
-                    "Could not get process info for PID {}, cleaning up lock file",
-                    lock.pid
-                );
-                check_and_cleanup_stale_lock(app, port).await?;
-            }
-        }
-    }
-
-    // Fallback: Use lsof/netstat to find process on port
-    let process_info = match jan_utils::network::find_process_using_port(port) {
-        Some(info) => info,
-        None => return Ok(false),
-    };
-
-    log::info!(
-        "Found process on port {}: PID={}, name={}, cmd={:?}",
-        port,
-        process_info.pid,
-        process_info.name,
-        process_info.cmd
-    );
-
-    if !jan_utils::network::is_orphaned_mcp_process(&process_info) {
-        log::warn!(
-            "Port {} occupied by non-Jan process '{}' (PID {})",
-            port,
-            process_info.name,
-            process_info.pid
-        );
-        return Err(format!(
-            "Port {} is in use by another application '{}' (PID {}). Please close that application or use a different port.",
-            port, process_info.name, process_info.pid
-        ));
-    }
-
-    log::info!("Killing orphaned MCP process: PID {}", process_info.pid);
-    kill_process_by_pid(process_info.pid).await?;
-
-    if jan_utils::network::wait_for_port_free(
-        port,
-        Duration::from_millis(2000),
-        Duration::from_millis(50),
-    )
-    .await
-    {
-        log::info!("Cleaned up orphaned process on port {}", port);
-        Ok(true)
-    } else {
-        Err(format!("Port {} still in use after killing process", port))
-    }
-}
-
 #[cfg(unix)]
 async fn kill_process_by_pid(pid: u32) -> Result<(), String> {
     use nix::sys::signal::{kill, killpg, Signal};
@@ -1006,63 +881,14 @@ async fn kill_process_by_pid(pid: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// Tear down a Jan Browser MCP child and confirm its `port` is released.
-/// Kills the recorded child's process group (Phase 1 makes children group
-/// leaders, so this reaps forked grandchildren that hold the port), then polls;
-/// if some straggler still binds the port it is found and group-killed too.
-pub async fn terminate_browser_mcp(pid: Option<u32>, port: u16) {
-    use crate::core::mcp::constants::{MCP_PORT_FREE_TIMEOUT, MCP_PORT_POLL_INTERVAL};
-
-    if let Some(pid) = pid {
-        if let Err(e) = kill_process_by_pid(pid).await {
-            log::warn!("Failed to kill Browser MCP group (PID {}): {}", pid, e);
-        }
-    }
-
-    if jan_utils::network::wait_for_port_free(port, MCP_PORT_FREE_TIMEOUT, MCP_PORT_POLL_INTERVAL)
-        .await
-    {
-        return;
-    }
-
-    if let Some(info) = jan_utils::network::find_process_using_port(port) {
-        log::info!(
-            "Port {} still held after teardown; killing straggler PID {}",
-            port,
-            info.pid
-        );
-        if let Err(e) = kill_process_by_pid(info.pid).await {
-            log::warn!(
-                "Failed to kill straggler PID {} on port {}: {}",
-                info.pid,
-                port,
-                e
-            );
-        }
-        let _ = jan_utils::network::wait_for_port_free(
-            port,
-            MCP_PORT_FREE_TIMEOUT,
-            MCP_PORT_POLL_INTERVAL,
-        )
-        .await;
-    }
-}
-
-pub async fn background_cleanup_mcp_servers<R: Runtime>(
-    app: &AppHandle<R>,
-    state: &State<'_, AppState>,
-) {
-    let _ = stop_mcp_servers_with_context(app, state, ShutdownContext::AppExit).await;
+pub async fn background_cleanup_mcp_servers(state: &State<'_, AppState>) {
+    let _ = stop_mcp_servers_with_context(state, ShutdownContext::AppExit).await;
 
     // Clear active servers and restart counts
     {
         let mut active_servers = state.mcp_active_servers.lock().await;
         active_servers.clear();
     }
-
-    // Clean up all lock files created by this process
-    use crate::core::mcp::lockfile::cleanup_own_locks;
-    let _ = cleanup_own_locks(app);
 }
 
 struct ShutdownGuard {
@@ -1083,8 +909,7 @@ impl Drop for ShutdownGuard {
     }
 }
 
-pub async fn stop_mcp_servers_with_context<R: Runtime>(
-    app: &AppHandle<R>,
+pub async fn stop_mcp_servers_with_context(
     state: &State<'_, AppState>,
     context: ShutdownContext,
 ) -> Result<(), String> {
@@ -1113,27 +938,14 @@ pub async fn stop_mcp_servers_with_context<R: Runtime>(
         let pids = state.mcp_server_pids.lock().await;
         pids.clone()
     };
-    let servers_to_stop: Vec<(String, RunningMcpService, Option<u16>)> = {
+    let servers_to_stop: Vec<(String, RunningMcpService)> = {
         let mut servers_map = state.mcp_servers.lock().await;
         let keys: Vec<String> = servers_map.keys().cloned().collect();
 
         let mut result = Vec::new();
         for key in keys {
             if let Some(service) = servers_map.remove(&key) {
-                let port = if key == "Jan Browser MCP" {
-                    let active_servers = state.mcp_active_servers.lock().await;
-                    active_servers.get(&key).and_then(|config| {
-                        config
-                            .get("env")
-                            .and_then(|e| e.get("BRIDGE_PORT"))
-                            .and_then(|p| p.as_str())
-                            .and_then(|s| s.parse::<u16>().ok())
-                    })
-                } else {
-                    None
-                };
-
-                result.push((key, service, port));
+                result.push((key, service));
             }
         }
         result
@@ -1145,15 +957,12 @@ pub async fn stop_mcp_servers_with_context<R: Runtime>(
 
     let server_names: Vec<String> = servers_to_stop
         .iter()
-        .map(|(name, _, _)| name.clone())
+        .map(|(name, _)| name.clone())
         .collect();
     let per_server_timeout = context.per_server_timeout();
     let stop_handles: Vec<_> = servers_to_stop
         .into_iter()
-        .map(|(name, service, port)| {
-            let app_clone = app.clone();
-            let child_pid = pids_snapshot.get(&name).copied();
-
+        .map(|(name, service)| {
             tauri::async_runtime::spawn(async move {
                 let cancel_future = service.cancel();
 
@@ -1161,14 +970,6 @@ pub async fn stop_mcp_servers_with_context<R: Runtime>(
                     .await
                     .map(|r| r.is_ok())
                     .unwrap_or(false);
-
-                if name == "Jan Browser MCP" {
-                    if let Some(port) = port {
-                        use crate::core::mcp::lockfile::delete_lock_file;
-                        terminate_browser_mcp(child_pid, port).await;
-                        let _ = delete_lock_file(&app_clone, port);
-                    }
-                }
 
                 (name, success)
             })

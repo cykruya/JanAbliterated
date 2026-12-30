@@ -520,24 +520,12 @@ describe('useSetupChecklist', () => {
       expect(mockVerifyGpuOffload).toHaveBeenCalledTimes(1)
     })
 
-    it('re-checks when the engine binary finishes downloading', async () => {
-      armHealthy()
-      const { result } = renderHook(() => useSetupChecklist())
-      await waitFor(() => expect(result.current.isRunning).toBe(false))
-
-      await emit('onFileDownloadSuccess', { downloadType: 'Engine' })
-
-      await waitFor(() =>
-        expect(mockVerifyGpuOffload).toHaveBeenCalledTimes(2)
-      )
-    })
-
     it('ignores a model download finishing', async () => {
       armHealthy()
       const { result } = renderHook(() => useSetupChecklist())
       await waitFor(() => expect(result.current.isRunning).toBe(false))
 
-      await emit('onFileDownloadSuccess', { downloadType: 'Model' })
+      await emit('onModelImported', { embedding: false })
 
       expect(mockVerifyGpuOffload).toHaveBeenCalledTimes(1)
     })
@@ -570,7 +558,7 @@ describe('useSetupChecklist', () => {
       await waitFor(() => expect(result.current.isRunning).toBe(false))
 
       unmount()
-      await emit('onFileDownloadSuccess', { downloadType: 'Engine' })
+      await emit('settingsChanged', { key: 'llamacpp_backend' })
 
       expect(mockVerifyGpuOffload).toHaveBeenCalledTimes(1)
     })
@@ -596,7 +584,7 @@ describe('useSetupChecklist', () => {
       const { result } = renderHook(() => useSetupChecklist())
       await waitFor(() => expect(mockVerifyGpuOffload).toHaveBeenCalledTimes(1))
 
-      await emit('onFileDownloadSuccess', { downloadType: 'Engine' })
+      await emit('settingsChanged', { key: 'llamacpp_backend' })
       expect(mockVerifyGpuOffload).toHaveBeenCalledTimes(1)
 
       await act(async () => {

@@ -3,32 +3,15 @@ import { SearchResult, FetchedPage } from './types'
 
 export { SearchResult, FetchedPage } from './types'
 
+/** Searches with the engine set up in Settings. */
 export async function webSearch(
   query: string,
-  count?: number,
-  apiKey?: string,
-  provider?: string,
-  endpoint?: string
+  count?: number
 ): Promise<SearchResult[]> {
-  return await invoke('plugin:websearch|web_search', {
-    query,
-    count,
-    provider,
-    apiKey,
-    endpoint,
-  })
+  return await invoke('plugin:websearch|web_search', { query, count })
 }
 
-export async function webFetch(
-  url: string,
-  apiKey?: string,
-  provider?: string,
-  endpoint?: string
-): Promise<FetchedPage> {
-  return await invoke('plugin:websearch|web_fetch', {
-    url,
-    provider,
-    apiKey,
-    endpoint,
-  })
+/** Reads one page as text. */
+export async function webFetch(url: string): Promise<FetchedPage> {
+  return await invoke('plugin:websearch|web_fetch', { url })
 }

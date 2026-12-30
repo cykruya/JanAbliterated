@@ -9,12 +9,14 @@
 import { jsonSchema, type Tool } from 'ai'
 import { getAgentToolSchemas } from '@/lib/agentTools'
 import { MONITOR_TOOL_NAME, monitorTool } from '@/lib/coworkMonitor'
+import { fillPrompt } from '@/lib/prompts'
+import { WEB_TOOLS } from '@/lib/webSearchTool'
 import {
-  WEB_FETCH_DESCRIPTION,
-  WEB_FETCH_INPUT_SCHEMA,
-  WEB_SEARCH_DESCRIPTION,
-  WEB_SEARCH_INPUT_SCHEMA,
-} from '@/lib/webSearchTool'
+  CHAT_TOOLS,
+  COWORK_TOOLS,
+  describeTool,
+  usePrompts,
+} from '@/hooks/usePrompts'
 
 /** Tools that can mutate something. Withheld, and refused, in plan mode. */
 export const PLAN_DENIED_TOOLS = new Set([
@@ -42,10 +44,10 @@ export const CLIENT_TOOL_NAMES = new Set([
   MONITOR_TOOL_NAME,
 ])
 
-const todoTool: Tool = {
+const todoTool = {
   description:
     'Manage the canonical session todo list: init/start/done/drop/rm/append/view. One call applies one operation. Tasks advance automatically in phase and task order after done or drop; start only confirms the current task. init takes `list` or `items`, never `phase`/`task` directly.',
-  inputSchema: jsonSchema({
+  inputSchema: {
     type: 'object',
     properties: {
       op: {
@@ -74,13 +76,13 @@ const todoTool: Tool = {
       all: { type: 'boolean' },
     },
     required: ['op'],
-  }),
-} as Tool
+  },
+}
 
-const askTool: Tool = {
+const askTool = {
   description:
     'Ask the user one or more structured questions. Use only when the answer materially changes the work.',
-  inputSchema: jsonSchema({
+  inputSchema: {
     type: 'object',
     properties: {
       questions: {
@@ -115,8 +117,8 @@ const askTool: Tool = {
     },
     required: ['questions'],
     additionalProperties: false,
-  }),
-} as Tool
+  },
+}
 
 /**
  * The dispatch schema, ported from `subagent_tool_schemas` in Rust: a flat
@@ -126,21 +128,20 @@ const askTool: Tool = {
  * name runs as a focused general-purpose agent, so there is no `system_prompt`
  * and no unknown-name failure. Wording tracks the Rust description.
  */
-function taskTool(subagentNames: string[]): Tool {
+function taskTool() {
   const phasesDesc =
     ' List all the subagents in one call. To PIPELINE them, give a subagent a `phase`: subagents sharing a phase run together, lower phases run first, and each later phase is handed the previous phase\'s results automatically. Omit `phase` for a plain fan-out (one stage, everyone at once); use it to stage work (e.g. phase 0 researches in parallel, phase 1 synthesizes).'
   const bg =
     " Subagents run in the BACKGROUND, concurrently (more than the running cap are queued). You keep working and get a note the moment each finishes. Each subagent's final answer is written to blackboard/<name>.md in a shared scratch directory the whole plan can read from and write to."
-  const saved = subagentNames.length
-    ? ` A subagent whose name matches a saved one uses that role and tools; otherwise it runs as a focused general-purpose agent. Saved subagents: ${subagentNames.join(', ')}.`
-    : ' No saved subagents yet; each runs as a focused general-purpose agent defined by its task.'
+  const saved =
+    ' A subagent whose name matches a saved one uses that role and tools; otherwise it runs as a focused general-purpose agent defined by its task. Saved subagents: {{subagents}}.'
   return {
     description:
       'Dispatch one or more subagents -- nested, isolated agents -- to do work for you.' +
       phasesDesc +
       bg +
       saved,
-    inputSchema: jsonSchema({
+    inputSchema: {
       type: 'object',
       properties: {
         subagents: {
@@ -179,8 +180,8 @@ function taskTool(subagentNames: string[]): Tool {
       },
       required: ['subagents'],
       additionalProperties: false,
-    }),
-  } as Tool
+    },
+  }
 }
 
 export type CoworkToolOptions = {
@@ -207,11 +208,13 @@ export function coworkToolSignature(
   opts: CoworkToolOptions,
   sandboxEnforces: boolean
 ): string {
+  const changed = usePrompts.getState().tools
   return [
     opts.planMode ? 'plan' : 'normal',
     sandboxEnforces ? 'jail' : 'nojail',
     opts.allowSubagents ? opts.subagentNames.join(',') : 'nosub',
     opts.webSearch ? 'web' : 'noweb',
+    JSON.stringify([changed[CHAT_TOOLS], changed[COWORK_TOOLS]]),
   ].join('|')
 }
 
@@ -227,42 +230,51 @@ export function allowedToolNames(
   })
 }
 
+/** A tool with the descriptions it has unless the user changed them. */
+export type DescribedTool = {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  /** Where the user's changes to it are kept. */
+  scope: string
+}
+
+/** Every tool Cowork may offer. `{{subagents}}` is filled in by the run. */
+export async function describedCoworkTools(): Promise<DescribedTool[]> {
+  const builtIn = (await getAgentToolSchemas()).map(({ function: tool }) => ({
+    name: tool.name,
+    description: tool.description,
+    inputSchema: tool.parameters as Record<string, unknown>,
+    scope: COWORK_TOOLS,
+  }))
+  const own = (
+    [
+      [TODO_TOOL_NAME, todoTool],
+      [ASK_TOOL_NAME, askTool],
+      [TASK_TOOL_NAME, taskTool()],
+      [MONITOR_TOOL_NAME, monitorTool()],
+    ] as const
+  ).map(([name, tool]) => ({ name, ...tool, scope: COWORK_TOOLS }))
+  // Shared with chats, and so are the user's changes to them.
+  const web = WEB_TOOLS.map((tool) => ({ ...tool, scope: CHAT_TOOLS }))
+  return [...builtIn, ...web, ...own]
+}
+
 export async function buildCoworkTools(
   opts: CoworkToolOptions
 ): Promise<Record<string, Tool>> {
-  const schemas = await getAgentToolSchemas()
   const tools: Record<string, Tool> = {}
-
-  for (const s of schemas) {
-    const name = s.function.name
-    if (opts.planMode && PLAN_DENIED_TOOLS.has(name)) continue
+  for (const { scope, name, description, inputSchema } of await describedCoworkTools()) {
+    // Reads, so plan mode keeps them: research is most of what planning is.
+    if (scope === CHAT_TOOLS && !opts.webSearch) continue
+    if (!allowedToolNames([name], opts).length) continue
+    const tool = describeTool(scope, name, description, inputSchema)
     tools[name] = {
-      description: s.function.description,
-      inputSchema: jsonSchema(
-        s.function.parameters as Record<string, unknown>
-      ),
+      description: fillPrompt(tool.description, {
+        subagents: opts.subagentNames.join(', ') || 'none yet',
+      }),
+      inputSchema: jsonSchema(tool.schema),
     } as Tool
-  }
-
-  // Reads, so plan mode keeps them: research is most of what planning is.
-  if (opts.webSearch) {
-    tools['web_search'] = {
-      description: WEB_SEARCH_DESCRIPTION,
-      inputSchema: jsonSchema(WEB_SEARCH_INPUT_SCHEMA as Record<string, unknown>),
-    } as Tool
-    tools['web_fetch'] = {
-      description: WEB_FETCH_DESCRIPTION,
-      inputSchema: jsonSchema(WEB_FETCH_INPUT_SCHEMA as Record<string, unknown>),
-    } as Tool
-  }
-
-  tools[TODO_TOOL_NAME] = todoTool
-  tools[ASK_TOOL_NAME] = askTool
-  if (opts.allowSubagents && !opts.planMode) {
-    tools[TASK_TOOL_NAME] = taskTool(opts.subagentNames)
-  }
-  if (!opts.planMode) {
-    tools[MONITOR_TOOL_NAME] = monitorTool()
   }
   return tools
 }

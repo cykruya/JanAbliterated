@@ -9,18 +9,21 @@
 
 use serde_json::{json, Value};
 
-/// The `bash` tool's description before any shell-specific note.
-const BASH_DESCRIPTION: &str = "Run a shell command in the project root. Returns combined stdout and stderr, followed by a final `[exit N]` line (or `[terminated by signal]`). Judge success by that exit code, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so `[exit 0]` means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check. It is truncated only when it exceeds 2000 lines or 64KB, and only then is an explicit `[output truncated ...]` notice appended with a temp-file path holding the full output; when truncated the LAST lines are kept (so the final result and errors stay visible). Absent that notice, you have the full output.";
+/// The `bash` tool's description before any shell-specific note: for a shell that is
+/// started for each command, and for one that stays.
+const ONE_SHELL_EACH: &str = "Run a shell command in the project root. Returns combined stdout and stderr, followed by a final `[exit N]` line (or `[terminated by signal]`).";
+const ONE_SHELL: &str = "Run a command in a shell that starts in the project root and stays open for the next one. Returns what it prints, stdout and stderr combined, followed by the exit code: `Exit code: N`, or `[exit N]` (or `[terminated by signal]`) if the shell itself has ended.";
+/// And what holds for both.
+const BASH_DESCRIPTION: &str = "Judge success by that exit code, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so 0 means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check. It is truncated only when it exceeds 2000 lines or 64KB, and only then is an explicit `[output truncated ...]` notice appended with a temp-file path holding the full output; when truncated the LAST lines are kept (so the final result and errors stay visible). Absent that notice, you have the full output.";
 
-/// The `bash` description for a shell of `kind`. The model writes POSIX by
-/// default, so a PowerShell or cmd host says so up front rather than letting the
-/// first command fail. Fixed per process (the shell is resolved once), so the
+/// The `bash` description, after what there is to say about the shell. The model writes
+/// POSIX by default, so a PowerShell or cmd host says so up front rather than letting the
+/// first command fail. Fixed until the user sets another shell, so the
 /// tool array stays byte-identical across turns.
-pub fn bash_description(kind: super::proc::ShellKind) -> String {
-    match kind.syntax_note() {
-        Some(note) => format!("{note} {BASH_DESCRIPTION}"),
-        None => BASH_DESCRIPTION.to_string(),
-    }
+pub fn bash_description(note: Option<&str>, stays: bool) -> String {
+    let shell = if stays { ONE_SHELL } else { ONE_SHELL_EACH };
+    let parts = [note, Some(shell), Some(BASH_DESCRIPTION)];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
 /// Appended to the shell description when the run offers escalation.
@@ -55,6 +58,12 @@ pub fn offer_escalation(schemas: &mut [Value]) {
 /// entry. `screenshot` is desktop-only (`feature = "tauri"`), so the headless
 /// CLI advertises one fewer.
 pub fn builtin_tool_schemas() -> Vec<Value> {
+    builtin_tool_schemas_with(super::proc::shell().syntax_note().as_deref(), false)
+}
+
+/// [`builtin_tool_schemas`] with a `note` about the shell commands run in, and whether
+/// that stays from one to the next.
+pub fn builtin_tool_schemas_with(note: Option<&str>, stays: bool) -> Vec<Value> {
     [
         json!({
             "type": "function",
@@ -140,7 +149,7 @@ pub fn builtin_tool_schemas() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": super::SHELL_TOOL,
-                "description": bash_description(super::proc::shell().kind),
+                "description": bash_description(note, stays),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -412,12 +421,16 @@ mod tests {
     /// reads it before writing a command; a POSIX host is unchanged.
     #[test]
     fn the_bash_description_leads_with_the_shells_syntax() {
-        use crate::tools::proc::ShellKind;
-        assert_eq!(bash_description(ShellKind::Posix), BASH_DESCRIPTION);
-        for kind in [ShellKind::PowerShell, ShellKind::Cmd] {
-            let d = bash_description(kind);
-            assert!(d.starts_with(kind.syntax_note().unwrap()), "{d}");
-            assert!(d.ends_with(BASH_DESCRIPTION));
+        let shell =
+            |program: &str| crate::tools::proc::ShellConfig::new(std::path::PathBuf::from(program));
+        #[cfg(not(windows))]
+        assert!(bash_description(shell("bash").syntax_note().as_deref(), false).starts_with("Run a shell"));
+        for shell in ["powershell.exe", "pwsh.exe", "cmd.exe"].map(shell) {
+            let note = shell.syntax_note().unwrap();
+            for (stays, text) in [(false, ONE_SHELL_EACH), (true, ONE_SHELL)] {
+                let expected = format!("{note} {text} {BASH_DESCRIPTION}");
+                assert_eq!(bash_description(Some(&note), stays), expected);
+            }
         }
     }
 

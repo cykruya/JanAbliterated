@@ -1,16 +1,6 @@
 {
   "editServer": "Upravit MCP server",
   "addServer": "Přidat MCP server",
-  "browserExtension": {
-    "connecting": {
-      "checking": "Kontrola stavu rozšíření..."
-    },
-    "notInstalled": {
-      "title": "Jan dokončuje úkoly ve vašem prohlížeči",
-      "description": "Nainstalujte rozšíření pro přístup Jana k prohlížeči",
-      "getExtension": "Získat rozšíření"
-    }
-  },
   "serverName": "Název serveru",
   "enterServerName": "Zadejte název serveru",
   "command": "Příkaz",
@@ -46,7 +36,6 @@
   "title": "MCP servery",
   "experimental": "Experimentální",
   "editAllJson": "Upravit JSON všech serverů",
-  "findMore": "Najděte více MCP serverů na",
   "allowPermissions": "Povolit všechna oprávnění MCP nástrojů",
   "allowPermissionsDesc": "Pokud je povoleno, všechna volání MCP nástrojů budou automaticky schválena bez zobrazení dialogů oprávnění. Toto nastavení platí globálně pro všechny konverzace, včetně nových chatů.",
   "noServers": "Nebyly nalezeny žádné MCP servery",
@@ -56,11 +45,11 @@
   "serverStatusInactive": "Server {{serverKey}} byl úspěšně deaktivován",
   "runtimeSettings": {
     "title": "Nastavení běhového prostředí",
-    "description": "Nakonfigurujte, jak Jan spravuje a opakuje pokusy se servery MCP.",
+    "description": "Nakonfigurujte, jak JanAbliterated spravuje a opakuje pokusy se servery MCP.",
     "toolCallTimeout": "Časový limit volání nástroje (sekundy)",
     "toolCallTimeoutDesc": "Maximální doba čekání na odpověď nástroje MCP před vypršením časového limitu.",
     "smartToolRouting": "Chytré směrování nástrojů MCP",
-    "smartToolRoutingDesc": "Po zapnutí Jan před načtením nástrojů vybere relevantní servery MCP. Vypněte pro vždy načtení úplného seznamu nástrojů MCP.",
+    "smartToolRoutingDesc": "Po zapnutí JanAbliterated před načtením nástrojů vybere relevantní servery MCP. Vypněte pro vždy načtení úplného seznamu nástrojů MCP.",
     "useLightweightRouterModel": "Použít vyhrazený model pro směrování",
     "useLightweightRouterModelDesc": "Při zapnutém chytrém směrování proběhne směrování samostatným (často menším) modelem místo chatovacího modelu. Vypněte pro vždy použití aktivního chatovacího modelu ke směrování.",
     "routerModel": "Model pro směrování",
@@ -69,5 +58,14 @@
     "routerModelSearchPlaceholder": "Hledat modely…",
     "routerModelEmptyList": "Nejsou dostupné žádné lehké modely. Přidejte menší model nebo nastavte klíče API v části Modely.",
     "routerModelEmptySearch": "Žádné shody pro „{{query}}“."
+  },
+  "prompts": {
+    "description": "Co tento server říká modelu o svých nástrojích. Text se řídí serverem, dokud ho zde nezměníte.",
+    "none": "Tento server nenabízí žádné nástroje."
+  },
+  "serverSettings": {
+    "title": "Nastavení serveru {{serverName}}",
+    "loading": "Načítání nastavení ze serveru…",
+    "failed": "Server se nepodařilo spustit, aby sdělil svá nastavení: {{error}}"
   }
 }

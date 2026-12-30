@@ -10,7 +10,7 @@ export function coworkLocalModel(
   if (
     !provider ||
     provider.active === false ||
-    (provider.provider !== 'llamacpp' && provider.provider !== 'mlx')
+    provider.provider !== 'llamacpp'
   )
     return undefined
   return provider.models.find((model) => model.id === modelId)
@@ -74,13 +74,6 @@ export async function increaseCoworkContext(
 
   if (providerName === 'llamacpp') {
     await models.updateModelSettings(modelId, { ctx_len: context.next })
-  } else if ((await models.getActiveModels(providerName)).includes(modelId)) {
-    const result = await models.stopModel(modelId, providerName)
-    if (!result?.success)
-      throw new Error(
-        result?.error ??
-          'Could not unload the model. Stop its active requests and try again.'
-      )
   }
 
   // Publish only after application succeeds. Merge into live state without

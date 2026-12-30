@@ -30,6 +30,7 @@ import {
 } from '@/lib/toolInputSummary'
 import { summarizeToolOutput } from '@/lib/toolOutputSummary'
 import { useToolApprovalRequests } from '@/hooks/useToolApprovalRequests'
+import { SHELL_MODES } from '@/hooks/useChatShell'
 import { useToolCallRuntime } from '@/hooks/useToolCallRuntime'
 import { ToolElapsed } from './tool-runtime'
 import { useTranslation } from '@/i18n/react-i18next-compat'
@@ -345,10 +346,18 @@ export const ToolApprovalActions = memo(() => {
         <ShieldAlertIcon className="size-4" />
         <span>{t('tools:toolApproval.needsApproval')}</span>
       </div>
+      {pending.shellMode && (
+        <p className="text-sm text-foreground">
+          {t('tools:toolApproval.unconfinedShell', {
+            mode: SHELL_MODES[pending.shellMode],
+          })}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           variant="destructive"
+          autoFocus={!!pending.shellMode}
           onClick={() => resolveApproval(toolCallId, 'deny')}
         >
           {t('tools:toolApproval.deny')}
@@ -369,7 +378,7 @@ export const ToolApprovalActions = memo(() => {
         </Button>
         <Button
           size="sm"
-          autoFocus
+          autoFocus={!pending.shellMode}
           onClick={() => resolveApproval(toolCallId, 'allow-always')}
         >
           {/* Trusting a server tool-by-tool is the same decision repeated. */}

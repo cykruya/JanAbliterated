@@ -133,8 +133,6 @@ export function getProviderLogo(provider: string) {
       return '/images/model-provider/jan.png'
     case 'llamacpp':
       return '/images/model-provider/llamacpp.svg'
-    case 'mlx':
-      return '/images/model-provider/mlx.png'
     case 'anthropic':
       return '/images/model-provider/anthropic.svg'
     case 'huggingface':
@@ -145,8 +143,6 @@ export function getProviderLogo(provider: string) {
       return '/images/model-provider/open-router.svg'
     case 'groq':
       return '/images/model-provider/groq.svg'
-    case 'cohere':
-      return '/images/model-provider/cohere.svg'
     case 'gemini':
       return '/images/model-provider/gemini.svg'
     case 'openai':
@@ -170,8 +166,6 @@ export const getProviderTitle = (provider: string) => {
       return 'Jan'
     case 'llamacpp':
       return 'Llama.cpp'
-    case 'mlx':
-      return 'MLX'
     case 'openai':
       return 'OpenAI'
     case 'openrouter':

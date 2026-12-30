@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the is_text_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-is-text-file",
+          "markdownDescription": "Enables the is_text_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the is_text_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-is-text-file",
+          "markdownDescription": "Denies the is_text_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the parse_document command without any pre-configured scope.",
           "type": "string",
           "const": "allow-parse-document",
@@ -307,10 +319,10 @@
           "markdownDescription": "Denies the parse_document command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for the rag plugin\n#### This default permission set includes:\n\n- `allow-parse-document`",
+          "description": "Default permissions for the rag plugin\n#### This default permission set includes:\n\n- `allow-parse-document`\n- `allow-is-text-file`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for the rag plugin\n#### This default permission set includes:\n\n- `allow-parse-document`"
+          "markdownDescription": "Default permissions for the rag plugin\n#### This default permission set includes:\n\n- `allow-parse-document`\n- `allow-is-text-file`"
         }
       ]
     }

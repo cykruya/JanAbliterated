@@ -20,7 +20,6 @@ import { Fzf } from 'fzf'
 import { localStorageKey } from '@/constants/localStorage'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { useFavoriteModel } from '@/hooks/useFavoriteModel'
-import { predefinedProviders } from '@/constants/providers'
 import { providerHasRemoteApiKeys } from '@/lib/provider-api-keys'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { getLastUsedModel } from '@/utils/getModelToStart'
@@ -270,19 +269,6 @@ const DropdownModelProvider = memo(function DropdownModelProvider({
         // Skip embedding models - they can't be used for chat
         if (modelItem.embedding) return
 
-        // Skip models that require API key but don't have one (except llamacpp)
-        // For custom providers, allow if they have at least one model loaded
-        const isPredefined = predefinedProviders.some((e) =>
-          e.provider.includes(provider.provider)
-        )
-        if (
-          provider &&
-          provider.provider !== 'llamacpp' &&
-          !providerHasRemoteApiKeys(provider) &&
-          (isPredefined || provider.models.length === 0)
-        )
-          return
-
         const capabilities = modelItem.capabilities || []
         const capabilitiesString = capabilities.join(' ')
         const providerTitle = getProviderTitle(provider.provider)
@@ -344,32 +330,21 @@ const DropdownModelProvider = memo(function DropdownModelProvider({
 
     if (!searchValue) {
       // When not searching, show all active providers (even without models)
-      // Sort: local first, then providers with API keys or custom with models, then others, alphabetically
+      // Sort: local first, then providers with an API key or models, then others, alphabetically
       const activeProviders = providers
         .filter((p) => p.active)
         .sort((a, b) => {
-          const aIsLocal = a.provider === 'llamacpp' || a.provider === 'mlx'
-          const bIsLocal = b.provider === 'llamacpp' || b.provider === 'mlx'
+          const aIsLocal = a.provider === 'llamacpp'
+          const bIsLocal = b.provider === 'llamacpp'
           // Local (llamacpp) first
           if (aIsLocal && !bIsLocal) return -1
           if (!aIsLocal && bIsLocal) return 1
 
-          // Custom providers without API key but with models should be treated like "have API key"
-          const aIsPredefined = predefinedProviders.some((e) =>
-            e.provider.includes(a.provider)
-          )
-          const bIsPredefined = predefinedProviders.some((e) =>
-            e.provider.includes(b.provider)
-          )
-          const aHasApiKeyOrCustomModel =
-            providerHasRemoteApiKeys(a) ||
-            (!aIsPredefined && a.models.length > 0)
-          const bHasApiKeyOrCustomModel =
-            providerHasRemoteApiKeys(b) ||
-            (!bIsPredefined && b.models.length > 0)
-          // Providers with API keys or custom with models filled second
-          if (aHasApiKeyOrCustomModel && !bHasApiKeyOrCustomModel) return -1
-          if (!aHasApiKeyOrCustomModel && bHasApiKeyOrCustomModel) return 1
+          // Then the remote providers that have something to offer
+          const aIsReady = providerHasRemoteApiKeys(a) || a.models.length > 0
+          const bIsReady = providerHasRemoteApiKeys(b) || b.models.length > 0
+          if (aIsReady && !bIsReady) return -1
+          if (!aIsReady && bIsReady) return 1
 
           // Sort remaining by provider name
           return a.provider.localeCompare(b.provider)

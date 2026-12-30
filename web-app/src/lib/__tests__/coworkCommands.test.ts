@@ -18,9 +18,9 @@ vi.mock('@/lib/backendStorage', () => ({
 import { toast } from 'sonner'
 import {
   runSlashCommand,
-  INIT_PROMPT,
   type SlashCommandDeps,
 } from '../coworkCommands'
+import { PROMPTS } from '@/lib/prompts'
 import { useCoworkSessions } from '@/hooks/useCoworkSessions'
 
 const t = (key: string) => key
@@ -86,7 +86,7 @@ describe('runSlashCommand', () => {
   it('/init submits the onboarding prompt when idle, refuses mid-run', () => {
     const submitTurn = vi.fn()
     runSlashCommand('/init', makeDeps({ submitTurn }))
-    expect(submitTurn).toHaveBeenCalledWith(INIT_PROMPT)
+    expect(submitTurn).toHaveBeenCalledWith(PROMPTS.coworkInit)
 
     submitTurn.mockClear()
     runSlashCommand('/init', makeDeps({ submitTurn, running: true }))

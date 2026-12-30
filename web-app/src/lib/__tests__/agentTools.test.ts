@@ -12,7 +12,7 @@ const subagentResultFill = vi.fn()
 const getJanDataFolder = vi.fn()
 
 vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({
-  toolSchemas: () => toolSchemas(),
+  toolSchemas: (...args: unknown[]) => toolSchemas(...args),
   executeTool: (...args: unknown[]) => executeTool(...args),
   threadWorkspaceDelete: (...args: unknown[]) => threadWorkspaceDelete(...args),
   threadWorkspaceSweep: (...args: unknown[]) => threadWorkspaceSweep(...args),
@@ -161,6 +161,32 @@ describe('agentTools', () => {
     expect(names).toEqual(['read'])
   })
 
+  it('offers a shell that needs no sandbox where there is none', async () => {
+    sandboxStatus.mockResolvedValue({ backend: 'none', enforces: false })
+    toolSchemas.mockResolvedValue([schemaFor('read'), schemaFor('shell')])
+    const { getAgentToolSchemas } = await import('../agentTools')
+    const names = async (unconfined: boolean) =>
+      (await getAgentToolSchemas(unconfined)).map((s) => s.function.name)
+    expect(await names(true)).toEqual(['read', 'shell'])
+    expect(await names(false)).toEqual(['read'])
+  })
+
+  it("runs chat's shell in the mode of the settings, and Cowork's never", async () => {
+    executeTool.mockResolvedValue({ content: '', diff: null, isError: false })
+    const { useChatShell } = await import('@/hooks/useChatShell')
+    const { executeAgentTool } = await import('../agentTools')
+    const mode = () => vi.mocked(executeTool).mock.calls.at(-1)?.[11]
+
+    useChatShell.setState({ mode: 'trustedinstaller' })
+    await executeAgentTool('shell', { command: 'dir' }, 'thread-1')
+    expect(mode()).toBe('trustedinstaller')
+    await executeAgentTool('shell', { command: 'dir' }, 'sess-1', null, 'session')
+    expect(mode()).toBeUndefined()
+    useChatShell.getState().setShellEnabled('thread-1', false)
+    await executeAgentTool('shell', { command: 'dir' }, 'thread-1')
+    expect(mode()).toBe('disabled')
+  })
+
   it('withholds shell when the sandbox probe itself fails', async () => {
     sandboxStatus.mockRejectedValue(new Error('probe exploded'))
     toolSchemas.mockResolvedValue([schemaFor('read'), schemaFor('shell')])
@@ -187,7 +213,10 @@ describe('agentTools', () => {
       false,
       undefined,
       false,
-      'thread'
+      'thread',
+      undefined,
+      'appcontainer',
+      undefined
     )
   })
 
@@ -213,7 +242,10 @@ describe('agentTools', () => {
       true,
       undefined,
       false,
-      'thread'
+      'thread',
+      undefined,
+      'appcontainer',
+      undefined
     )
   })
 
@@ -223,6 +255,40 @@ describe('agentTools', () => {
     await getAgentToolSchemas()
     await getAgentToolSchemas()
     expect(toolSchemas).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks again for another shell, which the description is about', async () => {
+    toolSchemas.mockImplementation(async (terminal?: { shell: string }) => [
+      {
+        ...schemaFor('shell'),
+        function: { ...schemaFor('shell').function, description: terminal?.shell },
+      },
+    ])
+    const { getAgentToolSchemas } = await import('../agentTools')
+    const { DEFAULT_TERMINAL } = await import('@/constants/shell')
+    for (const shell of ['cmd.exe', 'pwsh.exe', 'cmd.exe']) {
+      const schemas = await getAgentToolSchemas(false, { ...DEFAULT_TERMINAL, shell })
+      expect(schemas[0].function.description).toBe(shell)
+    }
+    expect(toolSchemas).toHaveBeenCalledTimes(2)
+  })
+
+  // Cowork, which has the shell in the sandbox only, does not read the setting.
+  it('runs the shell the user has set in a chat', async () => {
+    vi.stubGlobal('IS_WINDOWS', true)
+    executeTool.mockResolvedValue({ content: '', diff: null, isError: false })
+    const { executeAgentTool } = await import('../agentTools')
+    const { useChatShell } = await import('@/hooks/useChatShell')
+    const { DEFAULT_TERMINAL } = await import('@/constants/shell')
+    const terminal = () => executeTool.mock.calls.at(-1)?.[12]
+    await executeAgentTool('shell', { command: 'x' }, 'thread-1')
+    expect(terminal()).toEqual(DEFAULT_TERMINAL)
+    useChatShell.getState().setTerminal({ shell: 'cmd.exe' })
+    await executeAgentTool('shell', { command: 'x' }, 'thread-1')
+    expect(terminal()).toEqual({ ...DEFAULT_TERMINAL, shell: 'cmd.exe' })
+    await executeAgentTool('shell', { command: 'x' }, 's', null, null, true, true, 'cowork')
+    expect(terminal()).toBeUndefined()
+    vi.unstubAllGlobals()
   })
 
   /// The thread id scopes the sandbox, so it must reach the plugin on every
@@ -247,7 +313,10 @@ describe('agentTools', () => {
       false,
       undefined,
       false,
-      'thread'
+      'thread',
+      undefined,
+      'appcontainer',
+      undefined
     )
   })
 
@@ -271,7 +340,10 @@ describe('agentTools', () => {
       false,
       '/home/u/repo',
       false,
-      'thread'
+      'thread',
+      undefined,
+      'appcontainer',
+      undefined
     )
   })
 
@@ -316,7 +388,10 @@ describe('agentTools', () => {
       true,
       '/repo',
       true,
-      'session'
+      'session',
+      undefined,
+      undefined,
+      undefined
     )
   })
 
@@ -374,7 +449,10 @@ describe('agentTools', () => {
       false,
       undefined,
       false,
-      'thread'
+      'thread',
+      undefined,
+      'appcontainer',
+      undefined
     )
   })
 

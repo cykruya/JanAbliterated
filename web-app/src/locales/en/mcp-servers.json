@@ -1,16 +1,6 @@
 {
   "editServer": "Edit MCP Server",
   "addServer": "Add MCP Server",
-  "browserExtension": {
-    "connecting": {
-      "checking": "Checking extension status..."
-    },
-    "notInstalled": {
-      "title": "Jan completes tasks in your browser",
-      "description": "Install the extension to give Jan browser access",
-      "getExtension": "Get Extension"
-    }
-  },
   "serverName": "Server Name",
   "enterServerName": "Enter server name",
   "command": "Command",
@@ -46,7 +36,6 @@
   "title": "MCP Servers",
   "experimental": "Experimental",
   "editAllJson": "Edit All Servers JSON",
-  "findMore": "Find more MCP servers at",
   "allowPermissions": "Allow All MCP Tool Permissions",
   "allowPermissionsDesc": "When enabled, all MCP tool calls will be automatically approved without showing permission dialogs. This setting applies globally to all conversations, including new chats.",
   "noServers": "No MCP servers found",
@@ -56,13 +45,13 @@
   "serverStatusInactive": "Server {{serverKey}} deactivated successfully",
   "runtimeSettings": {
     "title": "Runtime Settings",
-    "description": "Configure how Jan manages and retries MCP servers.",
+    "description": "Configure how JanAbliterated manages and retries MCP servers.",
     "toolCallTimeout": "Tool call timeout (seconds)",
     "toolCallTimeoutDesc": "Maximum time to wait for an MCP tool response before timing out.",
     "maxToolOutputChars": "Max tool output characters",
     "maxToolOutputCharsDesc": "Longest tool result kept in the conversation. Anything past this is trimmed and marked as truncated, so one large result cannot exhaust the model's context. Set to 0 to keep results whole.",
     "smartToolRouting": "Smart MCP tool routing",
-    "smartToolRoutingDesc": "When enabled, Jan selects relevant MCP servers before loading tools. Disable to always load the full MCP tool list.",
+    "smartToolRoutingDesc": "When enabled, JanAbliterated selects relevant MCP servers before loading tools. Disable to always load the full MCP tool list.",
     "useLightweightRouterModel": "Use a dedicated model for routing",
     "useLightweightRouterModelDesc": "When smart routing is on, run the routing step with a separate (often smaller) model instead of the chat model. Turn off to always use the active chat model for routing.",
     "routerModel": "Routing model",
@@ -97,5 +86,14 @@
     "clearFailed": "Could not clear credentials for {{serverName}}",
     "renew": "Renew session",
     "expiredAgo": "expired {{duration}} ago"
+  },
+  "prompts": {
+    "description": "What this server tells the model about its tools. A text follows the server until you change it here.",
+    "none": "This server offers no tools."
+  },
+  "serverSettings": {
+    "title": "Settings of {{serverName}}",
+    "loading": "Asking the server for its settings…",
+    "failed": "The server could not be started to ask for its settings: {{error}}"
   }
 }

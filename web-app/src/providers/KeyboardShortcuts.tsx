@@ -8,7 +8,7 @@ import { PlatformShortcuts, ShortcutAction } from '@/lib/shortcuts'
 import { useAgentMode } from '@/hooks/useAgentMode'
 import { useAssistantSwitcher } from '@/hooks/useAssistantSwitcher'
 import { useMessageZoom } from '@/hooks/useMessageZoom'
-import { TEMPORARY_CHAT_ID } from '@/constants/chat'
+import { HOME_CHAT_ID } from '@/constants/chat'
 
 export function KeyboardShortcutsProvider() {
   const { open, setLeftPanel } = useLeftPanel()
@@ -37,7 +37,7 @@ export function KeyboardShortcutsProvider() {
   useKeyboardShortcut({
     ...newChatShortcut,
     callback: () => {
-      useAgentMode.getState().removeThread(TEMPORARY_CHAT_ID)
+      useAgentMode.getState().removeThread(HOME_CHAT_ID)
       router.navigate({ to: route.home })
     },
   })
@@ -46,7 +46,7 @@ export function KeyboardShortcutsProvider() {
   // useKeyboardShortcut({
   //   ...newAgentChatShortcut,
   //   callback: () => {
-  //     useAgentMode.getState().setAgentMode(TEMPORARY_CHAT_ID, true)
+  //     useAgentMode.getState().setAgentMode(HOME_CHAT_ID, true)
   //     router.navigate({ to: route.home })
   //   },
   // })

@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { ulid } from 'ulidx'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { Fzf } from 'fzf'
-import { TEMPORARY_CHAT_ID } from '@/constants/chat'
 import { useAgentMode } from '@/hooks/useAgentMode'
+import { useChatShell } from '@/hooks/useChatShell'
 import { ExtensionManager } from '@/lib/extension'
 import { ExtensionTypeEnum, VectorDBExtension } from '@janhq/core'
 import { useChatSessions } from '@/stores/chat-session-store'
@@ -31,7 +31,6 @@ type ThreadState = {
     title?: string,
     assistant?: Assistant,
     projectMetadata?: { id: string; name: string; updated_at: number },
-    isTemporary?: boolean
   ) => Promise<Thread>
   updateCurrentThreadModel: (model: ThreadModel) => void
   getFilteredThreads: (searchTerm: string) => Thread[]
@@ -89,6 +88,7 @@ const cleanupThreadArtifacts = (threadId: string) => {
   cleanupVectorDB(threadId)
   cleanupThreadCache(threadId)
   cleanupThreadWorkspace(threadId)
+  useChatShell.getState().removeThread(threadId)
 }
 
 export const useThreads = create<ThreadState>()((set, get) => ({
@@ -124,7 +124,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
     )
     // Filter out threads without valid titles for search index
     const filteredForSearch = Object.values(threadMap).filter(
-      (t) => t.id !== TEMPORARY_CHAT_ID && t.title
+      (t) => t.title
     )
 
     set({
@@ -137,10 +137,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
   getFilteredThreads: (searchTerm: string) => {
     const { threads, searchIndex } = get()
 
-    // Filter out temporary chat from all operations
-    const filteredThreadsValues = Object.values(threads).filter(
-      (t) => t.id !== TEMPORARY_CHAT_ID
-    )
+    const filteredThreadsValues = Object.values(threads)
 
     // If no search term, return all threads
     if (!searchTerm) {
@@ -204,7 +201,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
         threads: remainingThreads,
         searchIndex: new Fzf<Thread[]>(
           Object.values(remainingThreads).filter(
-            (t) => t.id !== TEMPORARY_CHAT_ID && t.title
+            (t) => t.title
           ),
           {
             selector: (item: Thread) => item.title ?? '',
@@ -250,7 +247,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
         threads: remainingThreads,
         searchIndex: new Fzf<Thread[]>(
           Object.values(remainingThreads).filter(
-            (t) => t.id !== TEMPORARY_CHAT_ID && t.title
+            (t) => t.title
           ),
           {
             selector: (item: Thread) => item.title ?? '',
@@ -310,7 +307,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
 
       return {
         threads: remainingThreads,
-        searchIndex: new Fzf<Thread[]>(Object.values(remainingThreads).filter(t => t.id !== TEMPORARY_CHAT_ID && t.title), {
+        searchIndex: new Fzf<Thread[]>(Object.values(remainingThreads).filter(t => t.title), {
           selector: (item: Thread) => item.title ?? '',
         }),
       }
@@ -349,25 +346,17 @@ export const useThreads = create<ThreadState>()((set, get) => ({
     model,
     title,
     assistant,
-    projectMetadata,
-    isTemporary
+    projectMetadata
   ) => {
     const newThread: Thread = {
-      id: isTemporary ? TEMPORARY_CHAT_ID : ulid(),
-      title: title ?? (isTemporary ? 'Temporary Chat' : 'New Thread'),
+      id: ulid(),
+      title: title ?? 'New Thread',
       model,
       updated: Date.now() / 1000,
       assistants: assistant ? [assistant] : [],
-      ...(projectMetadata &&
-        !isTemporary && {
-          metadata: {
-            project: projectMetadata,
-          },
-        }),
-      ...(isTemporary && {
+      ...(projectMetadata && {
         metadata: {
-          isTemporary: true,
-          ...(projectMetadata && { project: projectMetadata }),
+          project: projectMetadata,
         },
       }),
     }
@@ -451,7 +440,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
       return {
         threads: newThreads,
         searchIndex: new Fzf<Thread[]>(
-          Object.values(newThreads).filter((t) => t.id !== TEMPORARY_CHAT_ID && t.title),
+          Object.values(newThreads).filter((t) => t.title),
           {
             selector: (item: Thread) => item.title ?? '',
           }
@@ -485,7 +474,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
         threads: updatedThreads,
         searchIndex: new Fzf<Thread[]>(
           Object.values(updatedThreads).filter(
-            (t) => t.id !== TEMPORARY_CHAT_ID && t.title
+            (t) => t.title
           ),
           {
             selector: (item: Thread) => item.title ?? '',
@@ -511,7 +500,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
       return {
         threads: newThreads,
         searchIndex: new Fzf<Thread[]>(
-          Object.values(newThreads).filter((t) => t.id !== TEMPORARY_CHAT_ID && t.title),
+          Object.values(newThreads).filter((t) => t.title),
           {
             selector: (item: Thread) => item.title ?? '',
           }

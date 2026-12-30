@@ -16,16 +16,13 @@
   "hiddenProviders": "{{count}} disabled",
   "interface": "Интерфейс",
   "appearance": "Интерфейс",
-  "privacy": "Конфиденциальность",
   "keyboardShortcuts": "Сочетания клавиш",
   "newChat": "Новый чат",
   "newAgentChat": "Новый чат агента",
   "chats": "Чаты",
   "favorites": "Избранное",
   "recents": "Недавние",
-  "hub": "Хаб",
   "helpSupport": "Справка и поддержка",
-  "helpUsImproveJan": "Помогите нам улучшить Jan",
   "unstarAll": "Очистить избранное",
   "unstar": "Удалить из избранного",
   "deleteAll": "Удалить все",
@@ -58,7 +55,6 @@
   "next": "Далее",
   "finish": "Готово",
   "skip": "Пропустить",
-  "allow": "Разрешить",
   "deny": "Запретить",
   "start": "Начать",
   "stop": "Остановить",
@@ -75,12 +71,7 @@
   "noResultsFound": "Результаты не найдены",
   "noThreadsYet": "Обсуждений пока нет",
   "noThreadsYetDesc": "Начните новый диалог, чтобы увидеть историю ваших обсуждений.",
-  "downloads": "Загрузки",
-  "downloading": "Загрузка",
   "uploadingAttachments": "Загрузка вложений…",
-  "cancelDownload": "Отменить загрузку",
-  "downloadCancelled": "Загрузка отменена",
-  "downloadComplete": "Загрузка завершена",
   "thinking": "Размышление...",
   "thought": "Размышление",
   "callingTool": "Вызов инструмента",
@@ -99,7 +90,7 @@
   "noModels": "Модели не найдены",
   "customAvatar": "Свой аватар",
   "editAssistant": "Редактировать ассистента",
-  "jan": "Jan",
+  "jan": "JanAbliterated",
   "metadata": "Метаданные",
   "regenerate": "Сгенерировать заново",
   "threadImage": "Изображение обсуждения",
@@ -138,8 +129,6 @@
   "warning": "Предупреждение",
   "conversationNotAvailable": "Диалог недоступен",
   "conversationNotAvailableDescription": "Диалог, к которому вы пытаетесь получить доступ, недоступен или был удалён.",
-  "temporaryChat": "Временный чат",
-  "temporaryChatTooltip": "Временный чат не появится в вашей истории",
   "noResultsFoundDesc": "Мы не смогли найти чаты по вашему запросу. Попробуйте другое ключевое слово.",
   "searchModels": "Поиск моделей…",
   "searchStyles": "Поиск стилей…",
@@ -153,8 +142,7 @@
     "modelId": "ID модели",
     "enterModelId": "Введите ID модели",
     "addModel": "Добавить модель",
-    "description": "Добавить новую модель к поставщику",
-    "exploreModels": "Список моделей от поставщика"
+    "description": "Добавить новую модель к поставщику"
   },
   "mcpServers": {
     "editServer": "Редактировать сервер",
@@ -307,10 +295,12 @@
     "processButton": "Добавить"
   },
   "attachmentsIngestion": {
-    "title": "Выберите способ обработки вложений",
-    "description": "Выберите, вставить содержимое файлов непосредственно в чат или индексировать их как эмбеддинги.",
+    "title": "Что сделать с вложениями",
+    "description": "Выберите, что сделать с этим файлом.",
     "inline": "Вставить в чат",
-    "embeddings": "Использовать эмбеддинги"
+    "embeddings": "Использовать эмбеддинги",
+    "copy": "Копировать в рабочий каталог",
+    "mcp": "Передать серверу {{server}}"
   },
   "attachmentInjectedIndicator": "Вставлено в чат",
   "attachmentEmbeddedIndicator": "Эмбеддинг для RAG",
@@ -349,38 +339,6 @@
       "title": "Редактирование сообщения",
       "description": "Сообщение успешно отредактировано. Пожалуйста, подождите ответа модели."
     },
-    "appUpdateDownloaded": {
-      "title": "Обновление приложения загружено",
-      "description": "Обновление приложения успешно загружено."
-    },
-    "appUpdateDownloadFailed": {
-      "title": "Ошибка загрузки обновления приложения",
-      "description": "Не удалось загрузить обновление приложения. Пожалуйста, попробуйте ещё раз."
-    },
-    "downloadComplete": {
-      "title": "Загрузка завершена",
-      "description": "Загружено: {{item}}"
-    },
-    "downloadCancelled": {
-      "title": "Загрузка отменена",
-      "description": "Процесс загрузки был отменен."
-    },
-    "downloadFailed": {
-      "title": "Ошибка загрузки",
-      "description": "Не удалось загрузить {{item}}"
-    },
-    "modelValidationStarted": {
-      "title": "Проверка модели",
-      "description": "Модель \"{{modelId}}\" успешно загружена. Проверка целостности…"
-    },
-    "modelValidationFailed": {
-      "title": "Проверка модели не пройдена",
-      "description": "Загруженная модель \"{{modelId}}\" не прошла проверку целостности и была удалена. Файл может быть повреждён или изменён."
-    },
-    "downloadAndVerificationComplete": {
-      "title": "Загрузка завершена",
-      "description": "Модель \"{{item}}\" успешно загружена и проверена."
-    },
     "projectCreated": {
       "title": "Проект создан",
       "description": "Проект \"{{projectName}}\" успешно создан"
@@ -416,5 +374,6 @@
     "forceQuit": "Force quit",
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
-  }
+  },
+  "prompts": "Промпты"
 }

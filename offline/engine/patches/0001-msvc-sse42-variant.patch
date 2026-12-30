@@ -1,0 +1,16 @@
+diff --git a/ggml/src/ggml-cpu/CMakeLists.txt b/ggml/src/ggml-cpu/CMakeLists.txt
+index d347757..8f9c1d2 100644
+--- a/ggml/src/ggml-cpu/CMakeLists.txt
++++ b/ggml/src/ggml-cpu/CMakeLists.txt
+@@ -332,8 +332,9 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
+                 list(APPEND ARCH_FLAGS /arch:AVX)
+                 list(APPEND ARCH_DEFINITIONS GGML_AVX)
+             elseif (GGML_SSE42)
+-                list(APPEND ARCH_FLAGS /arch:SSE4.2)
+-                list(APPEND ARCH_DEFINITIONS GGML_SSE42)
++                # cl 19.29 has no /arch:SSE4.2 (it needs none for the intrinsics) and
++                # never defines the macros the SSE code paths are keyed on.
++                list(APPEND ARCH_DEFINITIONS GGML_SSE42 __SSE3__ __SSSE3__)
+             endif()
+             if (GGML_AVX_VNNI)
+                 list(APPEND ARCH_DEFINITIONS __AVXVNNI__ GGML_AVX_VNNI)

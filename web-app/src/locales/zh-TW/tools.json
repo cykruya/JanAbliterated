@@ -10,7 +10,8 @@
     "description": "助理想要使用工具：",
     "securityNotice": "安全性通知：惡意的工具或對話內容可能會誘騙助理嘗試有害的操作。在核准之前，請仔細檢閱每個工具呼叫。",
     "permissionScope": "您可以僅允許這一次，或每次都允許。",
-    "alwaysAllow": "一律允許"
+    "alwaysAllow": "一律允許",
+    "unconfinedShell": "此命令執行時沒有應用程式容器隔離（{{mode}}）。允許之前請先看清內容。"
   },
   "toolCall": {
     "awaitingApproval": "等待核准：{{tool}}",

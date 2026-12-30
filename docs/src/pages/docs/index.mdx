@@ -1,8 +1,31 @@
 ---
-title: Jan Docs
-description: References for Jan Desktop and Jan Agent.
+title: JanAbliterated Help
+description: Start page of JanAbliterated's offline help
 ---
 
-import DocsHome from "@/components/DocsHome"
+import { DocCard, DocCards } from '@/components/DocCard'
 
-<DocsHome/>
+# JanAbliterated Help
+
+JanAbliterated runs AI models on your own computer and can also talk to the cloud providers you choose. This help
+is installed with the app and works without an internet connection.
+
+## Start here
+
+<DocCards>
+  <DocCard title="Quickstart" href="/docs/desktop/quickstart">Install JanAbliterated, import a model and start chatting.</DocCard>
+  <DocCard title="Managing Models" href="/docs/desktop/manage-models">Where to get model files, how to import, tune and remove them.</DocCard>
+  <DocCard title="Cloud Providers" href="/docs/desktop/remote-models/custom-endpoint">Connect OpenAI, Anthropic, your own server or any compatible API.</DocCard>
+  <DocCard title="Web Search" href="/docs/desktop/web-search">Let models search the web through a search service you set up.</DocCard>
+  <DocCard title="MCP Servers" href="/docs/desktop/integrations/mcp-servers">Give models tools: files, web pages, your browser and more.</DocCard>
+  <DocCard title="App Settings" href="/docs/desktop/settings">What each settings page does.</DocCard>
+  <DocCard title="Troubleshooting" href="/docs/desktop/troubleshooting">What to do when a model does not load or a request fails.</DocCard>
+</DocCards>
+
+## Using this help
+
+- **Contents** lists all pages in reading order.
+- **Index** lists page titles and section headings alphabetically.
+- **Search** finds every page that contains a word. Put a phrase in quotes to find it as written.
+
+Links to web sites open in a web browser and need an internet connection.

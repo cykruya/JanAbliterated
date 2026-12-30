@@ -1,0 +1,5 @@
+# The repository root ignores every package-lock.json; this one pins the
+# bundled MCP servers and has to be committed.
+!package-lock.json
+node_modules/
+dist/

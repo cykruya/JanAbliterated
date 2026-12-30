@@ -728,7 +728,7 @@ fn test_validate_thread_id_accepts_real_ids() {
     for id in [
         "784952d3-dc72-474e-ab24-0d78e7035280", // backend UUID
         "01JABCDEFGHJKMNPQRSTVWXYZ0",           // web-app ULID
-        "temporary-chat",
+        "with-hyphen",
         "jan_1712345678",
         "CONSOLE",
         "COM10",

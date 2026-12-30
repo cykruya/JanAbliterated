@@ -1,204 +1,69 @@
-# Jan - Open-source ChatGPT replacement
+# JanAbliterated
 
-<img width="2048" height="280" alt="github jan banner" src="https://github.com/user-attachments/assets/f3f87889-c133-433b-b250-236218150d3f" />
+基于 Menlo Research 的 [Jan](https://github.com/janhq/jan) v0.8.8（`a7752d5`）改成的完全离线版，只支持 Windows。Apache-2.0 许可（见 `LICENSE`）。
+可以和官方的 Jan 装在同一台电脑上：安装目录、数据（`%APPDATA%\JanAbliterated`）和保存的 API key 都是分开的。
+安装包里除了模型权重什么都有；应用本身不下载任何东西，也不上传任何东西。
 
-<p align="center">
-  <strong>English</strong> ·
-  <a href="README.zh.md">中文</a> ·
-  <a href="README.ja.md">日本語</a>
-</p>
+目标系统：64 位 Windows 10 1809 及以上。
 
-<p align="center">
-  <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-  <img alt="GitHub commit activity" src="https://img.shields.io/github/commit-activity/m/janhq/jan"/>
-  <img alt="Github Last Commit" src="https://img.shields.io/github/last-commit/janhq/jan"/>
-  <img alt="Github Contributors" src="https://img.shields.io/github/contributors/janhq/jan"/>
-  <img alt="GitHub closed issues" src="https://img.shields.io/github/issues-closed/janhq/jan"/>
-  <img alt="Discord" src="https://img.shields.io/discord/1107178041848909847?label=discord"/>
-</p>
+## 安装包
 
-<p align="center">
-  <a href="https://jan.ai/docs/desktop">Getting Started</a>
-  - <a href="https://discord.gg/Exe46xPMbK">Community</a>
-  - <a href="https://jan.ai/changelog">Changelog</a>
-  - <a href="https://github.com/janhq/jan/issues">Bug reports</a>
-</p>
+推送到 `main` 后，GitHub Actions（`windows-2022`）会自动编译、安装并试用一遍，然后把安装包放进本仓库的
+**草稿 Release**（`JanAbliterated-<版本>-x64-setup`，只有能写这个仓库的人看得见）。
 
-Jan is bringing the best of open-source AI in an easy-to-use product. Download and run LLMs with **full control** and **privacy**.
+| 内容 | 版本 | 说明 |
+| --- | --- | --- |
+| JanAbliterated | 0.8.8 | v142（Visual Studio 2019）工具集编译 |
+| llama.cpp | b11669 | CPU 全部指令集变体、Vulkan、CUDA 12；上游没有 OpenGL 后端 |
+| CUDA 运行库 | 12.9 | Maxwell（GTX 750/9xx）到 Blackwell（RTX 50xx）都是原生代码，驱动 528.33 起可用 |
+| VC++ 运行库 | v142 | 放在程序目录里，不改系统 |
+| WebView2 运行时 | 96 | 电脑上没有，或比 96 还旧时才安装 |
+| Node.js | 12.20.1 | 有 Visual Studio 2019 自带的 Node.js（≥ 12.20.1）时直接用它，否则释放到安装目录 |
+| MCP 服务器 | – | filesystem、sequential-thinking、fetch、serper、ssh（[ssh-remote-mcp](https://github.com/wcbup/ssh-remote-mcp)，对方可以是 Linux 或 Windows；默认只能连用户填好的那一台，模型看不到地址、用户名和密码），已移植到 Node.js 12.20.1 |
+| NSudo | 9.0 Preview 1 | Shell 的 TrustedInstaller 模式用它取得权限；个别杀毒软件可能会误报 |
+| 测试模型 | all-MiniLM-L6-v2 | 初次启动检测引擎时用，也负责文档检索的嵌入 |
+| 帮助 | CHM | 上游全部桌面版文档 |
+| bun、uv | 1.5.0、0.14.0 | 供用户自己添加的 `npx`/`uvx` MCP 服务器使用 |
 
-## Installation
+默认为所有用户安装，也可以选“只为我自己安装”。命令行：`/S` 静默，`/CurrentUser` 只装给当前用户，`/D=目录` 指定位置。
 
-<p align="center">
-  <table>
-    <tr>
-      <!-- Microsoft Store Badge -->
-      <td align="center" valign="middle">
-        <a href="https://apps.microsoft.com/detail/xpdcnfn5cpzlqb">
-          <img height="60"
-            width="200"
-               alt="Get it from Microsoft Store"
-               src="https://get.microsoft.com/images/en-us%20dark.svg"/>
-        </a>
-      </td>
-      <!-- Spacer -->
-      <td width="20"></td>
-      <!-- Flathub Official Badge -->
-      <td align="center" valign="middle">
-        <a href="https://flathub.org/apps/ai.jan.Jan">
-          <img height="60"
-            width="200"
-               alt="Get it on Flathub"
-               src="https://flathub.org/assets/badges/flathub-badge-en.svg"/>
-        </a>
-      </td>
-    </tr>
-  </table>
-</p>
+## 和上游的区别
 
-The easiest way to get started is by downloading one of the following versions for your respective operating system:
+- **模型**：没有 Hub，没有下载功能。只能在 设置 → llama.cpp → Models 点 Import 导入。初次启动向导的最后一步会跳到这里并让 Import 按钮闪烁。
+- **联网功能**：统计上传、自动更新、Jan Browser 全部删除。只有用户自己配置的远程服务会产生网络请求。
+- **Provider**：内置的只有 llama.cpp。点加号新增时可以用预设填表：OpenAI、Azure、Anthropic、OpenRouter、Mistral、Groq、xAI、Gemini、MiniMax、Hugging Face、NVIDIA。
+- **网页搜索**：手动填写网址、请求和结果格式。预设：YaCy、SearXNG、DuckDuckGo、Bing、Yandex、Exa、Tavily、You.com。
+- **预设只是填表**：填完照样可以改，后端只有一条自定义代码路径，不知道用的是哪个预设。
+- **Shell**：设置 → Shell 里选全局的运行模式：Disabled、AppContainer（默认）、Unrestricted、Administrator、TrustedInstaller。用哪个 shell、怎么启动、每条命令前后加什么、怎么判断命令结束，都在一张表单里填，可以用 `$(RNG)`、`$(CHATDIR)` 等宏（规则同 Visual Studio 2019），也可以从预设填入；默认是 `powershell.exe`。每个对话有一个常驻的 shell，命令从标准输入传给它，变量和当前目录会保留。
+  后三种没有隔离：切换前要确认，每条命令要批准，输入框上方有警告；最后两种在每个对话的第一条命令前还会弹 UAC：点“是”只对这个对话有效，关掉它的 Shell、换模式、删除对话或退出程序就收回；点“否”只影响那一条命令。
+  输入框旁的按钮只管当前对话开不开。
+- **提示词**：程序自己发给模型的话全部能改，在 设置 → Prompts；MCP 工具的说明在各服务器的设置（齿轮）里改。只保存改过的，其余跟随默认值，旁边有还原按钮。
+- **附件**：任何文件都能选。是不是文本看内容（UTF-8、UTF-16LE），不看后缀名。除了放进对话和建索引，还能复制到对话的工作目录，或者交给 MCP 服务器处理（内置的 ssh 会把它发到对方电脑上，成功后立刻删掉临时副本）。
+- **MCP 扩展**：任何 MCP 服务器都能自带图形化设置页、声明自己能接收附件，写法见帮助里的 MCP Servers 一章。自带的服务器用的也是同一套，没有特权。
+- **保留**：本地 API 服务器、本地 MCP 服务器。
 
-<table>
-  <tr>
-    <td><b>Platform</b></td>
-    <td><b>Download</b></td>
-  </tr>
-  <tr>
-    <td><b>Windows</b></td>
-    <td><a href='https://app.jan.ai/download/latest/win-x64'>jan.exe</a></td>
-  </tr>
-  <tr>
-    <td><b>macOS</b></td>
-    <td><a href='https://app.jan.ai/download/latest/mac-universal'>jan.dmg</a></td>
-  </tr>
-  <tr>
-    <td><b>Linux (deb)</b></td>
-    <td><a href='https://app.jan.ai/download/latest/linux-amd64-deb'>jan.deb</a></td>
-  </tr>
-  <tr>
-    <td><b>Linux (AppImage)</b></td>
-    <td><a href='https://app.jan.ai/download/latest/linux-amd64-appimage'>jan.AppImage</a></td>
-  </tr>
-  <tr>
-    <td><b>Linux (Arm64)</b></td>
-    <td><a href='https://github.com/janhq/jan/issues/4543#issuecomment-4142429792'>How-to</a></td>
-  </tr>
-</table>
+## 目录
 
+| 路径 | 内容 |
+| --- | --- |
+| `.github/workflows/build.yml` | 整个编译流程；没有变化的部分从缓存取 |
+| `.github/workflows/shell.yml` | 在 Windows 上把 Shell 的每种模式真实运行一遍 |
+| `.github/workflows/ssh.yml` | 用 Windows 自带的 OpenSSH（1809 的 7.7 版和 9.8 版）测试 ssh 服务器 |
+| `offline/engine` | 用 VS2019 工具集编译 llama.cpp 和 CUDA 后端 |
+| `offline/installer` | 安装脚本 `jan.nsi`、内容清单 `stage.ps1`、带校验和的下载清单 `downloads.psd1`、冒烟测试 `smoke/` |
+| `offline/icon` | 图标的原图和合成脚本 `make.py`：原版 Jan 的手，左下角加 Windows 7 的网络错误图标 |
+| `offline/help` | 从 `docs/` 生成 CHM |
+| `offline/mcp` | Node.js 12.20.1 版 MCP 服务器 |
+| `web-app/backport` | 把界面的 CSS 和 JS 转换到 Chromium 96 |
+| `web-app/src/constants` | Provider 预设 `providers.ts`、搜索预设 `webSearchPresets.json` |
+| `src-tauri/vendor/wry` | 声明兼容 WebView2 96 的 wry；改动处标有 “Offline Jan” |
 
-Download from [jan.ai](https://jan.ai/) or [GitHub Releases](https://github.com/janhq/jan/releases).
+## 本地开发
 
-## Features
-
-- **Local AI Models**: Download and run LLMs (Llama, Gemma, Qwen, GPT-oss etc.) from HuggingFace
-- **Cloud Integration**: Connect to GPT models via OpenAI, Claude models via Anthropic, Mistral, Groq, MiniMax, and others
-- **Custom Assistants**: Create specialized AI assistants for your tasks
-- **OpenAI-Compatible API**: Local server at `localhost:1337` for other applications
-- **Model Context Protocol**: MCP integration for agentic capabilities
-- **Privacy First**: Everything runs locally when you want it to
-
-## Build from Source
-
-For those who enjoy the scenic route:
-
-### Prerequisites
-
-- Node.js ≥ 20.0.0
-- Yarn ≥ 4.5.3
-- Make ≥ 3.81
-- Rust (for Tauri)
-- (macOS Apple Silicon only) MetalToolchain `xcodebuild -downloadComponent MetalToolchain`
-
-### Run with Make
+需要 Rust（版本见 `rust-toolchain.toml`）、Node.js 22 和 corepack：
 
 ```bash
-git clone https://github.com/janhq/jan
-cd jan
-make dev
-```
-
-This handles everything: installs dependencies, builds core components, and launches the app.
-
-**Available make targets:**
-- `make dev` - Full development setup and launch
-- `make build` - Production build
-- `make test` - Run tests and linting
-- `make clean` - Delete everything and start fresh
-
-### Manual Commands
-
-```bash
-yarn install
-yarn build
+yarn install && yarn build:tauri:plugin:api && yarn build:core && yarn build:extensions
+yarn test
 yarn dev
 ```
-
-### Building on Windows
-
-Run `make dev` from **Git Bash** (installed with Git for Windows) — make dispatches its recipes through `sh`, so a plain `cmd.exe` won't work.
-
-You do **not** need a "Native Tools Command Prompt for VS 2022". The bundled llama.cpp engine builds with Ninja + `clang-cl`, and `clang-cl` locates the MSVC toolchain and Windows SDK on its own. What has to be installed (and on `PATH` for `ninja`/`clang-cl`/`cmake`):
-
-- Visual Studio 2022 Build Tools (MSVC x64 workload + Windows SDK)
-- LLVM (provides `clang-cl`)
-- Ninja
-- CMake
-- CUDA Toolkit — only for `JAN_ENGINE_VARIANT=cuda12`/`cuda13` builds
-
-Engine variants are picked with `JAN_ENGINE_VARIANT` (tokens: `cpu`, `vulkan`, `metal`, `cuda12`, `cuda13`, `hip`/`rocm`, joined by `-`), e.g.:
-
-```bash
-make dev JAN_ENGINE_VARIANT=cuda13
-```
-
-**"nvcc fatal : Could not open output file ...fattn-...cu.obj.d"** during `tauri-plugin-llamacpp(build)` means the build path crossed Windows' 260-character `MAX_PATH` limit — nvcc does not honor the long-path opt-in. The build script now detects this and automatically relocates the llama.cpp build tree to a short directory under `%LOCALAPPDATA%\jan-engine`. If you hit path-length errors anyway, set `JAN_ENGINE_BUILD_DIR` to a short path (e.g. `C:\jb`) or move the checkout closer to the drive root.
-
-## System Requirements
-
-**Minimum specs for a decent experience:**
-
-- **macOS**: 13.6+ (8GB RAM for 3B models, 16GB for 7B, 32GB for 13B)
-- **Windows**: 10+ with GPU support for NVIDIA/AMD/Intel Arc
-- **Linux**: Most distributions work, GPU acceleration available
-
-For detailed compatibility, check our [installation guides](https://jan.ai/docs/desktop/mac).
-
-## Troubleshooting
-
-If things go sideways:
-
-1. Check our [troubleshooting docs](https://jan.ai/docs/desktop/troubleshooting)
-2. Copy your error logs and system specs
-3. Ask for help in our [Discord](https://discord.gg/FTk2MvZwJH) `#🆘|jan-help` channel
-
-
-## Contributing
-
-Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full spiel.
-
-> **Note:** Please [sign your commits](CONTRIBUTING.md#signed-commits) so we can verify your contributions.
-
-## Links
-
-- [Documentation](https://jan.ai/docs) - The manual you should read
-- [API Reference](https://jan.ai/api-reference) - For the technically inclined
-- [Changelog](https://jan.ai/changelog) - What we broke and fixed
-- [Discord](https://discord.gg/FTk2MvZwJH) - Where the community lives
-
-## Contact
-
-- **Bugs**: [GitHub Issues](https://github.com/janhq/jan/issues)
-- **Business**: hello@jan.ai
-- **Jobs**: hr@jan.ai
-- **General Discussion**: [Discord](https://discord.gg/FTk2MvZwJH)
-
-## License
-
-Apache 2.0 - Because sharing is caring.
-
-## Acknowledgements
-
-Built on the shoulders of giants:
-
-- [Llama.cpp](https://github.com/ggerganov/llama.cpp)
-- [Tauri](https://tauri.app/)
-- [Scalar](https://github.com/scalar/scalar)

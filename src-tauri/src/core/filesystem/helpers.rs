@@ -101,7 +101,7 @@ pub fn resolve_path_within_jan_data_folder(
 
     if !canonical_path.starts_with(&canonical_data) {
         return Err(format!(
-            "Path {} is outside of Jan data folder {}",
+            "Path {} is outside of JanAbliterated data folder {}",
             canonical_path.display(),
             canonical_data.display()
         ));

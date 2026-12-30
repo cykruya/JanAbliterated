@@ -78,7 +78,6 @@ vi.mock('@/containers/ProvidersAvatar', () => ({
   ),
 }))
 
-
 describe('SettingsMenu', () => {
   const mockNavigate = vi.fn()
   const mockMatches = [
@@ -108,7 +107,6 @@ describe('SettingsMenu', () => {
 
     expect(screen.getByText('common:general')).toBeInTheDocument()
     expect(screen.getByText('common:appearance')).toBeInTheDocument()
-    expect(screen.getByText('common:privacy')).toBeInTheDocument()
   })
 
   it('renders core settings links', () => {
@@ -116,7 +114,6 @@ describe('SettingsMenu', () => {
     expect(screen.getByText('common:keyboardShortcuts')).toBeInTheDocument()
     expect(screen.getByText('common:assistants')).toBeInTheDocument()
     expect(screen.getByText('common:local_api_server')).toBeInTheDocument()
-    expect(screen.getByText('common:privacy')).toBeInTheDocument()
   })
 
   it('lists the Cowork settings entry where Cowork ships', () => {
@@ -215,25 +212,6 @@ describe('SettingsMenu', () => {
     await user.click(openaiProvider!)
 
     expect(mockNavigate).toHaveBeenCalled()
-  })
-
-  it('hides llama.cpp during setup remote provider step', () => {
-    vi.mocked(useMatches).mockReturnValue([
-      {
-        routeId: '/settings/providers/',
-        params: {},
-        search: { step: 'setup_remote_provider' },
-      },
-    ])
-
-    render(<SettingsMenu />)
-
-    // openai should be visible during remote provider setup
-    expect(screen.getByTestId('provider-avatar-openai')).toBeInTheDocument()
-
-    // llama.cpp should have 'hidden' class during setup_remote_provider step
-    const llamaCpp = screen.getByTestId('provider-avatar-llama.cpp').closest('div[class*="cursor-pointer"]')
-    expect(llamaCpp?.className).toContain('hidden')
   })
 
   it('shows inactive providers in disabled section', () => {

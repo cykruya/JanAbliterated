@@ -10,7 +10,8 @@
     "description": "Der Assistent möchte folgendes Werkzeug verwenden:",
     "securityNotice": "Sicherheitshinweis: Schädliche Werkzeuge oder Konversationsinhalte könnten den Assistenten möglicherweise zu schädlichen Aktionen verleiten. Überprüfe jeden Werkzeug-Aufruf sorgfältig, bevor Du ihn genehmigst.",
     "permissionScope": "Du kannst es nur dieses eine Mal oder jedes Mal erlauben.",
-    "alwaysAllow": "Immer erlauben"
+    "alwaysAllow": "Immer erlauben",
+    "unconfinedShell": "Dieser Befehl läuft ohne App-Container ({{mode}}). Lies ihn, bevor du ihn erlaubst."
   },
   "toolCall": {
     "awaitingApproval": "Wartet auf Genehmigung: {{tool}}",

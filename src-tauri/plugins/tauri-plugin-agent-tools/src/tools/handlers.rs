@@ -13,6 +13,7 @@ use crate::memory;
 use crate::skills;
 use crate::tools::jail;
 use crate::tools::proc;
+use crate::tools::session::{run_once, Running, Turn};
 use crate::tools::nofollow;
 use crate::tools::sandbox::{
     escapes_write_roots, hidden_under, in_scratch, landing, lexical_normalize,
@@ -900,13 +901,29 @@ async fn edit(
 ///
 /// With the sandbox off the shell is spawned bare, the way the user's own
 /// terminal would run it: no wrapper, no policy mounts, the real `$HOME` and
-/// `/tmp`. Only a surface that opted in gets that (the CLI's
-/// `--sandbox`/`sandbox` setting); the desktop never does, so an exec there is
-/// still confined or withheld. Shared by `bash` and the `monitor` condition
-/// scripts so a monitored evaluation runs under exactly the policy a `bash`
-/// call would.
+/// `/tmp`. Only a surface that opted in gets that: the CLI's
+/// `--sandbox`/`sandbox` setting, and the desktop's shell mode, which can also
+/// give the shell of a chat more rights than Jan has ([`crate::tools::elevated`]). Those are for
+/// the commands of the model only and not of any concern here. Shared by `bash` and
+/// the `monitor` condition scripts so a monitored evaluation runs under exactly
+/// the policy a `bash` call would.
+///
+/// The shell reads its command from its standard input, unless it is given one
+/// here as `argument`, by those that have something else to say there.
 pub(crate) fn confined_shell(
     ctx: &ToolContext<'_>,
+    argument: Option<&str>,
+) -> Result<(proc::ShellConfig, Option<PathBuf>, jail::Policy), String> {
+    match argument {
+        Some(argument) => confine(ctx, &proc::shell().with_command_argument(argument)),
+        None => confine(ctx, proc::shell()),
+    }
+}
+
+/// [`confined_shell`] for a shell that already is as it is to be started.
+fn confine(
+    ctx: &ToolContext<'_>,
+    chosen: &proc::ShellConfig,
 ) -> Result<(proc::ShellConfig, Option<PathBuf>, jail::Policy), String> {
     let root = ctx.project_root;
     let mut policy =
@@ -927,9 +944,16 @@ pub(crate) fn confined_shell(
         policy = policy.with_write_roots(ctx.write_roots.to_vec());
     }
     let shell = if ctx.sandbox {
+        if jail::backend() == jail::Backend::AppContainer && !proc::may_start_in_container(chosen) {
+            return Err(format!(
+                "ERROR: the command was not run, because {} does not work inside the AppContainer. \
+                 Tell the user to set another shell or another mode in Settings > Shell.",
+                chosen.program.display()
+            ));
+        }
         // No confinement available means no shell: running unsandboxed would give
         // the command the whole machine, which is never what the caller asked for.
-        let Some(wrapped) = jail::wrap(proc::shell(), &policy) else {
+        let Some(wrapped) = jail::wrap(chosen, &policy) else {
             return Err(
                 "ERROR: the shell tool is unavailable because no OS sandbox could be established on \
                  this system. Use the read/ls/find/grep tools instead."
@@ -938,7 +962,7 @@ pub(crate) fn confined_shell(
         };
         wrapped
     } else {
-        proc::shell().clone()
+        chosen.clone()
     };
     let sandbox_tmp = if ctx.sandbox {
         jail::scratch_env_path(jail::backend(), &policy)
@@ -963,24 +987,12 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
         );
     }
 
-    let (shell, sandbox_tmp, policy) = match confined_shell(ctx) {
-        Ok(v) => v,
+    let output = Collector::new(ctx.scratch_root.map(Path::to_path_buf), ctx.on_output.clone());
+    let (running, turn, policy) = match start(command, ctx, output).await {
+        Ok(started) => started,
         Err(e) => return e,
     };
-    let child = match proc::spawn(
-        &shell,
-        command,
-        root,
-        sandbox_tmp.as_deref(),
-        ctx.shell_env(),
-        ctx.thread_id,
-    )
-    .await
-    {
-        Ok(c) => c,
-        Err(e) => return format!("ERROR: failed to run command: {e}"),
-    };
-    let pid = child.id();
+    let Running { pid, new_shell, result } = running;
 
     // The child is handed to a detached task immediately so it keeps running
     // (and its output keeps being collected) no matter what the race below
@@ -991,24 +1003,23 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
     // Taken before the race so a backgrounded command's reported runtime covers
     // its whole life, not just the part after the timeout.
     let started = std::time::Instant::now();
-    let spill_scratch = ctx.scratch_root.map(Path::to_path_buf);
     // Owned for the detached task, which unregisters from the same session
     // bucket the child was registered under.
     let thread_owned = ctx.thread_id.map(str::to_string);
-    // Cloned into the detached task, which is what keeps a backgrounded command
-    // collecting output after this call has already returned.
-    let sink = ctx.on_output.clone();
     let sandboxed = ctx.sandbox;
     let escalation = ctx.escalation;
     tokio::spawn(async move {
-        let mut out = collect_and_format(child, spill_scratch, sink).await;
+        let mut out = result.await.unwrap_or_else(|_| {
+            "ERROR: the shell ended before it came to the command. Run it again.".to_string()
+        });
+        if new_shell && !out.starts_with("ERROR: ") {
+            out.insert_str(0, super::session::NEW_SHELL);
+        }
         // Appended inside the task so a backgrounded job carries the hint too.
         if sandboxed {
             out.push_str(&sandbox_denial_note(&out, &policy, escalation));
         }
-        if let Some(pid) = pid {
-            proc::unregister(thread_owned.as_deref(), pid);
-        }
+        proc::unregister(thread_owned.as_deref(), pid);
         let _ = tx.send(out);
     });
 
@@ -1022,8 +1033,10 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
             // be created; the command still runs, its output just isn't captured.
             // Flag it in the process registry so the `/shells` inspector lists it
             // as a detached shell the user can stop.
-            if let Some(pid) = pid {
-                proc::mark_backgrounded(ctx.thread_id, pid);
+            proc::mark_backgrounded(ctx.thread_id, pid);
+            // The next command gets another shell.
+            if let Some(turn) = turn {
+                turn.leave();
             }
             // Rung by the detached task once the command really ends, so the
             // caller can ping the model rather than leaving it to poll the file.
@@ -1104,6 +1117,48 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
     }
 }
 
+/// Start `command` in the shell of its conversation, or else in one of its own.
+/// Also returns the policy it runs under and its turn at the conversation's shell,
+/// which has to last as long as the command does.
+async fn start(
+    command: &str,
+    ctx: &ToolContext<'_>,
+    output: Collector,
+) -> Result<(Running, Option<Turn>, jail::Policy), String> {
+    let root = ctx.project_root;
+    let Some((thread, terminal)) = ctx.thread_id.zip(ctx.terminal.as_ref()) else {
+        let (shell, sandbox_tmp, policy) = confined_shell(ctx, None)?;
+        let env = proc::environment(root, sandbox_tmp.as_deref(), ctx.shell_env());
+        let process = proc::open(&shell, root, env)
+            .map_err(|e| format!("ERROR: failed to run command: {e}"))?;
+        let pid = process.pid;
+        proc::register(ctx.thread_id, pid, command);
+        let input = shell.input(command);
+        let (done, result) = oneshot::channel();
+        tokio::spawn(async move { done.send(run_once(process, &input, output).await) });
+        return Ok((Running { pid, new_shell: false, result }, None, policy));
+    };
+
+    let shell = terminal.program(root).map_err(|e| {
+        format!(
+            "ERROR: the command was not run, because the shell set in Settings > Shell cannot be \
+             used: {e}. Tell the user."
+        )
+    })?;
+    let (shell, sandbox_tmp, policy) = confine(ctx, &shell)?;
+    let wanted = super::session::Wanted {
+        terminal: terminal.clone(),
+        shell,
+        elevation: ctx.elevation.clone().filter(|_| !ctx.sandbox),
+        cwd: root.to_path_buf(),
+        folder: ctx.scratch_root.map_or_else(std::env::temp_dir, Path::to_path_buf),
+    };
+    let env = proc::environment(root, sandbox_tmp.as_deref(), ctx.shell_env());
+    let mut turn = Turn::new(thread).await?;
+    let running = turn.run(wanted, env, command, output).await?;
+    Ok((running, Some(turn), policy))
+}
+
 /// Serial number for one backgrounded command, so a completion can be paired
 /// with the hand-off that created it.
 fn next_background_id() -> u64 {
@@ -1140,64 +1195,56 @@ fn write_background_output(path: &Path, content: &str) -> bool {
     true
 }
 
-/// Drain a running child's stdout+stderr into a bounded rolling buffer (so a
-/// runaway command cannot exhaust memory), then format the result. Output is
-/// combined chronologically and spilled to a temp file once it outgrows the
-/// in-memory window, so the full text stays readable even though only a bounded
-/// tail is kept in RAM.
-async fn collect_and_format(
-    mut child: tokio::process::Child,
-    scratch: Option<PathBuf>,
+/// Takes a command's output as it comes, stdout and stderr in the order they
+/// arrive, shows it live if someone wants to see it, and formats the result. Only
+/// a bounded tail is kept in memory, so a runaway command cannot exhaust it. The
+/// full text goes to a temp file once it outgrows that, so it stays readable.
+pub(super) struct Collector {
+    cap: BashCapture,
+    /// A read boundary can land mid-character, so decoding each chunk on its own
+    /// would emit a replacement character for any multi-byte sequence unlucky
+    /// enough to straddle one. This holds the incomplete tail back for the next.
+    carry: Vec<u8>,
     sink: Option<crate::tools::OutputSink>,
-) -> String {
-    use tokio::io::AsyncReadExt;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let mut cap = BashCapture::new(scratch);
-    let mut bo = vec![0u8; 8192];
-    let mut be = vec![0u8; 8192];
-    let mut out_open = stdout.is_some();
-    let mut err_open = stderr.is_some();
-    // A read boundary can land mid-character, so decoding each chunk on its own
-    // would emit a replacement character for any multi-byte sequence unlucky
-    // enough to straddle one. Hold the incomplete tail back for the next chunk.
-    let mut carry: Vec<u8> = Vec::new();
-    let tee = |bytes: &[u8], carry: &mut Vec<u8>| {
-        let Some(sink) = sink.as_ref() else { return };
-        carry.extend_from_slice(bytes);
-        let text = match std::str::from_utf8(carry) {
-            Ok(_) => std::mem::take(carry),
+}
+
+impl Collector {
+    pub fn new(scratch: Option<PathBuf>, sink: Option<crate::tools::OutputSink>) -> Self {
+        Collector { cap: BashCapture::new(scratch), carry: Vec::new(), sink }
+    }
+
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.cap.push(bytes);
+        let Some(sink) = self.sink.as_ref() else { return };
+        self.carry.extend_from_slice(bytes);
+        let text = match std::str::from_utf8(&self.carry) {
+            Ok(_) => std::mem::take(&mut self.carry),
             // Everything before the first bad byte is complete; the rest is
             // either a split character or genuinely invalid, and waiting one
             // more chunk tells us which.
-            Err(e) => carry.drain(..e.valid_up_to()).collect(),
+            Err(e) => self.carry.drain(..e.valid_up_to()).collect(),
         };
         if !text.is_empty() {
             sink(String::from_utf8_lossy(&text).into_owned());
         }
-    };
-    while out_open || err_open {
-        tokio::select! {
-            r = stdout.as_mut().unwrap().read(&mut bo), if out_open => match r {
-                Ok(0) | Err(_) => out_open = false,
-                Ok(n) => { cap.push(&bo[..n]); tee(&bo[..n], &mut carry); }
-            },
-            r = stderr.as_mut().unwrap().read(&mut be), if err_open => match r {
-                Ok(0) | Err(_) => err_open = false,
-                Ok(n) => { cap.push(&be[..n]); tee(&be[..n], &mut carry); }
-            },
+    }
+
+    pub fn finish(self, ending: Ending) -> String {
+        // Whatever is left was never completed: emit it lossily rather than losing it.
+        if let Some(sink) = self.sink.as_ref().filter(|_| !self.carry.is_empty()) {
+            sink(String::from_utf8_lossy(&self.carry).into_owned());
         }
+        self.cap.finish(ending)
     }
-    // Whatever is left was never completed: emit it lossily rather than losing it.
-    if !carry.is_empty() {
-        if let Some(sink) = sink.as_ref() {
-            sink(String::from_utf8_lossy(&carry).into_owned());
-        }
-    }
-    match child.wait().await {
-        Ok(status) => cap.finish(status.code()),
-        Err(e) => format!("ERROR: failed to run command: {e}"),
-    }
+}
+
+/// How a command has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ending {
+    Exit(i32),
+    Signal,
+    /// The shell goes on, and has said itself what there is to say.
+    Stays,
 }
 
 /// Bounded, tail-preserving accumulator for a command's combined output.
@@ -1254,7 +1301,7 @@ impl BashCapture {
         }
     }
 
-    fn finish(mut self, code: Option<i32>) -> String {
+    fn finish(mut self, ending: Ending) -> String {
         use std::io::Write;
         if let Some(w) = self.spill.as_mut() {
             let _ = w.flush();
@@ -1276,9 +1323,11 @@ impl BashCapture {
         if !body.is_empty() && !body.ends_with('\n') {
             body.push('\n');
         }
-        match code {
-            Some(code) => body.push_str(&format!("[exit {code}]")),
-            None => body.push_str("[terminated by signal]"),
+        match ending {
+            Ending::Exit(code) => body.push_str(&format!("[exit {code}]")),
+            Ending::Signal => body.push_str("[terminated by signal]"),
+            Ending::Stays if body.trim().is_empty() => body = "[no output]".to_string(),
+            Ending::Stays => body.truncate(body.trim_end().len()),
         }
 
         if !truncated {
@@ -1340,24 +1389,34 @@ fn sandbox_denial_note(out: &str, policy: &jail::Policy, escalation: bool) -> St
 /// The escalation half of [`sandbox_denial_note`].
 const ESCALATION_HINT: &str = "\n[If this command is needed for the task, rerun it with `escalate: true` and a `justification` to ask the user to run it outside the sandbox.]";
 
+/// How the shells Jan suggests report the exit code of a command, at the end of its
+/// output (see `shell-presets.json`).
+const EXIT_CODE: &str = "Exit code: ";
+
 /// True when a shell tool result reports failure via its exit marker: a
 /// non-zero `[exit N]` or a signal termination. The marker is emitted by
 /// [`BashCapture::finish`] on its own line and a truncation note may follow it,
-/// so scan every line rather than only the tail. Model-facing content is
+/// so scan every line rather than only the tail. Without one, a shell that stays may
+/// have written the exit code itself. Model-facing content is
 /// deliberately left unprefixed (a non-zero exit is not an "ERROR" string, since
 /// commands like `grep`/`diff`/`test` exit non-zero without failing); this feeds
 /// the display-only `is_error` flag so the TUI marks the call failed.
 pub fn bash_result_failed(content: &str) -> bool {
-    content.lines().any(|line| {
+    let marker = |line: &str| {
         let l = line.trim();
         if l == "[terminated by signal]" {
-            return true;
+            return Some(true);
         }
-        l.strip_prefix("[exit ")
-            .and_then(|r| r.strip_suffix(']'))
-            .and_then(|n| n.parse::<i32>().ok())
-            .is_some_and(|code| code != 0)
-    })
+        let code = l.strip_prefix("[exit ")?.strip_suffix(']')?;
+        Some(code.parse::<i32>().ok()? != 0)
+    };
+    let said = |line: &str| Some(line.strip_prefix(EXIT_CODE)?.trim_end().parse::<i64>().ok()? != 0);
+    let note = |line: &&str| line.trim().is_empty() || line.starts_with('[');
+    let markers: Vec<bool> = content.lines().filter_map(marker).collect();
+    match markers.is_empty() {
+        true => content.lines().rev().find(|line| !note(line)).and_then(said).unwrap_or(false),
+        false => markers.contains(&true),
+    }
 }
 
 impl Drop for BashCapture {
@@ -1588,7 +1647,7 @@ pub async fn render_html_png(
             .collect::<Vec<_>>()
             .join(" ");
         let mut c = tokio::process::Command::new(&shell.program);
-        c.args(&shell.args).arg(line);
+        c.args(shell.with_command_argument(&line).args);
         c
     } else {
         let mut c = tokio::process::Command::new(&chrome);
@@ -3510,6 +3569,11 @@ mod tests {
         assert!(bash_result_failed("output\n[exit 1]"));
         assert!(bash_result_failed("output\n[exit 127]"));
         assert!(bash_result_failed("[terminated by signal]"));
+        // As the shell itself has written it.
+        assert!(bash_result_failed("Exit code: 0\n\nExit code: 3221225477\n[sandbox: x]"));
+        assert!(!bash_result_failed("Exit code: 1\n\nExit code: 0"));
+        assert!(!bash_result_failed("Exit code: 1\n[exit 0]"));
+        assert!(!bash_result_failed("Exit code: 1\nis what it printed"));
         // Truncation note follows the marker on its own line: still detected.
         assert!(bash_result_failed(
             "output\n[exit 2]\n[output truncated at 10 of 99 bytes]"

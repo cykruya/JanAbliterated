@@ -12,9 +12,10 @@ import {
   IconPalette,
   IconPlus,
   IconTopologyStar3,
-  IconLock,
   IconCpu,
   IconWorld,
+  IconTerminal2,
+  IconMessage2Cog,
   IconWorldSearch,
   IconFolderCode,
   IconPaperclip,
@@ -27,11 +28,7 @@ import { useModelProvider } from '@/hooks/useModelProvider'
 import { getProviderTitle, isLocalProvider } from '@/lib/utils'
 import ProvidersAvatar from '@/containers/ProvidersAvatar'
 import { AddProviderDialog } from '@/containers/dialogs'
-import {
-  openAIProviderSettings,
-  anthropicProviderSettings,
-} from '@/constants/providers'
-import cloneDeep from 'lodash/cloneDeep'
+import { createRemoteProvider } from '@/constants/providers'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 
@@ -57,28 +54,7 @@ const SettingsMenu = () => {
         toast.error(t('provider:providerAlreadyExists', { name }))
         return
       }
-      const template =
-        apiType === 'anthropic'
-          ? anthropicProviderSettings
-          : openAIProviderSettings
-      const settings = cloneDeep(template) as ProviderSetting[]
-      for (const s of settings) {
-        if (s.key === 'base-url') {
-          (s.controller_props as { value: string }).value = baseUrl
-        } else if (s.key === 'api-key') {
-          (s.controller_props as { value: string }).value = apiKey
-        }
-      }
-      const newProvider: ProviderObject = {
-        provider: name,
-        active: true,
-        models: [],
-        settings,
-        api_key: apiKey,
-        base_url: baseUrl,
-        ...(apiType === 'anthropic' ? { api_type: 'anthropic' as const } : {}),
-      }
-      addProvider(newProvider)
+      addProvider(createRemoteProvider(name, baseUrl, apiKey, apiType))
       setTimeout(() => {
         navigate({
           to: route.settings.providers,
@@ -89,11 +65,7 @@ const SettingsMenu = () => {
     [providers, addProvider, t, navigate]
   )
 
-  const activeProviders = providers.filter((provider) => {
-    if (!provider.active) return false
-    if (!IS_MACOS && provider.provider === 'mlx') return false
-    return true
-  })
+  const activeProviders = providers.filter((provider) => provider.active)
 
   const activeLocalProviders = activeProviders.filter((p) =>
     isLocalProvider(p.provider)
@@ -102,11 +74,7 @@ const SettingsMenu = () => {
     (p) => !isLocalProvider(p.provider)
   )
 
-  const hiddenProviders = providers.filter((provider) => {
-    if (provider.active) return false
-    if (!IS_MACOS && provider.provider === 'mlx') return false
-    return true
-  })
+  const hiddenProviders = providers.filter((provider) => !provider.active)
 
   const renderActiveProvider = (provider: ProviderObject) => {
     const isRouteActive = matches.some(
@@ -120,18 +88,12 @@ const SettingsMenu = () => {
         key={provider.provider}
         className={cn(
           'flex px-2 items-center gap-1.5 cursor-pointer hover:bg-secondary/60 py-1 w-full rounded-sm text-foreground',
-          isRouteActive && 'bg-secondary',
-          provider.provider === 'llama.cpp' &&
-            stepSetupRemoteProvider &&
-            'hidden'
+          isRouteActive && 'bg-secondary'
         )}
         onClick={() =>
           navigate({
             to: route.settings.providers,
             params: { providerName: provider.provider },
-            ...(stepSetupRemoteProvider
-              ? { search: { step: 'setup_remote_provider' } }
-              : {}),
           })
         }
       >
@@ -157,15 +119,6 @@ const SettingsMenu = () => {
       setExpandedProviders(true)
     }
   }, [matches])
-
-  // Check if we're in the setup remote provider step
-  const stepSetupRemoteProvider = matches.some(
-    (match) =>
-      match.search &&
-      typeof match.search === 'object' &&
-      'step' in match.search &&
-      match.search.step === 'setup_remote_provider'
-  )
 
   const coreSettings = [
     {
@@ -200,6 +153,16 @@ const SettingsMenu = () => {
       route: route.settings.web_search,
       icon: IconWorldSearch,
     },
+    {
+      title: 'common:shell',
+      route: route.settings.shell,
+      icon: IconTerminal2,
+    },
+    {
+      title: 'common:prompts',
+      route: route.settings.prompts,
+      icon: IconMessage2Cog,
+    },
     ...(isCoworkEnabled()
       ? [
           {
@@ -221,7 +184,6 @@ const SettingsMenu = () => {
       isEnabled: true,
       icon: IconCpu,
     },
-    { title: 'common:privacy', route: route.settings.privacy, icon: IconLock },
   ]
 
   const integrationSettings = [

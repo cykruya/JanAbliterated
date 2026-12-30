@@ -1,13 +1,13 @@
 {
-  "welcome": "Selamat Datang di Jan",
-  "description": "Untuk memulai, luncurkan dengan cepat menggunakan Jan Model atau pilih penyedia lokal atau jarak jauh Anda sendiri",
+  "welcome": "Selamat Datang di JanAbliterated",
+  "description": "Impor berkas model GGUF dari komputer Anda untuk mulai mengobrol.",
   "descriptionWeb": "Untuk memulai, Anda perlu terhubung ke model cloud menggunakan kunci API",
-  "quickStart": "Mulai cepat dengan Jan Model",
+  "quickStart": "Mulai cepat dengan JanAbliterated Model",
   "quickStartDescription": "Tidak perlu pengaturan",
-  "quickStartFailed": "Terjadi kesalahan. Silakan coba lagi.",
-  "downloading": "Mengunduh Jan Model...",
+  "downloading": "Mengunduh JanAbliterated Model...",
   "downloadingDescription": "Harap tunggu saat kami mengunduh model. Ini mungkin memakan waktu beberapa menit.",
   "orDivider": "atau",
   "localModel": "Siapkan model lokal",
-  "remoteProvider": "Siapkan penyedia jarak jauh"
+  "remoteProvider": "Siapkan penyedia jarak jauh",
+  "importModel": "Impor model"
 }

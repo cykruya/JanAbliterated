@@ -14,6 +14,7 @@ const createMockServiceHub = (overrides: Record<string, any> = {}) => ({
     ...overrides,
   }),
   rag: () => ({
+    isTextFile: vi.fn().mockResolvedValue(true),
     parseDocument: vi.fn().mockResolvedValue('parsed text'),
   }),
 })
@@ -47,7 +48,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn().mockRejectedValue('string error'),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn().mockResolvedValue(undefined) }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn().mockResolvedValue(undefined) }),
     }
     await expect(
       processAttachmentsForSend({
@@ -105,7 +106,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
 
   it('auto mode without a context budget embeds without parsing', async () => {
     const parseDocument = vi.fn().mockResolvedValue('parsed text')
-    const hub = { ...createMockServiceHub(), rag: () => ({ parseDocument }) }
+    const hub = { ...createMockServiceHub(), rag: () => ({ isTextFile: async () => true, parseDocument }) }
     const result = await processAttachmentsForSend({
       attachments: [{ name: 'doc.txt', type: 'document' as const, path: '/doc.txt' }],
       threadId,
@@ -161,7 +162,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn(),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn() }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn() }),
     }
     await expect(
       processAttachmentsForSend({
@@ -180,7 +181,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn(),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn() }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn() }),
     }
     await expect(
       processAttachmentsForSend({
@@ -199,7 +200,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn(),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn() }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn() }),
     }
     await expect(
       processAttachmentsForSend({
@@ -218,7 +219,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn(),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn() }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn() }),
     }
     await expect(
       processAttachmentsForSend({
@@ -237,7 +238,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn(),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn() }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn() }),
     }
     await expect(
       processAttachmentsForSend({
@@ -256,7 +257,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn(),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn() }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn() }),
     }
     await expect(
       processAttachmentsForSend({
@@ -275,7 +276,7 @@ describe('processAttachmentsForSend - additional coverage', () => {
         ingestFileAttachment: vi.fn().mockResolvedValue({ id: 'd1', size: 10, chunkCount: 1 }),
         ingestFileAttachmentForProject: vi.fn(),
       }),
-      rag: () => ({ parseDocument: vi.fn().mockRejectedValue(new Error('fail')) }),
+      rag: () => ({ isTextFile: async () => true, parseDocument: vi.fn().mockRejectedValue(new Error('fail')) }),
     }
     const result = await processAttachmentsForSend({
       attachments: [{ name: 'doc.txt', type: 'document' as const, path: '/doc.txt' }],

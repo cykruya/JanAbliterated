@@ -16,16 +16,13 @@
   "hiddenProviders": "{{count}} disabled",
   "interface": "Erscheinung",
   "appearance": "Erscheinung",
-  "privacy": "Privatsphäre",
   "keyboardShortcuts": "Shortcuts",
   "newChat": "Neuer Chat",
   "newAgentChat": "Neuer Agent-Chat",
   "chats": "Chats",
   "favorites": "Favoriten",
   "recents": "Kürzlich",
-  "hub": "Hub",
   "helpSupport": "Hilfe & Support",
-  "helpUsImproveJan": "Hilf uns Jan zu verbessern",
   "unstarAll": "Alle De-Favorisieren",
   "unstar": "De-Favorisieren",
   "deleteAll": "Alles löschen",
@@ -58,7 +55,6 @@
   "next": "Nächster",
   "finish": "Abschließen",
   "skip": "Überspringen",
-  "allow": "Erlauben",
   "deny": "Verbieten",
   "start": "Start",
   "stop": "Stop",
@@ -75,12 +71,7 @@
   "noResultsFound": "Keine Ergebnisse gefunden",
   "noThreadsYet": "Keine Threads bisher",
   "noThreadsYetDesc": "Starte eine neue Unterhaltung, um deinen Threadverlauf hier anzuzeigen.",
-  "downloads": "Downloads",
-  "downloading": "Downloading",
   "uploadingAttachments": "Anhänge werden hochgeladen…",
-  "cancelDownload": "Download abbrechen",
-  "downloadCancelled": "Download wurde abgebrochen",
-  "downloadComplete": "Download abgeschlossen",
   "thinking": "Denke nach...",
   "thought": "Gedanke",
   "callingTool": "Rufe Werkzeug auf",
@@ -99,7 +90,7 @@
   "noModels": "Keine Modelle gefunden",
   "customAvatar": "Benutzerdefinierter Avatar",
   "editAssistant": "Assistenten bearbeiten",
-  "jan": "Jan",
+  "jan": "JanAbliterated",
   "metadata": "Metadaten",
   "regenerate": "Neu generieren",
   "threadImage": "Thread Bild",
@@ -138,8 +129,6 @@
   "warning": "Warnung",
   "conversationNotAvailable": "Konversation nicht verfügbar",
   "conversationNotAvailableDescription": "Die Konversation, auf die du zugreifen möchtest, ist nicht verfügbar oder wurde gelöscht.",
-  "temporaryChat": "Temporärer Chat",
-  "temporaryChatTooltip": "Temporärer Chat erscheint nicht in deinem Verlauf",
   "noResultsFoundDesc": "Wir konnten keinen Chat finden, welcher mit deiner Suche übereinstimmt. Versuche andere Schlüsselworte.",
   "searchModels": "Suche Modelle...",
   "searchStyles": "Suche Styles...",
@@ -152,8 +141,7 @@
     "modelId": "Modell ID",
     "enterModelId": "Modell ID eingeben",
     "addModel": "Modell hinzufügen",
-    "description": "Neues Modell zum Anbieter hinzufügen",
-    "exploreModels": "Modelle des Anbieters ansehen"
+    "description": "Neues Modell zum Anbieter hinzufügen"
   },
   "mcpServers": {
     "editServer": "Server bearbeiten",
@@ -366,38 +354,6 @@
     "editMessage": {
       "title": "Nachricht bearbeiten",
       "description": "Die Nachricht wurde erfolgreich bearbeitet. Bitte warte auf die Antwort des Models."
-    },
-    "appUpdateDownloaded": {
-      "title": "App Update heruntergeladen",
-      "description": "Das App-Update wurde erfolgreich heruntergeladen."
-    },
-    "appUpdateDownloadFailed": {
-      "title": "App Update Download fehlgeschlagen",
-      "description": "Das App-Update konnte nicht heruntergeladen werden. Bitte versuche es noch einmal."
-    },
-    "downloadComplete": {
-      "title": "Download abgeschlossen",
-      "description": "{{item}} wurde heruntergeladen"
-    },
-    "downloadCancelled": {
-      "title": "Download abgebrochen",
-      "description": "Der Download-Prozess wurde abgebrochen"
-    },
-    "downloadFailed": {
-      "title": "Download fehlgeschlagen",
-      "description": "{{item}} Download fehlgeschlagen"
-    },
-    "modelValidationStarted": {
-      "title": "Modell wird validiert",
-      "description": "Modell \"{{modelId}}\" erfolgreich heruntergeladen. Integrität wird überprüft..."
-    },
-    "modelValidationFailed": {
-      "title": "Modellvalidierung fehlgeschlagen",
-      "description": "Das heruntergeladene Modell \"{{modelId}}\" ist bei der Integritätsprüfung fehlgeschlagen und wurde entfernt. Die Datei könnte beschädigt oder manipuliert worden sein."
-    },
-    "downloadAndVerificationComplete": {
-      "title": "Download abgeschlossen",
-      "description": "Modell \"{{item}}\" erfolgreich heruntergeladen und verifiziert"
     }
   },
   "llamacppBusyOnExit": {
@@ -406,5 +362,6 @@
     "forceQuit": "Force quit",
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
-  }
+  },
+  "prompts": "Prompts"
 }

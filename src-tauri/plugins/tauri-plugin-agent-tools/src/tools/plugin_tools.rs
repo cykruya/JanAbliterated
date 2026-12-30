@@ -198,7 +198,8 @@ fn is_safe_name(name: &str) -> bool {
 /// is always text the model can read, never a transport failure.
 pub async fn execute(tool: &PluginTool, args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
     let body = serde_json::to_string(args).unwrap_or_else(|_| "{}".to_string());
-    let (shell, sandbox_tmp, _policy) = match crate::tools::handlers::confined_shell(ctx) {
+    let confined = crate::tools::handlers::confined_shell(ctx, Some(&tool.command));
+    let (shell, sandbox_tmp, _policy) = match confined {
         Ok(parts) => parts,
         Err(e) => return e,
     };
@@ -209,7 +210,7 @@ pub async fn execute(tool: &PluginTool, args: &serde_json::Value, ctx: &ToolCont
         sandbox_tmp.as_deref(),
         ctx.shell_env(),
         ctx.thread_id,
-        Some(&body),
+        &body,
     )
     .await
     {

@@ -6,7 +6,7 @@ import { getModelDisplayName } from '@/lib/utils'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 
 /**
- * Model settings docked as a Cowork rail, so the llamacpp/mlx knobs sit beside
+ * Model settings docked as a Cowork rail, so the llamacpp knobs sit beside
  * the transcript like the diff/files/todo panels instead of the header Sheet.
  * The form body itself is shared with ModelSetting (ModelSettingFields).
  */

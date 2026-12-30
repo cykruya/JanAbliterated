@@ -1,75 +1,48 @@
 ---
-title: Jan's Privacy Approach
-description: Jan is an app that allows you to own your AI. We prioritize your control over your data and explain what data we collect and why.
+title: Privacy
+description: What JanAbliterated stores, and when data leaves your computer.
 keywords:
   [
-    Jan AI,
-    Jan,
+    JanAbliterated,
+    privacy,
     local AI,
     private AI,
-    conversational AI,
-    no-subscription fee,
-    large language model,
-    about Jan,
-    desktop application,
-    thinking machine,
-    jan vision,
+    no telemetry,
+    offline,
   ]
----
-
 ---
 
 import { Callout } from 'nextra/components'
 
 # Privacy
 
-Jan is your AI. Period. Here's what we do with data.
+JanAbliterated collects no data about you. This edition contains no analytics, no telemetry, no crash reports and no
+update check. There is nothing to opt out of.
 
-<Callout>
-Full privacy policy lives [here](/docs/desktop/privacy-policy), if you're into that sort of thing.
-</Callout>
+## What stays on your computer
 
-<Callout type="info">
-Zero data collection until you say so. Scout's honor.
-</Callout>
+Conversations, attached files, assistants, settings and logs are stored in the
+[JanAbliterated Data Folder](/docs/desktop/data-folder) on your disk, API keys in the Windows Credential Manager. A chat with a local model never uses the
+network, and neither does searching your files.
 
-You'll choose tracking preferences at first launch. Change them anytime in Settings.
+## When data leaves your computer
 
-Jan will **never** peek at your chats, settings, or model choices. Not even if you ask nicely.
+Only when you set up something that needs it:
 
-## Data We Track (With Permission)
-
-We track basic app usage to improve Jan. That's it.
-
-### Product Analytics
-
-When allowed, we count:
-
-- **Active Users**: Daily Jan-thusiasts
-- **Retention**: Who sticks around
-
-Everything's tied to a random ID - not you. Your chats stay yours.
-
-## What We Don't Track
+| Feature | What is sent, and where |
+| --- | --- |
+| [Cloud providers](/docs/desktop/remote-models/custom-endpoint) | The whole conversation with its attachments, to the provider of the model you selected |
+| [Web Search](/docs/desktop/web-search) | The search words, to the search service you entered; page requests, to the sites the model opens |
+| [MCP servers](/docs/desktop/integrations/mcp-servers) | Whatever the tool does. A file tool stays on your computer, a web tool does not |
+| [Shell](/docs/desktop/shell) | Whatever the command does, unless it runs in the app container (the default), which has no network access |
+| [Local API Server](/docs/desktop/api-server) | Nothing by itself. If you open it to your network, other devices can use your models |
 
 <Callout type="info">
-Jan respects boundaries. We're committed to protecting your privacy.
+Providers have their own rules for the data they receive. Read them before you send something confidential, or
+use a local model.
 </Callout>
 
-- No chat snooping
-- No file scanning
-- No identity tracking
-- No prompt logging
-- No conversation monitoring
-- No model tracking
+## Logs
 
-Your private stuff stays private.
-
-## Cloud Model Use
-
-Cloud models (like GPT, Claude) need to see your messages to work. That's between you and them - Jan just makes
-the introduction. Local models keep everything at home where the neighbors can't gossip.
-
-## Data Storage
-[PostHog EU](https://posthog.com/eu) handles our analytics. All EU-based, GDPR-compliant, properly buttoned
-up. Details in their [GDPR docs](https://posthog.com/docs/privacy/gdpr-compliance).
+The log file may contain file names, model names and error messages. Look through it before you give it to
+someone else.

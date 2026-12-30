@@ -78,6 +78,19 @@ describe('estimateMessageTokens', () => {
     expect(tokens).toBeGreaterThan(estimateTokens('Check this file') + 4)
   })
 
+  it('should include what is said of attached files', () => {
+    const count = (metadata?: object) =>
+      estimateMessageTokens({
+        id: '1',
+        role: 'user',
+        parts: [{ type: 'text', text: 'Check this file' }],
+        metadata,
+      } as UIMessage)
+    expect(count({ file_notes: ['A copy is at /work/a.zip'] })).toBeGreaterThan(
+      count()
+    )
+  })
+
   it('should handle messages with no text parts', () => {
     const msg: UIMessage = {
       id: '1',

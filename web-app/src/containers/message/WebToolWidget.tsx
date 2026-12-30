@@ -9,17 +9,10 @@ import {
   parseWebFetchOutput,
   type ToolCallBar,
 } from '@/lib/toolPresentation'
-import { faviconForUrl, hostOf } from '@/lib/webUrl'
+import { hostOf } from '@/lib/webUrl'
 import { ToolBar } from './ToolBar'
 import { ExternalAnchor } from '@/components/ExternalAnchor'
-
-const Favicon = ({ url }: { url: string }) => (
-  <img
-    src={faviconForUrl(url)}
-    alt=""
-    className="size-4 shrink-0 rounded-full border border-border/60 bg-white object-contain"
-  />
-)
+import { SiteIcon } from '@/components/SiteIcon'
 
 const ResultRow = ({
   url,
@@ -33,7 +26,7 @@ const ResultRow = ({
     className="flex items-center gap-2 rounded-md px-2 py-1.5 no-underline transition-colors hover:bg-secondary"
     title={url}
   >
-    <Favicon url={url} />
+    <SiteIcon url={url} />
     <span className="min-w-0 flex-1 truncate text-sm text-foreground">
       {title || hostOf(url)}
     </span>
@@ -94,7 +87,7 @@ export const WebToolWidget = memo(
             placeholder={t('tools:toolCall.addressPlaceholder')}
             typing={running}
             mono
-            trailing={bar.url ? <Favicon url={bar.url} /> : undefined}
+            trailing={bar.url ? <SiteIcon url={bar.url} /> : undefined}
           />
         )}
 

@@ -1,6 +1,7 @@
 import { generateText, Output, type LanguageModel, type LanguageModelUsage } from 'ai'
 import { z } from 'zod'
 import type { ServerSummary } from '@/services/mcp/types'
+import { prompt } from '@/hooks/usePrompts'
 import { MAX_ROUTED_SERVERS } from './intent-classifier'
 
 const routerSchema = z.object({
@@ -46,7 +47,9 @@ export async function selectServersWithLlm(
     (s) =>
       `- ${s.name}: ${s.description || '(no description)'} [capabilities: ${s.capabilities.length ? s.capabilities.join(', ') : 'none'}]`
   )
-  const system = `You choose which MCP servers are relevant to the user's latest message. Output only via the structured schema. Only use server names from the list. Pick at most ${MAX_ROUTED_SERVERS} servers. If none apply, return an empty selectedServers array.`
+  const system = prompt('routerInstructions', {
+    max: String(MAX_ROUTED_SERVERS),
+  })
 
   const routerAbort = new AbortController()
   let timeoutFired = false
@@ -67,8 +70,11 @@ export async function selectServersWithLlm(
         schema: routerSchema,
         name: 'MCPRouterSelection',
       }),
-      system,
-      prompt: `Servers:\n${lines.join('\n')}\n\nUser message:\n${userMessage}`,
+      system: system || undefined,
+      prompt: prompt('routerRequest', {
+        servers: lines.join('\n'),
+        message: userMessage,
+      }),
       temperature: 0,
       maxOutputTokens: 256,
       abortSignal: routerAbort.signal,

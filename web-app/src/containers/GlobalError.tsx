@@ -45,17 +45,8 @@ export default function GlobalError({ error }: GlobalErrorProps) {
             onClick={() => window.location.reload()}
           >
             refresh this page
-          </button>{' '}
-          or <br /> feel free to{' '}
-          <a
-            rel="noopener noreferrer"
-            className="text-accent! hover:underline"
-            href="https://discord.gg/FTk2MvZwJH"
-            target="_blank"
-          >
-            contact us
-          </a>{' '}
-          if the problem persists.
+          </button>
+          , or restart the app if the problem persists.
         </p>
         <div
           className="mt-5 w-full md:w-4/5 xl:w-4/6 mx-auto rounded border border-red-400 bg-red-100 px-4 py-3 text-red-700 "

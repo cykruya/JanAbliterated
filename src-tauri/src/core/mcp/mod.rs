@@ -1,12 +1,16 @@
+// The MCP servers that ship with the app.
+#[cfg(not(feature = "cli"))]
+pub mod bundled;
 // Tauri command surface + the AppHandle-driven server lifecycle are
 // desktop-only; the CLI drives MCP through `core::cli::mcp`.
 #[cfg(not(feature = "cli"))]
 pub mod commands;
 pub mod constants;
 #[cfg(not(feature = "cli"))]
-pub mod helpers;
+pub mod details;
+pub mod uploads;
 #[cfg(not(feature = "cli"))]
-pub mod lockfile;
+pub mod helpers;
 pub mod models;
 // OAuth for remote MCP servers: Tauri-free so the CLI drives it today and the
 // desktop activation stack can adopt it unchanged.

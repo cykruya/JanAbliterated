@@ -9,11 +9,12 @@ import {
 import { Button } from '@/components/ui/button'
 import { useAttachmentIngestionPrompt } from '@/hooks/useAttachmentIngestionPrompt'
 import { useTranslation } from '@/i18n'
+import { uploadServerOf } from '@/lib/mcpUploads'
 import { formatBytes } from '@/lib/utils'
 
 export default function AttachmentIngestionDialog() {
   const { t } = useTranslation()
-  const { isModalOpen, currentAttachment, currentIndex, totalCount, choose, cancel } = useAttachmentIngestionPrompt()
+  const { isModalOpen, currentAttachment, currentIndex, totalCount, options, choose, cancel } = useAttachmentIngestionPrompt()
 
   if (!isModalOpen || !currentAttachment) return null
 
@@ -50,19 +51,30 @@ export default function AttachmentIngestionDialog() {
           </div>
         </div>
 
-        <DialogFooter className="flex gap-2 sm:justify-end">
+        <div className="flex flex-col gap-2">
+          {options.map((option) => {
+            const server = uploadServerOf(option)
+            return (
+              <Button
+                key={option}
+                size="sm"
+                variant="outline"
+                className="w-full"
+                onClick={() => choose(option)}
+              >
+                <span className="truncate">
+                  {server === undefined
+                    ? t(`common:attachmentsIngestion.${option}`)
+                    : t('common:attachmentsIngestion.mcp', { server })}
+                </span>
+              </Button>
+            )
+          })}
+        </div>
+
+        <DialogFooter>
           <Button size="sm" variant="ghost" onClick={cancel}>
             {t('common:cancel')}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => choose('embeddings')}
-          >
-            {t('common:attachmentsIngestion.embeddings')}
-          </Button>
-          <Button size="sm" onClick={() => choose('inline')}>
-            {t('common:attachmentsIngestion.inline')}
           </Button>
         </DialogFooter>
       </DialogContent>

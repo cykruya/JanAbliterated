@@ -1,522 +1,226 @@
 ---
 title: Troubleshooting
-description: Explore solutions for common issues and optimize Jan's performance with this comprehensive troubleshooting guide.
+description: Find the cause when JanAbliterated, a model or a provider does not work.
 keywords:
   [
-    Jan,
-    Customizable Intelligence, LLM,
-    local AI,
-    privacy focus,
-    free and open source,
-    private and offline,
-    conversational AI,
-    no-subscription fee,
-    large language models,
+    JanAbliterated,
     troubleshooting,
-    error codes,
+    error logs,
+    crash,
+    GPU,
+    NVIDIA,
+    CUDA,
+    Vulkan,
+    out of memory,
+    port 1337,
     broken build,
-    something amiss,
-    unexpected token,
-    undefined issue,
-    permission denied,
+    401,
+    429,
   ]
 ---
 
-import { Tabs } from 'nextra/components'
 import { Callout, Steps } from 'nextra/components'
-
 
 # Troubleshooting
 
 ## How to Get Error Logs
 
-Error logs are essential for troubleshooting issues and getting help from Jan team. To get error logs from Jan, follow the steps below:
+The log is the best source when something does not work.
 
-#### Through Jan Interface
+- In JanAbliterated: **Settings > General > App Logs**, then **Open Logs**, or **Show in File Explorer** to get the file
+- Without JanAbliterated: open `%APPDATA%\JanAbliterated\data\logs\app.log` in a text editor. If you moved the
+  [data folder](/docs/desktop/data-folder), it is in `logs` there
 
-1. Open **System Monitor** in the footer
-2. Choose **App Log**
-
-<br/>
-![App log](./_assets/server-troubleshooting.png)
-<br/>
-
-#### Through Terminal
-**Application Logs (macOS)**
-```bash
-tail -n 50 ~/Library/Application\ Support/Jan/data/logs/app.log
-```
-
-App, server, and engine messages are all written to the same `logs/app.log` file (look for the `[APP]` / `[SERVER]` / `[SPECS]` tags). Local model output from llama.cpp appears prefixed with `[llamacpp-router]` and `[llamacpp-router stdout]` — these lines are the best source when a model fails to load or crashes.
-
-The `logs/app.log` file lives inside your Jan data folder:
-
-- **macOS:** `~/Library/Application Support/Jan/data/logs/app.log`
-- **Windows:** `%APPDATA%\Jan\data\logs\app.log`
-- **Linux:** `~/.local/share/Jan/data/logs/app.log`
+Messages of the app, the API server and the engine are all in this file. Lines with `jan-llama-worker` come from the engine that runs
+local models.
 
 <Callout type="warning">
-Ensure to redact any private or sensitive information when sharing logs or error details. We retain your logs for only 24 hours.
+Remove private information before you give a log to someone else.
 </Callout>
 
-## Jan Won't Start or Crashes on Launch
+## JanAbliterated Does Not Start or Closes Immediately
 
-If Jan fails to open, closes immediately, or hangs on a blank window:
+**1. Another JanAbliterated is already running.** JanAbliterated runs only once; starting it again shows the existing window. If there is no window, look for
+its icon in the system tray, or end **JanAbliterated** in the Task Manager.
 
-**1. Corrupt settings/store file**
+**2. A settings file is damaged.** Quit JanAbliterated and rename `store.json` in the data folder (`%APPDATA%\JanAbliterated\data\store.json`). JanAbliterated creates a new
+one. This resets preferences of the app but keeps your models and conversations.
 
-A damaged `store.json` in the data folder can prevent Jan from starting. Fully quit Jan, then rename or delete `store.json` (Jan regenerates it on next launch):
-
-- **macOS:** `~/Library/Application Support/Jan/data/store.json`
-- **Windows:** `%APPDATA%\Jan\data\store.json`
-- **Linux:** `~/.local/share/Jan/data/store.json`
-
-This resets app preferences but keeps your models and chat history. If it still won't start, try a [clean reinstall](#broken-build).
-
-**2. Another Jan instance is already running**
-
-Jan is single-instance — launching it again just focuses the existing window. If you see no window at all, check for a stale process (system tray icon, or `ps aux | grep -i jan` / Task Manager) and quit it before relaunching.
-
-**3. Port 1337 already in use**
-
-Jan's Local API Server binds to `127.0.0.1:1337` and does **not** fall back to another port automatically. If that port is taken (often by a previous Jan process that didn't exit cleanly), the server fails to bind. See [Port Conflicts](#failed-to-fetch-or-somethings-amiss-errors) below to find and free the port, or change it in **Settings** > **Local API Server**.
-
+**3. The installation is damaged.** Run the installer again, or do a [clean installation](#broken-build).
 
 ## Broken Build
 
-To resolve the issue where Jan is stuck in a broken build after installation:
+If JanAbliterated still does not work after reinstalling, remove it completely first:
 
-<Tabs items={['Mac', 'Windows', 'Linux']}>
-  <Tabs.Tab>
-      1. **Uninstall** Jan
+1. **Uninstall** JanAbliterated in the Windows settings, see [Uninstall JanAbliterated](/docs/desktop/install/windows#uninstall-janabliterated)
+2. **Delete** its data:
 
-      2. **Delete** Application Data, Cache, and User Data:
+```
+rmdir /S "%APPDATA%\JanAbliterated"
+rmdir /S "%LOCALAPPDATA%\jan.abliterated"
+```
 
-      ```zsh
-      rm -rf ~/Library/Application\ Support/Jan
-      ```
+3. **Install** JanAbliterated again
 
-      3. **Download** the [latest version of Jan](/download)
-  </Tabs.Tab>
-
-  <Tabs.Tab>
-      1. **Uninstall** Jan, using the [Windows Control Panel](https://support.microsoft.com/en-us/windows/uninstall-or-remove-apps-and-programs-in-windows-4b55f974-2cc6-2d2b-d092-5905080eaf98)
-
-      2. **Delete** Application Data, Cache, and User Data:
-
-      ```cmd
-      cd C:\Users\%USERNAME%\AppData\Roaming
-      rmdir /S Jan
-      ```
-
-      3. **Download** the [latest version of Jan](/download)
-  </Tabs.Tab>
-
-  <Tabs.Tab>
-      1. **Uninstall** Jan
-
-      Choose the appropriate method based on how you installed Jan:
-
-      **For Debian/Ubuntu:**
-      ```
-      sudo apt-get remove Jan
-      ```
-      **For Others:** Delete the Jan `.AppImage` file from your system
-
-      2. Delete Application Data, Cache, and User Data:
-
-      ```bash
-      # Default data folder (XDG_DATA_HOME)
-      ~/.local/share/Jan
-      # Per-user app config (data folder location, etc.)
-      ~/.config/Jan
-      ```
-
-      3. **Download** the [latest version of Jan](/download)
-  </Tabs.Tab>
-
-</Tabs>
-
-Following these steps, you can cleanly uninstall and reinstall Jan, ensuring a smooth and error-free experience with the latest version.
-
-<Callout type="info">
-  Before reinstalling Jan, ensure it's completely removed from all shared spaces if installed on multiple user accounts on your device.
+<Callout type="warning">
+This deletes your conversations and settings. Copy the [data folder](/docs/desktop/data-folder) first if you want to keep them.
 </Callout>
 
-## Cannot Relocate Data Folder on Windows
+## The Data Folder Cannot Be Moved
 
-If you are unable to change the data folder location through Jan's interface on Windows, you can manually update it by editing the settings file:
+If **Change Location** does not work, change the location by hand:
 
-1. Fully **quit Jan** (right-click the system tray icon → Quit)
+1. Quit JanAbliterated (right-click its icon in the system tray, then **Quit**)
+2. Open `%APPDATA%\JanAbliterated\settings.json` in a text editor
+3. Set `data_folder` to the new path, with double backslashes:
 
-2. Open File Explorer and navigate to:
-   ```
-   C:\Users\[username]\AppData\Roaming\Jan\
-   ```
+```json
+{
+  "data_folder": "D:\\JanAbliterated\\data"
+}
+```
 
-3. Open `settings.json` with a text editor (e.g. Notepad)
+4. Copy the contents of the old folder to the new one to keep your data
+5. Save the file and start JanAbliterated
 
-4. Find the `"data_folder"` field and update its value to your desired path, for example:
-   ```json
-   {
-     "data_folder": "D:\\Jan"
-   }
-   ```
+## The Graphics Card Is Not Used
 
-5. Optionally, **copy your data** from the old folder to the new folder to preserve your models, chat history, and settings
-
-6. **Save** the file and **restart Jan**
-
-Jan will now use the new data folder location.
-
-<Callout type="info">
-  Use double backslashes (`\\`) for path separators in the JSON file, e.g. `"D:\\Jan\\data"`.
-</Callout>
-
-## Troubleshooting NVIDIA GPU
-To resolve issues when Jan does not utilize the NVIDIA GPU on Windows and Linux systems.
+JanAbliterated uses a graphics card automatically if the engine recognizes it. If models run on the processor only:
 
 <Steps>
 
-### Step 1: Verify Hardware and System Requirements
+### Check that Windows recognizes the card
 
-#### 1.1. Check GPU Detection
-First, verify that your system recognizes the NVIDIA GPU:
-**Windows:**
-- Right-click desktop → NVIDIA Control Panel
-- Or check Device Manager → Display Adapters
-**Linux:**
-```
-lspci | grep -i nvidia
-```
-#### 1.2. Install Required components
-**NVIDIA Driver:**
-1. Install [NVIDIA Driver](https://www.nvidia.com/en-us/drivers/) for your GPU (NVIDIA driver **470.63.01 or higher**).
-2. Verify installation:
+Open the Device Manager and look under **Display adapters**. For an NVIDIA card, this command should show the card and the driver
+version:
 
 ```
 nvidia-smi
 ```
-Expected output should show your GPU model and driver version.
 
-**CUDA Toolkit:**
-1. Download and install [CUDA toolkit](https://developer.nvidia.com/cuda-downloads) (**CUDA 11.7 or higher**)
-2. Verify installation:
+### Update the driver
 
-```
-nvcc --version
-```
-**Linux Additional Requirements:**
-1. Required packages are installed:
-```
-sudo apt update
-sudo apt install gcc-11 g++-11 cpp-11
-```
-See [detailed instructions](https://gcc.gnu.org/projects/cxx-status.html#cxx17).
+- NVIDIA: version **528.33** or newer from [nvidia.com](https://www.nvidia.com/en-us/drivers/). The CUDA Toolkit is not needed.
+- AMD and Intel: the current driver from [AMD](https://www.amd.com/en/support) or
+  [Intel](https://www.intel.com/content/www/us/en/download-center/home.html). It contains Vulkan.
 
-2. Set up CUDA environment:
-```
-export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/cuda/lib64
-```
-See [detailed instructions](https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html#post-installation-actions).
+Restart Windows afterwards.
 
-<Callout type="info">
-Ensure your (V)RAM is accessible; some users with virtual RAM may require additional configuration.
-</Callout>
+### Check the settings in JanAbliterated
 
-### Step 2: Turn on GPU acceleration
+1. Open **Settings > Hardware** and click **Refresh**
+2. The card should be listed under **GPUs** and turned on
 
-Jan manages GPU usage automatically:
-- Switches to GPU mode when supported
-- Automatically selects GPU with highest VRAM
+![Hardware](./_assets/hardware-settings.png#crop=484,106,706,680)
 
-To verify GPU acceleration is turned on:
-1. Open **Settings** > **Hardware**
-2. Verify that **GPU Acceleration** is turned on
-3. Verify your selected GPU(s) are visible in **System Monitor** from Jan's footer
+3. In the [settings of the model](/docs/desktop/model-parameters#gpu-layers), **GPU Layers** should be empty or greater than 0
 
-<br/>
-![Hardware](./_assets/hardware-settings.png)
-<br/>
-
-
-### Step 3: Restart Jan
-
-Restart Jan to make sure it works.
+### Restart JanAbliterated
 
 </Steps>
 
-### Tested Configurations
-These configurations have been verified to work with Jan's GPU acceleration. You can use them as reference points for your setup.
+**Notes**
 
-**Bare Metal Installations**
-
-Windows 11 Pro (64-bit)
-| Component | Version/Model |
-|-----------|--------------|
-| GPU | NVIDIA GeForce RTX 4070Ti |
-| CUDA | 12.2 |
-| NVIDIA Driver | 531.18 |
-| OS | Windows 11 Pro 64-bit |
-| RAM | 32GB |
-
-Ubuntu 22.04 LTS
-| Component | Version/Model |
-|-----------|--------------|
-| GPU | NVIDIA GeForce RTX 4070Ti |
-| CUDA | 12.2 |
-| NVIDIA Driver | 545 |
-| OS | Ubuntu 22.04 LTS |
-
-**Virtual Machine Setups**
-
-Ubuntu on Proxmox VM
-| Component | Version/Model |
-|-----------|--------------|
-| GPU | NVIDIA GeForce GTX 1660Ti |
-| CUDA | 12.1 |
-| NVIDIA Driver | 535 |
-| OS | Ubuntu 20.04/18.04 LTS |
-| VM Type | Proxmox |
-
-**Performance Notes**
-- Bare metal installations provide better performance
-- VM setups require proper GPU passthrough configuration
-- Some laptop GPUs may have reduced performance
-- Hybrid graphics (Optimus) may need additional configuration
-
-## AMD and Apple GPUs
-
-Jan isn't limited to NVIDIA. It detects your hardware and picks a backend automatically, but a GPU
-backend is only preferred when a GPU reports **at least 6 GB of VRAM** — below that, Jan runs on CPU.
-
-**AMD / Intel (Vulkan):**
-- Requires up-to-date GPU drivers with Vulkan support.
-- If you see a `ggml_vulkan ... error` in the logs, update your drivers and confirm Vulkan is
-  installed (`vulkaninfo` on Linux).
-- Select the Vulkan backend under **Settings** > **Model Providers** > **Llama.cpp** > **Backend**.
-
-**Apple Silicon (Metal):**
-- Metal acceleration is used automatically on M-series Macs; no setup needed.
-- A `ggml_metal ... error` usually means the model is too large for available unified memory — use a
-  smaller or more heavily quantized model.
-
-**CPU requirement (all platforms):**
-- llama.cpp builds require **AVX2**. On very old CPUs without AVX2, pick a `noavx`/CPU-compatible
-  backend build; otherwise the model process will fail to start.
-
-**GPU not detected after sleep (Linux):**
-- After suspend/resume the driver state can go stale and Jan may report "No GPU detected." Restart
-  Jan to re-probe the hardware.
+- A virtual machine sees the card only if it is passed through to it. Remote Desktop can also hide it.
+- Laptops with two graphics chips may switch the faster one off to save power. Connect the charger and choose the high-performance mode.
+- If CUDA causes trouble, choose Vulkan for the card in **Settings > Hardware**.
 
 ## Model Won't Load or Crashes (llama.cpp)
 
-When a local model fails to load or crashes mid-generation, Jan surfaces the error in the chat (as a
-model error banner) and writes the underlying cause to [the logs](#how-to-get-error-logs). The most
-common causes:
+JanAbliterated shows the error in the chat and writes the details to [the logs](#how-to-get-error-logs). The most common causes:
 
-**Out of memory (RAM or VRAM)**
-- *Symptom:* The model fails to load, or generation stops with an out-of-memory error.
-- *Cause:* The model + context needs more memory than is available.
-- *Fix:* Use a smaller or more quantized model; reduce the **context size**; offload fewer layers to
-  the GPU (lower `ngl`); or switch to the CPU backend.
+**Not enough memory**
+- *Message:* "There is not enough memory to run this model."
+- *What to do:* use a smaller model or a smaller quantization, reduce **Context Size**, or reduce **GPU Layers**.
 
-**Out of context size**
-- *Symptom:* A banner says the model ran out of context size.
-- *Cause:* The conversation (prompt) is longer than the model's configured context window.
-- *Fix:* Click **Increase Context Size** in the banner, or raise **Context Size** in the model
-  settings (default `8192`, up to `131072`). Larger context uses more memory.
+**The conversation is too long**
+- *Message:* "The request exceeds the available context size."
+- *What to do:* click **Increase Context Size** in the message, or raise it in the model's settings. This needs more memory.
 
-**Model architecture not supported**
-- *Symptom:* "The model's architecture is not supported by this version of the backend."
-- *Cause:* The backend build is older than the model, or the file isn't a supported text model.
-- *Fix:* Update the llama.cpp backend (**Settings** > **Model Providers** > **Llama.cpp** >
-  **Backend**), or use a different model.
+**The model is not supported**
+- *Message:* "This model's architecture is not supported by the current engine."
+- *What to do:* the model is newer than the engine or is not a text model. Use another one, or run a newer llama.cpp yourself; see
+  [Use a different llama.cpp version](/docs/desktop/remote-models/custom-endpoint#use-a-different-llamacpp-version).
 
-**Model load timed out**
-- *Symptom:* "Router took too long to start and timed out."
-- *Cause:* A large model on a slow disk didn't finish loading within the timeout (default 600s).
-- *Fix:* Wait and retry, use a smaller model, or store models on faster storage.
+**Loading takes too long**
+- *Message:* "The model took too long to load and was stopped."
+- *What to do:* try again, because the second time is often faster. Move the file to a faster disk, use a smaller model, or increase
+  **Timeout** in the [engine settings](/docs/desktop/local-engine/llama-cpp#performance-settings).
 
-**Backend / driver error**
-- *Symptom:* "The model process encountered an unexpected error," or a `cuda error:` /
-  `ggml_vulkan`/`ggml_metal` line in the logs.
-- *Cause:* GPU driver/runtime problem or an unsupported operation on the selected backend.
-- *Fix:* Update drivers, or switch backends (CPU / Vulkan / CUDA). Check the logs for the exact line.
+**The driver is too old**
+- *Message:* "Your GPU driver is too old for this engine."
+- *What to do:* [update the driver](#the-graphics-card-is-not-used), or turn the card off in **Settings > Hardware**.
+
+**The file is missing or damaged**
+- *Message:* "The model could not be loaded."
+- *What to do:* check that the file is still where you imported it from. Compare its size with the one on the download page and download it
+  again if it differs. Of a split model, all parts have to be in the same folder.
 
 ### Common llama.cpp error messages
 
-These strings appear in `logs/app.log` (prefixed `[llamacpp-router]`) when a model fails:
+These appear in `app.log`:
 
-| Log message | Likely cause | Resolution |
+| Message | Likely cause | What to do |
 | --- | --- | --- |
-| `unknown model architecture: '<arch>'` | Backend too old, or not a supported text model | Update the backend; confirm the model is supported |
-| `error loading model` / `failed to load model` | Corrupt or truncated GGUF, or partial download | Re-download the model |
-| `missing tensor` / `wrong number of tensors` | Incomplete or mismatched GGUF | Re-download from a known-good source, or try another quantization |
-| `failed to allocate ... buffer` / `out of memory` / `cudaMalloc` | Not enough RAM/VRAM for the model or KV cache | Smaller model, lower context, fewer GPU layers |
-| `request (N tokens) exceeds the available context size (M)` | Prompt longer than the context window | Increase context size or shorten the conversation |
-| `GGML_ASSERT(...)` | Backend bug or unsupported op on this backend | Try a different backend; report upstream if it persists |
-
-<Callout type="info">
-For multi-shard (split) GGUF models, point the model file at **shard 1** (the standard llama.cpp
-convention) so the rest are picked up automatically.
-</Callout>
+| `unknown model architecture: '<arch>'` | The model is newer than the engine or not a text model | Use another model |
+| `failed to load model` | Damaged or incomplete file | Get the file again |
+| `missing tensor`, `wrong number of tensors` | Incomplete file, or a part of a split model is missing | Get the file again, or try another quantization |
+| `failed to allocate ... buffer`, `out of memory` | Not enough main or graphics memory | Smaller model, smaller context, fewer GPU layers |
+| `request (N tokens) exceeds the available context size (M)` | Conversation too long | Increase the context size or start a new chat |
+| `GGML_ASSERT(...)` | An error in the engine or the driver | Update the driver, or switch between CUDA, Vulkan and the processor |
 
 ## Cloud Provider and Network Errors
 
-Errors from cloud providers and custom endpoints surface as a chat error with the HTTP status:
-
-| Status | Meaning | Fix |
+| Status | Meaning | What to do |
 | --- | --- | --- |
-| `401` Unauthorized | API key is missing, wrong, or revoked | Re-check the key; confirm the right provider is selected |
-| `403` Forbidden | Key lacks access to that model/endpoint | Verify the key's permissions and the model ID |
-| `429` Rate limited | Too many requests, or out of quota/credits | Wait and retry; add fallback keys; check your billing |
+| `401` Unauthorized | The API key is missing, wrong or revoked | Check the key |
+| `403` Forbidden | The key may not use this model | Check the permissions of the key and the model ID |
+| `404` Not Found | Wrong address or model ID | Check the base URL, which usually ends in `/v1`, and the model ID |
+| `429` Too Many Requests | Too many requests, or no credit left | Wait, check your account, or add [fallback keys](/docs/desktop/remote-models/custom-endpoint#api-key-fallbacks) |
 
-If you've configured [API key fallbacks](/docs/desktop/remote-models/custom-endpoint#api-key-fallbacks)
-and see "key rotation exhausted," **every** configured key failed with 401/403 — they're all
-invalid or unauthorized.
+If the connection fails without a status:
 
-**Custom endpoint won't connect:**
-- Wrong **API type** (OpenAI- vs Anthropic-Compatible) makes requests fail even with a valid key.
-- A `404` on every request usually means the **base URL is missing `/v1`** (or the wrong path).
-- "Connection refused" / network errors mean the server isn't running or isn't reachable.
+- Check that the computer is online and that the address opens in a browser
+- If your network uses a proxy, enter it in [**Settings > HTTPS Proxy**](/docs/desktop/settings#https-proxy)
+- For a server of your own, check that it is running and reachable
+- Check the API format: OpenAI-compatible or Anthropic-compatible
 
-See the [Custom Endpoints](/docs/desktop/remote-models/custom-endpoint#troubleshooting) guide for details.
+See [Custom Endpoints](/docs/desktop/remote-models/custom-endpoint#troubleshooting) for more.
 
-## Permission Denied
+## Port 1337 Is Already in Use
 
-When running Jan, you might encounter the following error message:
+The [Local API Server](/docs/desktop/api-server) uses port 1337 and does not switch to another one by itself. If it does not start, find out
+which program uses the port:
 
 ```
-Uncaught (in promise) Error: Error invoking remote method 'installExtension':
-Error Package /Applications/Jan.app/Contents/Resources/app.asar.unpacked/pre-install/janhq-assistant-extension-1.0.0.tgz does not contain a valid manifest:
-Error EACCES: permission denied, mkdtemp '/Users/username/.npm/_cacache/tmp/ueCMn4'
+netstat -ano | findstr 1337
 ```
 
-Permission problems mainly cause this error during installation. To resolve this issue, follow these steps:
-
-1. Open your **Terminal**
-
-2. Execute the following command to change ownership of the `~/.npm` directory to the current user:
-
-```bash
-sudo chown -R $(whoami) ~/.npm
-```
-
-This command ensures that the necessary permissions are granted for Jan's installation.
-
-
-## "Failed to fetch" or "Something's Amiss" errors
-
-When you start a chat with a model and encounter a **Failed to Fetch** or **Something's Amiss** error, here are some possible solutions to resolve it:
-
-**1. Check System & Hardware Requirements**
-- Hardware dependencies: Ensure your device meets all [hardware requirements](troubleshooting)
-- OS: Ensure your operating system meets the minimum requirements ([Mac](https://www.jan.ai/docs/desktop/install/mac#minimum-requirements), [Windows](/windows#compatibility), [Linux](https://www.jan.ai/docs/desktop/install/linux#compatibility)
-- RAM: Choose models that use less than 80% of your available RAM
-  - For 8GB systems: Use models under 6GB
-  - For 16GB systems: Use models under 13GB
-
-**2. Check Model Parameters**
-- In **Engine Settings** in right sidebar, check your `ngl` ([number of GPU layers](/docs/desktop/model-parameters)) setting to see if it's too high
-- Start with a lower NGL value and increase gradually based on your GPU memory
-
-**3. Port Conflicts**
-
-If you check your [app logs](/docs/desktop/troubleshooting#how-to-get-error-logs) & see "Address already in use" or a bind failure on `127.0.0.1:1337` (Jan's default Local API Server port), check port availability:
-```
-# Mac
-netstat -an | grep 1337
-
-# Windows
-netstat -ano | find "1337"
-tasklist /fi "PID eq 1337"
-
-# Linux
-netstat -anpe | grep "1337"
-```
-
-If port `1337` is occupied, change it under **Settings** > **Local API Server** > **Configuration** > **Server Port**.
-<Callout type="info">
-  `Netstat` displays the contents of various network-related data structures for active connections.
-</Callout>
-
-Default Jan ports:
-- Jan Local API Server: `1337`
-- Jan Documentation: `3001`
-
-**4. Factory Reset**
-
-A factory reset can resolve persistent issues by returning Jan to its original state. This will remove all custom settings, downloaded models, and chat history.
-1. Go to **Settings** > **General**
-2. At **Reset To Factory Settings**, click **Reset**
-
-<Callout type="warning">
-This will delete all chat history, models, and settings.
-</Callout>
-
-**5. Try a clean installation**
-- Uninstall Jan & clean Jan data folders ([Mac](/docs/desktop/install/mac#uninstall-jan), [Windows](/docs/desktop/install/windows#uninstall-jan), [Linux](/docs/desktop/install/linux#uninstall-jan))
-- Install the latest [stable release](/download)
-
-<Callout type="warning">
-This will delete all your Jan data.
-</Callout>
-
-## OpenAI Unexpected Token Issue
-The "Unexpected token" error usually relates to OpenAI API authentication or regional restrictions.
-
-**Step 1: API Key Sepup**
-1. Get a valid API key from [OpenAI's developer platform](https://platform.openai.com/)
-2. Ensure the key has sufficient credits & appropriate permissions
-
-**Step 2: Regional Access**
-1. If you're in a region with restricted access, use a VPN service from a supported region
-2. Verify your network can reach OpenAI's API endpoints
-
+The last column is the process ID. The Task Manager shows it on the **Details** page. Quit that program, or choose another port in
+**Settings > Local API Server > Configuration > Server Port**.
 
 ## Performance Issues
 
-**Models Running Slowly:**
-- Enable GPU acceleration (see NVIDIA section above)
-- Use appropriate model size for your hardware
-- Close other memory-intensive applications
-- Check Task Manager/Activity Monitor for resource usage
+**Answers are slow**
+- Check that the [graphics card is used](#the-graphics-card-is-not-used)
+- Use a smaller model, or a smaller quantization of the same one. A model that fits into graphics memory completely is much faster
+- Close other programs that use a lot of memory
 
-**High Memory Usage:**
-- Switch to smaller model variants
-- Reduce context length in model settings
-- Enable model offloading in engine settings
+**JanAbliterated uses too much memory**
+- Use a smaller model
+- Reduce **Context Size** in the model settings
+- Leave **Max Concurrently Loaded Models** at 1
+- Set the [KV cache types](/docs/desktop/local-engine/llama-cpp#memory-settings) to q8_0
 
-**Frequent Crashes:**
-- Update graphics drivers
-- Check system temperature
-- Reduce GPU layers if using GPU acceleration
-- Verify adequate power supply (desktop systems)
+**The computer crashes or restarts**
+- Update the graphics driver
+- Check the temperature of the graphics card and undo overclocking
+- Reduce **GPU Layers**
+- Make sure the power supply is strong enough for the graphics card
 
-## Jan CLI
+## Nothing Helped
 
-### `jan` is not recognized after updating the desktop app
+A [factory reset](/docs/desktop/settings#factory-reset) puts JanAbliterated back to its initial state.
 
-Since v0.8.5 the desktop app no longer includes the `jan` CLI or adds it to your `Path`. Updating from an earlier version removes the CLI that was bundled with the app. Install the CLI separately by following the [agent quickstart](/docs/agent/quickstart).
-
-On Windows, the update leaves an old entry in your user `Path` that points at a folder with no CLI in it any more. You can remove it:
-
-1. Open **System Properties** → **Advanced** → **Environment Variables**
-2. Under **User variables**, select **Path** and click **Edit**
-3. Select this entry and click **Delete**:
-   ```
-   C:\Users\<username>\AppData\Local\Programs\Jan\resources\bin
-   ```
-4. Click **OK** to save, then open a new terminal window.
-
-## Need Further Support?
-
-If these solutions don't work:
-
-1. **Gather Information:** Copy your [error logs](/docs/desktop/troubleshooting#how-to-get-error-logs) and note your system specs
-2. **Get Community Support:** Join our [Discord](https://discord.com/invite/FTk2MvZwJH) and post in **#🆘|jan-help** with your logs and system info
-
-<Callout type="info">
-Remove personal information before sharing logs. We only keep logs for **24 hours**, so report issues promptly.
-</Callout>
+If you ask someone for help, have the log file, the version of JanAbliterated (**Settings > General**), the engine version (**Settings > Llama.cpp**),
+and the name of the model file at hand.

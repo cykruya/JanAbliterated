@@ -1,8 +1,20 @@
 import { ServiceHub } from '@/services'
-import { Attachment } from '@/types/attachment'
+import type { Attachment, ParseMode } from '@/types/attachment'
 import { toast } from 'sonner'
 import { estimateTokens } from '@/lib/context-manager'
-import { useAttachmentIngestionPrompt } from '@/hooks/useAttachmentIngestionPrompt'
+import {
+  useAttachmentIngestionPrompt,
+  type IngestionChoice,
+} from '@/hooks/useAttachmentIngestionPrompt'
+import { chatShellMode } from '@/hooks/useChatShell'
+import { prompt } from '@/hooks/usePrompts'
+import { copyToWorkDirectory } from '@/lib/agentTools'
+import {
+  accepts,
+  uploadMode,
+  uploadServerOf,
+  uploadServers,
+} from '@/lib/mcpUploads'
 import {
   getLocalPropsExtension,
   readCtxLen,
@@ -23,7 +35,7 @@ type AttachmentProcessingOptions = {
   selectedProvider?: string
   /** Token budget under which an 'auto' document is inlined; see resolveAutoInlineBudget. */
   contextThreshold?: number
-  parsePreference: 'auto' | 'inline' | 'embeddings' | 'prompt'
+  parsePreference: ParseMode
   updateAttachmentProcessing?: (
     name: string,
     status: AttachmentProcessingStatus,
@@ -79,7 +91,49 @@ const formatAttachmentError = (err: unknown): string => {
   return String(err)
 }
 
-type ParsePreference = AttachmentProcessingOptions['parsePreference']
+/**
+ * `docs` with what is known of their content: whether they are text, in UTF-8 or
+ * UTF-16LE. Names say nothing about it, so everything else goes by this.
+ */
+export const withKinds = (
+  docs: Attachment[],
+  serviceHub: ServiceHub
+): Promise<Attachment[]> =>
+  Promise.all(
+    docs.map(async (doc) => {
+      if (doc.type !== 'document' || doc.processed) return doc
+      if (doc.isText !== undefined || !doc.path) return doc
+      const isText = await serviceHub
+        .rag()
+        .isTextFile(doc.path)
+        .catch((e) => {
+          console.warn(`Failed to read ${doc.name}:`, e)
+          return false
+        })
+      return { ...doc, isText }
+    })
+  )
+
+/**
+ * What is to be done with a document whose content is known. In a project,
+ * documents are for all of its conversations, unless the user says otherwise.
+ */
+export const routeOf = (
+  doc: Attachment,
+  parsePreference: ParseMode,
+  { threadId, projectId }: { threadId?: string; projectId?: string }
+): ParseMode => {
+  const mode = doc.parseMode ?? parsePreference
+  if (mode === 'copy' || uploadServerOf(mode) !== undefined) return mode
+  if (projectId) return 'embeddings'
+  if (mode !== 'auto' || doc.isText !== false) return mode
+  // Nothing to read for the model, but its shell may have programs that can.
+  return chatShellMode(threadId) === 'disabled' ? 'embeddings' : 'copy'
+}
+
+/** Whether Jan itself reads a document, which is what its size is limited for. */
+export const isRead = (route: ParseMode): boolean =>
+  route === 'auto' || route === 'inline' || route === 'embeddings'
 
 /**
  * Token budget an 'auto' document may use to be inlined: the model's context
@@ -121,30 +175,45 @@ export const resolveAutoInlineBudget = async (
  */
 export const needsIngestionChoice = (
   doc: Attachment,
-  parsePreference: ParsePreference,
+  parsePreference: ParseMode,
   hasInlineBudget: boolean
 ): boolean => {
   if (doc.processed || doc.injectionMode) return false
   const preference = doc.parseMode ?? parsePreference
-  return preference === 'prompt' || (preference === 'auto' && !hasInlineBudget)
+  return (
+    preference === 'prompt' ||
+    (preference === 'auto' && !hasInlineBudget && doc.isText !== false)
+  )
 }
 
-export type IngestionChoice = 'inline' | 'embeddings'
-
 /**
- * Asks the user, one document at a time, whether to inline or embed it.
- * Resolves to each choice keyed by document path, or undefined as soon as the
- * user cancels.
+ * Asks the user, one document at a time, what to do with it. Resolves to each
+ * choice keyed by document path, or undefined as soon as the user cancels.
+ * `maxBytes` is the most that Jan reads of a document itself.
  */
 export const promptIngestionChoices = async (
-  docs: Attachment[]
+  docs: Attachment[],
+  maxBytes = Infinity
 ): Promise<Map<string, IngestionChoice> | undefined> => {
   const choices = new Map<string, IngestionChoice>()
+  const servers = await uploadServers().catch((e) => {
+    console.error('Failed to list the MCP servers:', e)
+    return []
+  })
   for (let i = 0; i < docs.length; i++) {
     const doc = docs[i]
+    const options: IngestionChoice[] = []
+    if ((doc.size ?? 0) <= maxBytes) {
+      if (doc.isText !== false) options.push('inline')
+      options.push('embeddings')
+    }
+    options.push('copy')
+    for (const server of servers) {
+      if (accepts(server, doc.name)) options.push(uploadMode(server.name))
+    }
     const choice = await useAttachmentIngestionPrompt
       .getState()
-      .showPrompt(doc, i, docs.length)
+      .showPrompt(doc, i, docs.length, options)
     if (!choice) return undefined
     if (doc.path) choices.set(doc.path, choice)
   }
@@ -161,11 +230,54 @@ export const applyIngestionChoices = (
     return mode ? { ...att, parseMode: mode } : att
   })
 
+export const notText = (names: string): string =>
+  `${names}: only text in UTF-8 or UTF-16LE can be included in a chat`
+
+/** Puts a file where the conversation's shell can reach it. */
+const copied = async (
+  name: string,
+  source: string,
+  threadId: string
+): Promise<Partial<Attachment>> => {
+  const path = await copyToWorkDirectory(threadId, source)
+  return {
+    injectionMode: 'copied',
+    note: prompt('fileCopied', { name, path }),
+  }
+}
+
+/** Hands a file to an MCP server. That it did not take it, the model is told. */
+const uploaded = async (
+  name: string,
+  source: string,
+  threadId: string,
+  server: string,
+  serviceHub: ServiceHub
+): Promise<Partial<Attachment>> => {
+  const { tool, text, kept } = await serviceHub
+    .mcp()
+    .uploadFile(server, threadId, source)
+  if (kept === null) {
+    return {
+      injectionMode: 'uploaded',
+      note: prompt('fileUploaded', { name, server, tool, result: text }),
+    }
+  }
+  toast.error(`${server} did not take ${name}`, { description: text })
+  return {
+    injectionMode: 'failed',
+    note: prompt('fileNotUploaded', { name, server, tool, error: text, path: kept }),
+  }
+}
+
+const isDone = (doc: Attachment): boolean =>
+  !!doc.processed &&
+  !!(doc.id || (doc.injectionMode && doc.injectionMode !== 'embeddings'))
+
 export const processAttachmentsForSend = async (
   options: AttachmentProcessingOptions
 ): Promise<AttachmentProcessingResult> => {
   const {
-    attachments,
     threadId,
     projectId,
     serviceHub,
@@ -175,6 +287,7 @@ export const processAttachmentsForSend = async (
     onIngestProgress,
   } = options
 
+  const attachments = await withKinds(options.attachments, serviceHub)
   const processedAttachments: Attachment[] = []
   let hasEmbeddedDocuments = false
 
@@ -183,8 +296,7 @@ export const processAttachmentsForSend = async (
   )
   const documentsToProcess = attachments.filter(
     (doc) =>
-      doc.type === 'document' &&
-      !(doc.processed && (doc.id || doc.injectionMode === 'inline'))
+      doc.type === 'document' && !isDone(doc)
   )
   const ingestTotal = imagesToProcess.length + documentsToProcess.length
   let ingestCompleted = 0
@@ -270,25 +382,40 @@ export const processAttachmentsForSend = async (
   const documents = attachments.filter((a) => a.type === 'document')
   for (const doc of documents) {
     try {
-      if (doc.processed && (doc.id || doc.injectionMode === 'inline')) {
+      if (isDone(doc)) {
         hasEmbeddedDocuments =
-          hasEmbeddedDocuments || doc.injectionMode !== 'inline'
+          hasEmbeddedDocuments || (doc.injectionMode ?? 'embeddings') === 'embeddings'
         processedAttachments.push(doc)
         continue
       }
 
       notifyUpdate(doc.name, 'processing')
 
-      const targetPreference = doc.parseMode ?? parsePreference
-      // Project files always use embeddings, never inline. 'prompt' documents
-      // carry the user's pick in parseMode, so reaching here means no pick
-      // was recorded and the safe default applies.
+      const route = routeOf(doc, parsePreference, { threadId, projectId })
+
+      const server = uploadServerOf(route)
+      if (doc.path && (route === 'copy' || server !== undefined)) {
+        const elsewhere: Partial<Attachment> = {
+          processing: false,
+          processed: true,
+          ...(server === undefined
+            ? await copied(doc.name, doc.path, threadId)
+            : await uploaded(doc.name, doc.path, threadId, server, serviceHub)),
+        }
+        processedAttachments.push({ ...doc, ...elsewhere })
+        notifyUpdate(doc.name, 'done', elsewhere)
+        bumpIngest()
+        continue
+      }
+      if (route === 'inline' && doc.isText === false) {
+        throw new Error(notText(doc.name))
+      }
+
+      // 'prompt' documents carry the user's pick in parseMode, so reaching
+      // here means no pick was recorded and the safe default applies.
       const decideBySize =
-        !projectId &&
-        targetPreference === 'auto' &&
-        effectiveContextThreshold !== undefined
-      const wantsInline =
-        !projectId && (targetPreference === 'inline' || decideBySize)
+        route === 'auto' && effectiveContextThreshold !== undefined
+      const wantsInline = route === 'inline' || decideBySize
       let targetMode: 'inline' | 'embeddings' = 'embeddings'
       let parsedContent: string | undefined
 
@@ -363,7 +490,7 @@ export const processAttachmentsForSend = async (
       console.error(`Failed to ingest ${doc.name}:`, err)
       notifyUpdate(doc.name, 'error')
       const desc = formatAttachmentError(err)
-      toast.error('Failed to index attachments', { description: desc })
+      toast.error('Failed to attach files', { description: desc })
       throw err instanceof Error ? err : new Error(desc)
     }
   }

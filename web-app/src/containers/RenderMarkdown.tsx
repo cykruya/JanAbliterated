@@ -36,7 +36,7 @@ function normalizeCiteUrl(raw: string): string {
 }
 
 // Convert model-emitted [[cite:URL]] markers into anchors the Anchor override
-// renders as circular favicon chips.
+// renders as circular chips.
 function linkifyWebCitations(text: string): string {
   if (!text.includes('[[cite:')) return text
   return text.replace(

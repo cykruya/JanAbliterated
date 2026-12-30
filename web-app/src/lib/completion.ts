@@ -33,6 +33,8 @@ export const newUserThreadContent = (
     (doc) => doc.injectionMode === 'inline' && doc.inlineContent
   )
 
+  const notes = documents.flatMap((doc) => doc.note ?? [])
+
   // Inject document metadata into the text content (id, name, fileType only - no path)
   const docMetadata = documents
     .map((doc) => ({
@@ -105,12 +107,15 @@ export const newUserThreadContent = (
     created_at: Date.now(),
     completed_at: Date.now(),
     metadata:
-      inlineDocuments.length > 0
+      inlineDocuments.length > 0 || notes.length > 0
         ? {
-            inline_file_contents: inlineDocuments.map((doc) => ({
-              name: doc.name,
-              content: doc.inlineContent,
-            })),
+            ...(inlineDocuments.length > 0 && {
+              inline_file_contents: inlineDocuments.map((doc) => ({
+                name: doc.name,
+                content: doc.inlineContent,
+              })),
+            }),
+            ...(notes.length > 0 && { file_notes: notes }),
           }
         : undefined,
   }

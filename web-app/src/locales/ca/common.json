@@ -12,14 +12,11 @@
   "localProviders": "Local",
   "remoteProviders": "Remot",
   "interface": "Interfície",
-  "privacy": "Privadesa",
   "keyboardShortcuts": "Dreceres",
   "newChat": "Xat nou",
   "favorites": "Preferits",
   "recents": "Recents",
-  "hub": "Hub",
   "helpSupport": "Ajuda i suport",
-  "helpUsImproveJan": "Ajuda’ns a millorar Jan",
   "unstarAll": "Desmarca-ho tot",
   "unstar": "Desmarca",
   "deleteAll": "Suprimeix-ho tot",
@@ -51,7 +48,6 @@
   "next": "Següent",
   "finish": "Finalitza",
   "skip": "Omet",
-  "allow": "Permet",
   "deny": "Denega",
   "start": "Inicia",
   "stop": "Atura",
@@ -68,12 +64,7 @@
   "noResultsFound": "No s’han trobat resultats",
   "noThreadsYet": "Encara no hi ha cap fil",
   "noThreadsYetDesc": "Inicia una conversa nova per veure aquí l’historial dels teus fils.",
-  "downloads": "Descàrregues",
-  "downloading": "S’està descarregant",
   "uploadingAttachments": "S’estan pujant els fitxers adjunts…",
-  "cancelDownload": "Cancel·la la descàrrega",
-  "downloadCancelled": "Descàrrega cancel·lada",
-  "downloadComplete": "Descàrrega completada",
   "thinking": "Pensant...",
   "thought": "Pensament",
   "callingTool": "S’està cridant l’eina",
@@ -92,7 +83,7 @@
   "noModels": "No s’han trobat models",
   "customAvatar": "Avatar personalitzat",
   "editAssistant": "Edita l’assistent",
-  "jan": "Jan",
+  "jan": "JanAbliterated",
   "metadata": "Metadades",
   "regenerate": "Regenera",
   "threadImage": "Imatge del fil",
@@ -131,8 +122,6 @@
   "warning": "Avís",
   "conversationNotAvailable": "Conversa no disponible",
   "conversationNotAvailableDescription": "La conversa a la qual vols accedir no està disponible o s’ha suprimit.",
-  "temporaryChat": "Xat temporal",
-  "temporaryChatTooltip": "El xat temporal no apareixerà a l’historial",
   "noResultsFoundDesc": "No hem trobat cap xat que coincideixi amb la cerca. Prova amb una altra paraula clau.",
   "searchModels": "Cerca models...",
   "searchStyles": "Cerca estils...",
@@ -146,8 +135,7 @@
     "modelId": "ID del model",
     "enterModelId": "Introdueix l’ID del model",
     "addModel": "Afegeix el model",
-    "description": "Afegeix un model nou al proveïdor",
-    "exploreModels": "Consulta la llista de models del proveïdor"
+    "description": "Afegeix un model nou al proveïdor"
   },
   "mcpServers": {
     "editServer": "Edita el servidor",
@@ -299,10 +287,12 @@
     "processButton": "Afegeix"
   },
   "attachmentsIngestion": {
-    "title": "Tria com ingerir els adjunts",
-    "description": "Decideix si vols incloure aquests fitxers directament al xat o indexar-los com a incrustacions.",
+    "title": "Tria què fer amb els fitxers adjunts",
+    "description": "Tria què s'ha de fer amb aquest fitxer.",
     "inline": "Injecta al xat",
-    "embeddings": "Utilitza incrustacions"
+    "embeddings": "Utilitza incrustacions",
+    "copy": "Copia al directori de treball",
+    "mcp": "Passa'l a {{server}}"
   },
   "attachmentInjectedIndicator": "Injectat al xat",
   "attachmentEmbeddedIndicator": "Incrustat per a RAG",
@@ -341,38 +331,6 @@
       "title": "Missatge editat",
       "description": "Missatge editat correctament. Espera la resposta del model."
     },
-    "appUpdateDownloaded": {
-      "title": "Actualització descarregada",
-      "description": "L’actualització de l’app s’ha descarregat correctament."
-    },
-    "appUpdateDownloadFailed": {
-      "title": "Error en descarregar l’actualització",
-      "description": "No s’ha pogut descarregar l’actualització de l’app. Torna-ho a provar."
-    },
-    "downloadComplete": {
-      "title": "Descàrrega completada",
-      "description": "{{item}} s’ha descarregat"
-    },
-    "downloadCancelled": {
-      "title": "Descàrrega cancel·lada",
-      "description": "S’ha cancel·lat el procés de descàrrega"
-    },
-    "downloadFailed": {
-      "title": "Error de descàrrega",
-      "description": "La descàrrega de {{item}} ha fallat"
-    },
-    "modelValidationStarted": {
-      "title": "S’està validant el model",
-      "description": "El model \"{{modelId}}\" s’ha descarregat correctament. Verificant la integritat..."
-    },
-    "modelValidationFailed": {
-      "title": "La validació del model ha fallat",
-      "description": "El model descarregat \"{{modelId}}\" no ha superat la verificació d’integritat i s’ha eliminat. El fitxer pot estar corrupte o manipulat."
-    },
-    "downloadAndVerificationComplete": {
-      "title": "Descàrrega completada",
-      "description": "El model \"{{item}}\" s’ha descarregat i verificat correctament"
-    },
     "projectCreated": {
       "title": "Projecte creat",
       "description": "El projecte \"{{projectName}}\" s’ha creat correctament"
@@ -408,5 +366,6 @@
     "forceQuit": "Force quit",
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
-  }
+  },
+  "prompts": "Prompts"
 }

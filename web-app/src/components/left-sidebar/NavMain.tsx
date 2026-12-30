@@ -28,7 +28,6 @@ import {
   SettingsIcon,
   type SettingsIconHandle,
 } from '@/components/animated-icon/settings'
-import { BlocksIcon, type BlocksIconHandle } from '../animated-icon/blocks'
 import {
   BotIcon,
   type BotIconHandle,
@@ -39,7 +38,7 @@ import { useThreadManagement } from '@/hooks/useThreadManagement'
 import { useSearchDialog } from '@/hooks/useSearchDialog'
 import { useProjectDialog } from '@/hooks/useProjectDialog'
 import { useAgentMode } from '@/hooks/useAgentMode'
-import { TEMPORARY_CHAT_ID } from '@/constants/chat'
+import { HOME_CHAT_ID } from '@/constants/chat'
 import { PlatformShortcuts, ShortcutAction } from '@/lib/shortcuts'
 
 type AnimatedIconHandle =
@@ -47,7 +46,6 @@ type AnimatedIconHandle =
   | FolderPlusIconHandle
   | MessageCircleIconHandle
   | SettingsIconHandle
-  | BlocksIconHandle
   | BotIconHandle
 
 type NavMainItem = {
@@ -127,11 +125,6 @@ const getNavMainItems = (
     ),
   },
   {
-    title: 'common:hub',
-    url: route.hub.index,
-    animatedIcon: BlocksIcon,
-  },
-  {
     title: 'common:settings',
     url: route.settings.general,
     animatedIcon: SettingsIcon,
@@ -183,11 +176,11 @@ export function NavMain() {
     () => setProjectDialogOpen(true),
     () => setSearchOpen(true),
     () => {
-      useAgentMode.getState().removeThread(TEMPORARY_CHAT_ID)
+      useAgentMode.getState().removeThread(HOME_CHAT_ID)
       navigate({ to: route.home })
     },
     () => {
-      useAgentMode.getState().setAgentMode(TEMPORARY_CHAT_ID, true)
+      useAgentMode.getState().setAgentMode(HOME_CHAT_ID, true)
       navigate({ to: route.home })
     }
   ).filter((item) => item.title !== 'common:newAgentChat')

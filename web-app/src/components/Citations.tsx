@@ -1,11 +1,12 @@
 import { memo, useMemo, useState } from 'react'
-import { FileTextIcon, GlobeIcon, ChevronRightIcon } from 'lucide-react'
+import { FileTextIcon, ChevronRightIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   useAttachmentName,
   useEnsureAttachmentNames,
 } from '@/hooks/useAttachmentNames'
 import { ExternalAnchor } from '@/components/ExternalAnchor'
+import { SiteIcon } from '@/components/SiteIcon'
 
 export type RagCitation = {
   id: string
@@ -22,7 +23,6 @@ export type WebCitation = {
   score?: number
   published_date?: string
   author?: string
-  favicon?: string
 }
 
 export type CitationsPayload =
@@ -105,15 +105,7 @@ const WebCitationItem = memo(({ c }: { c: WebCitation }) => {
   return (
     <li className="rounded-md border bg-card/40 px-3 py-2 text-xs">
       <div className="flex items-center gap-2">
-        {c.favicon ? (
-          <img
-            src={c.favicon}
-            alt=""
-            className="size-4 shrink-0 rounded-full border border-border/50 bg-white object-contain"
-          />
-        ) : (
-          <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        )}
+        <SiteIcon url={c.url} />
         <ExternalAnchor
           href={c.url}
           className="truncate font-medium hover:underline"

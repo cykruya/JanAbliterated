@@ -1,42 +1,47 @@
 ---
 title: Claude Code
-description: Use Jan as a local AI backend for Claude Code
-keywords: [Jan, Claude Code, local AI, privacy, code assistant]
+description: Use JanAbliterated as a local AI backend for Claude Code
+keywords: [JanAbliterated, Claude Code, local AI, privacy, code assistant]
 ---
 
 import { Steps } from 'nextra/components'
 
 # Claude Code
 
-Use Jan as a local AI backend for Claude Code. Run inference entirely on your own hardware — your code never leaves your machine.
+Claude Code is a coding assistant for the terminal. JanAbliterated can replace its cloud models with the ones you have in JanAbliterated. With
+local models, your code never leaves your machine.
 
-Jan replaces Claude's cloud models with local ones. You can assign a Jan model to each tier:
-- **Large Model** (Opus) — for complex reasoning tasks
-- **Medium Model** (Sonnet) — for balanced performance
-- **Small Model** (Haiku) — for fast, lightweight tasks
+You assign a model to each of the three sizes Claude Code uses:
+- **Large Model** (Opus), for complex tasks
+- **Medium Model** (Sonnet), for balanced performance
+- **Small Model** (Haiku), for quick, lightweight tasks
 
 ## Setup
+
+You need Claude Code itself, which is not part of JanAbliterated, and at least one [imported model](/docs/desktop/manage-models)
+that supports tool use.
 
 <Steps>
 
 ### Open Settings
 
-Go to **Settings** → **Integrations** → **Claude Code**.
+Go to **Settings** > **Claude Code**.
 
-![Claude Code Integration](../_assets/claude-code-integration.png)
+![Claude Code Integration](../_assets/claude-code-integration.png#crop=1095,185,1230,490)
 
 ### Assign models
 
-Select a Jan model for each tier — Large, Medium, and Small. Click the model dropdown next to each tier to pick from your installed models. Use **Jan-Code** for a quick start by clicking **Setup** next to the suggestion.
-
-![Claude Code Model Select](../_assets/claude-code-model-select.png)
+Select a model for each size. You can use the same model for all three.
 
 ### Save & Enable
 
-Click **Save & Enable**. Jan will now serve as the local backend for Claude Code.
+Click **Save & Enable**. Claude Code now uses JanAbliterated's [Local API Server](/docs/desktop/api-server), which has to be
+running while you work.
 
 </Steps>
 
+To go back to Anthropic's own models, click **Reset**.
+
 ## Environment Variables
 
-You can add custom environment variables via the **+ Environment Variables** button if your setup requires additional configuration.
+**+ Environment Variables** adds further variables for Claude Code, if your setup needs them.

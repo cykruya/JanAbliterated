@@ -1,4 +1,24 @@
 /**
+ * What is to be done with a document: `copy` puts it into the conversation's
+ * work directory, `mcp:<name>` leaves it to that MCP server.
+ */
+export type ParseMode =
+  | 'auto'
+  | 'inline'
+  | 'embeddings'
+  | 'prompt'
+  | 'copy'
+  | `mcp:${string}`
+
+/** What has been done with it. `failed`: the MCP server did not take it. */
+export type InjectionMode =
+  | 'inline'
+  | 'embeddings'
+  | 'copied'
+  | 'uploaded'
+  | 'failed'
+
+/**
  * Unified attachment type for images, documents, and audio
  */
 export type Attachment = {
@@ -26,12 +46,16 @@ export type Attachment = {
   // For documents (local files)
   path?: string
   fileType?: string // e.g., 'pdf', 'docx'
-  parseMode?: 'auto' | 'inline' | 'embeddings' | 'prompt'
+  parseMode?: ParseMode
+  /** Whether it is text, by its content. See `withKinds`. */
+  isText?: boolean
 
   // After processing (images uploaded, documents ingested)
   id?: string
-  injectionMode?: 'inline' | 'embeddings'
+  injectionMode?: InjectionMode
   inlineContent?: string
+  /** What the model is told of a file that is somewhere else now. */
+  note?: string
 }
 
 /**
@@ -93,7 +117,7 @@ export function createDocumentAttachment(data: {
   path: string
   fileType?: string
   size?: number
-  parseMode?: 'auto' | 'inline' | 'embeddings' | 'prompt'
+  parseMode?: ParseMode
 }): Attachment {
   return {
     ...data,

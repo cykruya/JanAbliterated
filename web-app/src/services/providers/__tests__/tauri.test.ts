@@ -412,27 +412,6 @@ describe('TauriProvidersService', () => {
       )
     })
 
-    it('adds default anthropic-version header for anthropic-shaped custom providers', async () => {
-      const provider = {
-        ...baseProvider,
-        provider: 'anthropic_proxy',
-        base_url: 'https://anthropic.example.com/v1',
-      }
-      vi.mocked(fetchTauri).mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: vi.fn().mockResolvedValue({ data: [] }),
-      } as any)
-
-      await svc.fetchModelsFromProvider(provider)
-      expect(fetchTauri).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          headers: expect.objectContaining({ 'anthropic-version': '2023-06-01' }),
-        })
-      )
-    })
-
     it('adds default anthropic-version header when api_type is anthropic despite non-anthropic name/host', async () => {
       const provider = {
         ...baseProvider,

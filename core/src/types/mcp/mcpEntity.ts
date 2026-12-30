@@ -7,6 +7,8 @@ export interface MCPTool {
   description: string
   inputSchema: Record<string, unknown>
   server: string
+  /** What the server says about the tool beyond the protocol. */
+  _meta?: Record<string, unknown>
 }
 
 export interface MCPToolCallResult {

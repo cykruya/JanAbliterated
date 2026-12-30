@@ -204,6 +204,17 @@ describe('parseBashOutput', () => {
     expect(r.exit).toBe(127)
   })
 
+  // As the shells of a chat print it themselves.
+  it.each([
+    ['a\r\nb\r\n\r\nExit code: 0', 'a\r\nb', 0],
+    ['\nExit code: -1073741510\n[output truncated at 1 of 9 bytes]', '', -1073741510],
+    ['Exit code: 1\n\nExit code: 7\n[sandbox: no]', 'Exit code: 1', 7],
+    ['Exit code: 1\nbye\n[exit 5]', 'Exit code: 1\nbye', 5],
+    ['Exit code: 1\nis what it printed', 'Exit code: 1\nis what it printed', undefined],
+  ])('reads the exit code the shell prints in %j', (output, text, exit) => {
+    expect(parseBashOutput(output)).toMatchObject({ text, exit })
+  })
+
   it('recognises a signal termination', () => {
     const r = parseBashOutput('partial\n[terminated by signal]')
     expect(r.text).toBe('partial')
