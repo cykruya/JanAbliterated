@@ -13,7 +13,6 @@
   "remote_access": "Remote Access",
   "integrations": "Integrations",
   "experimental": "Experimental",
-  "claude_code": "Claude Code",
   "https_proxy": "HTTPS Proxy",
   "web_search": "Web Search",
   "shell": "Shell",

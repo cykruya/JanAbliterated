@@ -7,7 +7,6 @@
   "integrations": "연동",
   "openclaw": "OpenClaw",
   "experimental": "실험실",
-  "claude_code": "Claude Code",
   "https_proxy": "HTTPS 프록시",
   "extensions": "확장 프로그램",
   "attachments": "첨부 파일",

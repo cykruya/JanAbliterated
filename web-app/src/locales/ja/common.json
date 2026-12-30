@@ -11,7 +11,6 @@
   "remote_access": "リモートアクセス",
   "integrations": "連携",
   "experimental": "実験的",
-  "claude_code": "Claude Code",
   "https_proxy": "HTTPSプロキシ",
   "extensions": "拡張機能",
   "attachments": "添付ファイル",

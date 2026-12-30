@@ -710,7 +710,7 @@ describe('ThreadDetail route', () => {
       await waitFor(() => {
         expect(processAttachmentsForSend).toHaveBeenCalled()
       })
-      expect(promptIngestionChoices).toHaveBeenCalledWith([sheet])
+      expect(promptIngestionChoices).toHaveBeenCalledWith([sheet], 'thread-1')
       expect(
         vi.mocked(processAttachmentsForSend).mock.calls[0][0].attachments
       ).toEqual([{ ...sheet, parseMode: 'inline' }])

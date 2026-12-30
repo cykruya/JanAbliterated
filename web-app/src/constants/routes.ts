@@ -24,7 +24,6 @@ export const route = {
     cowork: '/settings/cowork',
     hardware: '/settings/hardware',
     assistant: '/settings/assistant',
-    claude_code: '/settings/claude-code',
   },
   localApiServerlogs: '/local-api-server/logs',
   systemMonitor: '/system-monitor',
