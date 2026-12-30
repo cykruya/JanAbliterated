@@ -169,13 +169,14 @@ mod windows {
         // The chats that may do this share a container, but not their folders.
         let other = ws.with_extension("other");
         std::fs::create_dir_all(&other).expect("create workspace");
-        let write = "Set-Content local.txt secret; Get-Content local.txt";
-        let out = local(&ws, true, write);
-        assert!(out.contains("secret"), "{label}: {out}");
+        let write = |text: &str| format!("Set-Content local.txt {text}; Get-Content local.txt");
+        let out = local(&ws, true, &write("theirs"));
+        assert!(out.contains("theirs"), "{label}: {out}");
         let theirs = ws.join("local.txt");
-        let out = local(&other, true, &format!("{write}-2; Get-Content '{}'", theirs.display()));
-        assert!(out.contains("secret-2"), "{label}: {out}");
-        assert!(!out.replace("secret-2", "").contains("secret"), "{label}: {out}");
+        let out = local(&other, true, &format!("{}; Get-Content '{}'", write("mine"), theirs.display()));
+        // An error shows the command, but not what is in the file.
+        let printed: Vec<&str> = out.lines().map(str::trim).collect();
+        assert!(printed.contains(&"mine") && !printed.contains(&"theirs"), "{label}: {out}");
         let _ = std::fs::remove_dir_all(scratch(&other));
         let _ = std::fs::remove_dir_all(&other);
 

@@ -272,7 +272,9 @@ mod windows {
             ("pwsh", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
             ("cmd", "set x=5", "echo(on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
             ("bash", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", true),
+            // Windows ends these before bash hears of Ctrl+C.
             ("bash", "x=5", "echo on; ping -n 60 127.0.0.1 >/dev/null; touch no.txt", "echo $x", true),
+            ("bash", "x=5", "f() { ping -n 60 127.0.0.1 | tail -1; touch no.txt; }; echo on; f; touch no.txt", "echo $x", true),
             ("python", "x = 5", "import time\nprint('on')\ntime.sleep(60)\nopen('no.txt', 'w')", "print(x)", true),
         ] {
             let run = |command, timeout| shell.run_with(preset(name).unwrap(), "ctrl-c", command, timeout);

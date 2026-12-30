@@ -848,7 +848,7 @@ const tests = {
             ["@set JanTest=a b& cd ..", new RegExp(ended(0))],
             ["@echo %JanTest%& if exist \"remote ü\" echo there", /a b\nthere\n/],
           ]);
-          await answers("%ProgramFiles%\\Git\\bin\\bash.exe", posix);
+          await answers("$(ProgramFiles)\\Git\\bin\\bash.exe", posix);
         } else {
           await answers("powershell.exe", posix); // the login shell
           await answers("bash", [...posix, ["echo ${BASH_VERSION:+is bash}", /is bash/]]);

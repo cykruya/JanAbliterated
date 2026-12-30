@@ -269,7 +269,7 @@ const inShells = {
     waits: ["@ping -n 60 127.0.0.1\n@echo went on", "@for /l %%i in (0,0,1) do @rem"],
   },
   "C:\\Program Files\\Git\\bin\\bash.exe": {
-    says: "cat; echo 'a \"b\" 中文 é' '%PATH%'\nfor i in 1 2; do\n  echo $i\ndone\necho 错误 >&2\nexit 7",
+    says: "cat; echo 'a \"b\" 中文 é' '%PATH%'\nfor i in 1 2; do\n  echo $i\ndone\necho 错误 >&2\n(exit 7)",
     output: 'a "b" 中文 é %PATH%\n1\n2',
     keeps: ["jan_test=一; cd /c/Windows", "echo $jan_test $PWD", "一 /c/Windows"],
     waits: ["ping -n 60 127.0.0.1; echo went on", "sleep 60; echo went on", "while :; do :; done"],

@@ -206,6 +206,9 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
   The loop in its Postfix watches `$(EMPTYFILE)` while a command runs. When **On Ctrl+C** is written there, it types
   Ctrl+C into that terminal, whatever the text is. The terminal is not one anybody can type into: programs that ask for a
   password there fail at once.
+- Windows ends programs such as `ping` a moment before **Git Bash** hears of Ctrl+C. So the `trap … DEBUG` in its
+  Initialize looks before each command whether the one before was stopped that way, and then stops the rest as well. After
+  `set -x`, you see that in the output, too.
 - The model is told which shell it is, so that it writes commands that fit. What it is told can be edited in
   [**Settings > Prompts**](/docs/desktop/settings#prompts).
 

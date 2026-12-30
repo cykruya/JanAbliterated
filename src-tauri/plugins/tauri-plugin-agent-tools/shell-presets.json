@@ -129,22 +129,25 @@
       "set +Hm",
       "exec 8<>/dev/ptmx",
       "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
-      "stty -icanon min 0 time 0 <&9"
+      "stty -icanon min 0 time 0 <&9",
+      "set -T",
+      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; kill -INT 0; };; esac' DEBUG"
     ],
     "prefix": ["IFS= read -rd '' JAN_TEXT <<'$(RNG)'"],
     "postfix": [
       "$(RNG)",
       "JAN_FILE='$(EMPTYFILE)'",
       "JAN_FILE=$JAN_FOLDER/${JAN_FILE##*[\\\\/]}",
-      "( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { printf '\\3' >&8; : >\"$JAN_FILE\"; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1",
+      "( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; printf '\\3' >&8; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1",
       "(exit ${JAN_EXIT:-0})",
       "eval \"$JAN_TEXT\" </dev/null",
+      "JAN_EXIT=$?; trap '' INT",
       "{",
-      "  JAN_EXIT=$?",
       "  echo",
       "  echo \"Exit code: $JAN_EXIT\"",
       "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-      "} 2>/dev/null"
+      "} 2>/dev/null",
+      "trap - INT"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": ["^C"]

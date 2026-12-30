@@ -36,6 +36,8 @@ function jan_start($name, $line, $cwd) {
   $start.CreateNoWindow = $true
   $start.RedirectStandardInput = $true
   $start.EnvironmentVariables.Remove('PSModulePath')
+  # Otherwise, .NET begins the input with a byte order mark if the console has UTF-8.
+  try { if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) } } catch { }
   $shell = [Diagnostics.Process]::Start($start)
   $to = if ($pipe) { $shell.StandardInput.Close(); $pipe.DisposeLocalCopyOfClientHandle(); $pipe }
   else { [IO.FileStream]::new($shell.StandardInput.BaseStream.SafeFileHandle, [IO.FileAccess]::Write, 1) }

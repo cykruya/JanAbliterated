@@ -852,9 +852,10 @@ mod tests {
                 ("echo $?", "3\n\nExit code: 0"),
                 ("for i in 1 2; do echo out$i; echo err$i >&2; done", "out1\nerr1\nout2\nerr2\n\nExit code: 0"),
                 ("echo '$(RNG)' '$(CHATDIR)' %24", "$(RNG) $(CHATDIR) %24\n\nExit code: 0"),
-                ("set -x; true", "++ true\n\nExit code: 0"),
             ])
             .await;
+            let traced = chat.run("set -x; true").await;
+            assert!(traced.contains("\n++ true\n") && traced.ends_with("\nExit code: 0"), "{traced}");
             let traced = chat.run("set +x").await;
             assert!(traced.ends_with("\nExit code: 0"), "{traced}");
             let syntax = chat.run("if (").await;
