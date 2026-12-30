@@ -764,8 +764,8 @@ const tests = {
           // Nothing new is nothing to tell.
           assert.equal((await save(changes)).status, 204);
           assert.equal((await save({ SSH_REMOTE_MCP_MODEL_DECIDES: "false" })).status, 204);
-          assert.equal(server.notifications.length, 4);
           assert.equal(await targets(), 0);
+          assert.equal(server.notifications.length, 4);
           // The connection from before is closed, like the shell there.
           assert.match(await server.call("ssh_exec", { command: windows ? "'two'" : "echo two" }), /^\[new shell\]\r?\ntwo/);
           assert.equal((await save("{")).status, 400);
