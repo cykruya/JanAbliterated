@@ -458,8 +458,10 @@ mod shell_tool {
         git("git clone -q --depth 1 https://github.com/octocat/Hello-World.git cloned");
         assert!(ws.join("cloned").join("README").is_file());
         // What is above stays closed, but for its name.
-        let above = git("Get-ChildItem .. -Name; Get-ChildItem $env:USERPROFILE -Name; Get-ChildItem C:\\Users -Name");
-        assert!(!above.contains("scratch") && !above.contains("AppData") && !above.contains("Public"), "{above}");
+        let above = git(
+            "foreach ($folder in '..', $env:USERPROFILE, 'C:\\Users') { \"$(Test-Path $folder) $(@(Get-ChildItem $folder -Name -ErrorAction SilentlyContinue).Count)\" }",
+        );
+        assert!(above.starts_with("True 0\nTrue 0\nTrue 0\n"), "{above}");
         session::close(None);
         std::fs::remove_dir_all(ws.join(".git")).expect("the repository can be deleted");
 
