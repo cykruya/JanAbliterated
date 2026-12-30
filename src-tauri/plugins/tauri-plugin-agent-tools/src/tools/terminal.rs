@@ -1,8 +1,9 @@
 //! How the shell of a chat is started and talked to, as the user has set it in
 //! Settings > Shell.
 //!
-//! This is all Jan knows about a shell. It writes [`Terminal::prefix`], the command
-//! and [`Terminal::postfix`] to it, and what the shell prints until it comes to
+//! This is all Jan knows about a shell. It writes [`Terminal::initialize`] to a new one,
+//! and then, for every command, [`Terminal::prefix`], the command and
+//! [`Terminal::postfix`]. What the shell prints until it comes to
 //! [`Terminal::terminator`] is the output. The presets in `shell-presets.json` only
 //! fill in the form: none of them is treated in any way of its own.
 //!
@@ -26,8 +27,10 @@ pub struct Terminal {
     pub shell: String,
     /// The rest of its command line, which it gets as it is.
     pub parameters: String,
-    /// What the shell reads before and after every command. Both may have several
-    /// lines, and both make up lines of their own.
+    /// What the shell reads once, before anything else. This and the next two may have
+    /// several lines, and make up lines of their own.
+    pub initialize: String,
+    /// What it reads before and after every command.
     pub prefix: String,
     pub postfix: String,
     /// Tells the end of the output. Without a terminator there is nothing to tell it but the end of
@@ -42,6 +45,7 @@ pub struct Preset {
     pub name: String,
     shell: String,
     parameters: String,
+    initialize: Vec<String>,
     prefix: Vec<String>,
     postfix: Vec<String>,
     terminator: String,
@@ -52,6 +56,7 @@ impl Preset {
         Terminal {
             shell: self.shell.clone(),
             parameters: self.parameters.clone(),
+            initialize: self.initialize.join("\n"),
             prefix: self.prefix.join("\n"),
             postfix: self.postfix.join("\n"),
             terminator: self.terminator.clone(),
@@ -81,11 +86,11 @@ pub const CHATDIR: &str = "CHATDIR";
 /// there, and has nothing to read on its standard input. So nothing it starts can take
 /// away the commands to come.
 pub const PIPE: &str = "PIPE";
-/// In `prefix` or `postfix`: a batch file with the command, which is then not written
-/// in between.
+/// In `prefix` or `postfix`: a batch file with the command and nothing else, which is
+/// then not written in between.
 pub const BATCHFILE: &str = "BATCHFILE";
-/// In `prefix` or `postfix`: an empty file, for what must find nothing to read. `NUL`
-/// is out of reach inside the AppContainer.
+/// In what the shell reads: an empty file, for what must find nothing to read. `NUL` is
+/// out of reach inside the AppContainer.
 pub const EMPTYFILE: &str = "EMPTYFILE";
 
 /// Holds the folder of the last two for the shell. In their paths, it stands for that
@@ -180,8 +185,13 @@ impl Terminal {
         !self.frame(Path::new(""), "0").terminator.is_empty()
     }
 
-    pub(super) fn uses(&self, name: &str) -> bool {
-        mentions(&self.prefix, name) || mentions(&self.postfix, name)
+    /// Whether the command is in a file, instead of between `prefix` and `postfix`.
+    pub(super) fn in_file(&self) -> bool {
+        mentions(&self.prefix, BATCHFILE) || mentions(&self.postfix, BATCHFILE)
+    }
+
+    pub(super) fn wants_empty_file(&self) -> bool {
+        [&self.initialize, &self.prefix, &self.postfix].iter().any(|text| mentions(text, EMPTYFILE))
     }
 
     /// The program of the shell and what it is started with, for a chat in this folder.
@@ -202,7 +212,7 @@ impl Terminal {
         Ok(shell.with_command_line(expand(&self.parameters, &value).trim()))
     }
 
-    /// `prefix`, `postfix` and `terminator` for the command with this number.
+    /// The form for the command with this number.
     pub(super) fn frame(&self, chat: &Path, number: &str) -> Terminal {
         self.expand(&|name| match name {
             RNG => Some(number.to_string()),
@@ -217,6 +227,7 @@ impl Terminal {
         Terminal {
             shell: expand(&self.shell, value),
             parameters: expand(&self.parameters, value),
+            initialize: expand(&self.initialize, value),
             prefix: expand(&self.prefix, value),
             postfix: expand(&self.postfix, value),
             terminator: expand(&self.terminator, value),
@@ -242,9 +253,11 @@ impl Terminal {
     }
 
     /// What the shell reads for `command`: with it in between, unless that is in a file.
-    /// Only meant for what [`Self::frame`] returns.
-    pub(super) fn text(&self, command: Option<&str>) -> String {
-        let parts = [Some(&*self.prefix), command, Some(&*self.postfix)];
+    /// A `new` shell reads `initialize` before that. Only meant for what [`Self::frame`]
+    /// returns.
+    pub(super) fn text(&self, new: bool, command: Option<&str>) -> String {
+        let initialize = new.then_some(&*self.initialize);
+        let parts = [initialize, Some(&*self.prefix), command, Some(&*self.postfix)];
         let mut text = String::new();
         for part in parts.into_iter().flatten().filter(|part| !part.is_empty()) {
             text.push_str(&part.replace("\r\n", "\n"));
@@ -259,7 +272,7 @@ impl Terminal {
     pub fn note(&self, program: &ShellConfig) -> Option<String> {
         let note = match program.kind {
             // Typed, not in a batch file.
-            ShellKind::Cmd if !self.uses(BATCHFILE) => Some(
+            ShellKind::Cmd if !self.in_file() => Some(
                 "Commands are typed into cmd.exe: write what one would type at the Command Prompt \
                  (e.g. `type`, `copy`, `set`, `%VAR%`, and `%i` in `for`), not bash/POSIX or \
                  PowerShell."
@@ -317,9 +330,19 @@ mod tests {
     fn the_command_is_never_expanded() {
         let terminal = Terminal { prefix: "<$(RNG)\r\n".into(), postfix: ">".into(), ..Default::default() };
         let frame = terminal.frame(Path::new("/chat"), "7");
-        assert_eq!(frame.text(Some("$(RNG)\n$(date)")), "<7\n$(RNG)\n$(date)\n>\n");
-        assert_eq!(frame.text(None), "<7\n>\n");
-        assert_eq!(Terminal::default().text(Some("x")), "x\n");
+        assert_eq!(frame.text(false, Some("$(RNG)\n$(date)")), "<7\n$(RNG)\n$(date)\n>\n");
+        assert_eq!(frame.text(false, None), "<7\n>\n");
+        assert_eq!(Terminal::default().text(false, Some("x")), "x\n");
+    }
+
+    #[test]
+    fn only_a_new_shell_is_initialized() {
+        let text = |text: &str| text.to_string();
+        let terminal =
+            Terminal { initialize: text("a\nb $(RNG)"), prefix: text("c"), postfix: text("d"), ..Default::default() };
+        let frame = terminal.frame(Path::new("/chat"), "7");
+        assert_eq!(frame.text(true, Some("x")), "a\nb 7\nc\nx\nd\n");
+        assert_eq!(frame.text(false, Some("x")), "c\nx\nd\n");
     }
 
     #[test]
@@ -357,11 +380,11 @@ mod tests {
             assert!(terminal.stays() && mentions(&terminal.terminator, RNG), "{}", preset.name);
             assert!(terminal.postfix.contains(&terminal.terminator), "{}", preset.name);
             // Nothing to be mistaken for a macro by accident.
-            for (_, _, name) in [&terminal.parameters, &terminal.prefix, &terminal.postfix]
-                .into_iter()
-                .flat_map(|text| macros(text))
+            let Terminal { parameters, initialize, prefix, postfix, .. } = &terminal;
+            for (_, _, name) in
+                [parameters, initialize, prefix, postfix].into_iter().flat_map(|text| macros(text))
             {
-                let known = [RNG, CHATDIR, PIPE, BATCHFILE, EMPTYFILE, "SystemRoot"];
+                let known = [RNG, CHATDIR, PIPE, BATCHFILE, EMPTYFILE];
                 assert!(known.contains(&name), "{}: $({name})", preset.name);
             }
         }

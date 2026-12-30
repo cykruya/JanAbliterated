@@ -387,6 +387,7 @@
     "custom": "Custom",
     "shellDesc": "The program that runs the commands: its name or its full path, such as C:\\Program Files\\Git\\bin\\bash.",
     "parametersDesc": "What the program is started with.",
+    "initializeDesc": "Sent to the shell once, when it has started and before the first command. The model does not see what this prints.",
     "prefixDesc": "Sent to the shell before every command. $(RNG) for random number.",
     "postfixDesc": "Sent to the shell after every command. It has to print the Terminator, and the exit code if the model is to see that. $(RNG) for random number.",
     "terminatorDesc": "The output of a command ends where this text appears. If this is empty, the shell is started anew for every command.",

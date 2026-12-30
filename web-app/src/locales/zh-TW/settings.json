@@ -277,6 +277,7 @@
     "custom": "自訂",
     "shellDesc": "執行命令的程式：名稱或完整路徑，例如 C:\\Program Files\\Git\\bin\\bash。",
     "parametersDesc": "啟動這個程式時附帶的參數。",
+    "initializeDesc": "Shell 啟動後、第一個命令之前傳送一次，之後不再執行。這時印出的內容不會給模型看。",
     "prefixDesc": "每個命令之前傳送給 Shell 的內容。$(RNG) 表示隨機數。",
     "postfixDesc": "每個命令之後傳送給 Shell 的內容。它必須印出 Terminator；想讓模型看到傳回值，也要在這裡印出。$(RNG) 表示隨機數。",
     "terminatorDesc": "命令的輸出到這段文字出現為止。留空則每個命令都重新啟動一次 Shell。",

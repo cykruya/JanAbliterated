@@ -273,6 +273,7 @@
     "custom": "Personalizado",
     "shellDesc": "O programa que executa os comandos: o nome ou o caminho completo, por exemplo C:\\Program Files\\Git\\bin\\bash.",
     "parametersDesc": "Os parâmetros com que o programa é iniciado.",
+    "initializeDesc": "Enviado ao shell uma única vez, depois que ele inicia e antes do primeiro comando. O modelo não vê o que isso imprime.",
     "prefixDesc": "Enviado ao shell antes de cada comando. $(RNG) representa um número aleatório.",
     "postfixDesc": "Enviado ao shell depois de cada comando. Precisa imprimir o Terminator e também o código de saída, se o modelo tiver de vê-lo. $(RNG) representa um número aleatório.",
     "terminatorDesc": "A saída de um comando termina onde este texto aparece. Se estiver vazio, o shell é iniciado de novo a cada comando.",

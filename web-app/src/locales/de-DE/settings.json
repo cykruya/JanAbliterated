@@ -236,6 +236,7 @@
     "custom": "Benutzerdefiniert",
     "shellDesc": "Das Programm, das die Befehle ausführt: sein Name oder sein vollständiger Pfad, etwa C:\\Program Files\\Git\\bin\\bash.",
     "parametersDesc": "Womit das Programm gestartet wird.",
+    "initializeDesc": "Wird einmal an die Shell gesendet, wenn sie gestartet ist, vor dem ersten Befehl. Was sie dabei ausgibt, sieht das Modell nicht.",
     "prefixDesc": "Wird vor jedem Befehl an die Shell gesendet. $(RNG) steht für eine Zufallszahl.",
     "postfixDesc": "Wird nach jedem Befehl an die Shell gesendet. Es muss den Terminator ausgeben, und auch den Exitcode, wenn das Modell ihn sehen soll. $(RNG) steht für eine Zufallszahl.",
     "terminatorDesc": "Die Ausgabe eines Befehls endet, wo dieser Text erscheint. Ist das Feld leer, wird die Shell für jeden Befehl neu gestartet.",

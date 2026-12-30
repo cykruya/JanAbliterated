@@ -382,6 +382,8 @@ export type Terminal = {
   shell: string
   /** The rest of its command line. */
   parameters: string
+  /** What it reads once, when it has started. */
+  initialize: string
   /** What it reads before each command. */
   prefix: string
   /** And after it. */

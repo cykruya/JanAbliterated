@@ -155,13 +155,23 @@ describe('useChatShell', () => {
   })
 
   // A preset only fills in the form.
-  it('has five values from every preset, and nothing else', () => {
+  it('has six values from every preset, and nothing else', () => {
     for (const { terminal } of SHELL_PRESETS) {
       expect(Object.keys(terminal).sort()).toEqual(
-        ['parameters', 'postfix', 'prefix', 'shell', 'terminator']
+        ['initialize', 'parameters', 'postfix', 'prefix', 'shell', 'terminator']
       )
       expect(Object.values(terminal).every((v) => typeof v === 'string')).toBe(true)
     }
+  })
+
+  it('has empty fields where the saved form lacks them', async () => {
+    const saved = { shell: 'cmd', parameters: '/Q', prefix: '', postfix: 'echo x', terminator: 'x' }
+    disk.set(
+      'setting-chat-shell',
+      JSON.stringify({ state: { mode: 'unrestricted', offThreads: {}, terminal: saved }, version: 1 })
+    )
+    await useChatShell.persist.rehydrate()
+    expect(useChatShell.getState().terminal).toEqual({ ...saved, initialize: '' })
   })
 
   it('has the default shell with settings saved before there was a choice', async () => {

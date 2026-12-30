@@ -281,6 +281,7 @@
     "custom": "Personalitzat",
     "shellDesc": "El programa que executa les ordres: el nom o el camí complet, per exemple C:\\Program Files\\Git\\bin\\bash.",
     "parametersDesc": "Els paràmetres amb què s’inicia el programa.",
+    "initializeDesc": "S’envia a l’intèrpret un sol cop, quan s’ha iniciat i abans de la primera ordre. El que imprimeix no es mostra al model.",
     "prefixDesc": "S’envia a l’intèrpret abans de cada ordre. $(RNG) representa un nombre aleatori.",
     "postfixDesc": "S’envia a l’intèrpret després de cada ordre. Ha d’imprimir el Terminator, i també el codi de sortida si el model l’ha de veure. $(RNG) representa un nombre aleatori.",
     "terminatorDesc": "La sortida d’una ordre acaba on apareix aquest text. Si és buit, l’intèrpret es torna a iniciar per a cada ordre.",

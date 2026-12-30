@@ -389,11 +389,11 @@ try {
       await field('presets').click()
       await page.getByRole('menuitem', { name: preset }).click()
       for (const [name, value] of Object.entries(values)) await field(name).fill(value)
-      const names = ['shell', 'parameters', 'prefix', 'postfix', 'terminator']
+      const names = ['shell', 'parameters', 'initialize', 'prefix', 'postfix', 'terminator']
       return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await field(name).inputValue()])))
     }
     const bash = { shell: String.raw`C:\Program Files\Git\bin\bash` }
-    const simple = { parameters: '', prefix: '', postfix: 'echo $(RNG)', terminator: '$(RNG)' }
+    const simple = { parameters: '', initialize: '', prefix: '', postfix: 'echo $(RNG)', terminator: '$(RNG)' }
     for (const [mode, preset, values, command, expected] of [
       ['appcontainer', 'Command Prompt', {}, 'for %%i in (1 2) do @echo "%%i & %OS%"', /"1 & Windows_NT"\r?\n"2 & Windows_NT"[^]*\nExit code: 0$/],
       ['unrestricted', 'Command Prompt', {}, 'echo ünï 中文\nexit /b 3', /ünï 中文[^]*\nExit code: 3$/],

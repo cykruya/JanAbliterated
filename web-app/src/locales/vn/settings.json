@@ -236,6 +236,7 @@
     "custom": "Tùy chỉnh",
     "shellDesc": "Chương trình chạy các lệnh: tên hoặc đường dẫn đầy đủ, ví dụ C:\\Program Files\\Git\\bin\\bash.",
     "parametersDesc": "Các tham số dùng khi khởi động chương trình.",
+    "initializeDesc": "Chỉ được gửi tới shell một lần, sau khi shell khởi động và trước lệnh đầu tiên. Mô hình không thấy những gì được in ra ở bước này.",
     "prefixDesc": "Được gửi tới shell trước mỗi lệnh. $(RNG) là một số ngẫu nhiên.",
     "postfixDesc": "Được gửi tới shell sau mỗi lệnh. Nội dung này phải in ra Terminator, và cả mã thoát nếu muốn mô hình thấy mã đó. $(RNG) là một số ngẫu nhiên.",
     "terminatorDesc": "Kết quả của lệnh kết thúc tại nơi văn bản này xuất hiện. Nếu để trống, shell sẽ được khởi động lại cho mỗi lệnh.",

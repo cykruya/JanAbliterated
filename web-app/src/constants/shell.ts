@@ -7,6 +7,7 @@ export const SHELL_PRESETS = presets.map(({ id, name, ...preset }) => ({
   name,
   terminal: {
     ...preset,
+    initialize: preset.initialize.join('\n'),
     prefix: preset.prefix.join('\n'),
     postfix: preset.postfix.join('\n'),
   } satisfies Terminal,

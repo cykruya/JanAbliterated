@@ -162,7 +162,7 @@ impl Turn {
         }
         match (once, self.shell.as_ref()) {
             (Some(process), _) => {
-                let text = Text::new(&wanted, Some(command));
+                let text = Text::new(&wanted, true, Some(command));
                 tokio::spawn(async move {
                     let text = match text {
                         Ok(text) => text,
@@ -236,12 +236,13 @@ struct Text {
 }
 
 impl Text {
-    fn new(wanted: &Wanted, command: Option<&str>) -> std::io::Result<Text> {
+    /// For a `new` shell, one that has not read anything yet, with what initializes it.
+    fn new(wanted: &Wanted, new: bool, command: Option<&str>) -> std::io::Result<Text> {
         let number = terminal::random_number();
         let frame = wanted.terminal.frame(&wanted.cwd, &number);
-        let in_file = wanted.terminal.uses(terminal::BATCHFILE);
+        let in_file = wanted.terminal.in_file();
         let mut text = Text {
-            lines: frame.text(command.filter(|_| !in_file)),
+            lines: frame.text(new, command.filter(|_| !in_file)),
             shown: [&frame.prefix, &frame.postfix]
                 .into_iter()
                 .flat_map(|text| text.lines().map(str::trim))
@@ -252,9 +253,11 @@ impl Text {
             files: Vec::new(),
         };
         if in_file {
-            text.add_file(&wanted.folder, terminal::batch_file(&number), &batch(command))?;
+            // Which `cmd` looks for labels in, and may miss them without these line ends.
+            let lines = command.unwrap_or_default().lines().flat_map(|line| [line, "\r\n"]);
+            text.add_file(&wanted.folder, terminal::batch_file(&number), &lines.collect::<String>())?;
         }
-        if wanted.terminal.uses(terminal::EMPTYFILE) {
+        if wanted.terminal.wants_empty_file() {
             text.add_file(&wanted.folder, terminal::empty_file(&number), "")?;
         }
         Ok(text)
@@ -274,15 +277,6 @@ impl Drop for Text {
             let _ = std::fs::remove_file(file);
         }
     }
-}
-
-/// `command` as a batch file. That does not show its lines, and begins with the error
-/// level 0, unless the command wants to know about the one before.
-fn batch(command: Option<&str>) -> String {
-    let command = command.unwrap_or_default();
-    let reset = !command.to_ascii_lowercase().contains("errorlevel");
-    let first = if reset { "@echo off& (call )" } else { "@echo off" };
-    std::iter::once(first).chain(command.lines()).flat_map(|line| [line, "\r\n"]).collect()
 }
 
 /// A shell that stays. Without this, it still finishes the command it is at.
@@ -339,7 +333,7 @@ async fn attend(mut talk: Talk, mut jobs: mpsc::UnboundedReceiver<Job>) {
                 return;
             }
         }
-        let said = match Text::new(&talk.wanted, Some(&command)) {
+        let said = match Text::new(&talk.wanted, false, Some(&command)) {
             Ok(text) => talk.say(&text, None, &mut |bytes| output.push(bytes)).await,
             Err(e) => {
                 let _ = done.send(failed(e));
@@ -401,11 +395,12 @@ impl Talk {
         }
     }
 
-    /// See whether the shell does what it is set to, and pass over its greeting.
+    /// Initialize the shell, see whether it does what it is set to, and pass over its
+    /// greeting.
     async fn start(&mut self) -> Result<(), String> {
         /// Enough for an error message.
         const MAX: usize = 4096;
-        let text = Text::new(&self.wanted, None).map_err(failed)?;
+        let text = Text::new(&self.wanted, true, None).map_err(failed)?;
         let mut printed = Vec::new();
         let said = self
             .say(&text, Some(START_TIMEOUT), &mut |bytes| {
@@ -643,7 +638,7 @@ mod tests {
         };
         let wanted = wanted(terminal, Path::new("/chat"));
         let number = |command| {
-            let text = Text::new(&wanted, Some(command)).unwrap();
+            let text = Text::new(&wanted, false, Some(command)).unwrap();
             let number = text.terminator.trim_matches(['<', '>']).to_string();
             assert!(number.len() > 20 && number.bytes().all(|b| b.is_ascii_digit()), "{number}");
             let expected = format!("{number}\n{number}\n{command}\n{number} {number}\necho <{number}>\n");
@@ -658,11 +653,11 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("jan-session-{}", terminal::random_number()));
         std::fs::create_dir_all(&folder).unwrap();
         let wanted = wanted(terminal::preset("cmd").unwrap(), &folder);
-        let new = |command| Text::new(&wanted, command).unwrap();
+        let new = |command| Text::new(&wanted, false, command).unwrap();
 
         let text = new(Some("cd 目录\nset a=1"));
         let read = |file: &PathBuf| std::fs::read_to_string(file).unwrap();
-        assert_eq!(read(&text.files[0]), "@echo off& (call )\r\ncd 目录\r\nset a=1\r\n");
+        assert_eq!(read(&text.files[0]), "cd 目录\r\nset a=1\r\n");
         assert_eq!(read(&text.files[1]), "");
         let name = text.files[0].file_name().unwrap().to_str().unwrap();
         assert!(text.lines.contains(name) && text.lines.is_ascii(), "{}", text.lines);
@@ -671,7 +666,6 @@ mod tests {
         drop(text);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
 
-        assert!(read(&new(Some("echo %ErrorLevel%")).files[0]).starts_with("@echo off\r\n"));
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -837,7 +831,7 @@ mod tests {
 
         fn terminal(shell: &str, fields: [&str; 4]) -> Terminal {
             let [parameters, prefix, postfix, terminator] = fields.map(str::to_string);
-            Terminal { shell: shell.to_string(), parameters, prefix, postfix, terminator }
+            Terminal { shell: shell.to_string(), parameters, prefix, postfix, terminator, ..Default::default() }
         }
 
         /// What anybody would fill in first.
@@ -910,6 +904,20 @@ mod tests {
             let folder = chat.folder.display();
             assert_eq!(chat.run("pwd; cd /").await, format!("[new shell]\n{folder}"));
             assert_eq!(chat.run("pwd").await, folder.to_string());
+        }
+
+        /// Once, and what it prints is no output.
+        #[tokio::test]
+        async fn a_new_shell_is_initialized() {
+            let initialize = "echo hello\nn=$((n + 1))".to_string();
+            let form = terminal("sh", ["", "", "echo $(RNG)", "$(RNG)"]);
+            let Some(chat) = Chat::with(Terminal { initialize: initialize.clone(), ..form }) else { return };
+            chat.check(&[("echo $n", "[new shell]\n1"), ("echo $n; exit", "1\n[exit 0]"), ("echo $n", "[new shell]\n1")])
+                .await;
+            // Without a terminator, there is no telling them apart.
+            let form = Terminal { initialize, ..terminal("sh", ["", "", "", ""]) };
+            let chat = Chat::with(form).unwrap();
+            chat.check(&[("echo $n", "hello\n1\n[exit 0]"), ("echo $n", "hello\n1\n[exit 0]")]).await;
         }
 
         /// The error says what the shell said, and where to change it.

@@ -28,6 +28,7 @@ type Control = HTMLInputElement | HTMLTextAreaElement
 const FIELDS: Record<Field, { label: string; lines?: number }> = {
   shell: { label: 'Shell' },
   parameters: { label: 'Parameters' },
+  initialize: { label: 'Initialize', lines: 1 },
   prefix: { label: 'Prefix', lines: 1 },
   postfix: { label: 'Postfix', lines: 3 },
   terminator: { label: 'Terminator' },

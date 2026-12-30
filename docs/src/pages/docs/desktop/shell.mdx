@@ -116,7 +116,8 @@ shell:
 | --- | --- |
 | **Shell** | The program: its name, if Windows finds it by that, or its full path |
 | **Parameters** | What it is started with |
-| **Prefix** | What JanAbliterated sends to the shell before every command |
+| **Initialize** | What JanAbliterated sends to the shell once, when it has started and before the first command |
+| **Prefix** | What it sends before every command |
 | **Postfix** | What it sends after every command |
 | **Terminator** | The text that ends the output of a command |
 
@@ -128,6 +129,7 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 | --- | --- |
 | **Shell** | `cmd.exe` |
 | **Parameters** | |
+| **Initialize** | |
 | **Prefix** | |
 | **Postfix** | `echo $(RNG)` |
 | **Terminator** | `$(RNG)` |
@@ -135,11 +137,12 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 - The model sees what the shell prints and nothing else. If it is to know the exit code, print that in the Postfix as
   well, as all presets do: `echo Exit code: %errorlevel%`. Only when the shell itself ends does JanAbliterated add its
   exit code, as `[exit 5]`.
-- When the shell starts, JanAbliterated sends the Prefix and the Postfix once without a command and waits up to a minute
-  for the Terminator. This skips the greeting of the shell. If the Terminator does not come, no command is run, and the
-  model is told what the shell printed instead.
+- When the shell starts, JanAbliterated sends Initialize, and then the Prefix and the Postfix without a command, and
+  waits up to a minute for the Terminator. This skips the greeting of the shell and all that Initialize prints. If the
+  Terminator does not come, no command is run, and the model is told what the shell printed instead.
 - Without a Terminator, JanAbliterated cannot tell when a command is finished. The shell is then started anew for every
-  command and gets the end of its input after it, and its output ends when the shell does.
+  command and gets the end of its input after it, and its output ends when the shell does. What Initialize prints is
+  then a part of the output.
 
 ### Macros
 
@@ -148,7 +151,7 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
 
 | Macro | Stands for |
 | --- | --- |
-| `$(RNG)` | A random number, so that no output can contain the Terminator by accident. It is the same everywhere in the Prefix, the Postfix and the Terminator of one command, and another one for the next command. In **Shell** and **Parameters**, which are used only when the shell starts, it does not change |
+| `$(RNG)` | A random number, so that no output can contain the Terminator by accident. It is the same everywhere in the Prefix, the Postfix and the Terminator of one command, and another one for the next command. Initialize has the one of the Prefix that follows it. In **Shell** and **Parameters**, which are used only when the shell starts, it does not change |
 | `$(CHATDIR)` | The scratch folder of the chat, with a backslash at the end. This is where the shell starts, and the only folder it can change inside the app container. The macro works in all modes |
 | `$(BATCHFILE)` | A batch file with the command in it. If the Prefix or the Postfix contains this macro, the command is not sent to the shell itself |
 | `$(EMPTYFILE)` | An empty file, for programs that would otherwise read the commands to come as their input |
@@ -166,10 +169,13 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
   what it starts cannot read the commands to come. The simple example above does none of this. `cmd.exe` also cannot
   read characters outside ASCII that are sent to it, which is why its preset uses `$(BATCHFILE)`.
 - In the PowerShell and Python presets, the first line of the Prefix marks where the command begins. Leave it there, and
-  add what is to run before every command after it.
+  add what is to run before every command after it. Their Initialize begins with two such lines and ends with one; add
+  what is to run at the start before the last line.
 - In the **Command Prompt**, the command is therefore a batch file: a loop is written with `%%i`, and `setlocal` holds
   until the end of the command. `cd`, `pushd` and `set` hold for the next commands, too. In the app container, Windows
   refuses some of its built-in commands.
+- `chcp 65001` in Initialize of the **Command Prompt** makes it use UTF-8. `(call )` in its Postfix sets the error level
+  to 0 before every command, as commands like `echo` leave it as it is and would seem to have failed after one that did.
 - The model is told which shell it is, so that it writes commands that fit. What it is told can be edited in
   [**Settings > Prompts**](/docs/desktop/settings#prompts).
 

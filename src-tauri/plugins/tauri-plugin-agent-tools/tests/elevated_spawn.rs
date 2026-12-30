@@ -200,8 +200,8 @@ mod windows {
             ("setlocal enabledelayedexpansion\nset y=1\nfor %%i in (a b) do (set /a y+=1 >nul & echo %%i !y!)", "a 2\nb 3\n\nExit code: 0"),
             ("echo [%y%]", "[]\n\nExit code: 0"),
             ("cmd /c exit 7", "\nExit code: 7"),
-            ("echo %errorlevel%", "7\n\nExit code: 7"),
             ("echo one", "one\n\nExit code: 0"),
+            ("chcp", "Active code page: 65001\n\nExit code: 0"),
             ("echo on", "\nExit code: 0"),
             ("exit /b 3", "\nExit code: 3"),
             ("sort\necho nothing to read", "nothing to read\n\nExit code: 0"),
@@ -209,9 +209,6 @@ mod windows {
             ("echo [%x%]", "[new shell]\n[]\n\nExit code: 0"),
         ]);
         let cmd = || preset("cmd").unwrap();
-        for command in ["chcp", "sort", "chcp", "echo ü> é.txt\ndir /b", "chcp"] {
-            eprintln!("cmd: {command:?} {:?}", shell.run_with(cmd(), "state", command, 90));
-        }
         let out = shell.run_with(cmd(), "state", "echo a\nif 1==1 (\necho b ) )\necho c", 90);
         eprintln!("a syntax error in cmd: {out}");
         assert!(out.starts_with("a\n") && !out.contains("\nc\n") && out.contains("\nExit code: "), "{out}");

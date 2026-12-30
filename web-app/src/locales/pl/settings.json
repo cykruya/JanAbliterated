@@ -236,6 +236,7 @@
     "custom": "Niestandardowe",
     "shellDesc": "Program, który wykonuje polecenia: jego nazwa lub pełna ścieżka, na przykład C:\\Program Files\\Git\\bin\\bash.",
     "parametersDesc": "Parametry, z którymi program jest uruchamiany.",
+    "initializeDesc": "Wysyłane do powłoki tylko raz, po jej uruchomieniu i przed pierwszym poleceniem. Model nie widzi tego, co zostanie przy tym wypisane.",
     "prefixDesc": "Wysyłane do powłoki przed każdym poleceniem. $(RNG) oznacza liczbę losową.",
     "postfixDesc": "Wysyłane do powłoki po każdym poleceniu. Musi wypisać Terminator, a także kod wyjścia, jeśli model ma go widzieć. $(RNG) oznacza liczbę losową.",
     "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka jest uruchamiana od nowa dla każdego polecenia.",

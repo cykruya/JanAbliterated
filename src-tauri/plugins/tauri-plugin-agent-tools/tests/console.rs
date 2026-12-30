@@ -29,7 +29,6 @@ impl Console {
             );
             assert_ne!(console, INVALID_HANDLE_VALUE, "{}", std::io::Error::last_os_error());
             let console = Console(console);
-            console.font("Consolas");
             let size = COORD { X: WIDTH, Y: console.info().dwSize.Y };
             check(SetConsoleScreenBufferSize(console.0, size));
             check(SetConsoleMode(
@@ -37,24 +36,6 @@ impl Console {
                 ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
             ));
             console
-        }
-    }
-
-    /// Whether the console has this font.
-    fn font(&self, name: &str) -> bool {
-        unsafe {
-            let mut font: CONSOLE_FONT_INFOEX = std::mem::zeroed();
-            font.cbSize = size_of::<CONSOLE_FONT_INFOEX>() as u32;
-            font.dwFontSize.Y = 16;
-            font.FontFamily = 54;
-            font.FontWeight = 400;
-            for (to, from) in font.FaceName.iter_mut().zip(name.encode_utf16()) {
-                *to = from;
-            }
-            check(SetCurrentConsoleFontEx(self.0, 0, &font));
-            font.FaceName = [0; 32];
-            check(GetCurrentConsoleFontEx(self.0, 0, &mut font));
-            String::from_utf16_lossy(&font.FaceName).trim_end_matches('\0') == name
         }
     }
 
@@ -91,12 +72,6 @@ impl Console {
             String::from_utf16_lossy(&text).trim_end_matches(' ').to_string()
         }
     }
-
-    /// How many columns a character takes.
-    fn width(&self, c: char) -> i16 {
-        self.write(&c.to_string());
-        self.info().dwCursorPosition.X
-    }
 }
 
 fn check(ok: i32) {
@@ -105,6 +80,8 @@ fn check(ok: i32) {
 
 #[test]
 fn output_is_what_the_console_shows() {
+    // Without control characters that mean nothing: until microsoft/terminal#10786, each took
+    // a cell of its own. As the console does since, Jan drops them.
     const PARTS: &[&str] = &[
         "a", "b", "c", "1", "%", " ", "  ", "é", "я", "█", "─", "ｱ", "进", "度", "완", "，", "か", "\r", "\r",
         "\r", "\r", "\t", "\x08", "\x08\x08", "\x1b[K", "\x1b[0K", "\x1b[1K", "\x1b[2K", "\x1b[32m",
@@ -112,25 +89,6 @@ fn output_is_what_the_console_shows() {
         "\x1b]0;title\x07", "\x1b]0;title\x1b\\", "\x1b(B", "\x7f",
     ];
     let console = Console::new();
-
-    // For the record: what the version of Windows makes of the other control characters.
-    // Those that mean nothing took a cell of their own until microsoft/terminal#10786.
-    let controls = (0..0x20u8).chain(0x7f..0xa0).map(char::from);
-    let shown: Vec<_> = controls
-        .filter(|c| !matches!(c, '\x07'..='\r' | '\x1b'))
-        .map(|c| {
-            console.write(&format!("a{c}b"));
-            format!("{c:?} {:?}", console.first_line())
-        })
-        .collect();
-    println!("{}", shown.join(", "));
-    // And some that take two columns only in the fonts of China or Japan.
-    for (codepage, font) in [(936, "NSimSun"), (932, "MS Gothic"), (437, "Consolas")] {
-        unsafe { SetConsoleOutputCP(codepage) };
-        let there = console.font(font);
-        let widths: Vec<_> = "aéяΩא①“█─→ｱ进✅".chars().map(|c| format!("{c} {}", console.width(c))).collect();
-        println!("{font} (there: {there}): {}", widths.join(", "));
-    }
 
     let mut random = 1u64;
     let mut next = |below: usize| {

@@ -97,6 +97,16 @@ export const useChatShell = create<ChatShellState>()(
             : 'appcontainer',
         offThreads: {},
       }),
+      // A field that was not there yet when the form was saved is empty.
+      merge: (stored, state) => {
+        const saved = (stored ?? {}) as Partial<ChatShellState>
+        const empty = { shell: '', parameters: '', initialize: '', prefix: '', postfix: '', terminator: '' }
+        return {
+          ...state,
+          ...saved,
+          terminal: saved.terminal ? { ...empty, ...saved.terminal } : state.terminal,
+        }
+      },
     }
   )
 )

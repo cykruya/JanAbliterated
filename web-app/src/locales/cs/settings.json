@@ -268,6 +268,7 @@
     "custom": "Vlastní",
     "shellDesc": "Program, který spouští příkazy: jeho název nebo úplná cesta, například C:\\Program Files\\Git\\bin\\bash.",
     "parametersDesc": "S čím se program spustí.",
+    "initializeDesc": "Odešle se do shellu jen jednou, po jeho spuštění a před prvním příkazem. Co přitom vypíše, model neuvidí.",
     "prefixDesc": "Odesílá se do shellu před každým příkazem. $(RNG) znamená náhodné číslo.",
     "postfixDesc": "Odesílá se do shellu po každém příkazu. Musí vypsat Terminator, a také návratový kód, má-li ho model vidět. $(RNG) znamená náhodné číslo.",
     "terminatorDesc": "Výstup příkazu končí tam, kde se objeví tento text. Je-li pole prázdné, shell se pro každý příkaz spustí znovu.",
