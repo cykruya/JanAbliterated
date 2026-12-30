@@ -178,8 +178,9 @@ export function adapt(server, z) {
     const { shell, ...asked } = inputSchema;
     // The shell stays, and so does the folder it is in.
     if (name === "ssh_exec") delete asked.cwd;
+    if (name === "ssh_bg_start") asked.cwd = asked.cwd.optional().describe(asked.cwd.description);
     if (name === "ssh_upload") {
-      asked.remote_path = asked.remote_path.optional().describe(`${asked.remote_path.description} Default: the name of the file, in the home folder`);
+      asked.remote_path = asked.remote_path.optional().describe(`${asked.remote_path.description} Default: the name of the file, in the folder of this conversation`);
       config._meta = { [UPLOADS]: { accept: ["*.*"], pathArgument: "local_path" } };
       handle = upload(handle);
     }
@@ -254,7 +255,7 @@ export function localPath(value) {
 
 /**
  * ssh_upload, for files the user attaches as well: without a `remote_path`,
- * they go to the home folder under a name that is free there. The copy Jan made
+ * they go to the folder of the conversation under a name that is free there. The copy Jan made
  * for that is gone once the file has arrived, whoever sent it on its way.
  */
 const upload = (handle) => async ({ remote_path, ...args }, extra) => {
@@ -269,7 +270,7 @@ const upload = (handle) => async ({ remote_path, ...args }, extra) => {
   if (isCopy) args.verify_checksum = true;
   const { name, ext } = path.parse(args.local_path);
   for (let n = 1; ; n++) {
-    const destination = remote_path || `~/${name}${n > 1 ? ` (${n})` : ""}${ext}`;
+    const destination = remote_path || `${name}${n > 1 ? ` (${n})` : ""}${ext}`;
     const result = await handle({ ...args, remote_path: destination }, extra);
     const [{ text }] = result.content;
     if (result.isError) {
@@ -277,7 +278,7 @@ const upload = (handle) => async ({ remote_path, ...args }, extra) => {
       return result;
     }
     const { localPath: sent, ...answer } = JSON.parse(text);
-    if (destination.startsWith("~")) answer.remotePath = destination; // C:\Users\<name>
+    if (!path.win32.isAbsolute(destination)) answer.remotePath = destination; // C:\Users\<name>
     if (isCopy) fs.unlinkSync(file);
     else answer.localPath = sent;
     return { ...result, content: [{ type: "text", text: JSON.stringify(answer, null, 2) }] };

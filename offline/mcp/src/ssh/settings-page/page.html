@@ -186,7 +186,7 @@ function macros() {
   const { shell, commandExt } = form();
   const isUnix = /^\s*(\/|\$\(SHELL\))/i.test(shell);
   const file = isUnix ? `/tmp/jan-ssh-…/jan-${RNG}` : `%TEMP%\\jan-ssh-…\\jan-${RNG}`;
-  return { RNG, CHATDIR: isUnix ? "~/" : "%USERPROFILE%\\", PIPE: isUnix ? "3" : "1234", COMMANDFILE: file, COMMANDEXT: commandExt, EMPTYFILE: `${file}-empty` };
+  return { RNG, CHATDIR: isUnix ? "~/.local/share/JanAbliterated/ssh-workspace/threads/123/" : "%APPDATA%\\JanAbliterated\\ssh-workspace\\threads\\123\\", PIPE: isUnix ? "3" : "1234", COMMANDFILE: file, COMMANDEXT: commandExt, EMPTYFILE: `${file}-empty` };
 }
 const evaluated = (value, own) => value.replace(MACRO, (all, name) => own[name.toUpperCase()] ?? all).split("%24(").join("$(");
 

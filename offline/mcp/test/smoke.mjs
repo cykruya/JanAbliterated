@@ -506,6 +506,8 @@ const tests = {
     const windows = process.platform === "win32";
     const home = path.join(temp, "ssh home é");
     const there = path.join(temp, "remote ü"); // the other computer's files
+    // Of what a chat has there, by its id. A client that names none has one, too.
+    const chatFolder = (id = "default") => path.join(windows ? process.env.APPDATA : path.join(there, ".local", "share"), "JanAbliterated", "ssh-workspace", "threads", id);
     fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
     fs.mkdirSync(there);
     const password = 'pä "$s';
@@ -590,7 +592,7 @@ const tests = {
           const channel = acceptExec();
           const run = windows
             ? spawn("cmd.exe", ["/d", "/s", "/c", `"${command}"`], { windowsVerbatimArguments: true, windowsHide: true, cwd: there })
-            : spawn("sh", ["-c", command], { detached: true, cwd: there, env: { ...process.env, HOME: there, TMPDIR: temp } });
+            : spawn("sh", ["-c", command], { detached: true, cwd: there, env: { ...process.env, HOME: there, XDG_DATA_HOME: "", TMPDIR: temp } });
           channel.pipe(run.stdin).on("error", () => {});
           run.stdout.pipe(channel, { end: false });
           run.stderr.pipe(channel.stderr, { end: false });
@@ -673,7 +675,9 @@ const tests = {
             info.instructions = info.instructions.slice(0, about);
             const before = "ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.";
             assert.ok(info.instructions.includes(before));
-            info.instructions = info.instructions.replace(before, "ssh_exec runs commands in a shell that stays, starting in the home folder: `cd` holds for the next command. ssh_bg_start requires explicit `cwd` (use '~' for system-wide commands). It aborts if cwd does not exist.");
+            info.instructions = info.instructions
+              .replace(before, "ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command. ssh_bg_start aborts if its `cwd` does not exist.")
+              .replace("- All remote paths MUST be explicit absolute paths (/etc/..., C:\\...) or home-relative ~/... paths.", "- Remote paths are absolute (/etc/..., C:\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation.");
             const shell = `in the shell the user has set. ${presets.find(({ id }) => id === "powershell-file").instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
@@ -681,10 +685,17 @@ const tests = {
               assert.equal("shell" in properties, ["ssh_connect", "ssh_exec", "ssh_bg_start"].includes(name), name);
               delete properties.ssh_config;
               delete properties.shell;
+              for (const key of ["path", "remote_path"]) {
+                if (/^Explicit remote/.test((properties[key] || {}).description)) properties[key].description = "Path on the remote computer: absolute (e.g. /etc/nginx/nginx.conf or C:\\Services\\app.json), ~/..., or relative to the folder of this conversation, in which the shell starts";
+              }
+              if (name === "ssh_bg_start") {
+                properties.cwd.description = "Folder on the remote computer to start in: absolute, ~/... or relative to the folder of this conversation (default: that folder). Aborts if it does not exist.";
+                tool.inputSchema.required = tool.inputSchema.required.filter((key) => key !== "cwd");
+              }
               if (name === "ssh_upload") {
                 tool._meta = { "jan/fileUpload": { accept: ["*.*"], pathArgument: "local_path" } };
                 properties.target.description += " Default: the target used last";
-                properties.remote_path.description += " Default: the name of the file, in the home folder";
+                properties.remote_path.description += " Default: the name of the file, in the folder of this conversation";
                 tool.inputSchema.required = ["local_path"];
               }
               if (name === "ssh_hosts") delete tool.inputSchema.additionalProperties; // it takes nothing now
@@ -698,7 +709,7 @@ const tests = {
                 properties.max_output_bytes.description = "Bytes of the output to keep, half of them from its beginning and half from its end (default: 262144)";
                 delete properties.cwd;
                 tool.inputSchema.required = tool.inputSchema.required.filter((key) => key !== "cwd");
-                tool.description = `Run a command on the remote computer, in the shell the user has set, and get what it prints. ${shell.split("set. ")[1]}The shell stays for the next command, with the folder and the variables this one has set.`;
+                tool.description = `Run a command on the remote computer, in the shell the user has set, and get what it prints. ${shell.split("set. ")[1]}The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set.`;
               }
               if (name === "ssh_connect") properties.password = { type: "string", description: "Password of the account. Needed once for each target, unless an SSH key logs in there" };
               tool.description = tool.description
@@ -835,8 +846,8 @@ const tests = {
           ["echo 'some é output'; echo some error >&2; (exit 3)", new RegExp(`some é output\nsome error${ended(3)}`)],
           ["cat; for i in 1 2; do\n  echo \"$i '%PATH%'\"\ndone\nfalse", new RegExp(`1 '%PATH%'\n2 '%PATH%'${ended(1)}`)],
           [`echo ${"x".repeat(60_000)} | wc -c`, /60001/],
-          ["cd ..; jan_test='a b'; pwd", /ssh|smoke|tmp|temp/i],
-          ["echo \"$? $jan_test\"; ls -d 'remote ü'", /^0 a b\nremote ü\n/],
+          ["cd ..; jan_test='a b'; pwd", /\/ssh-workspace\/threads\n/],
+          ["echo \"$? $jan_test\"; ls -d default", /^0 a b\ndefault\n/],
           ["echo 'not closed", /unexpected|unterminated|EOF|quote/i],
           ["exit 5", /\[exit 5\]$/],
           ["echo \"[$jan_test]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
@@ -846,14 +857,14 @@ const tests = {
             ["'some é output'; cmd /c 'echo some error 1>&2 & exit 3'", new RegExp(`some é output\nsome error *${ended(3)}`)],
             [`'${"x".repeat(60_000)}'.Length`, /60000\n/],
             ["cd ..; $JanTest = 'a b'", new RegExp(ended(0))],
-            ["$JanTest; Test-Path 'remote ü'", /^a b\nTrue\n/],
+            ["$JanTest; Test-Path default", /^a b\nTrue\n/],
             ["exit 5", /^\[exit 5\]$/],
             ["\"[$JanTest]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
           ]);
           await answers("cmd.exe", [
             ["@echo some é output\n@for %%i in (1 2) do @echo %%i ^& '%~nx0\n@echo some error 1>&2\n@exit /b 3", new RegExp(`some é output\n1 & 'jan-\\d+\\.cmd\n2 [^]*some error *${ended(3)}`)],
             ["@set JanTest=a b& cd ..", new RegExp(ended(0))],
-            ["@echo %JanTest%& if exist \"remote ü\" echo there", /a b\nthere\n/],
+            ["@echo %JanTest%& if exist default echo there", /a b\nthere\n/],
           ]);
           await answers("$(ProgramFiles)\\Git\\bin\\bash.exe", posix);
         } else {
@@ -901,9 +912,15 @@ const tests = {
           assert.equal(sessions.size, 2);
           assert.match(await inChat("a", tell), /^\[of a\]/);
           assert.match(await inChat("b", tell), /^\[of b\]/);
+          // Each has a folder there, in which the shell is, and goes together with it.
+          const write = { command: windows ? "Set-Content 'a é.txt' x; Set-ItemProperty 'a é.txt' IsReadOnly $true; $PWD.Path" : "echo x > 'a é.txt'; chmod a-w 'a é.txt'; pwd" };
+          for (const id of ["a", "b"]) assert.equal((await inChat(id, write)).split(/\r?\n/)[0], chatFolder(id));
+          const { content: [{ text }] } = await server.request("tools/call", { name: "ssh_read", arguments: { path: "a é.txt" }, _meta: { "jan/chat": { id: "b" } } });
+          assert.match(text, /x/);
+          const isThere = (id) => fs.existsSync(path.join(chatFolder(id), "a é.txt"));
           server.send({ method: "jan/chat/closed", params: { id: "a" } });
-          for (let i = 0; i < 50 && sessions.size > 1; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-          assert.equal(sessions.size, 1);
+          for (let i = 0; i < 100 && (sessions.size > 1 || isThere("a")); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.deepEqual([sessions.size, fs.existsSync(chatFolder("a")), isThere("b")], [1, false, true]);
           assert.match(await inChat("b", tell), /^\[of b\]/);
           assert.match(await inChat("a", tell), /^\[new shell\]\r?\n\[\]/);
           // While a command runs that the model no longer waits for, the next one gets another shell.
@@ -920,6 +937,16 @@ const tests = {
         for (let i = 0; i < 50 && sessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
         assert.equal(sessions.size, 0);
         if (!windows) assert.deepEqual(fs.readdirSync(temp).filter((name) => name.startsWith("jan-ssh-")), []);
+        // If a chat is deleted while nothing is connected, its folder goes the next time.
+        assert.ok(fs.existsSync(chatFolder("b")));
+        await withServer(ssh(), async (server) => {
+          for (const id of ["b", "never here"]) server.send({ method: "jan/chat/closed", params: { id } });
+          await server.call("ssh_ls", { path: "." });
+          for (let i = 0; i < 100 && fs.existsSync(chatFolder("b")); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.deepEqual([fs.existsSync(chatFolder("b")), fs.existsSync(chatFolder())], [false, true]);
+          const { b, default: own } = JSON.parse(fs.readFileSync(path.join(home, ".config", "ssh-remote-mcp", "chat-folders.json"), "utf8"));
+          assert.deepEqual([b, own.on.length], [undefined, 1]);
+        });
       });
 
       await test("keeps to the limits the user sets", async () => {
@@ -1189,8 +1216,7 @@ const tests = {
           fs.writeFileSync(path.join(uploads, name), text);
           return { local_path: path.join(uploads, name) };
         };
-        const homeThere = windows ? os.homedir() : there;
-        const arrived = (name) => fs.readFileSync(path.join(homeThere, name), "utf8");
+        const arrived = (name) => fs.readFileSync(path.join(chatFolder(), name), "utf8");
         const names = [`${unique}.tar.gz`, `${unique}.tar (2).gz`, `${unique}.tar (3).gz`];
 
         try {
@@ -1204,14 +1230,14 @@ const tests = {
               const { isError, text } = await call(server, name, attach(sent));
               assert.equal(isError, false, text);
               tellsNothing(text);
-              assert.equal(JSON.parse(text).remotePath, `~/${names[index]}`);
+              assert.equal(JSON.parse(text).remotePath, names[index]);
               assert.equal(JSON.parse(text).checksumVerified, true);
               assert.equal(arrived(names[index]), sent);
               assert.deepEqual(fs.readdirSync(uploads), []);
 
               // It stays if it does not arrive, and nothing else is deleted.
               const file = attach("again");
-              const refused = await call(server, name, { ...file, remote_path: `~/${names[0]}` });
+              const refused = await call(server, name, { ...file, remote_path: names[0] });
               assert.match(refused.text, /already exists/);
               assert.ok(refused.isError && fs.existsSync(file.local_path));
               fs.unlinkSync(file.local_path);
@@ -1241,14 +1267,15 @@ const tests = {
             assert.deepEqual(fs.readdirSync(uploads), []);
           });
         } finally {
-          for (const name of names) if (fs.existsSync(path.join(homeThere, name))) fs.unlinkSync(path.join(homeThere, name));
+          for (const name of names) if (fs.existsSync(path.join(chatFolder(), name))) fs.unlinkSync(path.join(chatFolder(), name));
         }
       });
 
       await test("runs a job that outlives the connection", async () => {
         await withServer(ssh(), async (server) => {
           const command = windows ? "'begun'; Start-Sleep 4; 'ended'; cmd /c 'exit 5'" : "echo begun; sleep 4; echo ended; (exit 5)";
-          const { jobId: job_id } = JSON.parse(await server.call("ssh_bg_start", { command, cwd: there }));
+          const { jobId: job_id, cwd } = JSON.parse(await server.call("ssh_bg_start", { command }));
+          assert.equal(cwd, chatFolder());
           const status = async () => JSON.parse(await server.call("ssh_bg_status", { job_id }));
           assert.equal((await status()).running, true);
           await server.call("ssh_disconnect", {});

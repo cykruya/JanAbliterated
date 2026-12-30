@@ -267,13 +267,14 @@ describe('shell settings', () => {
 
     it('writes the command to a file with any ending, for any shell', async () => {
       renderPage()
+      await choose('Git Bash')
       await userEvent.click(field('writeToFile'))
-      await type('commandExt', '.ps1')
+      await type('commandExt', '.txt')
       await choose('CR (Mac OS)', 'lineEnd')
       expect(terminal()).toEqual({
-        ...DEFAULT_TERMINAL,
+        ...SHELL_PRESETS.find((p) => p.id === 'bash')!.terminal,
         writeToFile: true,
-        commandExt: '.ps1',
+        commandExt: '.txt',
         lineEnd: 'cr',
       })
       expect(field('presets')).toHaveTextContent('settings:shell.custom')

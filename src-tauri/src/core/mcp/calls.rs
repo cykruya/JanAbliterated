@@ -57,10 +57,12 @@ pub(crate) fn name_chat(
     }
 }
 
-/// Tells the servers that have had calls from a conversation that it is over.
-pub(crate) async fn close_chat(id: &str) {
-    let told = TOLD.lock().unwrap().remove(id);
-    for (server, peer) in told.into_iter().flatten() {
+/// Tells the servers that have had calls from a conversation that it is over, and those of
+/// the `running` ones that want to know: it may have had calls before the app was started.
+pub(crate) async fn close_chat(id: &str, running: HashMap<String, Peer<RoleClient>>) {
+    let mut servers = TOLD.lock().unwrap().remove(id).unwrap_or_default();
+    servers.extend(running.into_iter().filter(|(_, peer)| can(peer, CHAT)));
+    for (server, peer) in servers {
         let closed = CustomNotification::new(CHAT_CLOSED, Some(json!({ "id": id })));
         let closed = ClientNotification::CustomNotification(closed);
         if let Err(e) = peer.send_notification(closed).await {
@@ -348,7 +350,7 @@ impl Drop for Conversation {
         running::close(Some(&self.0), None);
         let id = std::mem::take(&mut self.0);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { close_chat(&id).await });
+            runtime.spawn(async move { close_chat(&id, HashMap::new()).await });
         }
     }
 }
@@ -596,9 +598,15 @@ mod tests {
             fake.end(&call, "done").await;
         };
         tokio::join!(client.call(0), server);
-        close_chat("told").await;
+        close_chat("told", HashMap::new()).await;
         let closed = fake.next("jan/chat/closed").await;
         assert_eq!(closed["params"], json!({ "id": "told" }));
+
+        // The app may have been started again since the last call.
+        let running = HashMap::from([("told".to_string(), client.0.peer().clone())]);
+        close_chat("from before", running).await;
+        let closed = fake.next("jan/chat/closed").await;
+        assert_eq!(closed["params"], json!({ "id": "from before" }));
 
         // Another program that calls tools through Jan is a conversation, too.
         let conversation = Conversation::new();

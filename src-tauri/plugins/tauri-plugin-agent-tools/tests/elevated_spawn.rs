@@ -377,8 +377,9 @@ mod windows {
         let standard = Terminal::standard();
         let there = Terminal { prefix: format!("cd \"$(CHATDIR)\"\n{}", standard.prefix), ..standard };
         assert_eq!(run(there.clone(), "cd C:\\"), "[new shell]\n\nExit code: 0");
-        let out = run(there, "$PWD.Path; exit 5");
-        assert!(out.contains("work space é") && out.ends_with("\n[exit 5]"), "{out}");
+        let out = run(there, "(Get-Item $PWD.Path).Name; exit 5");
+        assert!(["WORKSP~1", "work space é"].iter().any(|name| out.starts_with(name)), "{out}");
+        assert!(out.ends_with("\n[exit 5]"), "{out}");
         eprintln!("  a path, node, the simplest cmd");
     }
 

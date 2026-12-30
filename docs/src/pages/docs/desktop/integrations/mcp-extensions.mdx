@@ -126,7 +126,10 @@ started for that and ended again. So a server has to be able to start, and to gi
 - It is one HTML document with everything in it, shown in a sandboxed `iframe`. Its own inline scripts and styles run,
   and so do forms.
 - Pictures and sounds can be `data:` or `blob:` addresses, fonts `data:` addresses.
-- It has no network, no storage, no cookies and no access to JanAbliterated or to the server. All it gets are messages.
+- It talks to JanAbliterated in [messages](#messages) within the window, and needs no network for that. JanAbliterated tells
+  it the settings, it tells JanAbliterated what the user has changed, and JanAbliterated hands that to the server; see [Saving](#saving).
+- It cannot reach anything else: no network, no storage and no cookies. So a page cannot send a password anywhere. It cannot
+  ask the server anything itself either.
 - This version of JanAbliterated shows it with WebView2 96, so do not use what is newer than Chromium 96.
 
 ### Messages
@@ -335,7 +338,7 @@ Every `tools/call` then says in its `_meta` which chat it is from:
 }
 ```
 
-When the user deletes the chat, the server gets a notification:
+When the user deletes a chat, every running server that has declared this gets a notification:
 
 ```json
 {
@@ -348,6 +351,8 @@ When the user deletes the chat, the server gets a notification:
 - `id` is any text. It stays the same as long as there is the chat, also when JanAbliterated is started again. Do not take
   anything from what it looks like, and do not use it as the name of a file.
 - There is nothing that says a chat begins. Set up what you keep for it at its first call.
+- The chat that is deleted can be one the server has not had a call from since it was started. If you keep something for longer
+  than that, such as files, this is when to delete it.
 - The calls of one chat can overlap, as those of different chats can.
 - After `jan/chat/closed`, end what you keep for the chat. There is nothing to answer. Only servers that have had a call
   from the chat since they were started are told.

@@ -8,18 +8,13 @@ import { FOLDER, PIPE } from "./terminal.js";
 import { endTree } from "./windows-processes.js";
 
 const base64 = (text) => Buffer.from(text).toString("base64");
-const powershell = (script) => `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
+export const powershell = (script) => `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
 /** Such a mark as PowerShell has it. */
 const marked = (mark) => `(${mark.replace(/\u0001(\w+)\u0001/, "[char]1 + '$1' + [char]1").replace("[char]1 +", "[string][char]1 +")})`;
 const quoted = (text) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
 
-/**
- * Finds the program `$name` where Windows looks for it, first where it comes with Windows,
- * and starts it with the arguments `$line` in the folder `$cwd`. Gives the process and what
- * to write its input to. PSModulePath goes, as another PowerShell has other modules.
- */
-const START = `
-# In ASCII, if Windows has a short name of that kind: not every shell can read all characters.
+/** The path of a folder in ASCII, if Windows has a short name of that kind: not every shell can read all characters. */
+export const ASCII = `
 function jan_ascii($folder) {
   if ($folder -match '[^\\x00-\\x7f]') {
     try {
@@ -29,6 +24,14 @@ function jan_ascii($folder) {
   }
   $folder
 }
+`;
+
+/**
+ * Finds the program `$name` where Windows looks for it, first where it comes with Windows,
+ * and starts it with the arguments `$line` in the folder `$cwd`. Gives the process and what
+ * to write its input to. PSModulePath goes, as another PowerShell has other modules.
+ */
+const START = `${ASCII}
 function jan_start($name, $line, $cwd) {
   $files = if ($name -match '[\\\\/]') { @($name, "$name.exe") } else {
     $exe = ($name -replace '\\.exe$', '') + '.exe'
@@ -111,12 +114,12 @@ while ($true) {
   $line = if (-not $reading.IsFaulted) { $reading.Result }
   if ($null -eq $line) { break }
   $reading = $in.ReadLineAsync()
-  $what, $first, $second = $line.Split(' ')
+  $what, $first, $second, $third = $line.Split(' ')
   try {
     switch -CaseSensitive ($what) {
       's' {
         try {
-          $shell, $to = jan_start (text $first) (text $second) ([Environment]::CurrentDirectory)
+          $shell, $to = jan_start (text $first) (text $second) (text $third)
           $exited.SafeWaitHandle = [Microsoft.Win32.SafeHandles.SafeWaitHandle]::new($shell.Handle, $false)
           say 'ready'
         } catch { say "ready $($_.Exception.GetBaseException().Message -replace '\\s+', ' ')" }
@@ -170,9 +173,9 @@ class OnWindows extends Remote {
     this.channel.send((to) => (to.write(`${words.join(" ")}\n`), to));
   }
 
-  async start({ program, parameters }) {
+  async start({ program, parameters, folder }) {
     if (!program) throw new Error("No shell is set under Settings > MCP Servers > ssh.");
-    this.say("s", base64(program), base64(parameters));
+    this.say("s", base64(program), base64(parameters), base64(folder));
     const failed = await this.heard("ready");
     if (failed) throw new Error(failed);
   }

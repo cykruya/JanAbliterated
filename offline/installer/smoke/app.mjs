@@ -261,7 +261,7 @@ try {
     await form.fill('#host', '127.0.0.1:9')
     await form.fill('#user', 'smoke')
     await form.fill('#password', 'smoke secret ')
-    await form.selectOption('#preset', 'cmd')
+    await form.selectOption('#preset', 'cmd-file')
     await sleep(500)
     await page.screenshot({ path: path.join(opt.out, '10-mcp-settings.png') })
 
@@ -388,7 +388,7 @@ try {
     const field = (name) => page.getByTestId(`shell-${name}`)
     const terminal = async (preset, values = {}) => {
       await field('presets').click()
-      await page.getByRole('menuitem', { name: preset }).click()
+      await page.getByRole('menuitem', { name: preset, exact: true }).click()
       const { writeToFile, ...texts } = values
       const isOn = () => field('writeToFile').isChecked()
       if (writeToFile !== undefined && writeToFile !== (await isOn())) await field('writeToFile').click()
@@ -407,10 +407,12 @@ try {
     const simple = { parameters: '', initialize: '', writeToFile: false, prefix: '', postfix: 'echo $(RNG)', terminator: '$(RNG)', interrupt: '' }
     const script = { writeToFile: true, commandExt: '.ps1', prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', parameters: '-NoProfile -ExecutionPolicy Bypass -Command -', initialize: '', postfix: '"end $(RNG)"', terminator: 'end $(RNG)' }
     for (const [mode, preset, values, command, expected] of [
-      ['appcontainer', 'Command Prompt', {}, 'for %%i in (1 2) do @echo "%%i & %OS%"', /"1 & Windows_NT"\r?\n"2 & Windows_NT"[^]*\nExit code: 0$/],
-      ['unrestricted', 'Command Prompt', {}, 'echo ünï 中文\nexit /b 3', /ünï 中文[^]*\nExit code: 3$/],
-      ['unrestricted', 'PowerShell 7', {}, '$PSVersionTable.PSEdition && "both"', /Core\r?\nboth[^]*\nExit code: 0$/],
-      ['unrestricted', 'Git Bash', bash, 'for i in 1 "2 \'3\'"; do echo "$i"; done; echo ünï 中文; exit 4', /1\n2 '3'\nünï 中文[^]*\[exit 4\]$/],
+      ['appcontainer', 'Command Prompt with command file', {}, 'for %%i in (1 2) do @echo "%%i & %OS%"', /"1 & Windows_NT"\r?\n"2 & Windows_NT"[^]*\nExit code: 0$/],
+      ['unrestricted', 'Command Prompt with command file', {}, 'echo ünï 中文\nexit /b 3', /ünï 中文[^]*\nExit code: 3$/],
+      ['appcontainer', 'Windows PowerShell 5.1', {}, '$x = "ünï 中文"\n$x; cmd /c exit 3', /ünï 中文[^]*\nExit code: 3$/],
+      ['unrestricted', 'Command Prompt', {}, 'for %i in (1 2) do @echo %i %OS%', /1 Windows_NT\r?\n2 Windows_NT[^]*\nExit code: 0$/],
+      ['unrestricted', 'PowerShell 7 with command file', {}, '$PSVersionTable.PSEdition && "both"', /Core\r?\nboth[^]*\nExit code: 0$/],
+      ['unrestricted', 'Git Bash with command file', bash, 'for i in 1 "2 \'3\'"; do echo "$i"; done; echo ünï 中文; exit 4', /1\n2 '3'\nünï 中文[^]*\[exit 4\]$/],
       ['unrestricted', 'Windows PowerShell 5.1', script, 'foreach ($i in 1..2)\n{\n\n  "n $i"\n}', /^\[new shell\]\r?\nn 1\r?\nn 2$/],
       ['unrestricted', 'Command Prompt', simple, 'echo one two', /^\[new shell\]\r?\necho one two\r?\none two$/],
     ]) {
@@ -426,7 +428,7 @@ try {
     await field('macros').click()
     await field('macro-RNG').scrollIntoViewIfNeeded()
     await page.screenshot({ path: path.join(opt.out, '10-shell-form.png') })
-    await terminal('Windows PowerShell 5.1')
+    await terminal('Windows PowerShell 5.1 with command file')
     await field('shell').scrollIntoViewIfNeeded()
     await until('the shell to be found', 10_000, async () => /powershell\.exe$/i.test(await field('status').innerText()))
     await page.screenshot({ path: path.join(opt.out, '10-shell-preset.png') })

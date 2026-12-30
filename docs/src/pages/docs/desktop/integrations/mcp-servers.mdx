@@ -65,8 +65,12 @@ address, the user name and the password: tell it in the chat, or in the instruct
 **Shell program** is the same form as that of the shell on this computer, with the same presets, fields and macros. See
 [Choose the shell](/docs/desktop/shell#choose-the-shell) for what they mean. What is different here:
 
-- The programs are those of the other computer, and so are the environment variables in macros. `$(CHATDIR)` is the home
-  folder of the account.
+- The programs are those of the other computer, and so are the environment variables in macros.
+- `$(CHATDIR)` is the folder of the chat on the other computer, by the same rule as on this one: every chat has its own, made
+  when it is first needed and deleted together with the chat. The shell starts in it, relative paths are in it, and files you
+  attach go there. On Windows, it is in `%APPDATA%\JanAbliterated\ssh-workspace\threads`, on others in
+  `~/.local/share/JanAbliterated/ssh-workspace/threads`. If there is no connection when you delete the chat, the folder is deleted
+  the next time JanAbliterated connects to that computer. For a background job that the model starts in another folder, it is that one.
 - **Instructions** is told to the model before it knows what kind of computer it is. If **Shell** is a program of Windows,
   it is also told to write for a login shell on others.
 - There are two more presets, **Linux / macOS** and the same with command file. They use the login shell of the account, whose path is in `$(SHELL)`, and
@@ -117,7 +121,7 @@ is turned off or JanAbliterated is closed, or until the model closes the connect
 
 To send files, choose **Let MCP handle file uploads > ssh** in
 [**Settings > Attachments**](/docs/desktop/file-upload#what-happens-to-a-document). What you attach to a message then goes
-to the home folder of the account, under its own name, or as `name (2)` if there is such a file already. JanAbliterated's temporary
+to the [folder of the chat](#set-up-the-shell) there, under its own name, or as `name (2)` if there is such a file already. JanAbliterated's temporary
 copy is deleted as soon as the file has arrived and its checksum is right. If the model decides where to connect and has not
 connected yet, it sends the file itself once it has.
 

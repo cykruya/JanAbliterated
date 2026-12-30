@@ -157,8 +157,9 @@ pub(super) fn random_number() -> String {
     format!("{:020}{:020}", word(), word())
 }
 
+/// In ASCII if Windows has a name of that kind for it, as not every shell reads the others.
 fn chat_dir(chat: &Path) -> String {
-    let path = proc::without_verbatim_prefix(chat);
+    let path = proc::ascii_path(&proc::without_verbatim_prefix(chat));
     let path = path.to_string_lossy();
     format!("{}{}", path.trim_end_matches(std::path::MAIN_SEPARATOR), std::path::MAIN_SEPARATOR)
 }

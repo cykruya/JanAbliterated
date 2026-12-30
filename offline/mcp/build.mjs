@@ -192,6 +192,10 @@ const versionOf = (name) => JSON.stringify(packageJson(name).version);
 /** What to import for a file of src/ssh. */
 const sshFile = (file) => JSON.stringify(slash(src("ssh", file)));
 
+/** A path on the other computer may be one in the folder of the conversation: see src/ssh/chat-folder.js. */
+const inChatFolder = [/resolveExplicitRemotePath\(conn\.environment\.platform, ([\w.]+), conn\.environment\.home, ("[^"]+")\)/g, (all, value, label) => `await remotePathOf(conn, ${value}, ${label})`];
+const importRemotePath = () => `import { remotePath as remotePathOf } from ${sshFile("chat-folder.js")};\n`;
+
 /**
  * Edits to a package's file: [what, by what]. `what` has to be there exactly
  * once, or more often if it is a global expression, so an update that changes it
@@ -219,7 +223,7 @@ const PATCHES = {
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
     // See src/ssh/settings.js, src/ssh/progress.js, src/ssh/chats.js and src/ssh/session.js.
-    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { logOf } from ${sshFile("jobs.js")};\nimport { shellOn, syntax } from ${sshFile("terminal.js")};\n`],
+    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { logOf } from ${sshFile("jobs.js")};\nimport { shellOn, syntax } from ${sshFile("terminal.js")};\n${importRemotePath()}`],
     ["const pool = options.pool ?? new ConnectionPool(options.poolOptions);\n    const bgManager = new BackgroundJobManager();", () => "const { pool, bgManager } = perChat(ConnectionPool, BackgroundJobManager, options.poolOptions);"],
     ["await pool.dispose();", () => "await closeAll();"],
     ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(offerProgress(offerChats(new McpServer(").replace(/\);$/, "), z), z), z);")],
@@ -231,7 +235,10 @@ const PATCHES = {
     ["normalizeErrorMessage(category, pool.policyStore.redact(rawMessage))", () => "normalizeErrorMessage(category, explained(category, pool.policyStore.redact(rawMessage)))"],
     ["            shell: conn.environment.shell,", () => "            shell: shellOn(conn.environment.platform, conn.environment.shell),"],
     [/"Execute a command synchronously on a remote Unix [^\n]*?on timeout or cancellation\."/, () => '"Run a command on the remote computer, in the shell the user has set, and get what it prints. " + syntax()'],
-    ["- ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.", () => "- ssh_exec runs commands in a shell that stays, starting in the home folder: `cd` holds for the next command. ssh_bg_start requires explicit `cwd` (use '~' for system-wide commands). It aborts if cwd does not exist."],
+    ["- ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.", () => "- ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command. ssh_bg_start aborts if its `cwd` does not exist."],
+    ["- All remote paths MUST be explicit absolute paths (/etc/..., C:\\\\...) or home-relative ~/... paths.", () => "- Remote paths are absolute (/etc/..., C:\\\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation."],
+    [/const REMOTE_PATH_DESC = .*/, () => 'const REMOTE_PATH_DESC = "Path on the remote computer: absolute (e.g. /etc/nginx/nginx.conf or C:\\\\Services\\\\app.json), ~/..., or relative to the folder of this conversation, in which the shell starts";'],
+    [/const REMOTE_CWD_DESC = .*/, () => 'const REMOTE_CWD_DESC = "Folder on the remote computer to start in: absolute, ~/... or relative to the folder of this conversation (default: that folder). Aborts if it does not exist.";'],
     ['"Start a non-interactive detached background command on a remote Unix or Windows server. Output', () => '"Start a non-interactive detached background command on the remote computer, in the shell the user has set. " + syntax(true) + " Output'],
     // Not the version its authors know.
     ["| EOL: ${res.eol} | SHA256: ${res.sha256}${res.truncated", () => '| EOL: ${res.eol}${res.encoding ? ` | Encoding: ${res.encoding}` : ""} | SHA256: ${res.sha256}${res.truncated'],
@@ -241,6 +248,7 @@ const PATCHES = {
     ["return okJson(st);", () => "return okJson(logOf(bgManager.getRecord(args.job_id), st, output));"],
     [/\.max\(600\)(\s+\.optional\(\)\s+)\.default\(60\)(\s+)\.describe\("Timeout in seconds \(default: 60, max: 600\)"\)/, (all, a) => `.max(limits.mostCommandSeconds)${a}.describe(limits.commandText)`],
     [/\.max\(4 \* 1024 \* 1024\)(\s+\.optional\(\)\s+)\.default\(256 \* 1024\)(\s+)\.describe\("Max stdout\/stderr bytes captured per stream \(default: 262144\)"\)/, (all, a, b) => `.max(limits.mostOutputBytes)${a}.default(limits.outputBytes)${b}.describe(\`Bytes of the output to keep, half of them from its beginning and half from its end (default: \${limits.outputBytes})\`)`],
+    inChatFolder,
     [/    "Tool bug reporting \(IMPORTANT\):",\n.*\n.*\n/, () => ""],
   ],
   "ssh-remote-mcp/dist/errors.js": [
@@ -334,7 +342,8 @@ try {
   ],
   "ssh-remote-mcp/dist/ops/background.js": [
     [/timeoutSeconds: (\d+),/g, (all, usual) => `timeoutSeconds: limits.fileSeconds(${usual}),`],
-    [/^/, () => `import { limits } from ${sshFile("settings.js")};\nimport { endTree, runner, runnerArguments, startDetached } from ${sshFile("windows-processes.js")};\nimport { jobFor } from ${sshFile("jobs.js")};\nimport { shellOn } from ${sshFile("terminal.js")};\n`],
+    [/^/, () => `import { limits } from ${sshFile("settings.js")};\nimport { endTree, runner, runnerArguments, startDetached } from ${sshFile("windows-processes.js")};\nimport { jobFor } from ${sshFile("jobs.js")};\nimport { shellOn } from ${sshFile("terminal.js")};\n${importRemotePath()}`],
+    inChatFolder,
     ["        const jobId = `bg-${randomBytes(6).toString(\"hex\")}`;", (all) => `${all}\n        const job = await jobFor(conn, input.command, cwd);`],
     [/this\.jobs\.set\(jobId, record\);/g, (all) => `job.remember(record);\n            ${all}`],
     ["      & taskkill.exe /PID $pidVal /T /F 2>$null | Out-Null", () => '${endTree("$pidVal")}'],
@@ -354,7 +363,8 @@ try {
   // See src/ssh/encoding.js and src/ssh/text.js. Files are shown and edited with the
   // line ends they have.
   "ssh-remote-mcp/dist/ops/file-ops.js": [
-    [/^/, () => `import { decode, newFile, encode } from ${sshFile("encoding.js")};\nimport { edited } from ${sshFile("text.js")};\n`],
+    [/^/, () => `import { decode, newFile, encode } from ${sshFile("encoding.js")};\nimport { edited } from ${sshFile("text.js")};\n${importRemotePath()}`],
+    inChatFolder,
     ['const normalized = text.replace(/\\r\\n/g, "\\n");\n    const allLines', () => "const normalized = text;\n    const allLines"],
     ['ranged.text.replace(/\\r\\n/g, "\\n").replace(/\\n$/, "")', () => 'ranged.text.replace(/\\n$/, "")'],
     ['let working = rawText.replace(/\\r\\n/g, "\\n");', () => "let working = rawText;"],
@@ -388,7 +398,8 @@ try {
   "ssh-remote-mcp/dist/ops/transfer.js": [
     ["const DEFAULT_STALL_TIMEOUT_MS = 60_000;", () => `import { limits } from ${sshFile("settings.js")};\nconst DEFAULT_STALL_TIMEOUT_MS = limits.fileSeconds(60) * 1000;`],
     ["const SFTP_RPC_TIMEOUT_MS = 30_000;", () => "const SFTP_RPC_TIMEOUT_MS = limits.fileSeconds(30) * 1000;"],
-    ['import { expandLocalPath, resolveExplicitRemotePath } from "../config/target.js";', () => `import { resolveExplicitRemotePath } from "../config/target.js";\nimport { localPath as localPathOf } from ${sshFile("settings.js")};`],
+    ['import { expandLocalPath, resolveExplicitRemotePath } from "../config/target.js";', () => `import { resolveExplicitRemotePath } from "../config/target.js";\nimport { localPath as localPathOf } from ${sshFile("settings.js")};\n${importRemotePath()}`],
+    inChatFolder,
     [/(async function uploadToRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],
     [/(async function downloadFromRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],
   ],

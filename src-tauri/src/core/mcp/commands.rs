@@ -518,8 +518,12 @@ pub async fn call_tool<R: Runtime>(
 
 /// Tells the MCP servers that keep something for a chat that it has been deleted.
 #[tauri::command]
-pub async fn close_mcp_chat(thread_id: String) {
-    calls::close_chat(&thread_id).await;
+pub async fn close_mcp_chat(state: State<'_, AppState>, thread_id: String) -> Result<(), String> {
+    let servers = state.mcp_servers.lock().await;
+    let running = servers.iter().map(|(name, service)| (name.clone(), service.peer().clone())).collect();
+    drop(servers);
+    calls::close_chat(&thread_id, running).await;
+    Ok(())
 }
 
 /// Cancels a running tool call by its cancellation token

@@ -113,16 +113,14 @@ async function useHost(server, account) {
     assert.deepEqual(await exec(server, "$JanTest = '一'; $env:JAN_TEST = 'é'; Set-Location $HOME").then(({ isNew, code }) => [isNew, code]), [false, "0"]);
     const tell = "\"[$JanTest$env:JAN_TEST] $(Get-Location)\"";
     assert.equal((await exec(server, tell)).out, `[一é] ${home}`);
-    const exited = await exec(server, "exit 5; 'on'");
-    assert.deepEqual([exited.code, exited.hasEnded, exited.out], ["5", false, ""]);
-    assert.equal((await exec(server, tell)).out, `[一é] ${home}`);
-    const ended = await exec(server, "[Environment]::Exit(6)");
-    assert.deepEqual([ended.code, ended.hasEnded], ["6", true]);
+    const ended = await exec(server, "exit 5; 'on'");
+    assert.deepEqual([ended.code, ended.hasEnded, ended.out], ["5", true, ""]);
     const next = await exec(server, tell);
-    assert.deepEqual([next.isNew, next.out], [true, `[] ${home}`]);
+    const folder = `${home}\\AppData\\Roaming\\JanAbliterated\\ssh-workspace\\threads\\default`;
+    assert.deepEqual([next.isNew, next.out], [true, `[] ${folder}`]);
     await exec(server, "$JanTest = 1");
     await server.call("ssh_disconnect", {});
-    assert.equal((await exec(server, tell)).out, `[] ${home}`);
+    assert.equal((await exec(server, tell)).out, `[] ${folder}`);
   });
   await test("gives every chat its own, also at the same time", async () => {
     const inChat = async (id, command) => parts((await server.request("tools/call", { name: "ssh_exec", arguments: { command }, _meta: { "jan/chat": { id } } })).content[0].text).out;
@@ -131,9 +129,12 @@ async function useHost(server, account) {
     const id = await inChat("a", "$PID");
     const isThere = async () => (await exec(server, `[bool](Get-Process -Id ${id} -ErrorAction SilentlyContinue)`)).out;
     assert.equal(await isThere(), "True");
+    const folder = await inChat("a", "Set-Content 'é 一.txt' x; attrib +r 'é 一.txt'; $PWD.Path");
+    assert.match(folder, /\\threads\\a$/);
     server.send({ method: "jan/chat/closed", params: { id: "a" } });
-    await sleep(3000);
+    await sleep(4000);
     assert.equal(await isThere(), "False");
+    assert.equal((await exec(server, `Test-Path '${folder}', '${folder.slice(0, -1)}b'`)).out, "False\nTrue");
     server.send({ method: "jan/chat/closed", params: { id: "b" } });
   });
   await test("runs a long command", async () => {
@@ -145,7 +146,7 @@ async function useHost(server, account) {
   await test("says what a command has printed when it is asked, and by itself only that it has ended", async () => {
     server.notifications.length = 0;
     const ask = async () => ((await server.request("jan/progress", { progressToken: "long" })).message || "").replaceAll("\r\n", "\n");
-    const command = "'begun 中'; [Console]::Error.WriteLine('错误'); Start-Sleep 6; 'end'; exit 4";
+    const command = "'begun 中'; [Console]::Error.WriteLine('错误'); Start-Sleep 6; 'end'; cmd /c 'exit 4'";
     const running = server.request("tools/call", { name: "ssh_exec", arguments: { command }, _meta: { progressToken: "long" } });
     let said = "";
     for (let i = 0; i < 60 && !/begun[^]*错误|错误[^]*begun/.test(said); i++) {
@@ -324,6 +325,33 @@ for (const [shell, { says, output, keeps, waits = [] }] of Object.entries(inShel
   }
   await server.kill();
 }
+console.log("\nLine by line");
+const presets = JSON.parse(fs.readFileSync(path.join(here, "../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json"), "utf8"));
+/** By preset: two commands and what they print, one that takes long, with a line after it. */
+const typed = {
+  powershell: [["$x = '中 é'\nif ($true) {\n  'in'\n}\nelse {\n  'no'\n}", "in"], ["$x; cmd /c exit 7", "中 é", "7"], "ping -n 60 127.0.0.1 >$null\n'on'"],
+  pwsh: [["$x = '中 é'\nif ($true) {\n  'in'\n}\nelse {\n  'no'\n}", "in"], ["$x; cmd /c exit 7", "中 é", "7"], "Start-Sleep 60\n'on'"],
+  cmd: [["set x=5", ""], ["for %i in (1 2) do @echo %i %x%\ncmd /c exit 7", "1 5\n2 5", "7"], "ping -n 60 127.0.0.1 >nul\necho on"],
+  bash: [["x='中 é'\nf() {\n  echo \"f $1\"\n}\nf 1", "f 1"], ["echo \"$x\"; (exit 7)", "中 é", "7"], "sleep 60\necho on"],
+  python: [["x = '中 é'\ndef f(y):\n    return 'f ' + y\n\nprint(f('1'))", "f 1"], ["print(x)", "中 é"], "import time; time.sleep(60)\nprint('on')"],
+};
+for (const [preset, [first, second, long]] of Object.entries(typed)) {
+  await test(`runs commands as if they were typed: ${preset}`, async () => {
+    const { id, name, ...form } = presets.find((one) => one.id === preset);
+    const settings = Object.entries(form).map(([field, value]) => [field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase(), [].concat(value).join("\n")]);
+    const server = start({ ...accounts["ssh-user by password"], ...Object.fromEntries(settings) });
+    await server.initialize();
+    for (const [command, output, code = "0"] of [first, second]) {
+      const is = await exec(server, command);
+      assert.deepEqual([is.out, is.code], [output, code], `${command}: ${is.text}`);
+    }
+    const text = await server.callError("ssh_exec", { command: long, timeout_seconds: 2 });
+    assert.match(text, /timed out after 2s, and was stopped with Ctrl\+C/);
+    assert.equal((await exec(server, second[0])).out, second[1]);
+    await server.kill();
+  });
+}
+
 await test("says that a shell is not there", async () => {
   const server = start({ ...accounts["ssh-user by password"], SHELL: "C:\\no\\shell" });
   await server.initialize();

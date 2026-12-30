@@ -199,6 +199,6 @@ export function syntax(isJob = false) {
   const form = ownForm();
   const parts = [expand(form.instructions, {}, {}).trim()];
   if (onlyOnWindows(form.shell)) parts.push("If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then.");
-  if (!isJob) parts.push(form.terminator ? "The shell stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
+  if (!isJob) parts.push(form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
   return parts.filter(Boolean).join(" ");
 }

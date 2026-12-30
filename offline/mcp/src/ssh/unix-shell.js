@@ -43,12 +43,12 @@ class OnUnix extends Remote {
     return this.conn.client.run(`exec sh -c ${shellQuote(command)}`, { captureOutput: false, controlPriority: true, timeoutSeconds: limits.whileConnecting(15), ...options });
   }
 
-  async start({ program, parameters }) {
+  async start({ program, parameters, folder }) {
     if (!program) throw new Error("No shell is set under Settings > MCP Servers > ssh.");
     const missing = `The shell the user has set for SSH, ${program}, is not on that computer.`;
     const input = parameters.includes(PIPE) ? "3<&0 </dev/null " : "";
     const rest = parameters.split(PIPE).join("3").replace(/\s*\r?\n\s*/g, " ");
-    const line = `if command -v ${shellQuote(program)} >/dev/null; then say ready; ${shellQuote(program)} ${rest} ${input}2>&1; else say ready ${shellQuote(missing)}; (exit 127); fi`;
+    const line = `cd ${shellQuote(folder)}; if command -v ${shellQuote(program)} >/dev/null; then say ready; ${shellQuote(program)} ${rest} ${input}2>&1; else say ready ${shellQuote(missing)}; (exit 127); fi`;
     this.channel.send((to) => (to.write(`${line}\n`), to));
     const failed = await this.heard("ready");
     if (failed) throw new Error(failed);

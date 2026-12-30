@@ -170,7 +170,7 @@ describe('useChatShell', () => {
     vi.stubGlobal('IS_WINDOWS', true)
     expect(chatTerminal()).toEqual(DEFAULT_TERMINAL)
     expect(chatTerminal()?.shell).toBe('powershell.exe')
-    expect(chatTerminal()?.postfix.split('\n').length).toBeGreaterThan(5)
+    expect(chatTerminal()?.writeToFile).toBe(true)
     useChatShell.getState().setTerminal({ shell: 'C:\\Git\\bash' })
     expect(chatTerminal()).toEqual({ ...DEFAULT_TERMINAL, shell: 'C:\\Git\\bash' })
     vi.stubGlobal('IS_WINDOWS', false)

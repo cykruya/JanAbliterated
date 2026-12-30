@@ -3,7 +3,7 @@
     "id": "powershell",
     "name": "Windows PowerShell 5.1",
     "shell": "cmd.exe",
-    "parameters": "/D /C chcp 65001 >nul & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
+    "parameters": "/D /C chcp 65001 & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
     "initialize": [
       "$ProgressPreference = 'SilentlyContinue'",
       "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility, Microsoft.PowerShell.Security, Microsoft.PowerShell.Archive -ErrorAction SilentlyContinue",
@@ -58,7 +58,7 @@
     "id": "pwsh",
     "name": "PowerShell 7",
     "shell": "cmd.exe",
-    "parameters": "/D /C chcp 65001 >nul & pwsh.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
+    "parameters": "/D /C chcp 65001 & pwsh.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
     "initialize": [
       "$ProgressPreference = 'SilentlyContinue'",
       "if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }",

@@ -3,6 +3,7 @@
 // ("jan/chat", an extension of MCP). For a client that does not, there is only one, which
 // ends with this server.
 import { AsyncLocalStorage } from "async_hooks";
+import { deleteFolders } from "./chat-folder.js";
 import { closeShells } from "./session.js";
 
 const CHAT = "jan/chat";
@@ -13,11 +14,11 @@ const calling = new AsyncLocalStorage();
 let make;
 
 const chat = (id) => {
-  if (!chats.has(id)) chats.set(id, make());
+  if (!chats.has(id)) chats.set(id, { ...make(), id });
   return chats.get(id);
 };
 
-/** The conversation of the call this runs for: `{ pool, jobs, last }`, with the target it has used last. */
+/** The conversation of the call this runs for: `{ id, pool, jobs, last }`, with the target it has used last. */
 export const here = () => calling.getStore() || chat(undefined);
 
 /** Whatever is used as one of these is that of the conversation. */
@@ -45,19 +46,25 @@ export function perChat(ConnectionPool, BackgroundJobManager, options = {}) {
   return { pool: part("pool"), bgManager: part("jobs") };
 }
 
-async function close(id) {
+/** Closes everything. Its folders stay, unless it `isOver`. */
+async function close(id, isOver) {
   const closed = chats.get(id);
   chats.delete(id);
+  const conns = closed ? [...closed.pool.entries.values()] : [];
+  if (isOver) {
+    await Promise.all(conns.map(closeShells));
+    await deleteFolders(id, conns);
+  }
   if (closed) await closed.pool.dispose();
 }
 
-export const closeAll = () => Promise.all([...chats.keys()].map(close));
+export const closeAll = () => Promise.all([...chats.keys()].map((id) => close(id)));
 
 /** Lets `server` keep the conversations apart. `z` is its zod. */
 export function offerChats(server, z) {
   server.server.registerCapabilities({ experimental: { [CHAT]: {} } });
   const closed = z.object({ method: z.literal(CLOSED), params: z.object({ id: z.string() }) });
-  server.server.setNotificationHandler(closed, ({ params }) => close(params.id));
+  server.server.setNotificationHandler(closed, ({ params }) => close(params.id, true));
   const add = server.registerTool.bind(server);
   server.registerTool = (name, config, handle) =>
     add(name, config, (args, extra) => {
