@@ -3,6 +3,7 @@ pub mod constants;
 #[cfg(not(feature = "cli"))]
 pub mod helpers;
 pub mod models;
+pub mod notes;
 // Resolves the OS app-data root. Every `dirs::data_dir()` / `path().data_dir()`
 // call in the app goes through here so Windows has an env lever at all.
 pub mod paths;

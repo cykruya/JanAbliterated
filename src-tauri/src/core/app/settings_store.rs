@@ -219,19 +219,6 @@ pub fn settings_remove(key: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Lets the tools use what the user has made of the notes they add to results.
-pub fn use_changed_notes() {
-    tauri_plugin_agent_tools::notes::changed_by(changed_text);
-}
-
-/// What the user has made of one of Jan's own texts for models, from the store of
-/// `usePrompts` in the web app.
-fn changed_text(id: &str) -> Option<String> {
-    let prompts: serde_json::Value =
-        serde_json::from_str(&settings_get("setting-prompts".to_string())?).ok()?;
-    Some(prompts["state"]["texts"][id].as_str()?.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
