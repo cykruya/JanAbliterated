@@ -4,7 +4,6 @@ use std::fs;
 use std::io::{Cursor, Read};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use calamine::{open_workbook_auto, DataType, Reader as _};
-use chardetng::EncodingDetector;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use regex::Regex;
@@ -53,11 +52,19 @@ pub fn parse_pdf(file_path: &str) -> Result<String, RagError> {
     Ok(text)
 }
 
-pub fn parse_text(file_path: &str) -> Result<String, RagError> {
-    read_text_auto(file_path)
+/// The text of a file in UTF-8 or UTF-16LE. `convert_line_endings` makes every CRLF in
+/// it an LF; without it, the text is what the file has.
+pub fn parse_text(file_path: &str, convert_line_endings: bool) -> Result<String, RagError> {
+    let text = decode_text(&read_file(file_path)?)
+        .ok_or_else(|| RagError::ParseError("Not text in UTF-8 or UTF-16LE".to_string()))?;
+    Ok(if convert_line_endings { text.replace("\r\n", "\n") } else { text })
 }
 
-pub fn parse_document(file_path: &str, file_type: &str) -> Result<String, RagError> {
+pub fn parse_document(
+    file_path: &str,
+    file_type: &str,
+    convert_line_endings: bool,
+) -> Result<String, RagError> {
     match file_type.to_lowercase().as_str() {
         "pdf" | "application/pdf" => parse_pdf(file_path),
         "txt" | "text/plain" | "md" | "text/markdown"
@@ -89,7 +96,9 @@ pub fn parse_document(file_path: &str, file_type: &str) -> Result<String, RagErr
         // Query / markup
         | "sql" | "graphql" | "gql" | "tex" | "rst" | "adoc" | "textile"
         // Misc text
-        | "log" | "diff" | "patch" | "gitignore" | "dockerfile" | "makefile" | "cmake" => parse_text(file_path),
+        | "log" | "diff" | "patch" | "gitignore" | "dockerfile" | "makefile" | "cmake" => {
+            parse_text(file_path, convert_line_endings)
+        }
         // Excel family via calamine
         "xlsx"
         | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -101,13 +110,13 @@ pub fn parse_document(file_path: &str, file_type: &str) -> Result<String, RagErr
         "pptx"
         | "application/vnd.openxmlformats-officedocument.presentationml.presentation" => parse_pptx(file_path),
         // HTML
-        "html" | "htm" | "text/html" => parse_html(file_path),
+        "html" | "htm" | "text/html" => parse_html(file_path, convert_line_endings),
         "docx"
         | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
             parse_docx(file_path)
         }
         // Text under a name unknown here.
-        _ if is_text_file(file_path)? => parse_text(file_path),
+        _ if is_text_file(file_path)? => parse_text(file_path, convert_line_endings),
         other => {
             // Try MIME sniffing when extension or MIME is unknown
             match infer::get_from_path(file_path) {
@@ -115,14 +124,12 @@ pub fn parse_document(file_path: &str, file_type: &str) -> Result<String, RagErr
                     let mime = k.mime_type();
                     // Guard against infinite recursion if mime matches the unknown extension
                     if mime != other {
-                        return parse_document(file_path, mime);
+                        return parse_document(file_path, mime, convert_line_endings);
                     }
                     Err(RagError::UnsupportedFileType(other.to_string()))
                 }
-                _ => {
-                    // infer returned None → no binary magic bytes detected, treat as plain text
-                    parse_text(file_path)
-                }
+                // Neither known nor text, which this says.
+                _ => parse_text(file_path, convert_line_endings),
             }
         }
     }
@@ -385,8 +392,8 @@ fn extract_pptx_text(xml: &str) -> String {
     result
 }
 
-fn parse_html(file_path: &str) -> Result<String, RagError> {
-    let html = read_text_auto(file_path)?;
+fn parse_html(file_path: &str, convert_line_endings: bool) -> Result<String, RagError> {
+    let html = parse_text(file_path, convert_line_endings)?;
     // 80-column wrap default
     Ok(html2text::from_read(Cursor::new(html), 80))
 }
@@ -431,24 +438,6 @@ fn read_file(file_path: &str) -> Result<Vec<u8>, RagError> {
 pub fn is_text_file(file_path: &str) -> Result<bool, RagError> {
     Ok(fs::metadata(file_path)?.len() <= MAX_PARSE_FILE_SIZE
         && decode_text(&fs::read(file_path)?).is_some())
-}
-
-fn read_text_auto(file_path: &str) -> Result<String, RagError> {
-    let bytes = read_file(file_path)?;
-    if let Some(text) = decode_text(&bytes) {
-        return Ok(text);
-    }
-    // Detect encoding
-    let mut detector = EncodingDetector::new();
-    detector.feed(&bytes, true);
-    let enc = detector.guess(None, true);
-    let (decoded, _, had_errors) = enc.decode(&bytes);
-    if had_errors {
-        // fallback to UTF-8 lossy
-        Ok(String::from_utf8_lossy(&bytes).to_string())
-    } else {
-        Ok(decoded.to_string())
-    }
 }
 
 #[cfg(test)]
@@ -497,10 +486,38 @@ mod tests {
             let path = path.to_str().unwrap();
             fs::write(path, utf16le(content)).unwrap();
             let text = is_text_file(path);
-            let parsed = parse_document(path, name.rsplit('.').next().unwrap());
+            let parsed = parse_document(path, name.rsplit('.').next().unwrap(), false);
             let _ = fs::remove_file(path);
             assert!(text.unwrap(), "{name}");
             assert_eq!(parsed.unwrap(), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn line_endings_are_converted_only_if_asked_for() {
+        let content = "一\r\n\r\n二\rx\ny\r\r\n";
+        for (kind, bytes) in [("UTF-8", content.as_bytes().to_vec()), ("UTF-16LE", utf16le(content))] {
+            for name in ["a.log", "a.xyz"] {
+                let path = std::env::temp_dir().join(format!("jan-rag-crlf-{}-{kind}-{name}", std::process::id()));
+                let path = path.to_str().unwrap();
+                fs::write(path, &bytes).unwrap();
+                let parsed = [false, true].map(|convert| parse_document(path, &name[2..], convert).unwrap());
+                let _ = fs::remove_file(path);
+                assert_eq!(parsed, [content, "一\n\n二\rx\ny\r\n"], "{kind} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_neither_utf_8_nor_utf_16_is_no_text() {
+        for name in ["a.txt", "a.html", "a.xyz"] {
+            let path = std::env::temp_dir().join(format!("jan-rag-gbk-{}-{name}", std::process::id()));
+            let path = path.to_str().unwrap();
+            // "配置文件" in GBK
+            fs::write(path, b"\xc5\xe4\xd6\xc3\xce\xc4\xbc\xfe").unwrap();
+            let parsed = parse_document(path, &name[2..], true);
+            let _ = fs::remove_file(path);
+            assert!(parsed.unwrap_err().to_string().contains("Not text in UTF-8 or UTF-16LE"), "{name}");
         }
     }
 

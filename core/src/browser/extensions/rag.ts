@@ -46,8 +46,13 @@ export abstract class RAGExtension extends BaseExtension {
 
   /**
    * Parse a document into plain text for inline ingestion or preprocessing.
+   * Of a text file, `convertLineEndings` makes every CRLF an LF.
    */
-  abstract parseDocument(path: string, type?: string): Promise<string>
+  abstract parseDocument(
+    path: string,
+    type?: string,
+    convertLineEndings?: boolean
+  ): Promise<string>
 
   /**
    * Embed a batch of texts using the configured embedding model.

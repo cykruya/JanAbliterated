@@ -282,6 +282,7 @@
     "terminatorDesc": "命令的输出到这段文字出现为止。留空则每条命令都重新启动一次 Shell。",
     "omitCr": "省略 CR 以节省 token",
     "omitCrDesc": "程序刷新进度时，会输出一个回车符（CR）再重写这一行。打开时，模型看到的是终端里最后显示的样子；关闭时，输出原样交给模型。",
+    "filesNeedShell": "只有打开 shell，模型才能读取工作目录里的文件。",
     "evaluated": "展开后的值：",
     "macros": "宏",
     "macrosDesc": "点击宏即可插入到光标处。$(TEMP) 等环境变量也可以使用；%24(RNG) 表示 $(RNG) 这几个字符本身。",

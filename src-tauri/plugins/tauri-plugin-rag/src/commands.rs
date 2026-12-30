@@ -6,13 +6,17 @@ pub async fn parse_document<R: tauri::Runtime>(
     _app: tauri::AppHandle<R>,
     file_path: String,
     file_type: String,
+    convert_line_endings: Option<bool>,
 ) -> Result<String, RagError> {
     log::info!("Parsing document: {} (type: {})", file_path, file_type);
-    let res = catch_unwind(AssertUnwindSafe(|| parser::parse_document(&file_path, &file_type)));
+    let convert = convert_line_endings.unwrap_or(false);
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        parser::parse_document(&file_path, &file_type, convert)
+    }));
     match res {
         // Its name may say something else than what is in it.
         Ok(Err(_)) if parser::is_text_file(&file_path).unwrap_or(false) => {
-            parser::parse_text(&file_path)
+            parser::parse_text(&file_path, convert)
         }
         Ok(result) => result,
         Err(payload) => {

@@ -94,12 +94,20 @@ export class DefaultRAGService implements RAGService {
     return (await ext?.isTextFile(path)) ?? false
   }
 
-  async parseDocument(path: string, type?: string): Promise<string> {
+  async parseDocument(
+    path: string,
+    type?: string,
+    convertLineEndings?: boolean
+  ): Promise<string> {
     try {
       const ext = ExtensionManager.getInstance().get<RAGExtension>(
         ExtensionTypeEnum.RAG
       )
-      const parsed = await ext?.parseDocument?.(path, type)
+      const parsed = await ext?.parseDocument?.(
+        path,
+        type,
+        convertLineEndings
+      )
       return parsed ?? ''
     } catch (e) {
       console.debug('RAG parseDocument unavailable', e)

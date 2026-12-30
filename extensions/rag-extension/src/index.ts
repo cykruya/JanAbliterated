@@ -25,6 +25,7 @@ export default class RagExtension extends RAGExtension {
     maxFileSizeMB: 100,
     parseMode: 'auto',
     autoInlineContextRatio: 0.75,
+    convertLineEndings: true,
   }
 
   async onLoad(): Promise<void> {
@@ -73,6 +74,10 @@ export default class RagExtension extends RAGExtension {
     this.config.autoInlineContextRatio = await this.getSetting(
       'auto_inline_context_ratio',
       this.config.autoInlineContextRatio
+    )
+    this.config.convertLineEndings = await this.getSetting(
+      'convert_line_endings',
+      this.config.convertLineEndings
     )
   }
 
@@ -408,7 +413,11 @@ export default class RagExtension extends RAGExtension {
       const info = await (vec as VectorDBExtension).ingestFileForProject(
         projectId,
         { path: f.path, name: fileName, type: f.type, size: f.size },
-        { chunkSize: chunkSize ?? 512, chunkOverlap: chunkOverlap ?? 64 }
+        {
+          chunkSize: chunkSize ?? 512,
+          chunkOverlap: chunkOverlap ?? 64,
+          convertLineEndings: s.convertLineEndings,
+        }
       )
       totalChunks += Number(info?.chunk_count || 0)
       processedFiles.push(info)
@@ -474,7 +483,11 @@ export default class RagExtension extends RAGExtension {
       const info = await (vec as VectorDBExtension).ingestFile(
         threadId,
         { path: f.path, name: fileName, type: f.type, size: f.size },
-        { chunkSize: chunkSize ?? 512, chunkOverlap: chunkOverlap ?? 64 }
+        {
+          chunkSize: chunkSize ?? 512,
+          chunkOverlap: chunkOverlap ?? 64,
+          convertLineEndings: s.convertLineEndings,
+        }
       )
       totalChunks += Number(info?.chunk_count || 0)
       processedFiles.push(info)
@@ -517,6 +530,9 @@ export default class RagExtension extends RAGExtension {
       case 'parse_mode':
         this.config.parseMode = String(value)
         break
+      case 'convert_line_endings':
+        this.config.convertLineEndings = Boolean(value)
+        break
     }
   }
 
@@ -524,8 +540,16 @@ export default class RagExtension extends RAGExtension {
     return ragApi.isTextFile(path)
   }
 
-  async parseDocument(path: string, type?: string): Promise<string> {
-    return await ragApi.parseDocument(path, type || 'application/octet-stream')
+  async parseDocument(
+    path: string,
+    type?: string,
+    convertLineEndings?: boolean
+  ): Promise<string> {
+    return await ragApi.parseDocument(
+      path,
+      type || 'application/octet-stream',
+      convertLineEndings
+    )
   }
 
   async embed(texts: string[]): Promise<number[][]> {

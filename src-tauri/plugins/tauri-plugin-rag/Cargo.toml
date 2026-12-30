@@ -22,8 +22,6 @@ zip = "0.6"
 quick-xml = { version = "0.31", features = ["serialize"] }
 calamine = "0.23"
 html2text = "0.11"
-chardetng = "0.1"
-encoding_rs = "0.8"
 infer = "0.15"
 regex = "1"
 

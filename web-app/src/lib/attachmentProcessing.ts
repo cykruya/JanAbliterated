@@ -6,6 +6,7 @@ import {
   useAttachmentIngestionPrompt,
   type IngestionChoice,
 } from '@/hooks/useAttachmentIngestionPrompt'
+import { useAttachments } from '@/hooks/useAttachments'
 import { chatShellMode } from '@/hooks/useChatShell'
 import { prompt } from '@/hooks/usePrompts'
 import { copyToWorkDirectory } from '@/lib/agentTools'
@@ -193,6 +194,7 @@ export const needsIngestionChoice = (
  */
 export const promptIngestionChoices = async (
   docs: Attachment[],
+  threadId: string | undefined,
   maxBytes = Infinity
 ): Promise<Map<string, IngestionChoice> | undefined> => {
   const choices = new Map<string, IngestionChoice>()
@@ -213,7 +215,13 @@ export const promptIngestionChoices = async (
     }
     const choice = await useAttachmentIngestionPrompt
       .getState()
-      .showPrompt(doc, i, docs.length, options)
+      .showPrompt(
+        doc,
+        i,
+        docs.length,
+        options,
+        chatShellMode(threadId) === 'disabled'
+      )
     if (!choice) return undefined
     if (doc.path) choices.set(doc.path, choice)
   }
@@ -232,6 +240,10 @@ export const applyIngestionChoices = (
 
 export const notText = (names: string): string =>
   `${names}: only text in UTF-8 or UTF-16LE can be included in a chat`
+
+/** Only its shell gives the model access to the work directory. */
+export const needsShell = (name: string): string =>
+  `${name}: the model cannot open files in the work directory while the shell is off`
 
 /** Puts a file where the conversation's shell can reach it. */
 const copied = async (
@@ -393,6 +405,9 @@ export const processAttachmentsForSend = async (
 
       const route = routeOf(doc, parsePreference, { threadId, projectId })
 
+      if (route === 'copy' && chatShellMode(threadId) === 'disabled') {
+        throw new Error(needsShell(doc.name))
+      }
       const server = uploadServerOf(route)
       if (doc.path && (route === 'copy' || server !== undefined)) {
         const elsewhere: Partial<Attachment> = {
@@ -423,7 +438,11 @@ export const processAttachmentsForSend = async (
         try {
           parsedContent = await serviceHub
             .rag()
-            .parseDocument?.(doc.path, doc.fileType)
+            .parseDocument?.(
+              doc.path,
+              doc.fileType,
+              useAttachments.getState().convertLineEndings
+            )
         } catch (err) {
           console.warn(`Failed to parse ${doc.name} for inline use`, err)
         }

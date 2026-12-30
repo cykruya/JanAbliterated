@@ -40,6 +40,7 @@ describe('useAttachments', () => {
         searchMode: 'auto',
         parseMode: 'auto',
         autoInlineContextRatio: 0.75,
+        convertLineEndings: true,
         settingsDefs: [],
         loadSettingsDefs: s.loadSettingsDefs,
         setEnabled: s.setEnabled,
@@ -51,6 +52,7 @@ describe('useAttachments', () => {
         setSearchMode: s.setSearchMode,
         setParseMode: s.setParseMode,
         setAutoInlineContextRatio: s.setAutoInlineContextRatio,
+        setConvertLineEndings: s.setConvertLineEndings,
       }
     }
     useAttachments.setState(initialState, true)
@@ -324,6 +326,12 @@ describe('useAttachments', () => {
         key: 'auto_inline_context_ratio',
         stateKey: 'autoInlineContextRatio',
         value: 0.42,
+      },
+      {
+        name: 'setConvertLineEndings',
+        key: 'convert_line_endings',
+        stateKey: 'convertLineEndings',
+        value: false,
       },
     ] as const
 

@@ -133,6 +133,7 @@ function AttachmentsSettings() {
       searchMode: s.searchMode,
       parseMode: s.parseMode,
       autoInlineContextRatio: s.autoInlineContextRatio,
+      convertLineEndings: s.convertLineEndings,
       setEnabled: s.setEnabled,
       setMaxFileSizeMB: s.setMaxFileSizeMB,
       setRetrievalLimit: s.setRetrievalLimit,
@@ -142,6 +143,7 @@ function AttachmentsSettings() {
       setSearchMode: s.setSearchMode,
       setParseMode: s.setParseMode,
       setAutoInlineContextRatio: s.setAutoInlineContextRatio,
+      setConvertLineEndings: s.setConvertLineEndings,
     }))
   )
 
@@ -176,13 +178,15 @@ function AttachmentsSettings() {
       }))
 
       // For non-numeric inputs, apply immediately without debounce
-      if (key === 'enabled' || key === 'search_mode' || key === 'parse_mode') {
-        if (key === 'enabled') sel.setEnabled(!!val)
-        else if (key === 'search_mode')
-          sel.setSearchMode(val as 'auto' | 'ann' | 'linear')
-        else if (key === 'parse_mode')
-          sel.setParseMode(val as ParseMode)
-        return
+      switch (key) {
+        case 'enabled':
+          return sel.setEnabled(!!val)
+        case 'search_mode':
+          return sel.setSearchMode(val as 'auto' | 'ann' | 'linear')
+        case 'parse_mode':
+          return sel.setParseMode(val as ParseMode)
+        case 'convert_line_endings':
+          return sel.setConvertLineEndings(!!val)
       }
 
       // For numeric inputs, debounce the validation and sync
@@ -268,6 +272,8 @@ function AttachmentsSettings() {
           return sel.parseMode
         case 'auto_inline_context_ratio':
           return sel.autoInlineContextRatio
+        case 'convert_line_endings':
+          return sel.convertLineEndings
         default:
           return d?.controllerProps?.value
       }

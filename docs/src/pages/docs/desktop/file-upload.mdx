@@ -58,17 +58,28 @@ You can also drag files onto the chat input or paste images from the clipboard.
 
 JanAbliterated recognizes text by what is in a file, not by its name: a file is text if all of it can be read as UTF-8 or as
 UTF-16LE, with or without a byte order mark. PDF and Office documents are not text in this sense. "Short enough" depends
-on the context size of the model and what the chat already uses of it.
+on the context size of the model and what the chat already uses of it. A text file in any other encoding is treated like
+an archive or a program: it can be copied or handed to an MCP server, but not included or indexed.
 
 **Copy to work directory** is for files a program has to open, for example an archive the model is to unpack, or a table
 it is to evaluate with a script. Each chat has a work directory of its own, which is deleted along with the chat. The model
-works on the copy; your own file stays as it is.
+works on the copy; your own file stays as it is. Only the shell gives the model access to that folder. If this choice is
+set and the shell is off, in the chat or in **Settings > Shell**, **Add documents or files** is therefore grey.
 
 **Let MCP handle file uploads** lists the servers that are turned on and take files. Of those that come with JanAbliterated, it is
 [**ssh**](/docs/desktop/integrations/mcp-servers#ssh), which sends the file to the other computer. When you send the
 message, JanAbliterated makes a copy of the file and gives the server its path, before the model reads the message. If the server
 cannot take the file, for example because the other computer is off, the copy stays, and both you and the model are told
 why.
+
+### Convert line endings
+
+Text files from Windows usually end their lines with two characters, CR and LF. With **Convert line endings** in
+[**Settings > Attachments**](/docs/desktop/settings#attachments) on, every CRLF becomes an LF before a text goes into the
+message or is indexed, which takes fewer tokens. Turn it off if the model is to see the line ends as they are in the
+file. Files that are copied to the work directory or handed to an MCP server are never changed.
+
+### In a project
 
 In a project, documents are indexed for all of its chats. Only **Copy to work directory** and **Let MCP handle file
 uploads** work as in other chats.

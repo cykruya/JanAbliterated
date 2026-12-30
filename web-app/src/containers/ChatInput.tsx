@@ -524,6 +524,12 @@ const ChatInput = memo(function ChatInput({
   const autoInlineContextRatio = useAttachments(
     (s) => s.autoInlineContextRatio
   )
+  // Copied to the work directory, files are out of the model's reach without a
+  // shell. Cowork puts every file into its workspace, whatever is set for chats.
+  const filesNeedShell =
+    !scopeKey &&
+    parsePreference === 'copy' &&
+    (shellMode === 'disabled' || !shellEnabled)
   const maxFileSizeMB = useAttachments((s) => s.maxFileSizeMB)
   const maxImageSizeMB = useImageAttachmentConfig((s) => s.maxImageSizeMB)
 
@@ -884,6 +890,7 @@ const ChatInput = memo(function ChatInput({
       if (docsNeedingPrompt.length > 0) {
         const choices = await promptIngestionChoices(
           docsNeedingPrompt,
+          currentThreadId,
           maxBytes
         )
 
@@ -2295,7 +2302,10 @@ const ChatInput = memo(function ChatInput({
                     {/* RAG document attachments - desktop-only via dialog; shown when feature enabled */}
                     <DropdownMenuItem
                       onClick={handleAttachDocsIngest}
-                      disabled={!selectedModel?.capabilities?.includes('tools')}
+                      disabled={
+                        filesNeedShell ||
+                        !selectedModel?.capabilities?.includes('tools')
+                      }
                     >
                       {ingestingDocs ? (
                         <IconLoader2
@@ -2314,6 +2324,11 @@ const ChatInput = memo(function ChatInput({
                           : 'Add documents or files'}
                       </span>
                     </DropdownMenuItem>
+                    {filesNeedShell && (
+                      <p className="max-w-60 px-2 pb-1.5 text-xs text-muted-foreground">
+                        {t('settings:shell.filesNeedShell')}
+                      </p>
+                    )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}

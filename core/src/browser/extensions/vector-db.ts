@@ -39,6 +39,8 @@ export interface VectorDBFileInput {
 export interface VectorDBIngestOptions {
   chunkSize: number
   chunkOverlap: number
+  /** Make every CRLF of a text file an LF before it is divided. */
+  convertLineEndings?: boolean
 }
 
 /**

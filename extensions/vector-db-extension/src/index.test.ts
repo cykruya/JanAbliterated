@@ -234,8 +234,10 @@ describe('ingestFile (thread)', () => {
     const res = await ext.ingestFile('t1', { name: 'a', path: '/a', type: 'text/plain' } as any, {
       chunkSize: 100,
       chunkOverlap: 10,
+      convertLineEndings: true,
     } as any)
 
+    expect(mockRag.parseDocument).toHaveBeenCalledWith('/a', 'text/plain', true)
     expect(mockVecdb.createCollection).toHaveBeenCalledWith('attachments_t1', 3)
     expect(mockVecdb.insertChunks).toHaveBeenCalledWith('attachments_t1', 'f1', [
       { text: 'c1', embedding: [0.1, 0.2, 0.3] },

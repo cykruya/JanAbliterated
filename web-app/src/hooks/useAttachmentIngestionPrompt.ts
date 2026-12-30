@@ -12,12 +12,15 @@ type AttachmentIngestionState = {
   totalCount: number
   /** What can be done with the current one. */
   options: IngestionChoice[]
+  /** Whether the shell is off, without which no copy can be read. */
+  shellOff: boolean
   resolver: ((choice: IngestionChoice | undefined) => void) | null
   showPrompt: (
     attachment: AttachmentSummary,
     currentIndex: number,
     totalCount: number,
-    options: IngestionChoice[]
+    options: IngestionChoice[],
+    shellOff?: boolean
   ) => Promise<IngestionChoice | undefined>
   choose: (choice: IngestionChoice) => void
   cancel: () => void
@@ -30,8 +33,15 @@ export const useAttachmentIngestionPrompt = create<AttachmentIngestionState>()(
     currentIndex: 0,
     totalCount: 0,
     options: [],
+    shellOff: false,
     resolver: null,
-    showPrompt: async (attachment, currentIndex, totalCount, options) => {
+    showPrompt: async (
+      attachment,
+      currentIndex,
+      totalCount,
+      options,
+      shellOff = false
+    ) => {
       return new Promise<IngestionChoice | undefined>((resolve) => {
         set({
           isModalOpen: true,
@@ -39,6 +49,7 @@ export const useAttachmentIngestionPrompt = create<AttachmentIngestionState>()(
           currentIndex,
           totalCount,
           options,
+          shellOff,
           resolver: resolve,
         })
       })

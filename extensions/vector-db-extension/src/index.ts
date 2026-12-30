@@ -86,7 +86,11 @@ export default class VectorDBExt extends VectorDBExtension {
 
   async ingestFileForProject(projectId: string, file: VectorDBFileInput, opts: VectorDBIngestOptions): Promise<AttachmentFileInfo> {
     // First, parse the document and get embeddings to determine dimension
-    const text = await ragApi.parseDocument(file.path, file.type || 'application/octet-stream')
+    const text = await ragApi.parseDocument(
+      file.path,
+      file.type || 'application/octet-stream',
+      opts.convertLineEndings
+    )
     const chunks = await this.chunkText(text, opts.chunkSize, opts.chunkOverlap)
 
     // Get embeddings to determine dimension - use a default if no chunks
@@ -244,7 +248,11 @@ export default class VectorDBExt extends VectorDBExtension {
       throw new Error(`File '${file.name}' has already been attached to this thread`)
     }
 
-    const text = await ragApi.parseDocument(file.path, file.type || 'application/octet-stream')
+    const text = await ragApi.parseDocument(
+      file.path,
+      file.type || 'application/octet-stream',
+      opts.convertLineEndings
+    )
     const chunks = await this.chunkText(text, opts.chunkSize, opts.chunkOverlap)
     if (!chunks.length) {
       const fi = await vecdb.createFile(this.collectionForThread(threadId), file)

@@ -1392,7 +1392,7 @@ function ThreadDetail() {
                 needsIngestionChoice(a, parsePreference, false)
             )
       if (unrouted.length > 0) {
-        const choices = await promptIngestionChoices(unrouted)
+        const choices = await promptIngestionChoices(unrouted, threadId)
         if (!choices) {
           // ChatInput cleared the input on submit; hand the draft back so
           // cancelling only cancels the send. `text` has @path references

@@ -14,7 +14,7 @@ import { formatBytes } from '@/lib/utils'
 
 export default function AttachmentIngestionDialog() {
   const { t } = useTranslation()
-  const { isModalOpen, currentAttachment, currentIndex, totalCount, options, choose, cancel } = useAttachmentIngestionPrompt()
+  const { isModalOpen, currentAttachment, currentIndex, totalCount, options, shellOff, choose, cancel } = useAttachmentIngestionPrompt()
 
   if (!isModalOpen || !currentAttachment) return null
 
@@ -60,6 +60,7 @@ export default function AttachmentIngestionDialog() {
                 size="sm"
                 variant="outline"
                 className="w-full"
+                disabled={shellOff && option === 'copy'}
                 onClick={() => choose(option)}
               >
                 <span className="truncate">
@@ -70,6 +71,11 @@ export default function AttachmentIngestionDialog() {
               </Button>
             )
           })}
+          {shellOff && options.includes('copy') && (
+            <p className="text-xs text-muted-foreground">
+              {t('settings:shell.filesNeedShell')}
+            </p>
+          )}
         </div>
 
         <DialogFooter>

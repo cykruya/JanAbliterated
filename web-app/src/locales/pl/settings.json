@@ -241,6 +241,7 @@
     "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka jest uruchamiana od nowa dla każdego polecenia.",
     "omitCr": "Oszczędzaj tokeny, pomijając CR",
     "omitCrDesc": "Aby odświeżyć postęp, program wypisuje znak powrotu karetki (CR) i ponownie cały wiersz. Gdy ta opcja jest włączona, model dostaje to, co terminal pokazuje na końcu. Gdy jest wyłączona, dostaje wynik bez zmian.",
+    "filesNeedShell": "Model może otwierać pliki w katalogu roboczym tylko przy włączonej powłoce.",
     "evaluated": "Obliczona wartość:",
     "macros": "Makra",
     "macrosDesc": "Kliknij makro, aby wstawić je w miejscu kursora. Działają też zmienne środowiskowe, takie jak $(TEMP), a %24(RNG) oznacza tekst $(RNG).",

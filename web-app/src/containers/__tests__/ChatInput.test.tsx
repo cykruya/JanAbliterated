@@ -754,6 +754,29 @@ describe('ChatInput', () => {
       expect(await attach(['/b.exe'])).toEqual([])
     })
 
+    it('is grey if files are to be copied where no shell can read them', async () => {
+      const button = () =>
+        screen.getByText('Add documents or files').closest('button')
+      const hint = () => screen.queryByText('settings:shell.filesNeedShell')
+      for (const [mode, shell, grey] of [
+        ['copy', { mode: 'disabled', offThreads: {} }, true],
+        ['copy', { mode: 'unrestricted', offThreads: { 'thread-1': true } }, true],
+        ['copy', { mode: 'appcontainer', offThreads: {} }, false],
+        ['auto', { mode: 'disabled', offThreads: {} }, false],
+      ] as const) {
+        parseMode = mode
+        useChatShell.setState(shell as any)
+        const { unmount } = renderInput()
+        expect(button()?.disabled).toBe(grey)
+        expect(!!hint()).toBe(grey)
+        unmount()
+      }
+      parseMode = 'copy'
+      useChatShell.setState({ mode: 'disabled' })
+      renderInput({ scopeKey: 'cowork-1' })
+      expect(button()).toBeEnabled()
+    })
+
     it('refuses to include what is no text', async () => {
       parseMode = 'inline'
       expect(await attach(['/a.txt', '/b.exe'])).toEqual(['a.txt'])

@@ -16,8 +16,13 @@ export interface RAGService {
   getToolNames(): Promise<string[]>
   // Whether a file is text, by its content; rejects if it cannot be read
   isTextFile: (path: string) => Promise<boolean>
-  // Parse a document to text for inline injection decisions
-  parseDocument?: (path: string, type?: string) => Promise<string>
+  // Parse a document to text for inline injection decisions. Of a text file,
+  // `convertLineEndings` makes every CRLF an LF.
+  parseDocument?: (
+    path: string,
+    type?: string,
+    convertLineEndings?: boolean
+  ) => Promise<string>
   // Embed a batch of texts using the configured embedding model
   embed?: (texts: string[]) => Promise<number[][]>
 }

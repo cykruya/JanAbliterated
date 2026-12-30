@@ -241,6 +241,7 @@
     "terminatorDesc": "Keluaran perintah berakhir di tempat teks ini muncul. Jika kosong, shell dimulai ulang untuk setiap perintah.",
     "omitCr": "Hemat token dengan menghilangkan CR",
     "omitCrDesc": "Untuk memperbarui progres, program mencetak carriage return (CR) lalu baris itu lagi. Jika aktif, model menerima apa yang akhirnya ditampilkan terminal. Jika tidak, model menerima keluaran apa adanya.",
+    "filesNeedShell": "Model hanya dapat membuka berkas di direktori kerja saat shell aktif.",
     "evaluated": "Nilai hasil evaluasi:",
     "macros": "Makro",
     "macrosDesc": "Klik makro untuk menyisipkannya di posisi kursor. Variabel lingkungan seperti $(TEMP) juga berfungsi, dan %24(RNG) berarti teks $(RNG) itu sendiri.",

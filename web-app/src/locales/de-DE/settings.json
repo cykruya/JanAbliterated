@@ -241,6 +241,7 @@
     "terminatorDesc": "Die Ausgabe eines Befehls endet, wo dieser Text erscheint. Ist das Feld leer, wird die Shell für jeden Befehl neu gestartet.",
     "omitCr": "Token sparen durch Weglassen von CR",
     "omitCrDesc": "Um seinen Fortschritt zu zeigen, gibt ein Programm einen Wagenrücklauf (CR) und die Zeile noch einmal aus. Ist dies eingeschaltet, bekommt das Modell, was ein Terminal am Ende zeigt. Sonst bekommt es die Ausgabe unverändert.",
+    "filesNeedShell": "Das Modell kann Dateien im Arbeitsverzeichnis nur öffnen, wenn die Shell eingeschaltet ist.",
     "evaluated": "Ausgewerteter Wert:",
     "macros": "Makros",
     "macrosDesc": "Klicke auf ein Makro, um es am Cursor einzufügen. Umgebungsvariablen wie $(TEMP) funktionieren auch, und %24(RNG) steht für den Text $(RNG).",

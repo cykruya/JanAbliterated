@@ -9,6 +9,7 @@ import {
 } from '../attachmentProcessing'
 import type { Attachment, ParseMode } from '@/types/attachment'
 import { useAttachmentIngestionPrompt } from '@/hooks/useAttachmentIngestionPrompt'
+import { useAttachments } from '@/hooks/useAttachments'
 import { useChatShell } from '@/hooks/useChatShell'
 import { toast } from 'sonner'
 
@@ -276,6 +277,30 @@ describe('processAttachmentsForSend', () => {
       expect(copy.processedAttachments[0].injectionMode).toBe('copied')
     })
 
+    it('does not copy a file that the model could not open', async () => {
+      useChatShell.setState({ offThreads: { [threadId]: true } })
+      await expect(send(docAttachment(), 'copy')).rejects.toThrow('the shell is off')
+      useChatShell.setState({ mode: 'disabled', offThreads: {} })
+      await expect(send(docAttachment(), 'copy')).rejects.toThrow('the shell is off')
+      expect(copyMock).not.toHaveBeenCalled()
+      useChatShell.setState({ mode: 'appcontainer' })
+    })
+
+    it.each([true, false])('converts line endings in a chat: %s', async (convert) => {
+      useAttachments.setState({ convertLineEndings: convert })
+      const parseDocument = vi.fn().mockResolvedValue('text')
+      await processAttachmentsForSend({
+        attachments: [docAttachment()],
+        threadId,
+        serviceHub: {
+          ...createMockServiceHub(),
+          rag: () => ({ isTextFile: async () => true, parseDocument }),
+        } as any,
+        parsePreference: 'inline',
+      })
+      expect(parseDocument).toHaveBeenCalledWith('/tmp/report.pdf', 'pdf', convert)
+    })
+
     it('refuses to include what is no text', async () => {
       isTextFileMock.mockResolvedValue(false)
       await expect(send(docAttachment(), 'inline')).rejects.toThrow('UTF-16LE')
@@ -508,7 +533,7 @@ describe('processAttachmentsForSend', () => {
         docAttachment({ path: '/a.pdf' }),
         docAttachment({ path: '/b.pdf' }),
       ]
-      const pending = promptIngestionChoices(docs)
+      const pending = promptIngestionChoices(docs, threadId)
       await answerNextPrompt('inline')
       await answerNextPrompt('embeddings')
       const choices = await pending
@@ -529,6 +554,7 @@ describe('processAttachmentsForSend', () => {
           docAttachment({ path: '/b.jpg', name: 'b.jpg', isText: false }),
           docAttachment({ path: '/c.txt', name: 'c.txt', size: 11 }),
         ],
+        threadId,
         10
       )
       const seen: string[][] = []
@@ -555,7 +581,7 @@ describe('processAttachmentsForSend', () => {
       const pending = promptIngestionChoices([
         docAttachment({ path: '/a.pdf' }),
         docAttachment({ path: '/b.pdf' }),
-      ])
+      ], threadId)
       await answerNextPrompt(undefined)
       await expect(pending).resolves.toBeUndefined()
       expect(useAttachmentIngestionPrompt.getState().isModalOpen).toBe(false)

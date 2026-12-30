@@ -17,6 +17,8 @@ export type AttachmentsSettings = {
   searchMode: 'auto' | 'ann' | 'linear'
   parseMode: ParseMode
   autoInlineContextRatio: number
+  /** In text that goes into a chat or is indexed, make every CRLF an LF. */
+  convertLineEndings: boolean
 }
 
 type AttachmentsStore = AttachmentsSettings & {
@@ -32,6 +34,7 @@ type AttachmentsStore = AttachmentsSettings & {
   setSearchMode: (v: 'auto' | 'ann' | 'linear') => void
   setParseMode: (v: ParseMode) => void
   setAutoInlineContextRatio: (v: number) => void
+  setConvertLineEndings: (v: boolean) => void
 }
 
 const getRagExtension = (): RAGExtension | undefined => {
@@ -54,6 +57,7 @@ export const useAttachments = create<AttachmentsStore>()((set) => ({
   searchMode: 'auto',
   parseMode: 'auto',
   autoInlineContextRatio: 0.75,
+  convertLineEndings: true,
   settingsDefs: [],
   loadSettingsDefs: async () => {
     const ext = getRagExtension()
@@ -100,6 +104,9 @@ export const useAttachments = create<AttachmentsStore>()((set) => ({
         autoInlineContextRatio:
           (map.get('auto_inline_context_ratio') as number | undefined) ??
           prev.autoInlineContextRatio,
+        convertLineEndings:
+          (map.get('convert_line_endings') as boolean | undefined) ??
+          prev.convertLineEndings,
       }))
 
       return true
@@ -301,6 +308,28 @@ export const useAttachments = create<AttachmentsStore>()((set) => ({
           ? ({
               ...d,
               controllerProps: { ...d.controllerProps, value: val },
+            } as SettingComponentProps)
+          : d
+      ),
+    }))
+  },
+  setConvertLineEndings: async (v) => {
+    const ext = getRagExtension()
+    if (ext?.updateSettings) {
+      await ext.updateSettings([
+        {
+          key: 'convert_line_endings',
+          controllerProps: { value: v },
+        } as Partial<SettingComponentProps>,
+      ])
+    }
+    set((s) => ({
+      convertLineEndings: v,
+      settingsDefs: s.settingsDefs.map((d) =>
+        d.key === 'convert_line_endings'
+          ? ({
+              ...d,
+              controllerProps: { ...d.controllerProps, value: v },
             } as SettingComponentProps)
           : d
       ),

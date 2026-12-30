@@ -349,7 +349,7 @@ describe('ingestAttachments', () => {
     expect(ingestFile).toHaveBeenCalledWith(
       't1',
       { path: '/a.txt', name: 'a.txt', type: undefined, size: undefined },
-      { chunkSize: 512, chunkOverlap: 64 }
+      { chunkSize: 512, chunkOverlap: 64, convertLineEndings: true }
     )
   })
 
@@ -397,11 +397,14 @@ describe('ingestAttachmentsForProject', () => {
     const res = await ext.ingestAttachmentsForProject('p1', [
       { path: '/a.txt', name: 'a.txt' },
     ])
+    ext.onSettingUpdate('convert_line_endings', false)
+    await ext.ingestAttachmentsForProject('p1', [{ path: '/b.txt' }])
+    expect(ingestFileForProject.mock.lastCall?.[2].convertLineEndings).toBe(false)
     expect(res.chunksInserted).toBe(4)
     expect(ingestFileForProject).toHaveBeenCalledWith(
       'p1',
       { path: '/a.txt', name: 'a.txt', type: undefined, size: undefined },
-      { chunkSize: 512, chunkOverlap: 64 }
+      { chunkSize: 512, chunkOverlap: 64, convertLineEndings: true }
     )
   })
 })
@@ -420,14 +423,25 @@ describe('parseDocument and embed', () => {
     expect(out).toBe('text')
     expect(ragApi.parseDocument).toHaveBeenCalledWith(
       '/a.pdf',
-      'application/octet-stream'
+      'application/octet-stream',
+      undefined
     )
   })
 
   it('passes an explicit mime type through', async () => {
     ;(ragApi.parseDocument as any).mockResolvedValue('t')
     await ext.parseDocument('/a.txt', 'text/plain')
-    expect(ragApi.parseDocument).toHaveBeenCalledWith('/a.txt', 'text/plain')
+    expect(ragApi.parseDocument).toHaveBeenLastCalledWith(
+      '/a.txt',
+      'text/plain',
+      undefined
+    )
+    await ext.parseDocument('/a.txt', 'text/plain', true)
+    expect(ragApi.parseDocument).toHaveBeenLastCalledWith(
+      '/a.txt',
+      'text/plain',
+      true
+    )
   })
 
   it('embed returns [] for empty input without touching the engine', async () => {
