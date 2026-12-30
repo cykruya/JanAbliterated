@@ -368,6 +368,9 @@ function General() {
                 description={
                   <div className="text-muted-foreground -mt-2">
                     <p>{t('settings:general.creditsDesc1')}</p>
+                    <p className="mt-2">
+                      {t('settings:general.creditsChanges')}
+                    </p>
                     <p className="mt-2">{t('settings:general.creditsDesc2')}</p>
                   </div>
                 }

@@ -196,6 +196,7 @@
     "viewDocs": "Zobacz Dokumentację",
     "credits": "Podziękowania",
     "creditsDesc1": "👋 Aplikacja JanAbliterated powstała na podstawie aplikacji Jan, którą z ❤️ rozwija zespół Menlo Research.",
+    "creditsChanges": "🛠️ To, co jest tu inne, zaprojektowała osoba, która stworzyła JanAbliterated, a kod napisał Claude.",
     "creditsDesc2": "Szczególne podziękowania dla naszych otwartoźródłowych zależności - zwłaszcza llama.cpp i Tauri - oraz dla naszej wspaniałej społeczności SI."
   },
   "extensions": {

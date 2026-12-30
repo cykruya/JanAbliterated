@@ -282,6 +282,7 @@
     "viewDocs": "View Docs",
     "credits": "Credits",
     "creditsDesc1": "👋 JanAbliterated is based on Jan, which the Menlo Research team builds with ❤️.",
+    "creditsChanges": "🛠️ What is different here was designed by the author of JanAbliterated, and Claude wrote the code.",
     "creditsDesc2": "Special thanks to our open-source dependencies—especially llama.cpp and Tauri—and to our amazing AI community."
   },
   "extensions": {

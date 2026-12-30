@@ -196,6 +196,7 @@
     "viewDocs": "Lihat Dokumentasi",
     "credits": "Kredit",
     "creditsDesc1": "👋 JanAbliterated didasarkan pada Jan, yang dibuat dengan ❤️ oleh tim Menlo Research.",
+    "creditsChanges": "🛠️ Yang berbeda di sini dirancang oleh pembuat JanAbliterated, dan Claude menulis kodenya.",
     "creditsDesc2": "Terima kasih khusus kepada dependensi sumber terbuka kami—terutama llama.cpp dan Tauri—dan kepada komunitas AI kami yang luar biasa."
   },
   "extensions": {

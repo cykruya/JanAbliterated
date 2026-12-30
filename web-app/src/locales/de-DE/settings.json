@@ -196,6 +196,7 @@
     "viewDocs": "Dokumentation ansehen",
     "credits": "Credits",
     "creditsDesc1": "👋 JanAbliterated beruht auf Jan, das vom Team von Menlo Research mit ❤️ entwickelt wird.",
+    "creditsChanges": "🛠️ Was hier anders ist, hat der Mensch hinter JanAbliterated entworfen, und Claude hat den Code geschrieben.",
     "creditsDesc2": "Besonderer Dank gilt unseren Open-Source-Abhängigkeiten - insbesondere llama.cpp und Tauri - und unserer großartigen KI-Community."
   },
   "extensions": {

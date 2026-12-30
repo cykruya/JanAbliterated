@@ -196,6 +196,7 @@
     "viewDocs": "Xem Tài liệu",
     "credits": "Ghi công",
     "creditsDesc1": "👋 JanAbliterated dựa trên Jan, được đội ngũ Menlo Research xây dựng với ❤️.",
+    "creditsChanges": "🛠️ Những điểm khác với Jan do tác giả của JanAbliterated thiết kế, còn Claude viết mã.",
     "creditsDesc2": "Cảm ơn đặc biệt đến các phụ thuộc mã nguồn mở của chúng tôi—đặc biệt là llama.cpp và Tauri—và đến cộng đồng AI tuyệt vời của chúng tôi."
   },
   "extensions": {

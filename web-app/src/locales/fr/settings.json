@@ -202,6 +202,7 @@
     "viewDocs": "Voir la documentation",
     "credits": "Crédits",
     "creditsDesc1": "👋 JanAbliterated est basé sur Jan, que l'équipe de Menlo Research construit avec ❤️.",
+    "creditsChanges": "🛠️ Ce qui change ici a été conçu par la personne à l’origine de JanAbliterated, et Claude a écrit le code.",
     "creditsDesc2": "Remerciements spéciaux à nos dépendances open-source, en particulier llama.cpp et Tauri, ainsi qu'à notre incroyable communauté IA."
   },
   "extensions": {

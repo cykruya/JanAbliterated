@@ -196,6 +196,7 @@
     "viewDocs": "Ver Documentos",
     "credits": "Créditos",
     "creditsDesc1": "👋 JanAbliterated é baseado no Jan, construído com ❤️ pela equipe Menlo Research.",
+    "creditsChanges": "🛠️ O que muda aqui foi projetado por quem criou o JanAbliterated, e Claude escreveu o código.",
     "creditsDesc2": "Agradecimentos especiais às nossas dependências de código aberto—especialmente llama.cpp e Tauri—e à nossa incrível comunidade de IA."
   },
   "extensions": {

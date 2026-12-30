@@ -209,6 +209,7 @@
     "viewDocs": "दस्तावेज़ देखें",
     "credits": "श्रेय",
     "creditsDesc1": "👋 JanAbliterated, Jan पर आधारित है, जिसे Menlo Research टीम ❤️ के साथ बनाती है।",
+    "creditsChanges": "🛠️ यहाँ जो अलग है उसे JanAbliterated के निर्माता ने डिज़ाइन किया, और कोड Claude ने लिखा।",
     "creditsDesc2": "हमारे ओपन सोर्स डिपेंडेंसीज़ जैसे llama.cpp और Tauri, तथा हमारी शानदार AI समुदाय को विशेष धन्यवाद।"
   },
   "extensions": {

@@ -225,6 +225,7 @@
     "viewDocs": "ドキュメントを見る",
     "credits": "クレジット",
     "creditsDesc1": "👋 JanAbliteratedは、Menlo Researchチームが❤️を込めて作っているJanをもとにしています。",
+    "creditsChanges": "🛠️ Jan と異なる部分は JanAbliterated の作者が設計し、Claude がコードを書きました。",
     "creditsDesc2": "オープンソースの依存関係、特にllama.cppとTauri、そして素晴らしいAIコミュニティに感謝します。"
   },
   "extensions": {

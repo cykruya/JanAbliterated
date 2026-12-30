@@ -1,6 +1,6 @@
 # JanAbliterated
 
-基于 Menlo Research 的 [Jan](https://github.com/janhq/jan) v0.8.8（`a7752d5`）改成的完全离线版，只支持 Windows。Apache-2.0 许可（见 `LICENSE`）。
+基于 Menlo Research 的 [Jan](https://github.com/janhq/jan) v0.8.8（`a7752d5`）改成的完全离线版，只支持 Windows。Apache-2.0 许可（见 `LICENSE`）。改动由本仓库的作者设计，代码由 Claude 编写。
 可以和官方的 Jan 装在同一台电脑上：安装目录、数据（`%APPDATA%\JanAbliterated`）和保存的 API key 都是分开的。
 安装包里除了模型权重什么都有；应用本身不下载任何东西，也不上传任何东西。
 

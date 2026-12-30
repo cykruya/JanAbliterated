@@ -202,6 +202,7 @@
     "viewDocs": "Zobrazit dokumentaci",
     "credits": "Poděkování",
     "creditsDesc1": "👋 JanAbliterated vychází z aplikace Jan, kterou s ❤️ vytváří tým Menlo Research.",
+    "creditsChanges": "🛠️ Co je zde jinak, navrhl člověk, který stojí za JanAbliterated, a kód napsal Claude.",
     "creditsDesc2": "Speciální poděkování našim open-source závislostem—zejména llama.cpp a Tauri—a naší úžasné AI komunitě."
   },
   "extensions": {

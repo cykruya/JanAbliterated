@@ -202,6 +202,7 @@
     "viewDocs": "Посмотреть документацию",
     "credits": "Авторы",
     "creditsDesc1": "👋 JanAbliterated основан на Jan, который с ❤️ создаёт команда Menlo Research.",
+    "creditsChanges": "🛠️ Отличия от Jan придуманы автором JanAbliterated, а код написал Claude.",
     "creditsDesc2": "Особая благодарность нашим зависимостям с открытым исходным кодом — особенно llama.cpp и Tauri — а также нашему удивительному сообществу ИИ."
   },
   "extensions": {

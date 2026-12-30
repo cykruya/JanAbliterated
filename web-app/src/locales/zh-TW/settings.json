@@ -196,6 +196,7 @@
     "viewDocs": "查看文件",
     "credits": "致謝",
     "creditsDesc1": "👋 JanAbliterated 基於 Menlo Research 團隊用 ❤️ 打造的 Jan。",
+    "creditsChanges": "🛠️ 與 Jan 不同的部分由 JanAbliterated 的作者設計，由 Claude 撰寫程式碼。",
     "creditsDesc2": "特別感謝我們的開源依賴項——尤其是 llama.cpp 和 Tauri——以及我們出色的 AI 社群。"
   },
   "extensions": {
