@@ -257,10 +257,11 @@ mod shell_tool {
         }
 
         // All of the command arrives as written, whatever it is made of.
+        // (cmd takes a space before the `&&` for a part of what `echo` prints.)
         let out = run(
             "cmd",
             "echo \"a b\" \\\\ ü中文!\nsort\nif 1==1 (\n  echo in 1\n) else (\n  echo in 2\n)\n\
-             for %%i in (x y) do @echo [%%i]\nmkdir 目录é && echo ü中文> 目录é\\x.txt && type 目录é\\x.txt\ncd nowhere",
+             for %%i in (x y) do @echo [%%i]\nmkdir 目录é && echo ü中文> 目录é\\x.txt&& type 目录é\\x.txt\ncd nowhere",
         );
         assert_eq!(
             out,
