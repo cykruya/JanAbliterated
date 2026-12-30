@@ -955,7 +955,12 @@ pub(crate) async fn collect_mcp_openai_tools(
     mcp_settings: &Arc<Mutex<McpSettings>>,
 ) -> Result<(Vec<serde_json::Value>, HashMap<String, String>), String> {
     let timeout_duration = mcp_settings.lock().await.list_tools_timeout_duration();
-    let servers = mcp_servers.lock().await;
+    let servers: Vec<_> = mcp_servers
+        .lock()
+        .await
+        .iter()
+        .map(|(name, service)| (name.clone(), service.peer().clone()))
+        .collect();
 
     // Probe every server concurrently so one slow/hanging server can't serialize
     // the whole collection behind its timeout (previously each server waited out
@@ -1035,8 +1040,6 @@ pub(crate) async fn execute_mcp_tool_calls(
             settings.tool_output_cap(None),
         )
     };
-    let servers = mcp_servers.lock().await;
-
     let mut results = Vec::with_capacity(tool_calls.len());
 
     for tc in tool_calls {
@@ -1076,7 +1079,9 @@ pub(crate) async fn execute_mcp_tool_calls(
             continue;
         };
 
-        let Some(service) = servers.get(server_name) else {
+        // The lock is not held during the call, which may take long.
+        let peer = mcp_servers.lock().await.get(server_name).map(|service| service.peer().clone());
+        let Some(service) = peer else {
             results.push((
                 tool_call_id,
                 format!("ERROR: MCP server '{server_name}' not found in runtime state"),
@@ -1088,6 +1093,7 @@ pub(crate) async fn execute_mcp_tool_calls(
             CallToolRequestParams::new(tool_name.clone()).with_arguments(args_map),
         );
 
+        let running = crate::core::mcp::calls::Call::of(server_name);
         let result = match tokio::time::timeout(timeout_duration, tool_call).await {
             Ok(call_result) => call_result.map_err(|e| e.to_string()),
             Err(_) => Err(format!(
@@ -1095,6 +1101,7 @@ pub(crate) async fn execute_mcp_tool_calls(
                 timeout_duration.as_secs()
             )),
         };
+        drop(running);
 
         let tool_result_string = match result {
             // Same cap as the desktop path: this string is appended to the agent's

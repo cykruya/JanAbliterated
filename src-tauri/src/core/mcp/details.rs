@@ -32,8 +32,6 @@ pub const PAGE_SCHEME: &str = "mcp-ui";
 /// Marks the settings page among a server's resources.
 const SETTINGS_META: &str = "jan/settings";
 
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
-
 /// `sandbox` also when the page is not in the iframe that says the same.
 const PAGE_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
     style-src 'unsafe-inline'; img-src data: blob:; font-src data:; \
@@ -92,14 +90,15 @@ pub async fn describe_mcp_server<R: Runtime>(
     config: Value,
 ) -> Result<McpServerDetails, String> {
     let running = state.mcp_servers.lock().await.get(&name).map(|service| service.peer().clone());
+    let limit = state.mcp_settings.lock().await.list_tools_timeout_duration();
     let (tools, page) = match running {
-        Some(peer) => ask(&peer).await?,
+        Some(peer) => ask(&peer, limit).await?,
         None => {
             // A name of its own, so that it is not taken for the server itself
             // if that is turned on meanwhile.
             let id = format!("{name} (settings)");
             let service = connect_mcp_server(&app, &id, &name, &config).await?;
-            let answer = ask(service.peer()).await;
+            let answer = ask(service.peer(), limit).await;
             let _ = service.cancel().await;
             state.mcp_server_pids.lock().await.remove(&id);
             answer?
@@ -111,17 +110,20 @@ pub async fn describe_mcp_server<R: Runtime>(
     })
 }
 
-async fn ask(peer: &Peer<RoleClient>) -> Result<(Vec<rmcp::model::Tool>, Option<String>), String> {
+async fn ask(
+    peer: &Peer<RoleClient>,
+    limit: Duration,
+) -> Result<(Vec<rmcp::model::Tool>, Option<String>), String> {
     let offers = peer.peer_info().map(|info| info.capabilities.clone()).unwrap_or_default();
     let tools = match offers.tools {
-        Some(_) => timeout(ANSWER_TIMEOUT, peer.list_all_tools())
+        Some(_) => timeout(limit, peer.list_all_tools())
             .await
             .map_err(|_| "The server did not list its tools in time".to_string())?
             .map_err(|e| e.to_string())?,
         None => Vec::new(),
     };
     let page = match offers.resources {
-        Some(_) => timeout(ANSWER_TIMEOUT, settings_page(peer))
+        Some(_) => timeout(limit, settings_page(peer))
             .await
             .unwrap_or_else(|_| Err("no answer in time".to_string()))
             .unwrap_or_else(|e| {

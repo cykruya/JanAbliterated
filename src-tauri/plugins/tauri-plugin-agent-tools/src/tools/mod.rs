@@ -369,7 +369,8 @@ pub fn shell_park_budget_secs(timeout_secs: u64) -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShellLimits {
-    /// For a shell that stays: until it is ready for the first command.
+    /// For a shell that stays: until it is ready for the first command. For an elevated
+    /// one, also until the process that starts it is there, and until it has done so.
     pub start_seconds: u64,
     /// For a command, unless the model asks for another time. It then goes on in the
     /// background.

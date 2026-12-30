@@ -25,14 +25,12 @@ use rmcp::transport::auth::{AuthClient, OAuthClientConfig, OAuthState, OAuthToke
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::models::McpSettings;
+
 /// Credential store, next to `mcp_config.json` but deliberately not inside it:
 /// the config is hand-edited, copied between machines and shared with the
 /// desktop, and bearer tokens have no business travelling with it.
 const STORE_FILE: &str = "mcp_oauth.json";
-
-/// How long the loopback listener waits for the browser redirect before giving
-/// up, so an abandoned sign-in cannot pin a port for the rest of the session.
-const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Refresh this long before the token actually expires, so a turn that starts
 /// just under the wire does not fail mid-request.
@@ -323,6 +321,8 @@ pub struct PendingAuth {
     client_id: String,
     client_secret: Option<oauth2::ClientSecret>,
     listener: tokio::net::TcpListener,
+    /// How long that waits for the browser.
+    limit: Duration,
     server: String,
     resource: String,
     /// Where to send the user. Always surfaced, never only handed to a browser:
@@ -338,7 +338,11 @@ pub struct PendingAuth {
 /// The listener is bound *before* the redirect uri is minted because dynamic
 /// registration sends that uri to the provider; picking a port afterwards could
 /// hand out one another process just took.
-pub async fn begin(server: &str, url: &str) -> Result<PendingAuth, String> {
+pub async fn begin(
+    server: &str,
+    url: &str,
+    settings: &McpSettings,
+) -> Result<PendingAuth, String> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
         .await
         .map_err(|e| format!("could not open a local callback port: {e}"))?;
@@ -370,7 +374,7 @@ pub async fn begin(server: &str, url: &str) -> Result<PendingAuth, String> {
         }
     }
     let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .timeout(settings.tool_call_timeout_duration())
         .redirect(reqwest::redirect::Policy::none())
         .build().map_err(|e| e.to_string())?;
     let response = http.post(endpoint)
@@ -428,6 +432,7 @@ pub async fn begin(server: &str, url: &str) -> Result<PendingAuth, String> {
         client_id,
         client_secret,
         listener,
+        limit: settings.sign_in_timeout_duration(),
         server: server.to_string(),
         resource: url.to_string(),
         authorization_url: authorization_url.to_string(),
@@ -441,7 +446,7 @@ impl PendingAuth {
     /// single-use, so a failed exchange means starting over rather than
     /// retrying against spent state.
     pub async fn complete(self, data_folder: &Path) -> Result<StoredCredentials, String> {
-        let callback = tokio::time::timeout(CALLBACK_TIMEOUT, accept_callback(&self.listener))
+        let callback = tokio::time::timeout(self.limit, accept_callback(&self.listener))
             .await
             .map_err(|_| "timed out waiting for the browser to come back".to_string())??;
 
@@ -800,7 +805,7 @@ mod tests {
     #[tokio::test]
     async fn rejected_registration_never_opens_a_placeholder_client_url() {
         let (base, task) = registration_server(403, r#"{"error":"unapproved_client"}"#).await;
-        let result = begin("restricted", &format!("{base}/mcp")).await;
+        let result = begin("restricted", &format!("{base}/mcp"), &McpSettings::default()).await;
         task.abort();
         let error = match result {
             Err(error) => error,
@@ -816,7 +821,7 @@ mod tests {
             201, r#"{"client_id":"registered","client_secret":"registration-secret"}"#,
         ).await;
         let url = format!("{base}/mcp");
-        let pending = begin("server", &url).await.unwrap();
+        let pending = begin("server", &url, &McpSettings::default()).await.unwrap();
         let auth_url = reqwest::Url::parse(&pending.authorization_url).unwrap();
         let params: BTreeMap<_, _> = auth_url.query_pairs().into_owned().collect();
         assert_eq!(params["client_id"], "registered");
@@ -845,7 +850,7 @@ mod tests {
     #[tokio::test]
     async fn empty_registered_client_id_is_rejected_before_browser_sign_in() {
         let (base, task) = registration_server(201, r#"{"client_id":" "}"#).await;
-        let result = begin("server", &format!("{base}/mcp")).await;
+        let result = begin("server", &format!("{base}/mcp"), &McpSettings::default()).await;
         task.abort();
         assert!(matches!(result, Err(error) if error.contains("empty client ID")));
     }
@@ -853,7 +858,7 @@ mod tests {
     #[tokio::test]
     async fn mismatched_callback_state_cannot_save_credentials() {
         let (base, task) = registration_server(201, r#"{"client_id":"registered"}"#).await;
-        let pending = begin("server", &format!("{base}/mcp")).await.unwrap();
+        let pending = begin("server", &format!("{base}/mcp"), &McpSettings::default()).await.unwrap();
         let callback = format!("{}?code=code&state=wrong-session", pending.redirect_uri);
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().to_path_buf();
@@ -1091,7 +1096,7 @@ mod tests {
             ("registration_endpoint", "my-app://register"),
         ] {
             let (base, task) = metadata_server(field, value).await;
-            let err = begin("bad", &format!("{base}/mcp")).await.err().unwrap();
+            let err = begin("bad", &format!("{base}/mcp"), &McpSettings::default()).await.err().unwrap();
             task.abort();
             assert!(err.contains("will not use"), "{err}");
             assert!(err.contains(value), "{err}");
@@ -1102,7 +1107,7 @@ mod tests {
     async fn begin_accepts_a_plain_http_lan_authorization_endpoint() {
         let (base, task) =
             metadata_server("authorization_endpoint", "http://192.168.1.50:8080/authorize").await;
-        let pending = begin("lan", &format!("{base}/mcp")).await;
+        let pending = begin("lan", &format!("{base}/mcp"), &McpSettings::default()).await;
         task.abort();
         let pending = pending.expect("http on the LAN is accepted");
         assert!(

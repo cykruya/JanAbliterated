@@ -145,7 +145,7 @@ impl Turn {
         let (pid, kill, once) = match self.shell.as_ref() {
             Some(shell) => (shell.pid, shell.kill.clone(), None),
             None => {
-                let process = self.start(&wanted, env).await?;
+                let process = self.start(&wanted, start, env).await?;
                 let (pid, kill) = (process.pid, process.kill.clone());
                 if new_shell {
                     *self.shell = Some(Shell::new(wanted.clone(), process, start));
@@ -185,12 +185,13 @@ impl Turn {
     async fn start(
         &self,
         wanted: &Wanted,
+        limit: Option<Duration>,
         mut env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     ) -> Result<Process, String> {
         env.push((terminal::FOLDER_VAR.into(), wanted.folder.clone().into()));
         let process = match &wanted.elevation {
             Some(elevation) => {
-                let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env };
+                let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env, limit };
                 elevated::start(start, elevation, &self.thread, &|| self.wanted()).await
             }
             None => proc::open(&wanted.shell, &wanted.cwd, env).map_err(|e| e.to_string()),

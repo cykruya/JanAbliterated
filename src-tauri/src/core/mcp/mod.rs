@@ -1,6 +1,7 @@
 // The MCP servers that ship with the app.
 #[cfg(not(feature = "cli"))]
 pub mod bundled;
+pub(crate) mod calls;
 // Tauri command surface + the AppHandle-driven server lifecycle are
 // desktop-only; the CLI drives MCP through `core::cli::mcp`.
 #[cfg(not(feature = "cli"))]
@@ -8,6 +9,7 @@ pub mod commands;
 pub mod constants;
 #[cfg(not(feature = "cli"))]
 pub mod details;
+#[cfg(not(feature = "cli"))]
 pub mod uploads;
 #[cfg(not(feature = "cli"))]
 pub mod helpers;

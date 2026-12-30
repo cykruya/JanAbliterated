@@ -1,4 +1,6 @@
+use futures_util::future::join_all;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
+use rmcp::service::{Peer, RoleClient};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
@@ -6,6 +8,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use super::{
+    calls::Call,
     constants::DEFAULT_MCP_CONFIG,
     helpers::{restart_active_mcp_servers, start_mcp_server},
     truncate::truncate_tool_result,
@@ -19,9 +22,14 @@ use crate::core::{
 };
 use crate::core::{
     mcp::models::ToolWithServer,
-    state::{RunningMcpService, SharedMcpServers},
+    state::SharedMcpServers,
 };
 use std::{collections::HashSet, fs, time::Duration};
+
+/// The connection to a server, which can be used without holding `mcp_servers`.
+pub(super) async fn peer_of(servers: &SharedMcpServers, name: &str) -> Option<Peer<RoleClient>> {
+    servers.lock().await.get(name).map(|service| service.peer().clone())
+}
 
 async fn list_tools_timeout(state: &AppState) -> Duration {
     state.mcp_settings.lock().await.list_tools_timeout_duration()
@@ -70,18 +78,19 @@ async fn collect_mcp_tools<R: Runtime>(
         }
     };
 
-    for server_name in server_names {
-        // Snapshot the live service's list_all_tools() future while holding the
-        // lock, but resolve it after dropping the guard so a slow/hanging
-        // server doesn't hold `mcp_servers` locked for other callers.
-        let maybe_list_result = {
-            let servers = state.mcp_servers.lock().await;
-            match servers.get(&server_name) {
-                Some(service) => Some(timeout(timeout_duration, service.list_all_tools()).await),
-                None => None,
-            }
+    // All at once, and without holding `mcp_servers`: a server that takes its time holds
+    // up neither the others nor who else needs one of them.
+    let listings = join_all(server_names.into_iter().map(|name| async {
+        let peer = peer_of(&state.mcp_servers, &name).await;
+        let result = match peer {
+            Some(peer) => Some(timeout(timeout_duration, peer.list_all_tools()).await),
+            None => None,
         };
+        (name, result)
+    }))
+    .await;
 
+    for (server_name, maybe_list_result) in listings {
         let fresh_tools = match maybe_list_result {
             Some(Ok(Ok(tools))) => {
                 let mapped: Vec<ToolWithServer> = tools
@@ -385,9 +394,10 @@ pub async fn call_tool<R: Runtime>(
     max_output_chars: Option<u64>,
     thread_id: Option<String>,
 ) -> Result<CallToolResult, String> {
-    let (timeout_duration, tool_output_cap) = {
+    let (list_timeout, timeout_duration, tool_output_cap) = {
         let settings = state.mcp_settings.lock().await;
         (
+            settings.list_tools_timeout_duration(),
             settings.tool_call_timeout_duration(),
             settings.tool_output_cap(max_output_chars),
         )
@@ -400,15 +410,16 @@ pub async fn call_tool<R: Runtime>(
         cancellations.insert(token.clone(), cancel_tx);
     }
 
-    let servers = state.mcp_servers.lock().await;
-
-    // If server_name is provided, only check that specific server
-    let servers_to_check: Vec<(&String, &RunningMcpService)> =
-        if let Some(ref server) = server_name {
-            servers.iter().filter(|(name, _)| *name == server).collect()
-        } else {
-            servers.iter().collect()
-        };
+    // If server_name is provided, only check that specific server. The lock is not held
+    // during the call, which may take long.
+    let servers_to_check: Vec<(String, Peer<RoleClient>)> = state
+        .mcp_servers
+        .lock()
+        .await
+        .iter()
+        .filter(|(name, _)| server_name.as_ref().map_or(true, |server| *name == server))
+        .map(|(name, service)| (name.clone(), service.peer().clone()))
+        .collect();
 
     if servers_to_check.is_empty() {
         cleanup_cancellation_token(&state, &cancellation_token).await;
@@ -421,12 +432,18 @@ pub async fn call_tool<R: Runtime>(
     }
 
     let mut transport_error_servers: Vec<String> = Vec::new();
+    let mut late: Vec<&str> = Vec::new();
 
     // Iterate through servers and find the one that contains the tool
     for (srv_name, service) in servers_to_check.iter() {
-        let tools = match service.list_all_tools().await {
-            Ok(tools) => tools,
-            Err(e) => {
+        let tools = match timeout(list_timeout, service.list_all_tools()).await {
+            Ok(Ok(tools)) => tools,
+            Err(_) => {
+                log::warn!("MCP server {srv_name} did not list its tools in time during call_tool");
+                late.push(srv_name.as_str());
+                continue;
+            }
+            Ok(Err(e)) => {
                 let err_str = e.to_string();
                 log::warn!(
                     "MCP server {} failed to list tools during call_tool: {}",
@@ -454,6 +471,7 @@ pub async fn call_tool<R: Runtime>(
         if let Some(thread_id) = &thread_id {
             params.meta = uploads::folders_for(&app, &tools, thread_id).await?;
         }
+        let running = Call::of(&srv_name);
         let tool_call = service.call_tool(params);
 
         // Race between timeout, tool call, and cancellation
@@ -481,6 +499,8 @@ pub async fn call_tool<R: Runtime>(
                 )),
             }
         };
+
+        drop(running);
 
         // Signal reconnect if the tool call itself hit a transport error
         if let Err(ref e) = result {
@@ -513,6 +533,13 @@ pub async fn call_tool<R: Runtime>(
     }
 
     cleanup_cancellation_token(&state, &cancellation_token).await;
+    if !late.is_empty() {
+        return Err(format!(
+            "Tool {tool_name} was not called: [{}] did not list its tools within {} seconds",
+            late.join(", "),
+            list_timeout.as_secs()
+        ));
+    }
     Err(format!("Tool {tool_name} not found"))
 }
 
@@ -578,13 +605,13 @@ pub async fn get_mcp_auth_status<R: Runtime>(
 /// provider, register a client, open the consent page, and wait for the
 /// redirect on a loopback listener.
 ///
-/// Resolves only once the flow finishes (or times out after five minutes), so
-/// the caller awaits a single promise. The consent url is also emitted as
+/// Resolves only once the flow finishes (or the time for it is up), so the caller awaits a single promise. The consent url is also emitted as
 /// `mcp-oauth-url` before the wait begins, so the UI can offer it as a link
 /// when the browser did not come up.
 #[tauri::command]
 pub async fn authorize_mcp_server<R: Runtime>(
     app: AppHandle<R>,
+    state: State<'_, AppState>,
     name: String,
 ) -> Result<(), String> {
     let config = read_server_config(&app, &name)?;
@@ -596,7 +623,8 @@ pub async fn authorize_mcp_server<R: Runtime>(
             format!("'{name}' is a stdio server - OAuth applies to http/sse servers only")
         })?;
 
-    let pending = oauth::begin(&name, url).await?;
+    let settings = state.mcp_settings.lock().await.clone();
+    let pending = oauth::begin(&name, url, &settings).await?;
     if let Err(e) = app.emit(
         "mcp-oauth-url",
         json!({ "server": &name, "url": &pending.authorization_url }),

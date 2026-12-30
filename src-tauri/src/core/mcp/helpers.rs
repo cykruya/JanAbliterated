@@ -1,5 +1,6 @@
 use rmcp::{
     model::{ClientCapabilities, ClientInfo, Implementation},
+    service::{Peer, RoleClient},
     transport::{
         streamable_http_client::StreamableHttpClient,
         streamable_http_client::StreamableHttpClientTransportConfig, StreamableHttpClientTransport,
@@ -20,6 +21,8 @@ use tokio::{
 use crate::core::{
     app::commands::get_jan_data_folder_path,
     mcp::bundled::resolve as resolve_bundled,
+    mcp::calls::Call,
+    mcp::commands::peer_of,
     mcp::models::{extract_active_status, extract_command_args, McpSettings},
     mcp::oauth,
     mcp::progress::JanClientHandler,
@@ -162,6 +165,18 @@ pub async fn run_mcp_commands<R: Runtime>(
     Ok(())
 }
 
+async fn health_check_timeout<R: Runtime>(app: &AppHandle<R>) -> Duration {
+    app.state::<AppState>().mcp_settings.lock().await.health_check_timeout_duration()
+}
+
+/// Whether both are of the same connection.
+fn is_same(a: &Peer<RoleClient>, b: &Peer<RoleClient>) -> bool {
+    match (a.peer_info(), b.peer_info()) {
+        (Some(a), Some(b)) => Arc::ptr_eq(&a, &b),
+        _ => false,
+    }
+}
+
 /// Monitor MCP server health and auto-reconnect on failure with exponential backoff
 pub async fn monitor_mcp_server_handle<R: Runtime>(
     app: AppHandle<R>,
@@ -191,15 +206,21 @@ pub async fn monitor_mcp_server_handle<R: Runtime>(
             }
         }
 
+        let limit = health_check_timeout(&app).await;
+        let peer = peer_of(&servers_state, &name).await;
         let health_check_result = {
-            let servers = servers_state.lock().await;
-            if let Some(service) = servers.get(&name) {
-                match timeout(Duration::from_secs(2), service.list_all_tools()).await {
+            if let Some(peer) = &peer {
+                // It works, and may answer only after that.
+                if Call::is_running(&name) {
+                    continue;
+                }
+                match timeout(limit, peer.list_all_tools()).await {
                     Ok(Ok(_)) => true,
                     Ok(Err(e)) => {
                         log::warn!("MCP server {name} health check failed: {e}");
                         false
                     }
+                    Err(_) if Call::is_running(&name) => continue,
                     Err(_) => {
                         log::warn!("MCP server {name} health check timed out");
                         false
@@ -227,6 +248,14 @@ pub async fn monitor_mcp_server_handle<R: Runtime>(
             // Reset failure count on success
             consecutive_failures = 0;
             continue;
+        }
+
+        // The user may have turned it off meanwhile, and even on again.
+        if let Some(peer) = &peer {
+            let servers = servers_state.lock().await;
+            if !servers.get(&name).is_some_and(|service| is_same(service.peer(), peer)) {
+                continue;
+            }
         }
 
         // Server failed health check — remove the dead entry and try to reconnect
@@ -659,20 +688,13 @@ async fn schedule_mcp_start_task<R: Runtime>(
         // Stdio servers (especially via npx mcp-remote) may need extra time
         // after serve() completes before the transport is ready for JSON-RPC.
         const MAX_TOOL_VERIFY_ATTEMPTS: u32 = 3;
-        const TOOL_VERIFY_TIMEOUT_SECS: u64 = 2;
         const TOOL_VERIFY_BACKOFF_MS: u64 = 1000;
 
         for attempt in 1..=MAX_TOOL_VERIFY_ATTEMPTS {
+            let limit = health_check_timeout(&app).await;
             let verify_result = {
-                let servers_map = servers.lock().await;
-                if let Some(service) = servers_map.get(&name) {
-                    Some(
-                        timeout(
-                            Duration::from_secs(TOOL_VERIFY_TIMEOUT_SECS),
-                            service.list_all_tools(),
-                        )
-                        .await,
-                    )
+                if let Some(peer) = peer_of(&servers, &name).await {
+                    Some(timeout(limit, peer.list_all_tools()).await)
                 } else {
                     log::info!(
                         "MCP server {name} was removed during tools/list verification; skipping"

@@ -99,6 +99,14 @@ impl RunningServiceEnum {
         }
     }
 
+    /// The connection, which can be used without holding the map it is in.
+    pub fn peer(&self) -> &rmcp::service::Peer<RoleClient> {
+        match self {
+            Self::NoInit(s) => s.peer(),
+            Self::WithInit(s) => s.peer(),
+        }
+    }
+
     /// The peer's handshake info: what the server said it implements. Read by
     /// the `/mcp` detail screen for its capabilities and version lines.
     pub fn peer_info(&self) -> Option<rmcp::model::ServerPeerInfo> {

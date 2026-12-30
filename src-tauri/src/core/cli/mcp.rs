@@ -732,7 +732,7 @@ pub async fn begin_auth(name: &str) -> Result<oauth::PendingAuth, String> {
         .ok_or_else(|| {
             format!("'{name}' is a stdio server - OAuth applies to http/sse servers only")
         })?;
-    oauth::begin(name, url).await
+    oauth::begin(name, url, &read_settings()).await
 }
 
 /// Finish an authorization by persisting the tokens it produced.

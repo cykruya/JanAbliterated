@@ -619,14 +619,40 @@ fn test_mcp_settings_tool_call_timeout_duration() {
         tool_call_timeout_seconds: 0,
         ..McpSettings::default()
     };
-    // No limit, except where every message would have to wait.
     assert_eq!(s.tool_call_timeout_duration(), Duration::MAX);
-    assert_eq!(s.list_tools_timeout_duration(), Duration::from_secs(60));
     s.tool_call_timeout_seconds = 5;
     assert_eq!(s.tool_call_timeout_duration(), Duration::from_secs(5));
-    assert_eq!(s.list_tools_timeout_duration(), Duration::from_secs(5));
     s.tool_call_timeout_seconds = 600;
     assert_eq!(s.tool_call_timeout_duration(), Duration::from_secs(600));
+}
+
+#[test]
+fn every_wait_for_a_server_is_a_setting() {
+    use super::models::McpSettings;
+    let s: McpSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(s.list_tools_timeout_duration(), Duration::from_secs(30));
+    assert_eq!(s.health_check_timeout_duration(), Duration::from_secs(2));
+    assert_eq!(s.sign_in_timeout_duration(), Duration::from_secs(300));
+    let s: McpSettings = serde_json::from_str(
+        r#"{"listToolsTimeoutSeconds": 0, "healthCheckTimeoutSeconds": 7, "signInTimeoutSeconds": 0}"#,
+    )
+    .unwrap();
+    assert_eq!(s.list_tools_timeout_duration(), Duration::MAX);
+    assert_eq!(s.health_check_timeout_duration(), Duration::from_secs(7));
+    assert_eq!(s.sign_in_timeout_duration(), Duration::MAX);
+}
+
+#[test]
+fn a_server_is_at_a_call_until_the_last_one_ends() {
+    use super::calls::Call;
+    let name = "a_server_is_at_a_call_until_the_last_one_ends";
+    assert!(!Call::is_running(name));
+    let first = Call::of(name);
+    let second = Call::of(name);
+    drop(first);
+    assert!(Call::is_running(name));
+    drop(second);
+    assert!(!Call::is_running(name));
 }
 
 #[test]
@@ -681,6 +707,9 @@ impl super::models::McpSettings {
 impl PartialEq for super::models::McpSettings {
     fn eq(&self, other: &Self) -> bool {
         self.tool_call_timeout_seconds == other.tool_call_timeout_seconds
+            && self.list_tools_timeout_seconds == other.list_tools_timeout_seconds
+            && self.health_check_timeout_seconds == other.health_check_timeout_seconds
+            && self.sign_in_timeout_seconds == other.sign_in_timeout_seconds
             && self.base_restart_delay_ms == other.base_restart_delay_ms
             && self.max_restart_delay_ms == other.max_restart_delay_ms
             && (self.backoff_multiplier - other.backoff_multiplier).abs() < f64::EPSILON

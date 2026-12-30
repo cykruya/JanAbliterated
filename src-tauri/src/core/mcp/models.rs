@@ -67,6 +67,18 @@ fn default_tool_call_timeout_seconds() -> u64 {
     super::constants::DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS
 }
 
+fn default_list_tools_timeout_seconds() -> u64 {
+    super::constants::DEFAULT_MCP_LIST_TOOLS_TIMEOUT_SECS
+}
+
+fn default_health_check_timeout_seconds() -> u64 {
+    super::constants::DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS
+}
+
+fn default_sign_in_timeout_seconds() -> u64 {
+    super::constants::DEFAULT_MCP_SIGN_IN_TIMEOUT_SECS
+}
+
 fn default_base_restart_delay_ms() -> u64 {
     super::constants::DEFAULT_MCP_BASE_RESTART_DELAY_MS
 }
@@ -106,6 +118,15 @@ pub struct McpSettings {
     /// See [`Self::tool_call_timeout_duration`].
     #[serde(default = "default_tool_call_timeout_seconds")]
     pub tool_call_timeout_seconds: u64,
+    /// See [`Self::list_tools_timeout_duration`].
+    #[serde(default = "default_list_tools_timeout_seconds")]
+    pub list_tools_timeout_seconds: u64,
+    /// See [`Self::health_check_timeout_duration`].
+    #[serde(default = "default_health_check_timeout_seconds")]
+    pub health_check_timeout_seconds: u64,
+    /// See [`Self::sign_in_timeout_duration`].
+    #[serde(default = "default_sign_in_timeout_seconds")]
+    pub sign_in_timeout_seconds: u64,
     #[serde(default = "default_base_restart_delay_ms")]
     pub base_restart_delay_ms: u64,
     #[serde(default = "default_max_restart_delay_ms")]
@@ -129,6 +150,10 @@ impl Default for McpSettings {
     fn default() -> Self {
         Self {
             tool_call_timeout_seconds: super::constants::DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS,
+            list_tools_timeout_seconds: super::constants::DEFAULT_MCP_LIST_TOOLS_TIMEOUT_SECS,
+            health_check_timeout_seconds:
+                super::constants::DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS,
+            sign_in_timeout_seconds: super::constants::DEFAULT_MCP_SIGN_IN_TIMEOUT_SECS,
             base_restart_delay_ms: super::constants::DEFAULT_MCP_BASE_RESTART_DELAY_MS,
             max_restart_delay_ms: super::constants::DEFAULT_MCP_MAX_RESTART_DELAY_MS,
             backoff_multiplier: super::constants::DEFAULT_MCP_BACKOFF_MULTIPLIER,
@@ -141,19 +166,35 @@ impl Default for McpSettings {
     }
 }
 
+/// A limit of the settings, where `0` means that there is none.
+fn limit(seconds: u64) -> Duration {
+    match seconds {
+        0 => Duration::MAX,
+        seconds => Duration::from_secs(seconds),
+    }
+}
+
 impl McpSettings {
-    /// How long a call to a tool may take. With `0`, there is no limit.
+    /// How long a call to a tool may take.
     pub fn tool_call_timeout_duration(&self) -> Duration {
-        match self.tool_call_timeout_seconds {
-            0 => Duration::MAX,
-            seconds => Duration::from_secs(seconds),
-        }
+        limit(self.tool_call_timeout_seconds)
     }
 
-    /// How long a server may take to list its tools: as long as for a call, but every
-    /// message waits for this, so a server that hangs must not hold it up for good.
+    /// How long a server may take to list its tools, for which every message waits, or
+    /// to send its settings page.
     pub fn list_tools_timeout_duration(&self) -> Duration {
-        self.tool_call_timeout_duration().min(Duration::from_secs(60))
+        limit(self.list_tools_timeout_seconds)
+    }
+
+    /// How long a server may take to show that it still works, after which it is
+    /// started again.
+    pub fn health_check_timeout_duration(&self) -> Duration {
+        limit(self.health_check_timeout_seconds)
+    }
+
+    /// How long to wait for the user to sign in to a server in the browser.
+    pub fn sign_in_timeout_duration(&self) -> Duration {
+        limit(self.sign_in_timeout_seconds)
     }
 
     /// Effective per-tool-result character cap. `0` means uncapped.

@@ -43,6 +43,7 @@ use std::future::Future;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -261,6 +262,9 @@ pub(super) struct Start<'a> {
     pub shell: &'a ShellConfig,
     pub cwd: &'a Path,
     pub env: Vec<(OsString, OsString)>,
+    /// How long each step may take in which the elevated process does its part. The
+    /// answer of the user is none of them.
+    pub limit: Option<Duration>,
 }
 
 /// Start a shell with `elevation` for this conversation, after asking the user if
@@ -286,7 +290,11 @@ pub(super) async fn start(
         // Not one of the runtime's threads: this waits for the user, and the
         // prompt wants a thread set up its own way.
         let (done, killer) = tokio::sync::oneshot::channel();
-        std::thread::spawn(move || done.send(win::ask(nsudo.as_deref())).ok());
+        let limit = start.limit;
+        std::thread::spawn(move || {
+            let killer = win::ask(nsudo.as_deref(), limit, &|| !done.is_closed());
+            done.send(killer).ok()
+        });
         killer.await.map_err(|_| "the elevated process did not start".to_string())?
     };
     let killer = permissions().get(thread, elevation, wanted, ask).await?;
@@ -434,7 +442,7 @@ mod win {
     use std::os::windows::process::CommandExt;
     use std::process::{Child, Command, Stdio};
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use tokio::io::AsyncReadExt;
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -472,11 +480,8 @@ mod win {
         EnumWindows, GetWindow, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER, SW_HIDE,
     };
 
-    /// How long the killer has to connect. It counts from the user's permission, and
-    /// starting the TrustedInstaller service is part of it.
-    const START_TIMEOUT: Duration = Duration::from_secs(60);
-    /// How long a shell may take to be there, once there is a killer.
-    const SHELL_TIMEOUT: Duration = Duration::from_secs(30);
+    /// How long the killer looks for Jan's pipe, which is there before it is started.
+    const PIPE_TIMEOUT: Duration = Duration::from_secs(60);
     const POLL: Duration = Duration::from_millis(20);
 
     fn wide(s: &OsStr) -> Vec<u16> {
@@ -542,14 +547,20 @@ mod win {
         }
     }
 
-    /// Ask the user for a killer. Returns once they have answered and it is there.
-    pub fn ask(nsudo: Option<&Path>) -> Result<Killer, String> {
+    /// Ask the user for a killer. Returns once they have answered and it is there, for
+    /// which it has until `limit` after the answer, or as long as it is `wanted`.
+    /// Starting the TrustedInstaller service is part of that.
+    pub fn ask(
+        nsudo: Option<&Path>,
+        limit: Option<Duration>,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Killer, String> {
         let call = Call { pipe: new_pipe()?, token: random_hex()? };
         let pipe = create_pipe(&call.pipe)?;
         let jan = std::env::current_exe().map_err(|e| e.to_string())?;
         let (program, args) = launch(&without_verbatim_prefix(&jan), nsudo, &call);
         run_as_administrator(&program, &args, main_window(std::process::id()))?;
-        let pipe = accept(pipe, &call.token)?;
+        let pipe = accept(pipe, &call.token, limit, wanted)?;
         let id = client(&pipe).ok_or("the elevated process is gone")?;
         Ok(Killer { pipe: Mutex::new(pipe), id })
     }
@@ -615,12 +626,13 @@ mod win {
         };
         let ends = Ends { killer: killer.clone(), id: request.id };
         let late = |_| "the elevated process does not answer".to_string();
-        tokio::time::timeout(SHELL_TIMEOUT, come).await.map_err(late)?.map_err(text)?;
+        let limit = start.limit.unwrap_or(Duration::MAX);
+        tokio::time::timeout(limit, come).await.map_err(late)?.map_err(text)?;
         let killers = |pipe: &NamedPipeServer| client(pipe) == Some(killer.id);
         if ![&input, &output, &status].into_iter().all(killers) {
             return Err("another program has taken a pipe of the shell".to_string());
         }
-        let first = tokio::time::timeout(SHELL_TIMEOUT, next(&mut status));
+        let first = tokio::time::timeout(limit, next(&mut status));
         let pid = match first.await.map_err(late)?.map_err(text)? {
             (tag::STARTED, pid) => u32::from_le_bytes(pid),
             _ => return Err("the elevated process has another version".to_string()),
@@ -821,12 +833,17 @@ mod win {
 
     /// Wait for the process that was started. Another program that finds the pipe
     /// first does not know the token and is sent away.
-    fn accept(mut pipe: File, token: &str) -> Result<File, String> {
+    fn accept(
+        mut pipe: File,
+        token: &str,
+        limit: Option<Duration>,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<File, String> {
         let handle = pipe.as_raw_handle() as HANDLE;
         let mut hello = Vec::new();
         send(&mut hello, tag::HELLO, token.as_bytes()).map_err(|e| e.to_string())?;
-        let deadline = Instant::now() + START_TIMEOUT;
-        while Instant::now() < deadline {
+        let started = Instant::now();
+        while wanted() && limit.map_or(true, |limit| started.elapsed() < limit) {
             // As the pipe does not wait, success only means that it listens now.
             let state = match unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) } {
                 0 => unsafe { GetLastError() },
@@ -857,7 +874,7 @@ mod win {
 
     /// The other side of [`accept`], which may not be there yet.
     fn connect(call: &Call) -> Result<File, String> {
-        let deadline = Instant::now() + START_TIMEOUT;
+        let deadline = Instant::now() + PIPE_TIMEOUT;
         let mut pipe = loop {
             let open = File::options()
                 .read(true)
