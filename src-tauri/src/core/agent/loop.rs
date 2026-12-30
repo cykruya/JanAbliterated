@@ -31,10 +31,13 @@ use crate::core::server::converters::{converter_for, UpstreamConverter};
 #[cfg(not(feature = "cli"))]
 use crate::core::server::proxy::router_first_model;
 use crate::core::{
+    mcp::calls::{Caller, Conversation},
     mcp::models::McpSettings,
     state::{ProviderConfig, SharedMcpServers},
 };
+use tauri_plugin_agent_tools::tools::calls::Tell;
 use tauri_plugin_agent_tools::tools::gate::{DenyReason, PermissionDecision};
+use tauri_plugin_agent_tools::tools::{schema::running_call_schema, RUNNING_CALL_TOOL};
 
 /// In-flight permission prompts keyed by `request_id`, shared between the loop
 /// (which inserts a one-shot sender before awaiting) and the respond command
@@ -640,22 +643,28 @@ struct McpToolInvoker {
     tool_to_server: HashMap<String, String>,
     mcp_servers: SharedMcpServers,
     mcp_settings: Arc<Mutex<McpSettings>>,
+    /// Of a run that has no other tools, and nobody to tell it what ends later.
+    conversation: Conversation,
 }
 
-#[async_trait]
-impl ToolInvoker for McpToolInvoker {
-    async fn invoke(&self, tool_calls: &[serde_json::Value]) -> Result<Vec<ToolOutcome>, String> {
+impl McpToolInvoker {
+    async fn call(&self, tool_calls: &[serde_json::Value], caller: Caller<'_>) -> Vec<ToolOutcome> {
         let results = execute_mcp_tool_calls(
             tool_calls,
             &self.tool_to_server,
             &self.mcp_servers,
             &self.mcp_settings,
+            caller,
         )
         .await;
-        Ok(results
-            .into_iter()
-            .map(|(id, content)| ToolOutcome::plain(id, content))
-            .collect::<Vec<_>>())
+        results.into_iter().map(|(id, content)| ToolOutcome::plain(id, content)).collect()
+    }
+}
+
+#[async_trait]
+impl ToolInvoker for McpToolInvoker {
+    async fn invoke(&self, tool_calls: &[serde_json::Value]) -> Result<Vec<ToolOutcome>, String> {
+        Ok(self.call(tool_calls, self.conversation.caller()).await)
     }
 }
 
@@ -1204,6 +1213,7 @@ impl CompositeToolInvoker {
                     shells.start(handoff)
                 }
                 tauri_plugin_agent_tools::tools::ShellEvent::Finished(done) => shells.finish(done),
+                tauri_plugin_agent_tools::tools::ShellEvent::Collected(id) => shells.collected(id),
             },
         )
     }
@@ -2756,7 +2766,9 @@ impl ToolInvoker for CompositeToolInvoker {
             }
         }
         if !mcp_calls.is_empty() {
-            let results = self.mcp.invoke(&mcp_calls).await?;
+            // Reported like a command of the shell, and of the same conversation.
+            let caller = Caller { thread: None, tell: Tell::Sink(self.shell_done_sink()) };
+            let results = self.mcp.call(&mcp_calls, caller).await;
             for outcome in &results {
                 let Some((name, args)) = mcp_hook_inputs.get(&outcome.id) else {
                     continue;
@@ -3716,10 +3728,17 @@ async fn orchestrate_inner(
         .get("allowed_tools")
         .and_then(|v| v.as_array())
         .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
+            let mut names: std::collections::HashSet<String> =
+                a.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+            // Goes with those that may take longer than they are waited for.
+            if names.contains("shell") || !tool_to_server.is_empty() {
+                names.insert(RUNNING_CALL_TOOL.to_string());
+            }
+            names
         });
+    if project_root.is_none() && !openai_tools.is_empty() {
+        openai_tools.push(running_call_schema());
+    }
     advertise_local_tools(
         &mut openai_tools,
         allowed_names.as_ref(),
@@ -3781,6 +3800,7 @@ async fn orchestrate_inner(
         tool_to_server,
         mcp_servers: mcp_servers.clone(),
         mcp_settings: mcp_settings.clone(),
+        conversation: Conversation::new(),
     };
 
     let max_session_tokens = body_session_budget(json_body);
@@ -8704,6 +8724,7 @@ mod tests {
                 tool_to_server: HashMap::new(),
                 mcp_servers: Arc::new(Mutex::new(HashMap::new())),
                 mcp_settings: Arc::new(Mutex::new(McpSettings::default())),
+                conversation: Conversation::new(),
             },
             store_root: crate::core::agent::project::store_root(&root),
             memory_home: None,
@@ -11043,7 +11064,7 @@ mod tests {
             id: 1,
             command: "sleep 600".to_string(),
             elapsed_secs: 1,
-            output_path: Some("/tmp/out.log".to_string()),
+            output: "built".to_string(),
             failed: false,
         });
         assert!(

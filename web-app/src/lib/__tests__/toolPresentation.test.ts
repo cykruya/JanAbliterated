@@ -208,7 +208,7 @@ describe('parseBashOutput', () => {
   it.each([
     ['a\r\nb\r\n\r\nExit code: 0', 'a\r\nb', 0],
     ['\nExit code: -1073741510\n[output truncated at 1 of 9 bytes]', '', -1073741510],
-    ['Exit code: 1\n\nExit code: 7\n[sandbox: no]', 'Exit code: 1', 7],
+    ['Exit code: 1\n\nExit code: 7\n[sandbox: writes are limited to the workspace (/w).]', 'Exit code: 1', 7],
     ['Exit code: 1\nbye\n[exit 5]', 'Exit code: 1\nbye', 5],
     ['Exit code: 1\nis what it printed', 'Exit code: 1\nis what it printed', undefined],
   ])('reads the exit code the shell prints in %j', (output, text, exit) => {
@@ -223,7 +223,7 @@ describe('parseBashOutput', () => {
   })
 
   it('flags truncated output', () => {
-    const r = parseBashOutput('tail lines\n[output truncated, full output at /tmp/x]\n[exit 0]')
+    const r = parseBashOutput('tail lines\n[output truncated at 1 of 9 bytes]\n[exit 0]')
     expect(r.truncated).toBe(true)
     expect(r.exit).toBe(0)
   })
@@ -234,7 +234,7 @@ describe('parseBashOutput', () => {
   it('still finds the exit code when a truncation notice follows it', () => {
     const r = parseBashOutput(
       'tail lines\n[exit 2]\n[output truncated at 100 of 900 bytes; full output ' +
-        'written to /tmp/x. Use the read tool (with offset/limit) on that path]'
+        'written to /tmp/x. Use the read tool (with offset/limit) on that path to see the rest]'
     )
     expect(r.exit).toBe(2)
     expect(r.truncated).toBe(true)
@@ -279,11 +279,13 @@ describe('parseBashOutput', () => {
 
   it('strips notices from a signalled run too', () => {
     const r = parseBashOutput(
-      'partial\n[terminated by signal]\n[sandbox: writes are limited to X.]'
+      'partial\n[terminated by signal]\n[sandbox: writes are limited to the workspace (X).]'
     )
     expect(r.signaled).toBe(true)
     expect(r.text).toBe('partial')
-    expect(r.sandboxNote).toBe('writes are limited to X.')
+    expect(r.sandboxNote).toBe(
+      '[sandbox: writes are limited to the workspace (X).]'
+    )
   })
 
   // Mid-run there is no marker yet; the body is whatever has arrived.

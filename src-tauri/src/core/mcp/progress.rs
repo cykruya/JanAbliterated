@@ -71,6 +71,12 @@ impl JanClientHandler {
         });
         Self { info, server, emit }
     }
+
+    #[cfg(test)]
+    pub(super) fn silent(server: &str) -> Self {
+        let info = super::helpers::jan_client_info();
+        Self { info, server: server.to_string(), emit: Arc::new(|_| ()) }
+    }
 }
 
 impl ClientHandler for JanClientHandler {
@@ -83,6 +89,7 @@ impl ClientHandler for JanClientHandler {
         params: ProgressNotificationParam,
         _context: NotificationContext<RoleClient>,
     ) {
+        super::calls::reported(&self.server, &params);
         (self.emit)(tool_progress(&self.server, &params));
     }
 }

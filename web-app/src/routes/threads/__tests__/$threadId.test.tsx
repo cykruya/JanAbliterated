@@ -431,7 +431,8 @@ vi.mock('@/hooks/useChatShell', () => ({
     mode !== 'disabled' && mode !== 'appcontainer',
 }))
 vi.mock('@/lib/agentTools', () => ({
-  CHAT_AGENT_TOOL_NAMES: new Set(['shell']),
+  RUNNING_CALL_TOOL: 'running_call',
+  CHAT_AGENT_TOOL_NAMES: new Set(['shell', 'running_call']),
   executeAgentTool: shell.execute,
 }))
 vi.mock('@/hooks/useToolApproval', () => ({ useToolApproval: h.useToolApprovalMock }))
@@ -483,6 +484,7 @@ vi.mock('@/lib/webSearchTool', async (importOriginal) => ({
 import { Route } from '../$threadId'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { useToolCallRuntime } from '@/hooks/useToolCallRuntime'
+import { splitPing, useCallReports } from '@/hooks/useCallReports'
 import { useMessageErrors } from '@/stores/message-errors'
 import {
   processAttachmentsForSend,
@@ -1137,6 +1139,81 @@ describe('ThreadDetail route', () => {
   // #9222: the shell switch is enforced where the command would run, so a call
   // that still arrives while it is off (replayed history, a turn in flight when
   // the switch flipped) is refused rather than auto-approved.
+  describe('calls the model no longer waits for', () => {
+    const report = 'Call 1 (dir) has ended.'
+    const marked = expect.stringMatching(
+      /^<SYSTEM>\nCall 1 \(dir\) has ended\.\n<\/SYSTEM>$/
+    )
+
+    const { load } = useCallReports.getState()
+
+    beforeEach(() => {
+      useCallReports.setState({ reports: {}, load })
+      h.appStateState.busyThreads = {}
+      shell.mode = 'appcontainer'
+    })
+
+    it('tells the model with the next result', async () => {
+      h.appStateState.busyThreads = { 'thread-1': true }
+      useCallReports.setState({
+        load: async (id) =>
+          useCallReports.setState({ reports: { [id]: [report] } }),
+      })
+      renderComponent()
+      await act(async () => {
+        await (h as any).capturedOnToolCall({
+          toolCall: { toolCallId: 'c1', toolName: 'running_call', input: { id: 1 } },
+        })
+      })
+      await act(async () => {
+        await (h as any).capturedOnFinish({
+          message: {
+            id: 'a-rc',
+            role: 'assistant',
+            parts: [{ type: 'text', text: '' }],
+            metadata: { finishReason: 'tool-calls' },
+          },
+          isAbort: false,
+        })
+      })
+      // It only goes on with what the user has allowed already.
+      expect(h.toolApprovalState.requestApproval).not.toHaveBeenCalled()
+      const [{ output }] = h.mockAddToolOutput.mock.calls.at(-1)!
+      expect(splitPing(output).ping).toEqual(marked)
+      expect(h.mockSendMessage).not.toHaveBeenCalled()
+      h.appStateState.busyThreads = {}
+    })
+
+    it('has the model go on by itself, before what the user has queued', async () => {
+      h.messageQueueState.dequeue = vi.fn(() => null)
+      renderComponent()
+      h.messageQueueState.dequeue.mockClear()
+      h.mockSendMessage.mockClear()
+      await act(async () => {
+        useCallReports.setState({
+          reports: { 'thread-1': [report], other: ['x'] },
+        })
+      })
+      expect(h.mockSendMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ parts: [{ type: 'text', text: marked }] })
+      )
+      expect(h.messageQueueState.dequeue).not.toHaveBeenCalled()
+      expect(useCallReports.getState().reports).toEqual({ other: ['x'] })
+    })
+
+    it('waits for the reply that is under way', async () => {
+      h.chatState.status = 'streaming'
+      renderComponent()
+      await act(async () => {
+        useCallReports.setState({
+          reports: { 'thread-1': [report] },
+        })
+      })
+      expect(h.mockSendMessage).not.toHaveBeenCalled()
+      h.chatState.status = 'ready'
+    })
+  })
+
   describe('the chat shell switch at execution time', () => {
     const shellCall = (id: string) => ({
       toolCall: { toolCallId: id, toolName: 'shell', input: { command: 'ls' } },

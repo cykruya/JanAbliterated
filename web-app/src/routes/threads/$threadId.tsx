@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import HeaderPage from '@/containers/HeaderPage'
 import { useThreads } from '@/hooks/useThreads'
 import ChatInput from '@/containers/ChatInput'
+import { RunningCalls } from '@/containers/RunningCalls'
 import { useShallow } from 'zustand/react/shallow'
 import { MessageItem } from '@/containers/MessageItem'
 
@@ -86,7 +87,9 @@ import { usePrompt } from '@/hooks/usePrompt'
 import { useAttachments } from '@/hooks/useAttachments'
 import { PromptProgress } from '@/components/PromptProgress'
 import { useToolAvailable } from '@/hooks/useToolAvailable'
+import { asPing, useCallReports, withPing } from '@/hooks/useCallReports'
 import { chatShellMode, isUnconfined } from '@/hooks/useChatShell'
+import { note } from '@/hooks/usePrompts'
 import {
   OUT_OF_CONTEXT_SIZE,
   isContextOverflowMessage,
@@ -105,7 +108,11 @@ import { useToolApproval } from '@/hooks/useToolApproval'
 import { useToolApprovalRequests } from '@/hooks/useToolApprovalRequests'
 import { useToolCallRuntime } from '@/hooks/useToolCallRuntime'
 import { WEB_TOOL_NAMES, executeWebTool } from '@/lib/webSearchTool'
-import { CHAT_AGENT_TOOL_NAMES, executeAgentTool } from '@/lib/agentTools'
+import {
+  CHAT_AGENT_TOOL_NAMES,
+  executeAgentTool,
+  RUNNING_CALL_TOOL,
+} from '@/lib/agentTools'
 import DropdownModelProvider from '@/containers/DropdownModelProvider'
 import { ExtensionTypeEnum, VectorDBExtension } from '@janhq/core'
 import { ExtensionManager } from '@/lib/extension'
@@ -168,18 +175,6 @@ const forgetApprovals = (threadId: string) => {
   toolApprovalPromises.delete(threadId)
 }
 
-// Recorded for a call that never ran because its chat was closed (the thread was
-// left) rather than because the user refused or stopped it.
-const CHAT_CLOSED_TOOL_ERROR =
-  'Tool call cancelled: the chat was closed before it ran.'
-
-// Recorded for a call to the built-in shell while the user has the shell switch
-// off. The model reads it on its next turn, so it says why the call did not run
-// and that calling it again cannot succeed.
-const SHELL_DISABLED_TOOL_ERROR =
-  'Shell is turned off: the user disabled it, so this command was not run. ' +
-  'Do not call the shell again in this chat; use another approach or tell the user it is needed.'
-
 // Rewrites a turn that is already stored with what its live copy holds now. A
 // turn is stored before its tools run, so a call's outcome (result, error,
 // stopped) only reaches storage when a later reply rewrites the turn; when no
@@ -223,6 +218,7 @@ function chatShellRoute(
   toolName: string,
   threadId: string
 ): 'builtin' | 'disabled' | 'other' {
+  if (toolName === RUNNING_CALL_TOOL) return 'builtin'
   if (!CHAT_AGENT_TOOL_NAMES.has(toolName)) return 'other'
   if (chatShellMode(threadId) !== 'disabled') return 'builtin'
   return useAppState.getState().mcpToolNames.has(toolName) ? 'other' : 'disabled'
@@ -232,12 +228,14 @@ function isDisabledChatAgentTool(toolName: string, threadId: string): boolean {
   return chatShellRoute(toolName, threadId) === 'disabled'
 }
 
-// Internal tools never prompt: RAG and the native web tools are Jan's own, and
-// the sandbox confines the built-in shell. Without a sandbox it does prompt.
+// Internal tools never prompt: RAG and the native web tools are Jan's own, the
+// sandbox confines the built-in shell, and what is about a running call only goes on
+// with what the user has allowed. Without a sandbox the shell does prompt.
 function isAutoAllowedTool(toolName: string, threadId: string): boolean {
   return (
     useAppState.getState().ragToolNames.has(toolName) ||
     WEB_TOOL_NAMES.has(toolName) ||
+    toolName === RUNNING_CALL_TOOL ||
     (chatShellRoute(toolName, threadId) === 'builtin' &&
       !isUnconfined(chatShellMode(threadId)))
   )
@@ -714,7 +712,7 @@ function ThreadDetail() {
               state: 'output-error',
               tool: toolCall.toolName,
               toolCallId: toolCall.toolCallId,
-              errorText: CHAT_CLOSED_TOOL_ERROR,
+              errorText: note('callNeverRan'),
             })
             useToolCallRuntime.getState().markSettled(toolCall.toolCallId)
             continue
@@ -728,7 +726,7 @@ function ThreadDetail() {
                 state: 'output-error',
                 tool: toolCall.toolName,
                 toolCallId: toolCall.toolCallId,
-                errorText: SHELL_DISABLED_TOOL_ERROR,
+                errorText: note('shellOff'),
               })
               continue
             }
@@ -751,8 +749,8 @@ function ThreadDetail() {
                 // Leaving the thread resolves a pending approval as denied; that
                 // was not the user's decision and the model reads this later.
                 errorText: signal.aborted
-                  ? CHAT_CLOSED_TOOL_ERROR
-                  : 'Tool execution denied by user',
+                  ? note('callNeverRan')
+                  : note('callDenied'),
               })
               continue
             }
@@ -833,19 +831,23 @@ function ThreadDetail() {
               })(),
               stopSignal
             )
+            // What has ended in the meantime reaches the model with this result.
+            const { load, take } = useCallReports.getState()
+            await load(threadId)
+            const reports = take(threadId)
 
             if (result.error) {
               record({
                 state: 'output-error',
                 tool: toolCall.toolName,
                 toolCallId: toolCall.toolCallId,
-                errorText: `Error: ${result.error}`,
+                errorText: String(withPing(`Error: ${result.error}`, reports)),
               })
             } else {
               record({
                 tool: toolCall.toolName,
                 toolCallId: toolCall.toolCallId,
-                output: result.content,
+                output: withPing(result.content, reports),
               })
             }
           } catch (error) {
@@ -1299,6 +1301,32 @@ function ThreadDetail() {
     setContextLimitError(ctx ? new Error(ctx) : null)
   }, [threadId, threadMessagesForBanner])
 
+  const addUserMessage = useCallback(
+    (message: ThreadMessage): ThreadMessage => {
+      // Once a thread has branches, link new turns into the active path so the
+      // assistant reply attaches to this message. Legacy threads stay linear.
+      const stored = useMessages.getState().getMessages(threadId)
+      let linked = message
+      if (hasBranching(stored)) {
+        const activeRootId = (
+          useThreads.getState().threads[threadId]?.metadata as
+            | Record<string, unknown>
+            | undefined
+        )?.activeRootId as string | undefined
+        const path = computeActivePath(stored, activeRootId)
+        const parentId = path.length ? path[path.length - 1].id : null
+        linked = {
+          ...message,
+          metadata: { ...(message.metadata ?? {}), parentId },
+        }
+        pendingAssistantParentId.current = message.id
+      }
+      addMessage(linked)
+      return linked
+    },
+    [threadId, addMessage]
+  )
+
   // Consolidated function to process and send a message
   const processAndSendMessage = useCallback(
     async (
@@ -1503,31 +1531,9 @@ function ThreadDetail() {
       }
 
       // Persist the final message to backend
-      const baseUserMessage = newUserThreadContent(
-        threadId,
-        text,
-        processedAttachments,
-        messageId
+      const userMessage = addUserMessage(
+        newUserThreadContent(threadId, text, processedAttachments, messageId)
       )
-      // Once a thread has branches, link new turns into the active path so the
-      // assistant reply attaches to this message. Legacy threads stay linear.
-      const branchedMessages = useMessages.getState().getMessages(threadId)
-      let userMessage = baseUserMessage
-      if (hasBranching(branchedMessages)) {
-        const activeRootId = (
-          useThreads.getState().threads[threadId]?.metadata as
-            | Record<string, unknown>
-            | undefined
-        )?.activeRootId as string | undefined
-        const path = computeActivePath(branchedMessages, activeRootId)
-        const parentId = path.length ? path[path.length - 1].id : null
-        userMessage = {
-          ...baseUserMessage,
-          metadata: { ...(baseUserMessage.metadata ?? {}), parentId },
-        }
-        pendingAssistantParentId.current = messageId
-      }
-      addMessage(userMessage)
 
       // Build parts for AI SDK. Derive media file parts from the resolved
       // attachments (not the raw `files` arg) so the first-message flow — where
@@ -1562,7 +1568,7 @@ function ThreadDetail() {
       sendMessage,
       threadId,
       thread,
-      addMessage,
+      addUserMessage,
       getAttachments,
       attachmentsKey,
       setChatMessages,
@@ -1578,8 +1584,9 @@ function ThreadDetail() {
   const sendQueuedMessage = useCallback(
     async (text: string) => {
       const messageId = generateId()
-      const userMessage = newUserThreadContent(threadId, text, [], messageId)
-      addMessage(userMessage)
+      const userMessage = addUserMessage(
+        newUserThreadContent(threadId, text, [], messageId)
+      )
 
       sendMessage({
         parts: [{ type: 'text', text }],
@@ -1587,7 +1594,7 @@ function ThreadDetail() {
         metadata: userMessage.metadata,
       })
     },
-    [sendMessage, threadId, addMessage]
+    [sendMessage, threadId, addUserMessage]
   )
 
   // Check for and send initial message from sessionStorage
@@ -2019,12 +2026,21 @@ function ThreadDetail() {
   // No reactive subscription to the queue here — ChatInput owns the UI.
   // We only read the store imperatively when status transitions to 'ready'.
   const processingQueueRef = useRef(false)
+  // Before the user's, what the model does not know yet of the calls it no longer
+  // waits for: it goes on by itself when one of them has ended.
+  const hasReports = useCallReports((state) => !!state.reports[threadId]?.length)
 
   useEffect(() => {
     if (status !== 'ready' || processingQueueRef.current) return
-    if (sessionData.tools.length > 0) return
+    if (toolsRunning || sessionData.tools.length > 0) return
+    // What is rendered lags behind: the model may just have been asked to go on.
+    const { chat } = useChatSessions.getState().sessions[threadId] ?? {}
+    if (chat && chat.status !== 'ready') return
 
-    const next = useMessageQueue.getState().dequeue(threadId)
+    const reports = hasBannerError ? [] : useCallReports.getState().take(threadId)
+    const next = reports.length
+      ? { text: asPing(reports) }
+      : useMessageQueue.getState().dequeue(threadId)
     if (!next) return
 
     processingQueueRef.current = true
@@ -2035,7 +2051,15 @@ function ThreadDetail() {
       .finally(() => {
         processingQueueRef.current = false
       })
-  }, [status, threadId, sendQueuedMessage, sessionData.tools.length])
+  }, [
+    status,
+    threadId,
+    sendQueuedMessage,
+    sessionData.tools.length,
+    hasReports,
+    toolsRunning,
+    hasBannerError,
+  ])
 
   // If streaming errors out, discard any queued messages so they don't sit there stuck
   useEffect(() => {
@@ -2303,6 +2327,10 @@ function ThreadDetail() {
 
         {/* Chat Input - Fixed at bottom */}
         <div className="py-4 mx-auto w-full md:w-4/5 xl:w-4/6">
+          <RunningCalls
+            threadId={threadId}
+            busy={toolsRunning || status !== 'ready'}
+          />
           <ChatInput
             model={threadModel}
             onSubmit={handleSubmit}

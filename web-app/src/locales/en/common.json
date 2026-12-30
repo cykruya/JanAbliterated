@@ -731,5 +731,6 @@
   "askSelectedCount": "{{count}} selected",
   "askSomethingElse": "Something else",
   "askSomethingElsePlaceholder": "Type your own answer",
-  "submit": "Submit"
+  "submit": "Submit",
+  "stillRunning": "Still running"
 }

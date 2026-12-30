@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::notes::{note, with_note};
 use crate::tools::ToolContext;
 
 /// Wall clock for one plugin-tool invocation. Longer than a hook's: a hook is a
@@ -37,7 +38,9 @@ const OUTPUT_MAX_BYTES: usize = 128 * 1024;
 /// capped result knows it is not the whole of it. Silent truncation is the
 /// worse failure: the model believes it read everything and acts on a
 /// fragment.
-const TRUNCATION_NOTE: &str = "\n\n[output truncated: the tool produced more than 128KB]";
+fn truncation_note() -> String {
+    note("toolTruncated", &[(OUTPUT_MAX_BYTES / 1024).into()])
+}
 
 /// How long a killed child is waited on before it is given up as unreapable.
 const REAP_GRACE: Duration = Duration::from_secs(2);
@@ -261,20 +264,19 @@ pub async fn execute(tool: &PluginTool, args: &serde_json::Value, ctx: &ToolCont
     // One note for the whole result rather than one per stream: the model only
     // needs to know the result is not complete.
     let note = if out_cut || err_cut {
-        TRUNCATION_NOTE
+        truncation_note()
     } else {
-        ""
+        String::new()
     };
     match status {
         Ok(status) if status.success() => {
             if stdout.is_empty() && stderr.is_empty() {
-                format!("(plugin tool '{}' produced no output)", tool.qualified_name)
+                self::note("toolNoOutput", &[tool.qualified_name.as_str().into()])
             } else if stderr.is_empty() {
-                format!("{stdout}{note}")
+                with_note(stdout, "\n\n", &note)
             } else {
-                format!("{stdout}\n[stderr]\n{stderr}{note}")
-                    .trim()
-                    .to_string()
+                let both = format!("{stdout}\n[stderr]\n{stderr}");
+                with_note(both.trim(), "\n\n", &note)
             }
         }
         Ok(status) => {

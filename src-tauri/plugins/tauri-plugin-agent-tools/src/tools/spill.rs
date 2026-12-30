@@ -10,6 +10,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::notes::{note, with_note};
+
 /// Scratch subdirectory holding subagent result files.
 pub const SUBAGENT_DIR: &str = "subagents";
 
@@ -231,18 +233,14 @@ pub fn compose_subagent_result(text: &str, display_path: Option<&str>) -> String
         return text.to_string();
     };
     if text.len() <= SUBAGENT_INLINE_MAX_BYTES {
-        return format!("{text}\n\n[full result saved to {path}]");
+        return with_note(text, "\n\n", &note("subagentSaved", &[path.into()]));
     }
     let mut cut = SUBAGENT_INLINE_MAX_BYTES;
     while cut > 0 && !text.is_char_boundary(cut) {
         cut -= 1;
     }
-    format!(
-        "{}\n\n[result truncated at {cut} of {} bytes; full result saved to {path}. Use the \
-         read tool (with offset/limit) on that path to see the rest]",
-        &text[..cut],
-        text.len(),
-    )
+    let note = note("subagentTruncated", &[cut.into(), text.len().into(), path.into()]);
+    with_note(&text[..cut], "\n\n", &note)
 }
 
 #[cfg(test)]

@@ -396,7 +396,7 @@ export type Terminal = {
 export type ShellLimits = {
   /** For a shell that stays: until it is ready for the first command. */
   startSeconds: number
-  /** For a command, unless the model asks for another time. It then goes on in the background. */
+  /** For a command, unless the model asks for another time. It goes on after that. */
   waitSeconds: number
   /** Of longer output, the model gets the end, and the path of a file with all of it. */
   outputKilobytes: number
@@ -628,7 +628,8 @@ export async function stopSessionMonitors(threadId: string): Promise<void> {
 }
 
 /**
- * Kill every `bash` tree this session started, running or backgrounded. Driven
+ * Kill every `bash` tree this session started, running or backgrounded, and stop the
+ * tools of MCP servers that run for it. The model hears of neither. Driven
  * by the Stop button: aborting the JS run only discards a tool result, so a
  * long or backgrounded shell would otherwise keep executing on the host.
  */
@@ -643,4 +644,37 @@ export async function cancelThreadBash(threadId: string): Promise<void> {
  */
 export async function closeShell(threadId?: string): Promise<void> {
   await invoke('plugin:agent-tools|close_shell', { threadId })
+}
+
+/** A call that goes on although the model no longer waits for it. */
+export interface RunningCall {
+  id: number
+  /** The command, or the name of the tool. */
+  what: string
+  seconds: number
+}
+
+/** Those of a chat. */
+export async function runningCalls(threadId: string): Promise<RunningCall[]> {
+  return await invoke('plugin:agent-tools|running_calls', { threadId })
+}
+
+/** Stop one, a command as with Ctrl+C. The model is told of its end as of any other. */
+export async function stopCall(threadId: string, id: number): Promise<void> {
+  await invoke('plugin:agent-tools|stop_call', { threadId, id })
+}
+
+/** A call that has ended without the model waiting for it, for which this is news. */
+export interface CallReport extends RunningCall {
+  failed: boolean
+  /** What the model has yet to be told of it. */
+  text: string
+}
+
+/** Comes with the id of the chat whenever {@link takeCallReports} has something new. */
+export const CALL_ENDED_EVENT = 'agent-call-ended'
+
+/** What is new for the model of a chat. Each is returned only once. */
+export async function takeCallReports(threadId: string): Promise<CallReport[]> {
+  return await invoke('plugin:agent-tools|take_call_reports', { threadId })
 }

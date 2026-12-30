@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { route } from '@/constants/routes'
 import { Card } from '@/containers/Card'
 import HeaderPage from '@/containers/HeaderPage'
-import { PromptEditor, ToolEditor } from '@/containers/PromptEditor'
+import { NotesCard, PromptEditor, ToolEditor } from '@/containers/PromptEditor'
 import SettingsMenu from '@/containers/SettingsMenu'
 import { chatTerminal, SHELL_MODES } from '@/hooks/useChatShell'
 import { CHAT_TOOLS, COWORK_TOOLS } from '@/hooks/usePrompts'
@@ -11,6 +11,7 @@ import { useServiceHub } from '@/hooks/useServiceHub'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { CHAT_AGENT_TOOL_NAMES, getAgentToolSchemas } from '@/lib/agentTools'
 import { describedCoworkTools } from '@/lib/coworkTools'
+import type { NoteGroup } from '@/lib/notes'
 import { PROMPT_GROUPS, type PromptGroup, type PromptId } from '@/lib/prompts'
 import { isCoworkEnabled } from '@/lib/version'
 import { WEB_TOOLS } from '@/lib/webSearchTool'
@@ -79,7 +80,12 @@ function PromptsContent() {
     ['attachments', t('common:attachments')],
     ['conversations', t('common:chats')],
   ]
-  if (isCoworkEnabled()) groups.push(['cowork', t('common:cowork')])
+  // Those of MCP are on the page of the MCP servers.
+  const notes: NoteGroup[] = ['calls', 'shell', 'webSearch', 'attachments']
+  if (isCoworkEnabled()) {
+    groups.push(['cowork', t('common:cowork')])
+    notes.push('cowork')
+  }
 
   return (
     <div className="flex flex-col h-svh w-full">
@@ -119,6 +125,7 @@ function PromptsContent() {
                 ))}
               </Card>
             ))}
+            <NotesCard groups={notes} />
           </div>
         </div>
       </div>

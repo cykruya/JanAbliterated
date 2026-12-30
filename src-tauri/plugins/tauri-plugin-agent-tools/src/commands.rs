@@ -38,9 +38,11 @@ use serde::Serialize;
 
 use crate::artifact;
 use crate::memory;
+use crate::notes::{note, with_note};
 use crate::permissions::ToolPermissions;
 use crate::preview::{self, PreviewRoots};
 use crate::skills::{self, SkillMeta};
+use crate::tools::calls;
 use crate::tools::elevated::{ShellMode, UNCONFINED_ENV};
 use crate::tools::gate::{self, Decision, PromptKind, SessionGrants};
 use crate::tools::jail;
@@ -96,7 +98,7 @@ fn with_renamed_shell_notices(
 ) -> String {
     if tool == crate::tools::SHELL_TOOL {
         for notice in hooks.renamed_shell_notices() {
-            content.push_str(&format!("\n[hook config: {notice}]"));
+            content = with_note(content, "\n", &note("hookConfig", &[notice.as_str().into()]));
         }
     }
     content
@@ -785,8 +787,31 @@ pub async fn stop_session_monitors(thread_id: String) -> Result<(), AgentToolsEr
 pub async fn cancel_thread_bash(thread_id: String) -> Result<(), AgentToolsError> {
     session::cancel(&thread_id);
     crate::tools::proc::kill_thread(&thread_id);
+    calls::close(Some(&thread_id), None);
     Ok(())
 }
+
+/// The calls of a chat that go on although the model no longer waits for them.
+#[tauri::command]
+pub async fn running_calls(thread_id: String) -> Result<Vec<calls::Running>, AgentToolsError> {
+    Ok(calls::running(&thread_id))
+}
+
+/// Stop one of them, a command as with Ctrl+C. The model is told of its end.
+#[tauri::command]
+pub async fn stop_call(thread_id: String, id: u64) -> Result<(), AgentToolsError> {
+    calls::stop(&thread_id, id);
+    Ok(())
+}
+
+/// Those that have ended since the last time. [`CALL_ENDED_EVENT`] says when there are any.
+#[tauri::command]
+pub async fn take_call_reports(thread_id: String) -> Result<Vec<calls::Report>, AgentToolsError> {
+    Ok(calls::reports(&thread_id))
+}
+
+/// Tells the id of the chat a call has ended in.
+pub const CALL_ENDED_EVENT: &str = "agent-call-ended";
 
 /// End the shell of a chat, or those of all chats, with the command it is at. The
 /// next command starts another one, which brings up the UAC prompt again if the

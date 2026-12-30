@@ -1,14 +1,13 @@
 import { generateText, Output, type LanguageModel, type LanguageModelUsage } from 'ai'
 import { z } from 'zod'
 import type { ServerSummary } from '@/services/mcp/types'
+import { useMCPServers } from '@/hooks/useMCPServers'
 import { prompt } from '@/hooks/usePrompts'
-import { MAX_ROUTED_SERVERS } from './intent-classifier'
+import { maxRoutedServers } from './intent-classifier'
 
 const routerSchema = z.object({
   selectedServers: z.array(z.string()),
 })
-
-export const MCP_ROUTER_TIMEOUT_MS = 3_500
 
 export type LlmRouterErrorKind = 'none' | 'timeout' | 'abort' | 'error'
 
@@ -47,9 +46,8 @@ export async function selectServersWithLlm(
     (s) =>
       `- ${s.name}: ${s.description || '(no description)'} [capabilities: ${s.capabilities.length ? s.capabilities.join(', ') : 'none'}]`
   )
-  const system = prompt('routerInstructions', {
-    max: String(MAX_ROUTED_SERVERS),
-  })
+  const max = Math.min(maxRoutedServers(), summaries.length)
+  const system = prompt('routerInstructions', { max: String(max) })
 
   const routerAbort = new AbortController()
   let timeoutFired = false
@@ -58,10 +56,13 @@ export async function selectServersWithLlm(
     if (abortSignal.aborted) routerAbort.abort()
     else abortSignal.addEventListener('abort', onParentAbort, { once: true })
   }
-  const timeoutId = setTimeout(() => {
-    timeoutFired = true
-    routerAbort.abort()
-  }, MCP_ROUTER_TIMEOUT_MS)
+  const { routerTimeoutSeconds } = useMCPServers.getState().settings
+  const timeoutId = routerTimeoutSeconds
+    ? setTimeout(() => {
+        timeoutFired = true
+        routerAbort.abort()
+      }, routerTimeoutSeconds * 1000)
+    : undefined
 
   try {
     const gen = await generateText({
@@ -76,13 +77,14 @@ export async function selectServersWithLlm(
         message: userMessage,
       }),
       temperature: 0,
-      maxOutputTokens: 256,
+      // Enough for the names of all it may choose.
+      maxOutputTokens: Math.max(256, 32 * max),
       abortSignal: routerAbort.signal,
     })
     const raw = gen.output.selectedServers
     const names = [...new Set(raw.filter((n) => allowed.has(n)))].slice(
       0,
-      MAX_ROUTED_SERVERS
+      max
     )
     const emptyValidatedSelection =
       raw.length > 0 && names.length === 0 ? true : false

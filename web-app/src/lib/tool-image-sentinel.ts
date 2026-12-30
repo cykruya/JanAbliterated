@@ -8,6 +8,7 @@
 
 import type { UIMessage } from '@ai-sdk/react'
 import type { ModelMessage } from 'ai'
+import { note } from '@/hooks/usePrompts'
 
 const PREFIX = ' __JAN_TOOL_IMAGE__'
 const SUFFIX = ' '
@@ -132,7 +133,7 @@ function mcpOutputWithSentinels(items: McpContentItem[]): string {
         pieces.push({ text: false, value: encodeToolImageSentinel(url) })
       } else {
         const mime = item.mimeType ?? 'unknown type'
-        pieces.push({ text: true, value: `(image omitted: ${mime} is not supported)` })
+        pieces.push({ text: true, value: note('imageUnsupported', mime) })
       }
     } else if (item?.type === 'text' && typeof item.text === 'string') {
       pieces.push({ text: true, value: item.text })

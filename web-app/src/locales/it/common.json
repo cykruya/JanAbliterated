@@ -459,5 +459,6 @@
     "forcing": "Chiusura forzata in corso…",
     "shuttingDown": "Arresto in corso…"
   },
-  "prompts": "Prompt"
+  "prompts": "Prompt",
+  "stillRunning": "Ancora in esecuzione"
 }

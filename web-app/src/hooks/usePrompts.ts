@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { localStorageKey } from '@/constants/localStorage'
 import { backendStorage } from '@/lib/backendStorage'
+import { notePattern, NOTES, printf, type NoteId } from '@/lib/notes'
 import { fillPrompt, PROMPTS, type PromptId } from '@/lib/prompts'
 import { mapParameters } from '@/lib/toolTexts'
 
@@ -13,11 +14,11 @@ type PromptsState = {
    * Only what the user has changed: whatever is not here follows its default,
    * also when a new version of Jan or of an MCP server brings another one.
    */
-  texts: Partial<Record<PromptId, string>>
+  texts: Partial<Record<PromptId | NoteId, string>>
   /** By scope and by the tool's name. */
   tools: Record<string, Record<string, ToolTexts>>
   /** `undefined`, like the default itself, goes back to the default. */
-  setPrompt: (id: PromptId, text: string | undefined) => void
+  setPrompt: (id: PromptId | NoteId, text: string | undefined) => void
   setToolText: (
     scope: string,
     tool: string,
@@ -27,6 +28,9 @@ type PromptsState = {
   renameScope: (from: string, to: string) => void
   removeScope: (scope: string) => void
 }
+
+export const defaultText = (id: PromptId | NoteId): string =>
+  id in NOTES ? NOTES[id as NoteId].text : PROMPTS[id as PromptId]
 
 /** The tools of Jan itself in chats, and those of Cowork. */
 export const CHAT_TOOLS = 'chat'
@@ -57,7 +61,7 @@ export const usePrompts = create<PromptsState>()(
           texts: withKey(
             state.texts as Record<string, string>,
             id,
-            text === PROMPTS[id] ? undefined : text
+            text === defaultText(id) ? undefined : text
           ),
         })),
       setToolText: (scope, tool, path, text) =>
@@ -98,6 +102,32 @@ export const prompt = (
   values: Record<string, string | null | undefined> = {}
 ): string =>
   fillPrompt(usePrompts.getState().texts[id] ?? PROMPTS[id], values)
+
+/** One of Jan's notes in the results of tools, as the user wants it: maybe `''`. */
+export const note = (id: NoteId, ...values: (string | number)[]): string =>
+  printf(usePrompts.getState().texts[id] ?? NOTES[id].text, values)
+
+/**
+ * Takes a note off a text, the last one if there are more: as the user has it now or,
+ * in an older chat, as it comes.
+ */
+export function takeNote(
+  text: string,
+  id: NoteId
+): { text: string; note?: string; value?: string } {
+  for (const format of [usePrompts.getState().texts[id], NOTES[id].text]) {
+    const pattern = format && notePattern(format)
+    const found = pattern && [...text.matchAll(pattern)].at(-1)
+    if (!found) continue
+    const end = found.index! + found[0].length
+    return {
+      text: text.slice(0, found.index) + text.slice(end),
+      note: found[0].trim(),
+      value: found[1],
+    }
+  }
+  return { text }
+}
 
 /** A tool as the model gets it: with the descriptions the user wants. */
 export function describeTool(

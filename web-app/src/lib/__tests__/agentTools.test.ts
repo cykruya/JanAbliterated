@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const toolSchemas = vi.fn()
-const LIMITS = (waitSeconds = 30) => ({
+const LIMITS = (waitSeconds = 15) => ({
   startSeconds: 60,
   waitSeconds,
   outputKilobytes: 64,
@@ -56,12 +56,12 @@ describe('agentTools', () => {
     getJanDataFolder.mockReset().mockResolvedValue('/data')
   })
 
-  // The chat surface offers the sandboxed shell alone; everything else is
-  // Cowork's. A chat set that grew a write tool would hand the main interface
+  // The chat surface offers the sandboxed shell, and what waits for calls that
+  // take long, alone; everything else is Cowork's. A chat set that grew a write tool would hand the main interface
   // an agent toolset it no longer advertises a workspace for.
-  it('restricts the chat subset to shell', async () => {
+  it('restricts the chat subset to shell and running_call', async () => {
     const { CHAT_AGENT_TOOL_NAMES } = await import('../agentTools')
-    expect([...CHAT_AGENT_TOOL_NAMES]).toEqual(['shell'])
+    expect([...CHAT_AGENT_TOOL_NAMES]).toEqual(['shell', 'running_call'])
   })
 
   // `bash` is recognised only when reading saved history; nothing dispatches

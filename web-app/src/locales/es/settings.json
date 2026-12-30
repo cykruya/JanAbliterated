@@ -479,7 +479,7 @@
     "limits": "Límites",
     "limitsDesc": "0 significa sin límite.",
     "waitSeconds": "Esperar a un comando (segundos)",
-    "waitSecondsDesc": "Salvo que el modelo pida otro tiempo. Un comando que tarda más no se termina: sigue en segundo plano y su salida va a un archivo que el modelo puede leer.",
+    "waitSecondsDesc": "Salvo que el modelo pida otro tiempo. Un comando que tarda más sigue en el mismo shell: el modelo recibe lo que ha mostrado hasta entonces, y el resto cuando termina. El modelo también puede detenerlo.",
     "outputLines": "Salida para el modelo (líneas)",
     "outputKilobytes": "Salida para el modelo (KB)",
     "outputDesc": "De una salida más larga, el modelo recibe el final y la ruta de un archivo que la contiene entera.",
@@ -521,6 +521,8 @@
       "subagentTask": "Función de un subagente",
       "subagentScope": "Límites de un subagente",
       "subagentResults": "Resultados que se pasan entre subagentes"
-    }
+    },
+    "notes": "Notas en los resultados",
+    "notesDescription": "Lo que JanAbliterated añade a los resultados de las herramientas. Las notas se escriben como para printf en C++: %d representa un número, %s un texto y %% un signo de porcentaje. Una nota vacía no se añade."
   }
 }

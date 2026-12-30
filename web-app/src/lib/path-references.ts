@@ -9,6 +9,7 @@
  *   as inline notices.
  */
 import { fs } from '@janhq/core'
+import { note } from '@/hooks/usePrompts'
 import type { FilePickerEntry } from '@/types/path-reference'
 
 export type { FilePickerEntry }
@@ -277,7 +278,7 @@ export async function expandPromptReferences(
     if (!resolved) continue
     expanded.add(ref)
     if (resolved.kind === 'too-large') {
-      parts.push(`[File too large to include: ${ref}]`)
+      parts.push(note('fileTooLarge', ref))
     } else if (resolved.kind === 'file') {
       parts.push(`--- File: ${resolved.absolutePath} ---\n${resolved.content}`)
     } else {

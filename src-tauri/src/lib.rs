@@ -252,6 +252,7 @@ async fn handle_graceful_exit<R: tauri::Runtime>(
     tauri::mobile_entry_point
 )]
 pub fn run() {
+    core::app::settings_store::use_changed_notes();
     // Installed before any plugin: the toolset crate owns no config format, so
     // the `execute_tool` IPC command can only reach a user's `[[hooks]]`
     // through a resolver the app hands it. Without this the desktop is the one

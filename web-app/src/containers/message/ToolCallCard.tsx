@@ -8,6 +8,8 @@ import {
   ToolOutput,
 } from '@/components/ai-elements/tool'
 import { ToolProgressRow } from '@/components/ai-elements/tool-runtime'
+import { SystemNote } from '@/containers/SystemNote'
+import { splitPing } from '@/hooks/useCallReports'
 import { useToolOrigin } from '@/hooks/useToolOrigin'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { completedToolLabel } from '@/lib/agentActivity'
@@ -50,9 +52,14 @@ export const ToolCallCard = memo(
                 ? t('tools:toolCall.originSubagent')
                 : origin.detail
 
-    const errorText = isError
-      ? part.error || part.errorText || t('tools:toolCall.executionFailed')
-      : undefined
+    // What Jan has told the model along with the result is not the tool's.
+    const { output: said, ping } = splitPing(
+      isError
+        ? part.error || part.errorText || t('tools:toolCall.executionFailed')
+        : part.output
+    )
+    const errorText = isError ? (said as string) : undefined
+    const output = isError ? undefined : said
 
     // Native tools present as an input bar that fills in as the arguments
     // stream, so it stays visible instead of hiding behind the collapsible;
@@ -79,7 +86,7 @@ export const ToolCallCard = memo(
     const showBar =
       bar && (bar.variant !== 'subagent' || isToolRunning(part.state))
 
-    return (
+    const card = (
       <Tool
         state={part.state}
         toolCallId={part.toolCallId}
@@ -102,7 +109,7 @@ export const ToolCallCard = memo(
               <RagToolWidget
                 bar={bar}
                 state={part.state}
-                output={part.output}
+                output={output}
                 errorText={errorText}
                 messageId={messageId}
                 citationOffset={citationOffset}
@@ -111,7 +118,7 @@ export const ToolCallCard = memo(
               <TerminalWidget
                 bar={bar}
                 state={part.state}
-                output={part.output}
+                output={output}
                 errorText={errorText}
               />
             ) : bar.variant === 'subagent' ? (
@@ -120,7 +127,7 @@ export const ToolCallCard = memo(
               <AgentToolWidget
                 bar={bar}
                 state={part.state}
-                output={part.output}
+                output={output}
                 errorText={errorText}
                 toolCallId={part.toolCallId}
               />
@@ -128,7 +135,7 @@ export const ToolCallCard = memo(
               <WebToolWidget
                 bar={bar}
                 state={part.state}
-                output={part.output}
+                output={output}
                 errorText={errorText}
               />
             )}
@@ -148,9 +155,9 @@ export const ToolCallCard = memo(
                 resolver={identityResolver}
               />
             ) : (
-              Boolean(part.output) && (
+              Boolean(output) && (
                 <ToolOutput
-                  output={part.output}
+                  output={output}
                   errorText={undefined}
                   resolver={identityResolver}
                   citationOffset={citationOffset}
@@ -159,6 +166,13 @@ export const ToolCallCard = memo(
             ))}
         </ToolContent>
       </Tool>
+    )
+    if (!ping) return card
+    return (
+      <>
+        {card}
+        <SystemNote text={ping} />
+      </>
     )
   }
 )

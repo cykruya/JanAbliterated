@@ -53,6 +53,8 @@ export const AGENT_TOOL_NAMES = new Set([
   'skill_list',
   'skill_read',
   'skill_write',
+  // Waits for a call that has outlived its time limit, or stops it.
+  'running_call',
   // Renders a local .html/.svg with headless Chrome so the agent can see what
   // it built. Read capability: it writes nothing back.
   'screenshot',
@@ -67,12 +69,16 @@ export const AGENT_TOOL_NAMES = new Set([
 export const isRecordedShellCall = (toolName: string): boolean =>
   toolName === 'shell' || toolName === 'bash'
 
+/** Offered with the shell and with the tools of MCP servers, whose calls it is about. */
+export const RUNNING_CALL_TOOL = 'running_call'
+
 /**
- * The subset the main chat surface advertises and dispatches: the shell alone,
- * sandboxed and with no network unless Settings > Shell says otherwise. The full toolset above is Cowork's — chat is a
- * conversation that occasionally runs a command, not an agent surface.
+ * The subset the main chat surface advertises and dispatches: the shell, sandboxed and
+ * with no network unless Settings > Shell says otherwise, and what is about its calls.
+ * The full toolset above is Cowork's — chat is a conversation that occasionally runs a
+ * command, not an agent surface.
  */
-export const CHAT_AGENT_TOOL_NAMES = new Set(['shell'])
+export const CHAT_AGENT_TOOL_NAMES = new Set(['shell', RUNNING_CALL_TOOL])
 
 /**
  * Tools that only run under an enforcing OS sandbox. They stay in

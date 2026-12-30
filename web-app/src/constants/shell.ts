@@ -22,7 +22,7 @@ export const DEFAULT_TERMINAL: Terminal = SHELL_PRESETS[0].terminal
 /** Those of the backend, for a call that does not say. */
 export const DEFAULT_SHELL_LIMITS: ShellLimits = {
   startSeconds: 60,
-  waitSeconds: 30,
+  waitSeconds: 15,
   outputKilobytes: 64,
   outputLines: 2000,
 }

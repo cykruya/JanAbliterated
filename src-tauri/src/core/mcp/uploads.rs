@@ -22,12 +22,10 @@ use tauri_plugin_agent_tools::tools::attachments::{copy_file, UPLOADS_DIR};
 use tauri_plugin_agent_tools::workspace::ensure_thread_workspace;
 use tokio::time::timeout;
 
+use super::calls::list_tools;
 use crate::core::{app::commands::get_jan_data_folder_path, state::AppState};
 
 const UPLOAD_META: &str = "jan/fileUpload";
-
-/// A server that moves less than this has hung, or its network has.
-const SLOWEST_BYTES_PER_SECOND: u64 = 100 * 1024;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,7 +98,11 @@ pub async fn upload_to_mcp_server<R: Runtime>(
         .get(&name)
         .map(|service| service.peer().clone())
         .ok_or_else(|| format!("The MCP server {name} is not running"))?;
-    let tools = peer.list_all_tools().await.map_err(|e| e.to_string())?;
+    let limit = state.mcp_settings.lock().await.list_tools_timeout_duration();
+    let tools = list_tools(&name, &peer, limit)
+        .await
+        .map_err(|_| no_answer(limit))?
+        .map_err(|e| e.to_string())?;
     let (tool, Handler { path_argument }) = handler(&tools)
         .ok_or_else(|| format!("The MCP server {name} does not handle file uploads"))?;
 
@@ -116,8 +118,7 @@ pub async fn upload_to_mcp_server<R: Runtime>(
     let mut params = CallToolRequestParams::new(tool.name.clone());
     params.arguments = Some([(path_argument, Value::String(path.clone()))].into_iter().collect());
     params.meta = Some(folders.meta());
-    let limit = state.mcp_settings.lock().await.tool_call_timeout_duration()
-        .saturating_add(Duration::from_secs(size / SLOWEST_BYTES_PER_SECOND));
+    let limit = state.mcp_settings.lock().await.upload_timeout_duration(size);
     log::info!("Handing {path} to {} of the MCP server {name}", tool.name);
     let (text, taken) = match timeout(limit, peer.call_tool(params)).await {
         Ok(Ok(result)) => {
@@ -126,9 +127,13 @@ pub async fn upload_to_mcp_server<R: Runtime>(
             (text.join("\n"), result.is_error != Some(true))
         }
         Ok(Err(e)) => (e.to_string(), false),
-        Err(_) => (format!("There was no answer within {} seconds", limit.as_secs()), false),
+        Err(_) => (no_answer(limit), false),
     };
     Ok(Upload { tool: tool.name.to_string(), text, kept: (!taken).then_some(path) })
+}
+
+fn no_answer(limit: Duration) -> String {
+    format!("There was no answer within {} seconds", limit.as_secs())
 }
 
 fn copy_into(source: &Path, folder: &Path) -> Result<(PathBuf, u64), String> {

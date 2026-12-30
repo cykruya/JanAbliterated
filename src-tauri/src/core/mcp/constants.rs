@@ -1,6 +1,7 @@
 // Default MCP runtime settings
-pub const DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS: u64 = 30;
+pub const DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS: u64 = 15;
 pub const DEFAULT_MCP_LIST_TOOLS_TIMEOUT_SECS: u64 = 30;
+pub const DEFAULT_MCP_UPLOAD_TIMEOUT_SECS: u64 = 60;
 pub const DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS: u64 = 2;
 pub const DEFAULT_MCP_SIGN_IN_TIMEOUT_SECS: u64 = 300;
 
@@ -63,7 +64,7 @@ pub const DEFAULT_MCP_CONFIG: &str = r#"{
     }
   },
   "mcpSettings": {
-    "toolCallTimeoutSeconds": 30,
+    "toolCallTimeoutSeconds": 15,
     "baseRestartDelayMs": 1000,
     "maxRestartDelayMs": 30000,
     "backoffMultiplier": 2.0,

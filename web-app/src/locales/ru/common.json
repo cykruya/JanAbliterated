@@ -375,5 +375,6 @@
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
   },
-  "prompts": "Промпты"
+  "prompts": "Промпты",
+  "stillRunning": "Ещё выполняется"
 }

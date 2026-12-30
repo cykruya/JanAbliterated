@@ -482,5 +482,6 @@
     "forcing": "強制終了しています…",
     "shuttingDown": "シャットダウンしています…"
   },
-  "prompts": "プロンプト"
+  "prompts": "プロンプト",
+  "stillRunning": "実行中"
 }

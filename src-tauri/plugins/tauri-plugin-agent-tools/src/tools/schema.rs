@@ -78,6 +78,27 @@ pub fn builtin_tool_schemas() -> Vec<Value> {
     builtin_tool_schemas_with(note.as_deref(), false, ShellLimits::default())
 }
 
+/// For the calls of [`super::calls`]. Also of use to a model that has no shell, but tools
+/// of an MCP server.
+pub fn running_call_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": super::RUNNING_CALL_TOOL,
+            "description": "Wait for a tool call that is still running, or stop it. When a command or another tool takes longer than it is waited for, it goes on, and its answer so far says `Still running ..., as call N`. You are told when it has ended without asking, so only use this if you cannot go on without the result, or to stop what you no longer need. Returns what is new since the last time.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer", "description": "The number of the call (default: the latest)." },
+                    "action": { "type": "string", "enum": ["wait", "stop"], "description": "`wait` (default) for it to end, or `stop` it: a command as with Ctrl+C, so what it has done so far stays done, and its output comes with the answer." },
+                    "timeout": { "type": "integer", "description": "Seconds to wait (default: as for the call itself)." }
+                },
+                "required": []
+            }
+        }
+    })
+}
+
 /// [`builtin_tool_schemas`] with a `note` about the shell commands run in, whether that
 /// stays from one to the next, and what the user allows it.
 pub fn builtin_tool_schemas_with(
@@ -179,12 +200,13 @@ pub fn builtin_tool_schemas_with(
                     "type": "object",
                     "properties": {
                         "command": { "type": "string", "description": "Shell command to run." },
-                        "timeout": { "type": "integer", "description": format!("Seconds to wait before backgrounding the command if it hasn't finished (default: {wait}).") }
+                        "timeout": { "type": "integer", "description": format!("Seconds to wait for the command (default: {wait}). If it takes longer, it is not interrupted: you get what it has printed so far, and the rest once it has ended.") }
                     },
                     "required": ["command"]
                 }
             }
         }),
+        running_call_schema(),
         json!({
             "type": "function",
             "function": {
@@ -473,7 +495,7 @@ mod tests {
         };
         let (output, wait) = stated(ShellLimits::default());
         assert!(output.contains("when it exceeds 2000 lines or 64KB, and"), "{output}");
-        assert!(wait.contains("(default: 30)"), "{wait}");
+        assert!(wait.contains("(default: 15)"), "{wait}");
         // As they come from the settings.
         let limits = json!({ "waitSeconds": 0, "outputKilobytes": 0, "outputLines": 7 });
         let (output, wait) = stated(serde_json::from_value(limits).unwrap());

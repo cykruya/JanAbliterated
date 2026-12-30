@@ -126,7 +126,12 @@ export class MonitorLane {
   update(update: MonitorUpdate): void {
     this.view?.updated(update)
     this.open.delete(update.monitorId)
-    this.queue.push({ headline: update.headline, text: update.text })
+    this.tell({ headline: update.headline, text: update.text })
+  }
+
+  /** Something else that happened and that the model is to know. */
+  tell(notice: SubagentNotice): void {
+    this.queue.push(notice)
     this.wake()
     this.onPing?.()
   }

@@ -1,7 +1,7 @@
 /**
  * MCP servers that deal with files the user attaches. Any server can say so of
  * one of its tools; how, `core/mcp/uploads.rs` describes, and the manual for the
- * authors of servers (integrations/mcp-servers.mdx).
+ * authors of servers (integrations/mcp-extensions.mdx).
  */
 import { useAttachments } from '@/hooks/useAttachments'
 import { getServiceHub } from '@/hooks/useServiceHub'

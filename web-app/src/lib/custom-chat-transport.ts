@@ -37,13 +37,14 @@ import {
 import {
   CHAT_TOOLS,
   describeTool,
+  note,
   prompt,
   serverTools,
 } from '@/hooks/usePrompts'
 import type { PromptId } from '@/lib/prompts'
 import { WEB_TOOLS } from '@/lib/webSearchTool'
 import {
-  CHAT_AGENT_TOOL_NAMES,
+  RUNNING_CALL_TOOL,
   getAgentToolSchemas,
   memoryDigestNow,
   refreshMemoryDigest,
@@ -519,6 +520,7 @@ export function stripUnsupportedImageParts(
   modelSupportsVision: boolean
 ): UIMessage[] {
   if (modelSupportsVision) return messages
+  const omitted = note('imageUnseen')
   return messages.map((message) => {
     if (!Array.isArray(message.parts) || message.parts.length === 0) {
       return message
@@ -550,15 +552,13 @@ export function stripUnsupportedImageParts(
         touched = true
         return {
           ...part,
-          output: stripToolImageSentinels(output, TOOL_IMAGE_OMITTED),
+          output: stripToolImageSentinels(output, omitted && ` ${omitted}`),
         } as typeof part
       })
     if (!touched) return message
     return { ...message, parts: nextParts } as UIMessage
   })
 }
-
-const TOOL_IMAGE_OMITTED = ' (image omitted: the model has no vision)'
 
 const RESOLVED_TOOL_STATES = new Set([
   'output-available',
@@ -602,7 +602,7 @@ export function resolveOrphanToolCalls(messages: UIMessage[]): UIMessage[] {
         state: 'output-error',
         errorText:
           (part as { errorText?: string }).errorText ??
-          'Tool call did not complete (interrupted by an earlier error).',
+          note('callLost'),
       } as typeof part
     })
 
@@ -1118,6 +1118,8 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         }
       }
 
+      let hasMcpTools = false
+
       // Load MCP tools — route through the orchestrator when available so only
       // relevant servers are queried instead of all of them.
       try {
@@ -1167,6 +1169,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         }
 
         if (Array.isArray(mcpTools) && mcpTools.length > 0) {
+          hasMcpTools = true
           const seenBy = new Map<string, string>()
           mcpTools.forEach((tool) => {
             const serverName = tool.server || 'unknown'
@@ -1198,20 +1201,28 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         }
       }
 
-      // The main chat offers exactly one built-in agent tool: the shell, by
-      // default sandboxed and with no network. The full toolset lives in Cowork.
-      // Schemas come from Rust so they are never re-typed here, and
-      // `getAgentToolSchemas` already withholds shell when no sandbox backend
-      // can confine it. A user who switched it off (#9222) gets none of it.
+      // The main chat offers the shell, by default sandboxed and with no network;
+      // the full toolset lives in Cowork. Schemas come from Rust so they are never
+      // re-typed here, and `getAgentToolSchemas` already withholds shell when no
+      // sandbox backend can confine it. A user who switched it off (#9222) gets none
+      // of it. What takes too long goes on without the model, whether it is a command
+      // or a tool of an MCP server, so either brings the tool that waits for it.
       try {
         const mode = chatShellMode(this.threadId)
         const schemas =
-          mode === 'disabled'
+          mode === 'disabled' && !hasMcpTools
             ? []
             : await getAgentToolSchemas(isUnconfined(mode), chatTerminal())
+        const hasShell =
+          mode !== 'disabled' &&
+          schemas.some((schema) => schema.function.name === 'shell')
+        const offered: Record<string, boolean> = {
+          shell: hasShell,
+          [RUNNING_CALL_TOOL]: hasShell || hasMcpTools,
+        }
         for (const schema of schemas) {
-          if (!CHAT_AGENT_TOOL_NAMES.has(schema.function.name)) continue
           const { name, description, parameters } = schema.function
+          if (!offered[name]) continue
           toolsRecord[name] = toolFor(CHAT_TOOLS, name, description, parameters)
         }
       } catch (error) {
@@ -1716,7 +1727,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     return routeRefusedToolCalls(
       continuedStream,
       (toolName) =>
-        CHAT_AGENT_TOOL_NAMES.has(toolName) &&
+        toolName === 'shell' &&
         !(toolName in this.tools) &&
         chatShellMode(this.threadId) === 'disabled'
     )

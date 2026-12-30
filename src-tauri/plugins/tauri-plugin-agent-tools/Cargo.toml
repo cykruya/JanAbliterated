@@ -68,6 +68,9 @@ tauri-plugin-opener = { version = "2.2.7", optional = true }
 # the headless CLI can use the web tools.
 tauri-plugin-websearch = { path = "../tauri-plugin-websearch", default-features = false }
 
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
 [build-dependencies]
 tauri-plugin = { version = "2.3.1", features = ["build"], optional = true }
 
@@ -133,6 +136,7 @@ windows-sys = { version = "0.60.2", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Console",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_IO",
   "Win32_System_JobObjects",
   "Win32_System_Memory",

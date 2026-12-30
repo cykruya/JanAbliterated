@@ -366,5 +366,6 @@
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
   },
-  "prompts": "Prompts"
+  "prompts": "Prompts",
+  "stillRunning": "Toujours en cours"
 }

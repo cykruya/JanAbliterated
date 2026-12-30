@@ -9,6 +9,7 @@ pub mod appcontainer;
 /// User attachments copied into a session workspace for the agent to read.
 pub mod attachments;
 /// The output of a command as a terminal shows it.
+pub mod calls;
 pub mod carriage;
 pub mod cmdscan;
 pub mod elevated;
@@ -51,7 +52,7 @@ pub fn epoch_secs() -> u64 {
 /// URL plus a display name. This is what the `read` tool returns for an image
 /// file, and the agent loop threads into the tool-result message so a vision
 /// model sees the image.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageContentPart {
     /// `data:image/png;base64,...` URL, ready to embed in an `image_url` part.
@@ -221,10 +222,8 @@ pub struct ToolContext<'a> {
     /// Where a hook's `context` answer and failure notices go. `None` drops
     /// them, which is what a caller with nowhere to show them wants.
     pub hook_sink: Option<HookSink>,
-    /// Rung when a `bash` call that outran its timeout finally finishes, so the
-    /// caller can ping the model instead of leaving it to poll the output file.
-    /// `None` keeps the pull-only behaviour, which is right for a surface with
-    /// no conversation to deliver into.
+    /// Rung when a `bash` call that outran its timeout finally finishes, with the
+    /// output for the model. `None` leaves that to [`calls::reports`].
     pub shell_done_sink: Option<ShellDoneSink>,
 }
 
@@ -306,8 +305,7 @@ pub struct ShellBackgrounded {
     pub timeout_secs: u64,
 }
 
-/// A backgrounded `bash` command that has finished: what the caller needs to
-/// tell the model where its output landed.
+/// A backgrounded `bash` command that has finished.
 #[derive(Debug, Clone)]
 pub struct ShellDone {
     /// The id of the [`ShellBackgrounded`] this closes.
@@ -316,18 +314,15 @@ pub struct ShellDone {
     pub command: String,
     /// How long the command ran in total, wall clock.
     pub elapsed_secs: u64,
-    /// The path the output was published at, in the spelling that resolves from
-    /// both the `read` tool and the sandboxed shell. `None` when no file could
-    /// be created *or the write failed*, so there is nothing to collect: a ping
-    /// must never name a file that is absent or stale.
-    pub output_path: Option<String>,
+    /// What it has printed since the model was last told, and how it has ended.
+    pub output: String,
     /// Whether the command reported a nonzero exit or a signal.
     pub failed: bool,
 }
 
 /// The life of a backgrounded `bash` command, as the caller sees it.
 ///
-/// Two events rather than one because the caller has to know a result is owed
+/// More than one event because the caller has to know a result is owed
 /// *before* the `bash` call returns: a run that learned of the command only
 /// when it ended could end first, with nowhere to deliver the answer.
 #[derive(Debug, Clone)]
@@ -335,9 +330,11 @@ pub enum ShellEvent {
     /// The command outran its timeout and is now running detached. Raised
     /// synchronously, before `bash` returns.
     Backgrounded(ShellBackgrounded),
-    /// It finally ended. Raised from the detached task, after the output file
-    /// (if any) has been published.
+    /// It finally ended, and nobody was waiting for that.
     Finished(ShellDone),
+    /// It ended while the model was waiting for it, with [`RUNNING_CALL_TOOL`]. This is
+    /// its id. There is nothing left to tell.
+    Collected(u64),
 }
 
 /// Where a backgrounded shell reports. `Arc` for the same reason [`OutputSink`]
@@ -372,8 +369,8 @@ pub struct ShellLimits {
     /// For a shell that stays: until it is ready for the first command. For an elevated
     /// one, also until the process that starts it is there, and until it has done so.
     pub start_seconds: u64,
-    /// For a command, unless the model asks for another time. It then goes on in the
-    /// background.
+    /// For a command, unless the model asks for another time. It then goes on, and the
+    /// model hears of its end.
     pub wait_seconds: u64,
     /// Of longer output, the model gets the end, and the path of a file with all of it.
     /// The defaults are those of the `read` tool: about 16k tokens at worst.
@@ -383,13 +380,17 @@ pub struct ShellLimits {
 
 impl Default for ShellLimits {
     fn default() -> Self {
-        Self { start_seconds: 60, wait_seconds: 30, output_kilobytes: 64, output_lines: 2000 }
+        Self { start_seconds: 60, wait_seconds: 15, output_kilobytes: 64, output_lines: 2000 }
     }
 }
 
 impl ShellLimits {
     pub(crate) fn start(&self) -> Option<std::time::Duration> {
         (self.start_seconds > 0).then(|| std::time::Duration::from_secs(self.start_seconds))
+    }
+
+    pub(crate) fn wait(&self) -> Option<std::time::Duration> {
+        (self.wait_seconds > 0).then(|| std::time::Duration::from_secs(self.wait_seconds))
     }
 
     pub(crate) fn output_bytes(&self) -> usize {
@@ -742,6 +743,12 @@ pub const BUILTIN_TOOLS: &[BuiltinTool] = &[
         capability: Capability::Exec,
         path_args: &[],
     },
+    BuiltinTool {
+        name: RUNNING_CALL_TOOL,
+        // Nothing it does goes beyond a call that was allowed already.
+        capability: Capability::Read,
+        path_args: &[],
+    },
     // Dedicated skill/memory tools. They operate on the store's `{skills,memory}/`
     // by name (never a path), so they are always workspace-scoped and never
     // prompt. `path_args` is empty: there is no path to sandbox-check.
@@ -809,6 +816,10 @@ pub fn is_workspace_tool(name: &str) -> bool {
 /// (janhq/jan#9128).
 pub const SHELL_TOOL: &str = "shell";
 
+/// Waits for a call that was still running when the model stopped waiting for it, be it
+/// of the shell or of an MCP server, or stops it. See [`calls`].
+pub const RUNNING_CALL_TOOL: &str = "running_call";
+
 /// The notice for a user-written tool name or pattern that is `bash`, the
 /// shell tool's former name, in any case. Such an entry matches nothing now,
 /// and for a deny rule or a guarding hook that means it silently stopped
@@ -875,10 +886,10 @@ mod tests {
 
     #[test]
     fn builtin_count_matches_expected() {
-        // 8 coding tools + 6 dedicated skill/memory tools + 2 native web tools.
+        // 8 coding tools + `running_call` + 6 dedicated skill/memory tools + 2 native web tools.
         // `screenshot` (one of the coding tools) is desktop-only, so the headless
         // CLI build (`feature = "tauri"` off) has one fewer.
-        let expected = if cfg!(feature = "tauri") { 16 } else { 15 };
+        let expected = if cfg!(feature = "tauri") { 17 } else { 16 };
         assert_eq!(BUILTIN_TOOLS.len(), expected);
     }
 

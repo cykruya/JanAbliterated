@@ -374,7 +374,7 @@ pub async fn begin(
         }
     }
     let http = reqwest::Client::builder()
-        .timeout(settings.tool_call_timeout_duration())
+        .timeout(settings.list_tools_timeout_duration())
         .redirect(reqwest::redirect::Policy::none())
         .build().map_err(|e| e.to_string())?;
     let response = http.post(endpoint)

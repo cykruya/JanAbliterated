@@ -951,10 +951,15 @@ pub(super) struct Process {
     /// ends once this is dropped, but not what it has started.
     pub exit: Pin<Box<dyn Future<Output = Option<i32>> + Send>>,
     pub kill: Kill,
+    pub interrupt: Interrupt,
 }
 
 /// Ends a process, with everything it has started if `true`.
 pub(super) type Kill = Arc<dyn Fn(bool) + Send + Sync>;
+
+/// Presses Ctrl+C for a process and all that it has started. What they do then is up to
+/// them.
+pub(super) type Interrupt = Arc<dyn Fn() + Send + Sync>;
 
 /// Stands in the arguments of a shell for the number of a handle that is open for
 /// reading. Whoever starts the shell puts it there, and the commands come through it
@@ -996,6 +1001,8 @@ pub(super) fn open(
     let cfg = ShellConfig { args: args.unwrap_or_else(|| cfg.args.clone()), ..cfg.clone() };
     let mut cmd = prepare(&cfg, cwd, env);
     cmd.stdin(stdin).stdout(writer.try_clone()?).stderr(writer);
+    #[cfg(windows)]
+    own_console(cmd.as_std_mut());
     let mut child = cmd.spawn()?;
     // It holds this side's copies of the other ends.
     drop(cmd);
@@ -1008,7 +1015,115 @@ pub(super) fn open(
         output: Box::new(tokio::process::ChildStdout::from_std(output)?),
         exit: Box::pin(async move { child.wait().await.ok()?.code() }),
         kill: Arc::new(move |tree| if tree { kill_tree(pid) } else { kill_process(pid) }),
+        interrupt: Arc::new(move || interrupt(pid)),
     })
+}
+
+/// Press Ctrl+C for the process `pid`, which [`open`] has started, and what that has.
+#[cfg(unix)]
+fn interrupt(pid: u32) {
+    use nix::sys::signal::{killpg, Signal};
+    let _ = killpg(nix::unistd::Pid::from_raw(pid as i32), Signal::SIGINT);
+}
+
+/// Press Ctrl+C for the process `pid`, which has its [`own_console`], and what that has
+/// started. Only a process that is at the same console can do that, and Jan is at
+/// another one or at none. So this very binary is started to do it.
+#[cfg(windows)]
+pub(super) fn interrupt(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
+    let Ok(jan) = std::env::current_exe() else { return };
+    // If that fails, the command goes on, which is what the model is told then.
+    let _ = std::process::Command::new(jan)
+        .args([INTERRUPT_FLAG, &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS)
+        .spawn();
+}
+
+#[cfg(windows)]
+const INTERRUPT_FLAG: &str = "--internal-ctrl-c";
+
+/// Press Ctrl+C and exit, if this process was started for that. Returns at once on an
+/// ordinary start.
+#[cfg(windows)]
+pub fn run_helper_if_requested() {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() != Some(INTERRUPT_FLAG) {
+        return;
+    }
+    let pressed = args.next().and_then(|pid| pid.parse().ok()).is_some_and(press_ctrl_c);
+    std::process::exit(if pressed { 0 } else { 1 });
+}
+
+#[cfg(not(windows))]
+pub fn run_helper_if_requested() {}
+
+#[cfg(windows)]
+fn press_ctrl_c(pid: u32) -> bool {
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler, CTRL_C_EVENT,
+    };
+    // In the AppContainer, `pid` is only the one that waits for the shell.
+    let shell = started_by_helper(pid).unwrap_or(pid);
+    unsafe {
+        FreeConsole();
+        // Then this one is at the console, too, but does not care.
+        AttachConsole(shell) != 0
+            && SetConsoleCtrlHandler(None, 1) != 0
+            && GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0
+    }
+}
+
+/// The process that `pid` has started, if that is a helper of the AppContainer, which is
+/// this very binary. Not the one Windows adds for its console.
+#[cfg(windows)]
+fn started_by_helper(pid: u32) -> Option<u32> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let own = std::env::current_exe().ok()?.file_name()?.to_ascii_lowercase();
+    let mut found = Vec::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            let name = &entry.szExeFile;
+            let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+            let name = OsString::from_wide(&name[..end]).to_ascii_lowercase();
+            found.push((entry.th32ProcessID, entry.th32ParentProcessID, name));
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    found.iter().find(|(id, _, name)| *id == pid && *name == own)?;
+    found
+        .iter()
+        .find(|(_, parent, name)| *parent == pid && name != "conhost.exe")
+        .map(|(id, _, _)| *id)
+}
+
+/// Give the process that `cmd` starts a console of its own, without a window, so that
+/// [`interrupt`] reaches it and all that it starts, and nobody else.
+#[cfg(windows)]
+pub(super) fn own_console(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    // Whoever has started Jan may have it ignore Ctrl+C, and it would pass that on.
+    unsafe { SetConsoleCtrlHandler(None, 0) };
+    cmd.creation_flags(CREATE_NO_WINDOW);
 }
 
 /// Let the next process inherit `pipe`, and say under which number.
@@ -1156,7 +1271,26 @@ pub fn register(thread: Option<&str>, pid: u32, command: &str) {
     register_with(thread, pid, command, None);
 }
 
-pub(super) fn register_with(thread: Option<&str>, pid: u32, command: &str, kill: Option<Kill>) {
+/// A command that is [`register`]ed as long as this is there.
+pub(super) struct Listed {
+    thread: Option<String>,
+    pid: u32,
+}
+
+impl Listed {
+    pub fn new(thread: Option<&str>, pid: u32, command: &str, kill: Option<Kill>) -> Listed {
+        register_with(thread, pid, command, kill);
+        Listed { thread: thread.map(str::to_string), pid }
+    }
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        unregister(self.thread.as_deref(), self.pid);
+    }
+}
+
+fn register_with(thread: Option<&str>, pid: u32, command: &str, kill: Option<Kill>) {
     running()
         .lock()
         .unwrap()

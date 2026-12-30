@@ -1,15 +1,5 @@
 import type { UIMessage } from '@ai-sdk/react'
-
-/**
- * What a tool card reads when the turn was stopped before its call finished.
- * It is also what the model is told on the next turn: the call was stopped and
- * its result discarded. Neutral on who stopped it, since Stop is also pressed
- * for the user by the error handling (out of memory, backend or context
- * errors). Only MCP calls are cancelled on the backend; a web, RAG or agent
- * call may still finish its side effects, so this does not claim the call never
- * ran.
- */
-export const STOPPED_TOOL_ERROR = 'Stopped before the tool finished.'
+import { note } from '@/hooks/usePrompts'
 
 /** The part of a tool's result the tool loop reads. */
 export type ToolRunResult = { error?: string; content?: unknown }
@@ -55,7 +45,10 @@ export function settleStoppedToolCalls(
     ...message,
     parts: message.parts.map((part) =>
       isUnsettled(part)
-        ? { ...part, state: 'output-error', errorText: STOPPED_TOOL_ERROR }
+        ? // Neutral on who stopped it, and on what the call has done: Stop is also
+          // pressed for the user by the error handling, and only calls of the shell
+          // and of MCP servers are ended on the backend.
+          { ...part, state: 'output-error', errorText: note('callStopped') }
         : part
     ),
     metadata: {

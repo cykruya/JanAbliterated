@@ -735,6 +735,7 @@ async fn main() {
     // must run before anything else -- starting the app first would run a second
     // copy per shell command.
     tauri_plugin_agent_tools::run_sandbox_helper_if_requested();
+    app_lib::core::app::settings_store::use_changed_notes();
 
     // Pre-scan raw args for --verbose / -v before full parse so we can set
     // the log level before any logging happens.

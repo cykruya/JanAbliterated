@@ -16,9 +16,11 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tauri_plugin_agent_tools::tools::schema::running_call_schema;
 use tauri_plugin_llamacpp::state::LlamacppState;
 use tokio::sync::Mutex;
 
+use crate::core::mcp::calls::Conversation;
 use crate::core::server::converters::{converter_for, SseAccumulator, StreamState, UpstreamConverter};
 use crate::core::{
     mcp::models::McpSettings,
@@ -1335,7 +1337,7 @@ async fn proxy_request(
             };
 
             // Tool execution support (MCP only for now).
-            let (openai_tools, tool_to_server) =
+            let (mut openai_tools, tool_to_server) =
                 match collect_mcp_openai_tools(&mcp_servers, &mcp_settings).await {
                     Ok(v) => v,
                     Err(e) => {
@@ -1385,6 +1387,11 @@ async fn proxy_request(
                 .clamp(1, 20) as usize;
 
             let mut last_response: Option<serde_json::Value> = None;
+            // A call that takes long goes on until the answer to this request is there.
+            let conversation = Conversation::new();
+            if !openai_tools.is_empty() {
+                openai_tools.push(running_call_schema());
+            }
 
             for _turn in 0..max_turns {
                 // Build upstream request body for each turn so messages are updated.
@@ -1472,6 +1479,7 @@ async fn proxy_request(
                     &tool_to_server,
                     &mcp_servers,
                     &mcp_settings,
+                    conversation.caller(),
                 )
                 .await;
 

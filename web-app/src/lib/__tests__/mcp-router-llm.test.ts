@@ -5,16 +5,12 @@ vi.mock('ai', () => ({
   Output: { object: vi.fn(() => ({})) },
 }))
 
-vi.mock('../mcp-orchestrator/intent-classifier', () => ({
-  MAX_ROUTED_SERVERS: 3,
-}))
-
 import { generateText } from 'ai'
 import {
   selectServersWithLlm,
-  MCP_ROUTER_TIMEOUT_MS,
   type LlmRouterResult,
 } from '../mcp-orchestrator/mcp-router-llm'
+import { DEFAULT_MCP_SETTINGS, useMCPServers } from '@/hooks/useMCPServers'
 import type { ServerSummary } from '@/services/mcp/types'
 
 const mockModel = { modelId: 'test' } as any
@@ -25,9 +21,13 @@ const summaries: ServerSummary[] = [
   { name: 'email', description: '', capabilities: [] },
 ]
 
+const settings = (changed: object) =>
+  useMCPServers.setState({ settings: { ...DEFAULT_MCP_SETTINGS, ...changed } })
+
 describe('selectServersWithLlm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    settings({})
     vi.useRealTimers()
   })
 
@@ -114,23 +114,56 @@ describe('selectServersWithLlm', () => {
     expect(result.errorKind).toBe('abort')
   })
 
-  it('returns timeout errorKind when timeout fires', async () => {
+  it.each([3.5, 20])('gives up after the %d seconds that are set', async (seconds) => {
     vi.useFakeTimers()
+    settings({ routerTimeoutSeconds: seconds })
 
     vi.mocked(generateText).mockImplementation(
       () =>
         new Promise((_, reject) => {
           setTimeout(() => {
             reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
-          }, MCP_ROUTER_TIMEOUT_MS + 100)
+          }, seconds * 1000 + 100)
         })
     )
 
     const promise = selectServersWithLlm('test', summaries, mockModel)
-    vi.advanceTimersByTime(MCP_ROUTER_TIMEOUT_MS + 200)
+    vi.advanceTimersByTime(seconds * 1000 + 200)
     const result = await promise
     expect(result.errorKind).toBe('timeout')
     expect(result.names).toEqual([])
+  })
+
+  it('waits as long as it takes if there is no limit', async () => {
+    vi.useFakeTimers()
+    settings({ routerTimeoutSeconds: 0 })
+    vi.mocked(generateText).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(
+            () => resolve({ output: { selectedServers: ['email'] } } as never),
+            3_600_000
+          )
+        })
+    )
+
+    const promise = selectServersWithLlm('test', summaries, mockModel)
+    vi.advanceTimersByTime(3_600_000)
+    expect((await promise).names).toEqual(['email'])
+  })
+
+  it.each([
+    [2, 2],
+    [0, 3],
+  ])('lets it choose as many servers as are set: %d', async (max, chosen) => {
+    settings({ maxRoutedServers: max })
+    vi.mocked(generateText).mockResolvedValue({
+      output: { selectedServers: summaries.map(({ name }) => name) },
+    } as never)
+
+    const { names } = await selectServersWithLlm('test', summaries, mockModel)
+    expect(names).toHaveLength(chosen)
+    expect(vi.mocked(generateText).mock.calls[0][0].system).toContain(`${chosen}`)
   })
 
   it('returns error errorKind for non-abort errors', async () => {

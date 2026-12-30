@@ -1,9 +1,9 @@
+import { DEFAULT_MCP_SETTINGS, useMCPServers } from '@/hooks/useMCPServers'
 import { describe, it, expect } from 'vitest'
 import {
   tokenize,
   classifyIntent,
   ROUTING_THRESHOLD,
-  MAX_ROUTED_SERVERS,
 } from '../intent-classifier'
 import type { ServerSummary } from '@/services/mcp/types'
 
@@ -119,7 +119,14 @@ describe('classifyIntent — above threshold', () => {
     expect(classifyIntent('read a file', [])).toEqual([])
   })
 
-  it('does not exceed MAX_ROUTED_SERVERS by default', () => {
+  it.each([
+    [5, 5],
+    [8, 8],
+    [0, 20],
+  ])('keeps to the number of servers that is set: %d', (max, chosen) => {
+    useMCPServers.setState({
+      settings: { ...DEFAULT_MCP_SETTINGS, maxRoutedServers: max },
+    })
     const lotsOfServers: ServerSummary[] = Array.from({ length: 20 }, (_, i) => ({
       name: `server${i}`,
       capabilities: ['generic'],
@@ -127,7 +134,7 @@ describe('classifyIntent — above threshold', () => {
     }))
     const wideMessage = 'do something generic with all servers'
     const result = classifyIntent(wideMessage, lotsOfServers)
-    expect(result.length).toBeLessThanOrEqual(MAX_ROUTED_SERVERS)
+    expect(result).toHaveLength(chosen)
   })
 })
 

@@ -12,8 +12,10 @@
 
 use serde_json::Value;
 use tauri_plugin_websearch::{
-    clamp_count, fetch, search, FetchedPage, SearchResult, FETCH_MAX_CHARS,
+    clamp_count, fetch, search, FetchedPage, SearchResult,
 };
+
+use crate::notes::{note, with_note};
 
 /// Execute the `web_search` built-in. Returns the tool-result text; errors are
 /// returned as a `String` starting with "ERROR" to match the other handlers.
@@ -77,12 +79,10 @@ fn render_fetched_page(page: &FetchedPage) -> String {
     }
     out.push_str(&format!("URL: {}\n\n", page.url));
     out.push_str(&page.content);
-    if page.truncated {
-        out.push_str(&format!(
-            "\n\n[content truncated to {FETCH_MAX_CHARS} characters]"
-        ));
+    match page.truncated {
+        true => with_note(out, "\n\n", &note("contentTruncated", &[])),
+        false => out,
     }
-    out
 }
 
 #[cfg(test)]

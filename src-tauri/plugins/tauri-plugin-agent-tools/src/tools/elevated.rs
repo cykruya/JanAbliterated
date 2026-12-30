@@ -398,6 +398,8 @@ mod tag {
     /// started.
     pub const END: u8 = b'E';
     pub const KILL: u8 = b'K';
+    /// To the killer, with the id of a shell: press Ctrl+C.
+    pub const INTERRUPT: u8 = b'C';
     /// On the status pipe, first: the process id, or why there is none.
     pub const STARTED: u8 = b'P';
     pub const FAILED: u8 = b'F';
@@ -432,14 +434,15 @@ fn receive(from: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
 #[cfg(windows)]
 mod win {
     use super::*;
-    use crate::tools::proc::{make_inheritable, set_args, with_pipe, without_verbatim_prefix};
+    use crate::tools::proc::{
+        interrupt, make_inheritable, own_console, set_args, with_pipe, without_verbatim_prefix,
+    };
     use std::collections::HashMap;
     use std::ffi::OsStr;
     use std::fs::File;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::os::windows::process::CommandExt;
     use std::process::{Child, Command, Stdio};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Instant;
@@ -472,7 +475,7 @@ mod win {
         PeekNamedPipe, SetNamedPipeHandleState, PIPE_NOWAIT, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
         PIPE_TYPE_BYTE, PIPE_WAIT,
     };
-    use windows_sys::Win32::System::Threading::{TerminateProcess, CREATE_NO_WINDOW};
+    use windows_sys::Win32::System::Threading::{GetProcessId, TerminateProcess};
     use windows_sys::Win32::UI::Shell::{
         IsUserAnAdmin, ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
     };
@@ -638,6 +641,7 @@ mod win {
             _ => return Err("the elevated process has another version".to_string()),
         };
         let id = request.id.to_le_bytes();
+        let interrupter = killer.clone();
         Ok(Process {
             pid,
             input: Box::new(input),
@@ -651,6 +655,9 @@ mod win {
             }),
             kill: Arc::new(move |all| {
                 killer.tell(if all { tag::KILL } else { tag::END }, &id);
+            }),
+            interrupt: Arc::new(move || {
+                interrupter.tell(tag::INTERRUPT, &id);
             }),
         })
     }
@@ -682,7 +689,11 @@ mod win {
                 }
             } else {
                 let id = u64::from_le_bytes(body.try_into().map_err(|_| "no id".to_string())?);
-                if let Some(shell) = shells.remove(&id) {
+                if tag == tag::INTERRUPT {
+                    if let Some(shell) = shells.get(&id) {
+                        interrupt(unsafe { GetProcessId(shell.process.as_raw_handle() as HANDLE) });
+                    }
+                } else if let Some(shell) = shells.remove(&id) {
                     shell.end(tag == tag::KILL);
                 }
             }
@@ -716,8 +727,8 @@ mod win {
                 .envs(request.env.iter().map(|(k, v)| (k, v)))
                 .current_dir(&request.dir)
                 .stdout(output.try_clone()?)
-                .stderr(output)
-                .creation_flags(CREATE_NO_WINDOW);
+                .stderr(output);
+            own_console(&mut command);
             // Has to stay until the shell has inherited it.
             let _commands = if args.is_some() {
                 command.stdin(Stdio::null());

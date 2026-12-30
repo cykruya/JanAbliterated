@@ -10,7 +10,9 @@ use ignore::WalkBuilder;
 use tokio::sync::oneshot;
 
 use crate::memory;
+use crate::notes::{self, note, with_note};
 use crate::skills;
+use crate::tools::calls;
 use crate::tools::jail;
 use crate::tools::proc;
 use crate::tools::session::{run_once, Running, Turn};
@@ -20,7 +22,10 @@ use crate::tools::sandbox::{
     refuse_windows_name, resolve_path, scratch_display_path, symlink_escapes_any_root, Landing,
 };
 use crate::screenshot_pages::PageScope;
-use crate::tools::{BuiltinTool, ImageContentPart, ScreenshotBackend, ShellLimits, ToolContext};
+use crate::tools::{
+    BuiltinTool, ImageContentPart, ScreenshotBackend, ShellBackgrounded, ShellEvent, ShellLimits,
+    ToolContext,
+};
 
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_LINES: usize = 2000;
@@ -74,6 +79,11 @@ fn display_path(root: &Path, scratch: Option<&Path>, target: &Path) -> String {
     rel_to(&lexical_normalize(root), &lexical_normalize(target))
 }
 
+/// The note for what [`MAX_BYTES`] has cut.
+fn size_note() -> String {
+    note("sizeTruncated", &[(MAX_BYTES / 1024).into()])
+}
+
 /// Truncate `s` to the smaller of `max_lines` or `max_bytes`, appending
 /// `note` when truncation occurred.
 fn cap_output(s: &str, max_lines: usize, max_bytes: usize, note: &str) -> String {
@@ -86,10 +96,10 @@ fn cap_output(s: &str, max_lines: usize, max_bytes: usize, note: &str) -> String
         }
         out.push_str(line);
     }
-    if truncated {
-        out.push_str(note);
+    match truncated {
+        true => with_note(out, "\n", note),
+        false => out,
     }
-    out
 }
 
 /// Execute a built-in tool. Returns the tool-result text plus, for a `read` of
@@ -153,6 +163,7 @@ async fn execute_builtin_unhooked(
     let scratch = ctx.scratch_root;
     let (content, images) = match tool.name {
         "read" => read(args, project_root, scratch, ctx.read_roots).await,
+        crate::tools::RUNNING_CALL_TOOL => running_call(args, ctx).await,
         #[cfg(feature = "tauri")]
         "screenshot" => {
             screenshot(
@@ -205,6 +216,7 @@ async fn execute_text(
             .await
         }
         crate::tools::SHELL_TOOL => bash(args, ctx).await,
+        crate::tools::RUNNING_CALL_TOOL => running_call(args, ctx).await.0,
         "find" => find(args, project_root, scratch, ctx.read_roots, ctx.hidden_root).await,
         "grep" => grep(args, project_root, scratch, ctx.read_roots, ctx.hidden_root).await,
         // Memory and skills live in the store root, not the sandbox: they must
@@ -292,11 +304,10 @@ pub async fn execute_builtin_with_diff(
             }
             (content, diff, images)
         }
-        "read" => {
+        _ => {
             let (content, images) = execute_builtin(tool, args, ctx).await;
             (content, None, images)
         }
-        _ => (execute_builtin(tool, args, ctx).await.0, None, None),
     }
 }
 
@@ -627,12 +638,7 @@ async fn read(
     };
 
     (
-        cap_output(
-            &selected,
-            MAX_LINES,
-            MAX_BYTES,
-            "\n[truncated: use offset/limit to read more]",
-        ),
+        cap_output(&selected, MAX_LINES, MAX_BYTES, &note("readTruncated", &[])),
         None,
     )
 }
@@ -682,9 +688,9 @@ async fn ls(
     names.truncate(limit);
     let mut joined = names.join("\n");
     if entry_limited {
-        joined.push_str(&format!("\n[truncated: {limit} entry limit]"));
+        joined = with_note(joined, "\n", &note("entriesTruncated", &[limit.into()]));
     }
-    cap_output(&joined, usize::MAX, MAX_BYTES, "\n[truncated: 64KB limit]")
+    cap_output(&joined, usize::MAX, MAX_BYTES, &size_note())
 }
 
 async fn write(
@@ -948,10 +954,9 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
     else {
         return "ERROR: missing required argument 'command'".to_string();
     };
-    let timeout_secs = arg_u64(args, "timeout").or(match ctx.limits.wait_seconds {
-        0 => None,
-        seconds => Some(seconds),
-    });
+    let limit = arg_u64(args, "timeout")
+        .map(std::time::Duration::from_secs)
+        .or_else(|| ctx.limits.wait());
 
     let root = ctx.project_root;
     if !root.is_dir() {
@@ -961,145 +966,64 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
         );
     }
 
-    let output = Collector::new(
+    let output = Collector::shared(
         ctx.scratch_root.map(Path::to_path_buf),
         ctx.on_output.clone(),
         ctx.keep_cr,
         ctx.limits,
     );
-    let (running, turn, policy) = match start(command, ctx, output).await {
+    let (running, turn, policy) = match start(command, ctx, output.clone()).await {
         Ok(started) => started,
         Err(e) => return e,
     };
-    let Running { pid, new_shell, result } = running;
+    let Running { pid, interrupt, result: text } = running;
 
-    // The child is handed to a detached task immediately so it keeps running
-    // (and its output keeps being collected) no matter what the race below
-    // does; only the *receiver* end is at risk of being dropped on timeout.
-    // The child's pid stays registered until the task ends so a shutdown can
-    // reap its whole process tree if it is still running.
-    let (tx, mut rx) = oneshot::channel();
-    // Taken before the race so a backgrounded command's reported runtime covers
-    // its whole life, not just the part after the timeout.
-    let started = std::time::Instant::now();
-    // Owned for the detached task, which unregisters from the same session
-    // bucket the child was registered under.
-    let thread_owned = ctx.thread_id.map(str::to_string);
-    let sandboxed = ctx.sandbox;
-    let escalation = ctx.escalation;
+    let (done, result) = oneshot::channel();
+    let (sandboxed, escalation) = (ctx.sandbox, ctx.escalation);
     tokio::spawn(async move {
-        let mut out = result.await.unwrap_or_else(|_| {
+        let mut text = text.await.unwrap_or_else(|_| {
             "ERROR: the shell ended before it came to the command. Run it again.".to_string()
         });
-        if new_shell && !out.starts_with("ERROR: ") {
-            out.insert_str(0, super::session::NEW_SHELL);
-        }
-        // Appended inside the task so a backgrounded job carries the hint too.
         if sandboxed {
-            out.push_str(&sandbox_denial_note(&out, &policy, escalation));
+            let notes = sandbox_denial_note(&text, &policy, escalation);
+            text = with_note(text, "\n", &notes);
         }
-        proc::unregister(thread_owned.as_deref(), pid);
-        let _ = tx.send(out);
+        let failed = text.starts_with("ERROR") || bash_result_failed(&text);
+        done.send(calls::Outcome { text, failed, images: Vec::new() })
     });
-
-    tokio::select! {
-        res = &mut rx => res.unwrap_or_else(|_| "ERROR: background command ended without producing output".to_string()),
-        timeout_secs = async {
-            match timeout_secs {
-                Some(seconds) => tokio::time::sleep(std::time::Duration::from_secs(seconds)).await,
-                None => std::future::pending().await,
-            }
-            timeout_secs.unwrap_or_default()
-        } => {
-            // The command outran its timeout. Rather than killing it or blocking
-            // this call, let it keep running and have the detached task's result
-            // land in a file the agent reads when it is ready -- no second tool
-            // mode, no job registry. `None` means the background file could not
-            // be created; the command still runs, its output just isn't captured.
-            // Flag it in the process registry so the `/shells` inspector lists it
-            // as a detached shell the user can stop.
-            proc::mark_backgrounded(ctx.thread_id, pid);
-            // The next command gets another shell.
-            if let Some(turn) = turn {
-                turn.leave();
-            }
-            // Rung by the detached task once the command really ends, so the
-            // caller can ping the model rather than leaving it to poll the file.
-            let done_sink = ctx.shell_done_sink.clone();
-            let command_owned = command.to_string();
-            let id = next_background_id();
-            let temp = new_temp_path(ctx.scratch_root);
-            let display = temp
-                .as_ref()
-                .map(|p| crate::tools::sandbox::scratch_display_path(ctx.scratch_root, p));
-            // Raised before this call returns, so the caller is already owed a
-            // result by the time the turn that made the call can end.
-            if let Some(sink) = &done_sink {
-                sink(crate::tools::ShellEvent::Backgrounded(
-                    crate::tools::ShellBackgrounded { id, timeout_secs },
-                ));
-            }
-            match (temp, display) {
-                (Some(path), Some(display)) => {
-                    let done_display = display.clone();
-                    tokio::spawn(async move {
-                        let out = rx.await.unwrap_or_else(|_| {
-                            "ERROR: background command ended without producing output".to_string()
-                        });
-                        // The file is published before the doorbell rings, so a
-                        // model reacting to the ping always finds the output
-                        // already there -- and if publishing failed the ping
-                        // says nothing was captured rather than naming a file
-                        // that is absent or stale.
-                        let published = write_background_output(&path, &out);
-                        if let Some(sink) = done_sink {
-                            sink(crate::tools::ShellEvent::Finished(crate::tools::ShellDone {
-                                id,
-                                command: command_owned,
-                                elapsed_secs: started.elapsed().as_secs(),
-                                output_path: published.then_some(done_display),
-                                failed: bash_result_failed(&out),
-                            }));
-                        }
-                    });
-                    let ping = if ctx.shell_done_sink.is_some() {
-                        " You do not have to wait or poll for it: you are notified \
-                         automatically when it finishes, so carry on with other work \
-                         or end your turn."
-                    } else {
-                        ""
-                    };
-                    format!(
-                        "Command exceeded {timeout_secs}s and is still running in the \
-                         background. Its result will be written to {display} once it \
-                         finishes; read that file to collect it (if the output was large \
-                         that file keeps a tail and points to the full log).{ping}"
-                    )
-                }
-                _ => {
-                    // No file, but the completion is still worth reporting: the
-                    // model otherwise has no way to learn the command ended.
-                    tokio::spawn(async move {
-                        let out = rx.await.unwrap_or_default();
-                        if let Some(sink) = done_sink {
-                            sink(crate::tools::ShellEvent::Finished(crate::tools::ShellDone {
-                                id,
-                                command: command_owned,
-                                elapsed_secs: started.elapsed().as_secs(),
-                                output_path: None,
-                                failed: bash_result_failed(&out),
-                            }));
-                        }
-                    });
-                    format!(
-                        "Command exceeded {timeout_secs}s and is still running in the \
-                         background, but a file to capture its output could not be created, \
-                         so the output will not be collected."
-                    )
-                }
-            }
+    let call = calls::Call {
+        kind: calls::Kind::Command,
+        what: command.to_string(),
+        wait: ctx.limits.wait(),
+        so_far: std::sync::Arc::new(move || {
+            let text = output.lock().unwrap().take();
+            Box::pin(async move { text })
+        }),
+        stop: interrupt,
+        result,
+        tell: ctx.shell_done_sink.clone().into(),
+    };
+    let late = |id| {
+        // So that the `/shells` inspector lists it, where the user can stop it.
+        proc::mark_backgrounded(ctx.thread_id, pid);
+        if let Some(sink) = &ctx.shell_done_sink {
+            let timeout_secs = limit.unwrap_or_default().as_secs();
+            sink(ShellEvent::Backgrounded(ShellBackgrounded { id, timeout_secs }));
         }
-    }
+    };
+    let waited = calls::attend(ctx.thread_id, call, limit, late).await;
+    // If the command still runs, the next one gets another shell.
+    drop(turn);
+    waited.outcome().text
+}
+
+/// What the `running_call` tool gives.
+async fn running_call(
+    args: &serde_json::Value,
+    ctx: &ToolContext<'_>,
+) -> (String, Option<Vec<ImageContentPart>>) {
+    let outcome = calls::running_call(ctx.thread_id, args).await;
+    (outcome.text, Some(outcome.images).filter(|images| !images.is_empty()))
 }
 
 /// Start `command` in the shell of its conversation, or else in one of its own.
@@ -1108,7 +1032,7 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
 async fn start(
     command: &str,
     ctx: &ToolContext<'_>,
-    output: Collector,
+    output: Output,
 ) -> Result<(Running, Option<Turn>, jail::Policy), String> {
     let root = ctx.project_root;
     let Some((thread, terminal)) = ctx.thread_id.zip(ctx.terminal.as_ref()) else {
@@ -1116,12 +1040,16 @@ async fn start(
         let env = proc::environment(root, sandbox_tmp.as_deref(), ctx.shell_env());
         let process = proc::open(&shell, root, env)
             .map_err(|e| format!("ERROR: failed to run command: {e}"))?;
-        let pid = process.pid;
-        proc::register(ctx.thread_id, pid, command);
+        let (pid, interrupt) = (process.pid, process.interrupt.clone());
+        let listed = proc::Listed::new(ctx.thread_id, pid, command, None);
         let input = shell.input(command);
         let (done, result) = oneshot::channel();
-        tokio::spawn(async move { done.send(run_once(process, &input, output).await) });
-        return Ok((Running { pid, new_shell: false, result }, None, policy));
+        tokio::spawn(async move {
+            let text = run_once(process, &input, output).await;
+            drop(listed);
+            done.send(text)
+        });
+        return Ok((Running { pid, interrupt, result }, None, policy));
     };
 
     let shell = terminal.program(root).map_err(|e| {
@@ -1144,48 +1072,15 @@ async fn start(
     Ok((running, Some(turn), policy))
 }
 
-/// Serial number for one backgrounded command, so a completion can be paired
-/// with the hand-off that created it.
-fn next_background_id() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Atomically publish a backgrounded command's formatted output at `path`: write
-/// a sibling `.part` file, then rename it into place, so an agent polling for
-/// `path` never observes a half-written file (existence means complete). Uses
-/// [`open_spill_file`] so the write never follows a symlink; leaves nothing
-/// behind on failure.
-///
-/// Returns whether `path` now holds this command's output. The caller reports
-/// the path to the model only on `true`: on ENOSPC, or a leftover `.part` from
-/// an earlier crash, the promise "its output is in {path}" would otherwise name
-/// a file that is absent or stale.
-fn write_background_output(path: &Path, content: &str) -> bool {
-    use std::io::Write;
-    let part = path.with_extension("part");
-    let Ok(mut file) = open_spill_file(&part) else {
-        return false;
-    };
-    if file.write_all(content.as_bytes()).is_err() || file.flush().is_err() {
-        drop(file);
-        remove_spill_file(&part);
-        return false;
-    }
-    drop(file);
-    if std::fs::rename(&part, path).is_err() {
-        remove_spill_file(&part);
-        return false;
-    }
-    true
-}
-
 /// Takes a command's output as it comes, stdout and stderr in the order they
 /// arrive, shows it live if someone wants to see it, and formats the result. Only
 /// a bounded tail is kept in memory, so a runaway command cannot exhaust it. The
 /// full text goes to a temp file once it outgrows that, so it stays readable.
 pub(super) struct Collector {
+    /// What the model has not been told yet.
     cap: BashCapture,
+    /// In front of the first the model is told.
+    pub head: String,
     /// A read boundary can land mid-character, so decoding each chunk on its own
     /// would emit a replacement character for any multi-byte sequence unlucky
     /// enough to straddle one. This holds the incomplete tail back for the next.
@@ -1193,14 +1088,26 @@ pub(super) struct Collector {
     sink: Option<crate::tools::OutputSink>,
 }
 
+/// Shared by the one that reads the output and by those that want to know how far it is.
+pub(super) type Output = std::sync::Arc<std::sync::Mutex<Collector>>;
+
 impl Collector {
-    pub fn new(
+    pub fn shared(
         scratch: Option<PathBuf>,
         sink: Option<crate::tools::OutputSink>,
         keep_cr: bool,
         limits: ShellLimits,
-    ) -> Self {
-        Collector { cap: BashCapture::new(scratch, keep_cr, limits), carry: Vec::new(), sink }
+    ) -> Output {
+        let cap = BashCapture::new(scratch, keep_cr, limits);
+        std::sync::Arc::new(Collector { cap, head: String::new(), carry: Vec::new(), sink }.into())
+    }
+
+    /// What has come since the last time, or since the beginning.
+    pub fn take(&mut self) -> String {
+        let next = self.cap.empty();
+        let mut cap = std::mem::replace(&mut self.cap, next);
+        self.cap.push(&cap.cut_character());
+        format!("{}{}", std::mem::take(&mut self.head), cap.text(None))
     }
 
     pub fn push(&mut self, bytes: &[u8]) {
@@ -1219,12 +1126,15 @@ impl Collector {
         }
     }
 
-    pub fn finish(self, ending: Ending) -> String {
+    /// [`Self::take`] for the last time.
+    pub fn finish(&mut self, ending: Ending) -> String {
         // Whatever is left was never completed: emit it lossily rather than losing it.
         if let Some(sink) = self.sink.as_ref().filter(|_| !self.carry.is_empty()) {
             sink(String::from_utf8_lossy(&self.carry).into_owned());
         }
-        self.cap.finish(ending)
+        let next = self.cap.empty();
+        let cap = std::mem::replace(&mut self.cap, next);
+        format!("{}{}", std::mem::take(&mut self.head), cap.text(Some(ending)))
     }
 }
 
@@ -1269,6 +1179,27 @@ impl BashCapture {
         }
     }
 
+    /// Another one like this, with nothing in it.
+    fn empty(&self) -> Self {
+        BashCapture {
+            tail: std::collections::VecDeque::new(),
+            total_bytes: 0,
+            total_newlines: 0,
+            spill: None,
+            spill_path: None,
+            scratch: self.scratch.clone(),
+            ..*self
+        }
+    }
+
+    /// Takes away the beginning of a character that has not come whole yet.
+    fn cut_character(&mut self) -> Vec<u8> {
+        let end = self.tail.len();
+        let begun = (1..=end.min(3)).find(|n| self.tail[end - n] & 0xC0 != 0x80);
+        let cut = begun.filter(|n| *n < self.tail[end - n].leading_ones() as usize);
+        self.tail.split_off(end - cut.unwrap_or(0)).into()
+    }
+
     fn push(&mut self, chunk: &[u8]) {
         use std::io::Write;
         // Open the spill file the moment the window would overflow: at that
@@ -1298,7 +1229,8 @@ impl BashCapture {
         }
     }
 
-    fn finish(mut self, ending: Ending) -> String {
+    /// `ending` is `None` if there is more to come.
+    fn text(mut self, ending: Option<Ending>) -> String {
         use std::io::Write;
         if let Some(w) = self.spill.as_mut() {
             let _ = w.flush();
@@ -1327,10 +1259,11 @@ impl BashCapture {
             body.push('\n');
         }
         match ending {
-            Ending::Exit(code) => body.push_str(&format!("[exit {code}]")),
-            Ending::Signal => body.push_str("[terminated by signal]"),
-            Ending::Stays if body.trim().is_empty() => body = "[no output]".to_string(),
-            Ending::Stays => body.truncate(body.trim_end().len()),
+            None => {}
+            Some(Ending::Exit(code)) => body.push_str(&note("exitCode", &[code.into()])),
+            Some(Ending::Signal) => body.push_str(&note("terminated", &[])),
+            Some(Ending::Stays) if body.trim().is_empty() => body = note("noOutput", &[]),
+            Some(Ending::Stays) => body.truncate(body.trim_end().len()),
         }
 
         if !truncated {
@@ -1345,20 +1278,12 @@ impl BashCapture {
             None => write_temp_output(&collapsed, self.scratch.as_deref()),
         }
         .map(|p| crate::tools::sandbox::scratch_display_path(self.scratch.as_deref(), &p));
-        match path {
-            Some(p) => format!(
-                "{body}\n[output truncated at {} of {} bytes; full output written \
-                 to {p}. Use the read tool (with offset/limit) on that path to see \
-                 the rest]",
-                body.len(),
-                self.total_bytes,
-            ),
-            None => format!(
-                "{body}\n[output truncated at {} of {} bytes]",
-                body.len(),
-                self.total_bytes,
-            ),
-        }
+        let (kept, total) = (body.len().into(), self.total_bytes.into());
+        let note = match path {
+            Some(path) => note("outputTruncatedSaved", &[kept, total, path.into()]),
+            None => note("outputTruncated", &[kept, total]),
+        };
+        with_note(body, "\n", &note)
     }
 }
 
@@ -1367,8 +1292,9 @@ impl BashCapture {
 /// rather than a tool name, so the agent loop, the desktop command and the MCP
 /// server share one rule that a rename cannot leave behind.
 pub fn tool_result_failed(tool: &BuiltinTool, content: &str) -> bool {
-    content.starts_with("ERROR")
-        || (tool.capability == super::Capability::Exec && bash_result_failed(content))
+    let tells_exit_code =
+        tool.capability == super::Capability::Exec || tool.name == super::RUNNING_CALL_TOOL;
+    content.starts_with("ERROR") || (tells_exit_code && bash_result_failed(content))
 }
 
 /// What a confined command's output gets appended when it failed on the
@@ -1382,49 +1308,40 @@ fn sandbox_denial_note(out: &str, policy: &jail::Policy, escalation: bool) -> St
     if !(bash_result_failed(out) && jail::looks_denied(out)) {
         return String::new();
     }
-    let mut note = jail::denial_hint(policy);
-    if escalation {
-        note.push_str(ESCALATION_HINT);
+    let hint = jail::denial_hint(policy);
+    match escalation {
+        true => with_note(hint, "\n", &note("escalate", &[])),
+        false => hint,
     }
-    note
 }
-
-/// The escalation half of [`sandbox_denial_note`].
-const ESCALATION_HINT: &str = "\n[If this command is needed for the task, rerun it with `escalate: true` and a `justification` to ask the user to run it outside the sandbox.]";
 
 /// How the shells Jan suggests report the exit code of a command, at the end of its
 /// output (see `shell-presets.json`).
 const EXIT_CODE: &str = "Exit code: ";
 
 /// True when a shell tool result reports failure via its exit marker: a
-/// non-zero `[exit N]` or a signal termination. The marker is emitted by
-/// [`BashCapture::finish`] on its own line and a truncation note may follow it,
-/// so scan every line rather than only the tail. Without one, a shell that stays may
-/// have written the exit code itself. Model-facing content is
+/// non-zero `[exit N]` or a signal termination, or what the user has made of these
+/// notes. The marker is emitted by [`BashCapture::text`] on its own line and a truncation
+/// note may follow it, so scan every line rather than only the tail. Without one, a shell
+/// that stays may have written the exit code itself. Model-facing content is
 /// deliberately left unprefixed (a non-zero exit is not an "ERROR" string, since
 /// commands like `grep`/`diff`/`test` exit non-zero without failing); this feeds
 /// the display-only `is_error` flag so the TUI marks the call failed.
 pub fn bash_result_failed(content: &str) -> bool {
-    let marker = |line: &str| {
-        let l = line.trim();
-        if l == "[terminated by signal]" {
-            return Some(true);
-        }
-        let code = l.strip_prefix("[exit ")?.strip_suffix(']')?;
-        Some(code.parse::<i32>().ok()? != 0)
-    };
+    let codes = notes::numbers_in(content, "exitCode");
+    if !codes.is_empty() || notes::is_in(content, "terminated") {
+        return codes.iter().any(|code| *code != 0) || notes::is_in(content, "terminated");
+    }
     let said = |line: &str| Some(line.strip_prefix(EXIT_CODE)?.trim_end().parse::<i64>().ok()? != 0);
     let note = |line: &&str| line.trim().is_empty() || line.starts_with('[');
-    let markers: Vec<bool> = content.lines().filter_map(marker).collect();
-    match markers.is_empty() {
-        true => content.lines().rev().find(|line| !note(line)).and_then(said).unwrap_or(false),
-        false => markers.contains(&true),
-    }
+    let after = ["outputTruncatedSaved", "outputTruncated", "sandbox", "escalate", "hookConfig"];
+    let content = notes::without(content, &after);
+    content.lines().rev().find(|line| !note(line)).and_then(said).unwrap_or(false)
 }
 
 impl Drop for BashCapture {
     /// Reclaim the spill file on any path that drops the capture without
-    /// consuming it via `finish` (e.g. `child.wait()` erroring). `finish`
+    /// consuming it via `text` (e.g. `child.wait()` erroring). `text`
     /// clears `spill_path` for files it keeps or deletes itself, so this only
     /// fires on the leak paths.
     fn drop(&mut self) {
@@ -1482,7 +1399,7 @@ fn tail_cap(s: &str, max_lines: usize, max_bytes: usize) -> String {
 /// rather than write the model's bytes through an attacker-chosen path.
 ///
 /// Deliberately not swept on first use: the files are removed individually by
-/// [`BashCapture::finish`] and its `Drop`, and the host fallback is a shared
+/// [`BashCapture::text`] and its `Drop`, and the host fallback is a shared
 /// path, so a global purge there would delete a concurrent instance's live
 /// spill files rather than only stale ones.
 fn spill_dir(scratch: Option<&Path>) -> Option<PathBuf> {
@@ -1965,12 +1882,7 @@ async fn grep(
         if matches.is_empty() {
             "No matches.".to_string()
         } else {
-            cap_output(
-                &matches.join("\n"),
-                usize::MAX,
-                MAX_BYTES,
-                "\n[truncated: 64KB limit]",
-            )
+            cap_output(&matches.join("\n"), usize::MAX, MAX_BYTES, &size_note())
         }
     })
     .await;
@@ -3389,7 +3301,7 @@ mod tests {
         .await
         .0;
         assert!(
-            out.contains("still running in the background"),
+            out.contains("Still running after"),
             "should background: {out}"
         );
         assert!(
@@ -3424,16 +3336,13 @@ mod tests {
         ));
         let out = super::execute_builtin(
             lookup("shell").unwrap(),
-            &json!({"command": "sleep 0.3; echo done; exit 3", "timeout": 0}),
+            &json!({"command": "echo first; sleep 0.3; echo done; exit 3", "timeout": 0}),
             &ctx,
         )
         .await
         .0;
-        assert!(out.contains("still running in the background"), "{out}");
-        assert!(
-            out.contains("pinged automatically") || out.contains("notified automatically"),
-            "a sink-backed run must tell the model not to poll: {out}"
-        );
+        assert!(out.contains("Still running after 0 seconds"), "{out}");
+        assert!(out.contains("You will get the rest"), "must tell the model not to poll: {out}");
         // Owed immediately, before the command has ended.
         let handoff = {
             let got = events.lock().unwrap();
@@ -3457,90 +3366,52 @@ mod tests {
         );
         assert!(done.failed, "exit 3 must be reported as a failure");
         assert!(done.command.contains("echo done"), "names the command");
-        let path = done.output_path.clone().expect("an output file");
-        let collected =
-            super::execute_builtin(lookup("read").unwrap(), &json!({"path": path}), &ctx)
-                .await
-                .0;
-        assert!(
-            collected.contains("done"),
-            "the output must already be readable when the ping lands: {collected}"
-        );
+        let all = format!("{out}{}", done.output);
+        assert_eq!(all.matches("first").count(), 1, "{all}");
+        assert!(done.output.ends_with("done\n[exit 3]"), "{}", done.output);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Without a sink the tool must not promise a ping that will never come.
+    // It is not sandboxed as it would need its own `main` for that on Windows.
     #[tokio::test]
-    async fn backgrounding_without_a_doorbell_still_tells_the_model_to_read_the_file() {
+    async fn a_command_that_outruns_its_timeout_is_fetched_with_another_call() {
         let root = unique_root();
-        let out = execute_builtin(
-            lookup("shell").unwrap(),
-            &json!({"command": "sleep 2", "timeout": 0}),
-            &root,
-        )
-        .await;
-        assert!(out.contains("result will be written to"), "{out}");
-        assert!(
-            !out.contains("notified automatically"),
-            "no sink, no promise of a ping: {out}"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[tokio::test]
-    async fn bash_exceeding_timeout_backgrounds_instead_of_erroring() {
-        let root = unique_root();
-        let out = execute_builtin(
-            lookup("shell").unwrap(),
-            &json!({"command": "sleep 2", "timeout": 0}),
-            &root,
-        )
-        .await;
+        let store = crate::workspace::project_store(&root);
+        let ctx = ToolContext::new(&root, &store, &[]).with_sandbox(false);
+        let run = async |tool: &str, args| super::execute_builtin(lookup(tool).unwrap(), &args, &ctx).await.0;
+        let out = run("shell", json!({"command": "echo one; sleep 1; echo two", "timeout": 0})).await;
         assert!(!out.starts_with("ERROR"), "unexpected: {out}");
-        assert!(out.contains("still running in the background"), "{out}");
-        assert!(out.contains("result will be written to"), "{out}");
+        assert!(out.contains("Get the rest, or stop it, with `running_call`"), "{out}");
+        let id = out.split("as call ").nth(1).unwrap().split('.').next().unwrap();
+        let rest = run("running_call", json!({"id": id, "timeout": 60})).await;
+        let all = format!("{out}\n{rest}");
+        assert!(all.matches("one").count() == 1 && rest.contains("two\n[exit 0]"), "{all}");
+        let again = run("running_call", json!({"id": id})).await;
+        assert!(again.starts_with("ERROR"), "{again}");
+        let wrong = run("running_call", json!({"action": "kill"})).await;
+        assert!(wrong.starts_with("ERROR: 'action'"), "{wrong}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The path in the backgrounding notice: the detached task's full formatted
-    /// output lands there when the command finishes, so the agent reads that file
-    /// to collect the result instead of a second tool call.
-    #[tokio::test]
-    #[cfg_attr(
-        windows,
-        ignore = "re-execs the test binary as the AppContainer helper; covered by tests/sandbox_spawn.rs"
-    )]
-    async fn backgrounded_output_lands_in_the_reported_file() {
-        let root = unique_root();
-        let started = execute_builtin(
-            lookup("shell").unwrap(),
-            &json!({"command": "sleep 0.2; echo done", "timeout": 0}),
-            &root,
-        )
-        .await;
-        let path = started
-            .split("written to ")
-            .nth(1)
-            .and_then(|rest| rest.split(" once it finishes").next())
-            .map(str::trim)
-            .map(std::path::PathBuf::from)
-            .expect("notice names the output file");
-
-        // The file appears only once the command has finished (atomic rename),
-        // so its existence is the completion signal the agent polls for.
-        let mut body = None;
-        for _ in 0..50 {
-            if path.exists() {
-                body = Some(std::fs::read_to_string(&path).unwrap());
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    /// What is given in parts is all there, each once, and no character is cut in two.
+    #[test]
+    fn output_can_be_taken_as_it_comes() {
+        let text = "a\u{4e2d}\u{1f600}\u{e9}b\r\nlast";
+        for cut in 0..text.len() {
+            let output = Collector::shared(None, None, false, ShellLimits::default());
+            let mut output = output.lock().unwrap();
+            output.head = "[new shell]\n".into();
+            let (one, two) = text.as_bytes().split_at(cut);
+            output.push(one);
+            let first = output.take();
+            output.push(two);
+            let second = output.finish(Ending::Exit(0));
+            assert!(first.starts_with("[new shell]\n") && !second.contains("[new shell]"));
+            assert!(!format!("{first}{second}").contains('\u{fffd}'), "{first:?} {second:?}");
+            let all = format!("{}{second}", &first[12..]).replace(['\n', '\r'], "");
+            assert_eq!(all, "a\u{4e2d}\u{1f600}\u{e9}blast[exit 0]", "cut at {cut}: {first:?} {second:?}");
         }
-        let body = body.expect("output file must appear after the command finishes");
-        assert!(body.contains("done"), "unexpected: {body}");
-        assert!(body.contains("[exit 0]"), "carries the exit marker: {body}");
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
@@ -3591,7 +3462,8 @@ mod tests {
     #[test]
     fn kept_carriage_returns_count_as_output() {
         let run = |keep_cr: bool| {
-            let mut output = Collector::new(None, None, keep_cr, ShellLimits::default());
+            let output = Collector::shared(None, None, keep_cr, ShellLimits::default());
+            let mut output = output.lock().unwrap();
             for i in 0..30_000 {
                 output.push(format!("Receiving objects: {i}\r").as_bytes());
             }

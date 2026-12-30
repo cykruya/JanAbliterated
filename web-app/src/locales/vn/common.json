@@ -363,5 +363,6 @@
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
   },
-  "prompts": "Lời nhắc"
+  "prompts": "Lời nhắc",
+  "stillRunning": "Vẫn đang chạy"
 }

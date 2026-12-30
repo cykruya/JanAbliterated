@@ -16,6 +16,7 @@ use reqwest::Client;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 #[cfg(not(feature = "cli"))]
 use tauri_plugin_llamacpp::state::LlamacppState;
+use tauri_plugin_agent_tools::tools::{calls::running_call, RUNNING_CALL_TOOL};
 use tokio::sync::{mpsc, Mutex};
 
 use crate::core::agent::events::StreamEvent;
@@ -25,7 +26,7 @@ use crate::core::server::converters::UpstreamConverter;
 use crate::core::server::proxy::engine_upstream;
 use crate::core::{
     mcp::models::McpSettings,
-    mcp::truncate::truncate_tool_result,
+    mcp::calls::{call_tool, list_tools, Caller, Limits},
     state::{ProviderConfig, SharedMcpServers},
 };
 
@@ -968,7 +969,7 @@ pub(crate) async fn collect_mcp_openai_tools(
     let listings =
         futures_util::future::join_all(servers.iter().map(|(server_name, service)| async move {
             let result =
-                match tokio::time::timeout(timeout_duration, service.list_all_tools()).await {
+                match list_tools(server_name, service, timeout_duration).await {
                     Ok(Ok(tools)) => Some(
                         tools
                             .iter()
@@ -1032,14 +1033,9 @@ pub(crate) async fn execute_mcp_tool_calls(
     tool_to_server: &HashMap<String, String>,
     mcp_servers: &SharedMcpServers,
     mcp_settings: &Arc<Mutex<McpSettings>>,
+    caller: Caller<'_>,
 ) -> Vec<(String, String)> {
-    let (timeout_duration, tool_output_cap) = {
-        let settings = mcp_settings.lock().await;
-        (
-            settings.tool_call_timeout_duration(),
-            settings.tool_output_cap(None),
-        )
-    };
+    let limits = Limits::of(&*mcp_settings.lock().await, None);
     let mut results = Vec::with_capacity(tool_calls.len());
 
     for tc in tool_calls {
@@ -1072,6 +1068,11 @@ pub(crate) async fn execute_mcp_tool_calls(
             };
 
         let Some(server_name) = tool_to_server.get(&tool_name) else {
+            if tool_name == RUNNING_CALL_TOOL {
+                let args = serde_json::Value::Object(args_map);
+                results.push((tool_call_id, running_call(caller.thread, &args).await.text));
+                continue;
+            }
             results.push((
                 tool_call_id,
                 format!("ERROR: No MCP server registered for tool '{tool_name}'"),
@@ -1089,24 +1090,10 @@ pub(crate) async fn execute_mcp_tool_calls(
             continue;
         };
 
-        let tool_call = service.call_tool(
-            CallToolRequestParams::new(tool_name.clone()).with_arguments(args_map),
-        );
-
-        let running = crate::core::mcp::calls::Call::of(server_name);
-        let result = match tokio::time::timeout(timeout_duration, tool_call).await {
-            Ok(call_result) => call_result.map_err(|e| e.to_string()),
-            Err(_) => Err(format!(
-                "Tool call '{tool_name}' timed out after {} seconds",
-                timeout_duration.as_secs()
-            )),
-        };
-        drop(running);
-
+        let params = CallToolRequestParams::new(tool_name).with_arguments(args_map);
+        let result = call_tool(server_name, &service, params, &limits, caller.clone(), |_| ()).await;
         let tool_result_string = match result {
-            // Same cap as the desktop path: this string is appended to the agent's
-            // message history, so an unbounded result would blow the context here too.
-            Ok(res) => mcp_call_result_to_string(&truncate_tool_result(&res, tool_output_cap)),
+            Ok(result) => mcp_call_result_to_string(&result),
             Err(e) => format!("ERROR: {e}"),
         };
 

@@ -499,6 +499,18 @@
           "markdownDescription": "Denies the preview_unregister_root command without any pre-configured scope."
         },
         {
+          "description": "Enables the running_calls command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-running-calls",
+          "markdownDescription": "Enables the running_calls command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the running_calls command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-running-calls",
+          "markdownDescription": "Denies the running_calls command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sandbox_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-sandbox-status",
@@ -631,6 +643,18 @@
           "markdownDescription": "Denies the start_monitor command without any pre-configured scope."
         },
         {
+          "description": "Enables the stop_call command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-stop-call",
+          "markdownDescription": "Enables the stop_call command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the stop_call command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-stop-call",
+          "markdownDescription": "Denies the stop_call command without any pre-configured scope."
+        },
+        {
           "description": "Enables the stop_monitor command without any pre-configured scope.",
           "type": "string",
           "const": "allow-stop-monitor",
@@ -677,6 +701,18 @@
           "type": "string",
           "const": "deny-subagent-result-reserve",
           "markdownDescription": "Denies the subagent_result_reserve command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the take_call_reports command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-take-call-reports",
+          "markdownDescription": "Enables the take_call_reports command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the take_call_reports command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-take-call-reports",
+          "markdownDescription": "Denies the take_call_reports command without any pre-configured scope."
         },
         {
           "description": "Enables the thread_workspace_delete command without any pre-configured scope.",
@@ -739,10 +775,10 @@
           "markdownDescription": "Denies the workspace_path command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for the agent tools plugin: skill/memory management plus built-in tool execution\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-session-workspace-path`\n- `allow-session-workspace-delete`\n- `allow-session-workspace-sweep`\n- `allow-skill-list`\n- `allow-skill-read`\n- `allow-skill-write`\n- `allow-skill-delete`\n- `allow-skill-invoke`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-sandbox-status`\n- `allow-subagent-result-reserve`\n- `allow-subagent-result-fill`\n- `allow-blackboard-write`\n- `allow-attachment-import`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-execute-tool-streaming`\n- `allow-start-monitor`\n- `allow-stop-monitor`\n- `allow-list-monitors`\n- `allow-session-monitor-ids`\n- `allow-stop-session-monitors`\n- `allow-cancel-thread-bash`\n- `allow-close-shell`\n- `allow-preview-register-root`\n- `allow-preview-unregister-root`\n- `allow-open-artifact`",
+          "description": "Default permissions for the agent tools plugin: skill/memory management plus built-in tool execution\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-session-workspace-path`\n- `allow-session-workspace-delete`\n- `allow-session-workspace-sweep`\n- `allow-skill-list`\n- `allow-skill-read`\n- `allow-skill-write`\n- `allow-skill-delete`\n- `allow-skill-invoke`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-sandbox-status`\n- `allow-subagent-result-reserve`\n- `allow-subagent-result-fill`\n- `allow-blackboard-write`\n- `allow-attachment-import`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-execute-tool-streaming`\n- `allow-start-monitor`\n- `allow-stop-monitor`\n- `allow-list-monitors`\n- `allow-session-monitor-ids`\n- `allow-stop-session-monitors`\n- `allow-cancel-thread-bash`\n- `allow-close-shell`\n- `allow-running-calls`\n- `allow-stop-call`\n- `allow-take-call-reports`\n- `allow-preview-register-root`\n- `allow-preview-unregister-root`\n- `allow-open-artifact`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for the agent tools plugin: skill/memory management plus built-in tool execution\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-session-workspace-path`\n- `allow-session-workspace-delete`\n- `allow-session-workspace-sweep`\n- `allow-skill-list`\n- `allow-skill-read`\n- `allow-skill-write`\n- `allow-skill-delete`\n- `allow-skill-invoke`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-sandbox-status`\n- `allow-subagent-result-reserve`\n- `allow-subagent-result-fill`\n- `allow-blackboard-write`\n- `allow-attachment-import`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-execute-tool-streaming`\n- `allow-start-monitor`\n- `allow-stop-monitor`\n- `allow-list-monitors`\n- `allow-session-monitor-ids`\n- `allow-stop-session-monitors`\n- `allow-cancel-thread-bash`\n- `allow-close-shell`\n- `allow-preview-register-root`\n- `allow-preview-unregister-root`\n- `allow-open-artifact`"
+          "markdownDescription": "Default permissions for the agent tools plugin: skill/memory management plus built-in tool execution\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-session-workspace-path`\n- `allow-session-workspace-delete`\n- `allow-session-workspace-sweep`\n- `allow-skill-list`\n- `allow-skill-read`\n- `allow-skill-write`\n- `allow-skill-delete`\n- `allow-skill-invoke`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-sandbox-status`\n- `allow-subagent-result-reserve`\n- `allow-subagent-result-fill`\n- `allow-blackboard-write`\n- `allow-attachment-import`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-execute-tool-streaming`\n- `allow-start-monitor`\n- `allow-stop-monitor`\n- `allow-list-monitors`\n- `allow-session-monitor-ids`\n- `allow-stop-session-monitors`\n- `allow-cancel-thread-bash`\n- `allow-close-shell`\n- `allow-running-calls`\n- `allow-stop-call`\n- `allow-take-call-reports`\n- `allow-preview-register-root`\n- `allow-preview-unregister-root`\n- `allow-open-artifact`"
         }
       ]
     }

@@ -11,6 +11,7 @@
 
 pub mod artifact;
 pub mod memory;
+pub mod notes;
 pub mod permissions;
 pub mod preview;
 pub mod screenshot_pages;
@@ -43,6 +44,7 @@ pub const SCREENSHOT_WINDOW_LABEL_PREFIX: &str = "jan-shot-";
 pub fn run_sandbox_helper_if_requested() {
     tools::appcontainer::run_helper_if_requested();
     tools::elevated::run_helper_if_requested();
+    tools::proc::run_helper_if_requested();
 }
 
 #[cfg(feature = "tauri")]
@@ -87,13 +89,20 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             commands::stop_session_monitors,
             commands::cancel_thread_bash,
             commands::close_shell,
+            commands::running_calls,
+            commands::stop_call,
+            commands::take_call_reports,
             commands::preview_register_root,
             commands::preview_unregister_root,
             commands::open_artifact
         ])
         .setup(|app, _api| {
-            use tauri::Manager;
+            use tauri::{Emitter, Manager};
             app.manage(preview::PreviewRoots::default());
+            let app = app.clone();
+            tools::calls::on_ended(move |thread| {
+                let _ = app.emit(commands::CALL_ENDED_EVENT, thread);
+            });
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("preview", |ctx, request, responder| {

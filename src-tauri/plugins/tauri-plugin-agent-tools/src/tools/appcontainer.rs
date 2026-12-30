@@ -388,7 +388,7 @@ mod win {
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess,
         InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject,
-        CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
+        CREATE_UNICODE_ENVIRONMENT, CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
         LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
         PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
     };
@@ -717,7 +717,8 @@ mod win {
                 1,
                 EXTENDED_STARTUPINFO_PRESENT
                     | CREATE_UNICODE_ENVIRONMENT
-                    | crate::tools::proc::no_window(),
+                    // A console of its own, see `proc::interrupt`.
+                    | CREATE_NO_WINDOW,
                 env.as_ptr() as *const c_void,
                 cwd.as_ptr(),
                 &startup.StartupInfo,

@@ -4,6 +4,7 @@ import { useModelProvider } from '@/hooks/useModelProvider'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useHardware } from '@/hooks/useHardware'
 import { useMcpToolProgress } from '@/hooks/useMcpToolProgress'
+import { useEndedCalls } from '@/hooks/useCallReports'
 import { isPlatformTauri } from '@/lib/platform/utils'
 
 /**
@@ -16,6 +17,7 @@ export function GlobalEventHandler() {
   const setHardwareData = useHardware((state) => state.setHardwareData)
 
   useMcpToolProgress()
+  useEndedCalls()
 
   // Probe hardware on mount so Hub fit-status renders before the user
   // visits Settings → Hardware. Re-detect on visibility return (post-sleep, #6447).

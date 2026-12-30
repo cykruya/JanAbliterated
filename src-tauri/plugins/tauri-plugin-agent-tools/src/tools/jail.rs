@@ -30,6 +30,7 @@ use std::sync::OnceLock;
 
 use super::appcontainer;
 use super::proc::ShellConfig;
+use crate::notes::note;
 
 /// `sandbox-exec` is only trusted at its absolute system path: resolving it via
 /// `PATH` would let anything that can prepend to `PATH` defeat the sandbox.
@@ -749,20 +750,18 @@ pub fn looks_denied(output: &str) -> bool {
 /// Sentence appended to a denied command's output, telling the model the limits
 /// rather than leaving it to infer them from `Permission denied`.
 pub fn denial_hint(policy: &Policy) -> String {
-    let net = if policy.allow_network {
-        ""
-    } else {
-        " Network access is disabled."
+    let network = match policy.allow_network {
+        true => String::new(),
+        false => note("sandboxNetwork", &[]),
     };
-    let home = if policy.home_readonly {
-        ""
-    } else {
-        " and files under your home directory are not readable"
+    let home = match policy.home_readonly {
+        true => String::new(),
+        false => note("sandboxHome", &[]),
     };
     // Naming only the workspace would send the model away from the scratch,
     // which is writable too and is where temporary work belongs.
     let scratch = match scratch_env_path(backend(), policy) {
-        Some(path) => format!(" and the scratch dir ({})", path.display()),
+        Some(path) => note("sandboxScratch", &[path.display().to_string().into()]),
         None => String::new(),
     };
     // An attached folder the file tools can read but the shell cannot is a real
@@ -773,41 +772,23 @@ pub fn denial_hint(policy: &Policy) -> String {
     let attached = if policy.read_roots.is_empty() {
         String::new()
     } else if backend() == Backend::AppContainer {
-        " The attached folder is reachable by the file tools but not by shell \
-         commands on this platform."
-            .to_string()
+        note("sandboxAttachedHidden", &[])
     } else {
-        let list = |roots: &[PathBuf]| {
-            roots
-                .iter()
-                .map(|r| r.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
+        let about = |id: &str, roots: Vec<&PathBuf>| {
+            let roots: Vec<String> = roots.iter().map(|root| root.display().to_string()).collect();
+            match roots.is_empty() {
+                true => String::new(),
+                false => note(id, &[roots.join(", ").into()]),
+            }
         };
-        let readonly: Vec<PathBuf> = policy
-            .read_roots
-            .iter()
-            .filter(|r| !policy.write_roots.contains(r))
-            .cloned()
-            .collect();
-        let mut s = String::new();
-        if !policy.write_roots.is_empty() {
-            s.push_str(&format!(
-                " The attached folder ({}) is readable and writable.",
-                list(&policy.write_roots)
-            ));
-        }
-        if !readonly.is_empty() {
-            s.push_str(&format!(
-                " The attached folder ({}) is readable but not writable.",
-                list(&readonly)
-            ));
-        }
-        s
+        let readonly = policy.read_roots.iter().filter(|root| !policy.write_roots.contains(root));
+        about("sandboxAttached", policy.write_roots.iter().collect())
+            + &about("sandboxAttachedReadOnly", readonly.collect())
     };
-    format!(
-        "\n[sandbox: writes are limited to the workspace ({}){scratch}{home}.{net}{attached}]",
-        policy.workspace.display()
+    let workspace = policy.workspace.display().to_string();
+    note(
+        "sandbox",
+        &[workspace.into(), scratch.into(), home.into(), network.into(), attached.into()],
     )
 }
 

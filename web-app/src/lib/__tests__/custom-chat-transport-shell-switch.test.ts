@@ -5,10 +5,11 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => ({
   sandbox: true,
   schemas: vi.fn(),
+  mcpTools: [] as object[],
 }))
 
 vi.mock('@/lib/agentTools', () => ({
-  CHAT_AGENT_TOOL_NAMES: new Set(['shell']),
+  RUNNING_CALL_TOOL: 'running_call',
   getAgentToolSchemas: h.schemas,
   sandboxEnforces: () => h.sandbox,
   memoryDigestNow: () => '',
@@ -18,7 +19,7 @@ vi.mock('@/hooks/useServiceHub', () => ({
   useServiceStore: {
     getState: () => ({
       serviceHub: {
-        mcp: () => ({ getTools: async () => [] }),
+        mcp: () => ({ getTools: async () => h.mcpTools }),
         rag: () => ({ getTools: async () => [] }),
       },
     }),
@@ -79,16 +80,17 @@ describe('chat shell switch (#9222)', () => {
     useChatShell.setState({ mode: 'appcontainer', offThreads: {} })
     h.sandbox = true
     h.schemas.mockReset()
-    h.schemas.mockResolvedValue([
-      {
+    h.schemas.mockResolvedValue(
+      ['shell', 'running_call', 'read'].map((name) => ({
         type: 'function',
         function: {
-          name: 'shell',
+          name,
           description: 'run',
           parameters: { type: 'object' },
         },
-      },
-    ])
+      }))
+    )
+    h.mcpTools = []
     transport = new CustomChatTransport('sys', 'thread-1')
   })
 
@@ -117,6 +119,21 @@ describe('chat shell switch (#9222)', () => {
     switchOff()
     await transport.refreshTools()
     expect(Object.keys(transport.getTools())).not.toContain('shell')
+  })
+
+  // What takes long goes on without the model, commands and tools of MCP servers.
+  it('offers what waits for a running call along with what can start one', async () => {
+    const offered = async () => {
+      await transport.refreshTools()
+      return Object.keys(transport.getTools())
+    }
+    expect(await offered()).toEqual(['shell', 'running_call'])
+    switchOff()
+    expect(await offered()).toEqual([])
+    h.mcpTools = [
+      { name: 'look', description: 'x', inputSchema: {}, server: 'eye' },
+    ]
+    expect(await offered()).toEqual(['look', 'running_call'])
   })
 
   it("is not affected by another conversation's switch", async () => {

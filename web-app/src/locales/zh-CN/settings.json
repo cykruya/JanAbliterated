@@ -297,7 +297,7 @@
     "limits": "限制",
     "limitsDesc": "0 表示不限制。",
     "waitSeconds": "等待命令的时间（秒）",
-    "waitSecondsDesc": "模型没有另外指定时间时使用。超过这个时间的命令不会被结束，而是转到后台继续运行，输出写进一个模型可以读取的文件。",
+    "waitSecondsDesc": "模型没有另外指定时间时使用。超过这个时间的命令会在同一个 Shell 里继续运行：模型先得到已有的输出，命令结束后再得到其余部分。模型也可以提前结束它。",
     "outputLines": "给模型的输出（行）",
     "outputKilobytes": "给模型的输出（KB）",
     "outputDesc": "输出更长时，模型得到末尾的部分，以及保存了全部输出的文件路径。",
@@ -339,6 +339,8 @@
       "subagentTask": "子代理的角色",
       "subagentScope": "子代理的限制",
       "subagentResults": "子代理之间传递的结果"
-    }
+    },
+    "notes": "返回结果中的提示",
+    "notesDescription": "JanAbliterated 附加在工具返回结果里的提示。写法与 C++ 的 printf 相同：%d 代表数字，%s 代表文本，%% 代表百分号。清空的提示不会附加。"
   }
 }

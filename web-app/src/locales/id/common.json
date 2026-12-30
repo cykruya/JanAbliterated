@@ -363,5 +363,6 @@
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
   },
-  "prompts": "Prompt"
+  "prompts": "Prompt",
+  "stillRunning": "Masih berjalan"
 }

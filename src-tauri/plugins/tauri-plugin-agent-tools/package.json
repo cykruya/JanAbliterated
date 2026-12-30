@@ -13,11 +13,13 @@
       "import": "./dist-js/index.js",
       "require": "./dist-js/index.cjs"
     },
-    "./shell-presets.json": "./shell-presets.json"
+    "./shell-presets.json": "./shell-presets.json",
+    "./notes.json": "./notes.json"
   },
   "files": [
     "dist-js",
     "shell-presets.json",
+    "notes.json",
     "README.md"
   ],
   "scripts": {

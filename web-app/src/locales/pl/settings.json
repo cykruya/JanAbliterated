@@ -256,7 +256,7 @@
     "limits": "Limity",
     "limitsDesc": "0 oznacza brak limitu.",
     "waitSeconds": "Czekanie na polecenie (sekundy)",
-    "waitSecondsDesc": "Jeśli model nie poda innego czasu. Polecenie, które trwa dłużej, nie jest kończone: działa dalej w tle, a jego wynik trafia do pliku, który model może przeczytać.",
+    "waitSecondsDesc": "Jeśli model nie poda innego czasu. Dłuższe polecenie działa dalej w tej samej powłoce: model dostaje to, co już wypisało, a resztę po jego zakończeniu. Model może je też zatrzymać.",
     "outputLines": "Wynik dla modelu (wiersze)",
     "outputKilobytes": "Wynik dla modelu (KB)",
     "outputDesc": "Z dłuższego wyniku model dostaje koniec oraz ścieżkę pliku z całością.",
@@ -298,6 +298,8 @@
       "subagentTask": "Rola podagenta",
       "subagentScope": "Ograniczenia podagenta",
       "subagentResults": "Wyniki przekazywane między podagentami"
-    }
+    },
+    "notes": "Uwagi w wynikach",
+    "notesDescription": "To, co JanAbliterated dodaje do wyników narzędzi. Uwagi zapisuje się jak dla printf w C++: %d oznacza liczbę, %s tekst, a %% znak procentu. Pusta uwaga nie jest dodawana."
   }
 }

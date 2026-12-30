@@ -301,7 +301,7 @@
     "limits": "Límits",
     "limitsDesc": "0 vol dir sense límit.",
     "waitSeconds": "Esperar una ordre (segons)",
-    "waitSecondsDesc": "Si el model no demana un altre temps. Una ordre que triga més no s’acaba: continua en segon pla i la seva sortida va a un fitxer que el model pot llegir.",
+    "waitSecondsDesc": "Tret que el model demani un altre temps. Una ordre que triga més continua al mateix shell: el model rep el que ha mostrat fins llavors, i la resta quan acaba. El model també la pot aturar.",
     "outputLines": "Sortida per al model (línies)",
     "outputKilobytes": "Sortida per al model (KB)",
     "outputDesc": "D’una sortida més llarga, el model en rep el final i el camí d’un fitxer que la conté sencera.",
@@ -343,6 +343,8 @@
       "subagentTask": "Funció d’un subagent",
       "subagentScope": "Límits d’un subagent",
       "subagentResults": "Resultats que es passen entre subagents"
-    }
+    },
+    "notes": "Notes als resultats",
+    "notesDescription": "El que JanAbliterated afegeix als resultats de les eines. Les notes s’escriuen com per a printf en C++: %d representa un nombre, %s un text i %% un signe de percentatge. Una nota buida no s’afegeix."
   }
 }

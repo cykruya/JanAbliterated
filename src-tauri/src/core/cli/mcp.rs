@@ -431,9 +431,9 @@ async fn connect_in(
     let params = extract_command_args(config)
         .ok_or_else(|| ConnectError::Failed(format!("invalid MCP config for '{name}'")))?;
     // Bounds how long a server may take to answer `initialize`, by the same
-    // setting that bounds its tool calls: one that starts and never answers
+    // setting that bounds its other answers: one that starts and never answers
     // would otherwise hold every agent run behind the connect.
-    let handshake_timeout = read_settings_in(data_folder).tool_call_timeout_duration();
+    let handshake_timeout = read_settings_in(data_folder).list_tools_timeout_duration();
 
     let service = match (params.transport_type.as_deref(), params.url.as_deref()) {
         (Some(transport @ ("http" | "sse")), Some(url)) => {
@@ -830,12 +830,12 @@ pub async fn describe(name: &str, servers: &SharedMcpServers) -> Option<ServerDe
 /// This is the one part of the detail screen that talks to the peer, which is
 /// why it is a separate call: the caller runs it off the render loop.
 ///
-/// The round trip is bounded by `tool_call_timeout_duration`, as every other
+/// The round trip is bounded by `list_tools_timeout_duration`, as every other
 /// `list_all_tools` call site is: the guard is the process-wide server map that
 /// each agent turn also locks, so a peer that accepts the request and never
 /// answers would otherwise stall turns and not just this screen.
 pub async fn list_tools(name: &str, servers: &SharedMcpServers) -> Result<Vec<String>, String> {
-    let timeout_duration = read_settings().tool_call_timeout_duration();
+    let timeout_duration = read_settings().list_tools_timeout_duration();
     let guard = servers.lock().await;
     let service = guard
         .get(name)

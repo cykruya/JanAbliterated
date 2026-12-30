@@ -363,5 +363,6 @@
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
   },
-  "prompts": "提示詞"
+  "prompts": "提示詞",
+  "stillRunning": "仍在執行"
 }

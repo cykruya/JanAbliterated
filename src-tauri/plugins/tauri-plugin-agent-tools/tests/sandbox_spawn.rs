@@ -162,7 +162,7 @@ mod windows {
 #[cfg(windows)]
 mod shell_tool {
     use serde_json::json;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use tauri_plugin_agent_tools::tools::terminal::{self, Terminal};
     use tauri_plugin_agent_tools::tools::{handlers, jail, lookup, session, ToolContext};
 
@@ -220,19 +220,15 @@ mod shell_tool {
             "unexpected: {out}"
         );
 
-        // handlers::tests::backgrounded_output_lands_in_the_reported_file
-        let started = shell("sleep 0.2; echo done", json!({ "timeout": 0 }));
-        let path = started
-            .split("written to ")
-            .nth(1)
-            .and_then(|rest| rest.split(" once it finishes").next())
-            .map(str::trim)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("notice names the output file: {started}"));
-        let body = wait_for(&path).expect("output file must appear after the command finishes");
-        assert!(body.contains("done"), "unexpected: {body}");
-        assert!(body.contains("[exit 0]"), "carries the exit marker: {body}");
-        let _ = std::fs::remove_file(&path);
+        // handlers::tests::a_command_that_outruns_its_timeout_is_fetched_with_another_call
+        let started = shell("echo one; sleep 2; echo two", json!({ "timeout": 0 }));
+        assert!(started.contains("Get the rest, or stop it, with `running_call`"), "{started}");
+        let ctx = ToolContext::new(&ws, &store, &[]).with_scratch_root(&scratch);
+        let running_call = |args: serde_json::Value, ctx: &ToolContext| {
+            rt.block_on(handlers::execute_builtin(lookup("running_call").unwrap(), &args, ctx)).0
+        };
+        let rest = running_call(json!({ "timeout": 60 }), &ctx);
+        assert!(rest.contains("two") && rest.contains("[exit 0]"), "unexpected: {rest}");
 
         // The shells the user can choose, which stay.
         let run = |preset: &str, command: &str| {
@@ -250,6 +246,29 @@ mod shell_tool {
             let out = run(name, forbidden);
             assert!(out.contains("\n\nExit code: 1"), "{name}: {out}");
             assert!(!Path::new("C:\\Users\\Public\\jan.txt").exists(), "{name}: {out}");
+            session::close(Some(name));
+        }
+        // The model presses Ctrl+C for what runs in there, and the shell stays.
+        for (name, set, command, get) in [
+            ("powershell", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x"),
+            ("pwsh", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x"),
+            ("cmd", "set x=5", "echo on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%"),
+        ] {
+            let ctx = ToolContext::new(&ws, &store, &[])
+                .with_scratch_root(&scratch)
+                .with_thread_id(Some(name))
+                .with_terminal(terminal::preset(name));
+            assert_eq!(run(name, set), "[new shell]\n\nExit code: 0", "{name}");
+            let args = json!({ "command": command, "timeout": 3 });
+            let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
+            assert!(out.contains("[Still running after 3 seconds"), "{name}: {out}");
+            let out = running_call(json!({ "action": "stop", "timeout": 40 }), &ctx);
+            let next = run(name, get);
+            eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
+            assert!(!out.contains("still running") && !ws.join("no.txt").exists(), "{name}: {out}");
+            if name != "cmd" {
+                assert_eq!(next, "5\n\nExit code: 0", "{name}");
+            }
             session::close(Some(name));
         }
         for folder in ["sub", "sub2", "sub3"] {
@@ -351,17 +370,5 @@ mod shell_tool {
         let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
         eprintln!("  {thread} {:.2} s: {out:?}", started.elapsed().as_secs_f32());
         out
-    }
-
-    /// The backgrounded output file appears only once the command has finished
-    /// (atomic rename), so its existence is the completion signal.
-    fn wait_for(path: &Path) -> Option<String> {
-        for _ in 0..100 {
-            if path.exists() {
-                return std::fs::read_to_string(path).ok();
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        None
     }
 }

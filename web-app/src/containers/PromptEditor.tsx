@@ -7,9 +7,11 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 import { Textarea } from '@/components/ui/textarea'
+import { Card } from '@/containers/Card'
 import { usePrompts } from '@/hooks/usePrompts'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { cn } from '@/lib/utils'
+import { NOTE_GROUPS, NOTES, type NoteGroup, type NoteId } from '@/lib/notes'
 import { placeholdersOf, PROMPTS, type PromptId } from '@/lib/prompts'
 import { parametersOf } from '@/lib/toolTexts'
 
@@ -19,14 +21,23 @@ type PromptTextProps = {
   text: string | undefined
   /** What counts without one. */
   original: string
+  /** What Jan fills in, if the text itself does not say. */
+  values?: string[]
   /** `undefined` for the default. */
   onChange: (text: string | undefined) => void
 }
 
 /** A text for the model, and the button that takes it back to its default. */
-function PromptText({ label, text, original, onChange }: PromptTextProps) {
+function PromptText({
+  label,
+  text,
+  original,
+  values,
+  onChange,
+}: PromptTextProps) {
   const { t } = useTranslation()
-  const names = placeholdersOf(original)
+  const names =
+    values ?? placeholdersOf(original).map((name) => `{{${name}}}`)
   return (
     <div className="space-y-1">
       <div className="flex items-start gap-2">
@@ -57,7 +68,7 @@ function PromptText({ label, text, original, onChange }: PromptTextProps) {
       {names.length > 0 && (
         <p className="text-xs text-muted-foreground">
           {t('settings:prompts.filledIn', {
-            names: names.map((name) => `{{${name}}}`).join(', '),
+            names: names.join(', '),
           })}
         </p>
       )}
@@ -121,6 +132,46 @@ export function PromptEditor({ id, title }: { id: PromptId; title: string }) {
         onChange={(next) => setPrompt(id, next)}
       />
     </Row>
+  )
+}
+
+/** One of the notes in the results of tools. It speaks for itself. */
+function NoteEditor({ id }: { id: NoteId }) {
+  const text = usePrompts((state) => state.texts[id])
+  const setPrompt = usePrompts((state) => state.setPrompt)
+  const { text: original, values, name } = NOTES[id]
+  const title = name ?? original.trim().replace(/\s+/g, ' ')
+  return (
+    <Row
+      title={title.length > 80 ? `${title.slice(0, 79)}…` : title}
+      changed={text !== undefined}
+      testId={`note-${id}`}
+    >
+      <PromptText
+        label={title}
+        text={text}
+        original={original}
+        values={values ?? []}
+        onChange={(next) => setPrompt(id, next)}
+      />
+    </Row>
+  )
+}
+
+/** What Jan adds to the results of tools. */
+export function NotesCard({ groups }: { groups: NoteGroup[] }) {
+  const { t } = useTranslation()
+  return (
+    <Card title={t('settings:prompts.notes')}>
+      <p className="mb-2 text-sm text-muted-foreground">
+        {t('settings:prompts.notesDescription')}
+      </p>
+      {groups.flatMap((group) =>
+        (Object.keys(NOTE_GROUPS[group]) as NoteId[]).map((id) => (
+          <NoteEditor key={id} id={id} />
+        ))
+      )}
+    </Card>
   )
 }
 

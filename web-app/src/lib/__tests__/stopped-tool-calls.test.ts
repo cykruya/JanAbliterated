@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { UIMessage } from '@ai-sdk/react'
+import { NOTES } from '../notes'
 import {
-  STOPPED_TOOL_ERROR,
   settleStoppedToolCalls,
   untilAborted,
 } from '../stopped-tool-calls'
@@ -29,7 +29,7 @@ describe('settleStoppedToolCalls', () => {
       const [message] = settleStoppedToolCalls([assistant([tool(state)])])
       expect(message.parts[0]).toMatchObject({
         state: 'output-error',
-        errorText: STOPPED_TOOL_ERROR,
+        errorText: NOTES.callStopped.text,
         input: { seconds: 20 },
       })
       expect(message.metadata).toMatchObject({ stopped: true })
@@ -84,7 +84,7 @@ describe('settleStoppedToolCalls', () => {
     // present the stop as a result the tool returned.
     expect(reloaded.parts[0]).toMatchObject({
       state: 'output-error',
-      errorText: STOPPED_TOOL_ERROR,
+      errorText: NOTES.callStopped.text,
     })
   })
 

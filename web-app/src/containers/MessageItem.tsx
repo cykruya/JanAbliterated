@@ -26,9 +26,9 @@ import {
   IconAlertTriangle,
   IconChevronLeft,
   IconChevronRight,
-  IconBellRinging,
 } from '@tabler/icons-react'
-import { PING_OPEN, PING_CLOSE } from '@/lib/coworkPing'
+import { SystemNote } from '@/containers/SystemNote'
+import { isPingOnly } from '@/lib/coworkPing'
 import { EditMessageDialog } from '@/containers/dialogs/EditMessageDialog'
 import { DeleteMessageDialog } from '@/containers/dialogs/DeleteMessageDialog'
 import TokenSpeedIndicator from '@/containers/TokenSpeedIndicator'
@@ -543,23 +543,9 @@ export const MessageItem = memo(
         </div>
       ) : null
 
-    // A note the run folded into the conversation, not something either party
-    // said: no actions, no trace, no timestamp. It is on screen because it is
-    // what the next turn is replying to -- a turn that reacts to a subagent
-    // finishing reads as a non sequitur without it.
-    if (message.role === 'system') {
-      const note = getFullTextContent()
-        .split(PING_OPEN)
-        .join('')
-        .split(PING_CLOSE)
-        .join('')
-        .trim()
-      return (
-        <div className="mb-4 inline-flex w-fit max-w-full items-center gap-2 self-start rounded-full border border-border/50 bg-main-view-fg/2 px-2.5 py-1 text-xs text-muted-foreground">
-          <IconBellRinging size={14} className="shrink-0" />
-          <span className="min-w-0 truncate">{note}</span>
-        </div>
-      )
+    // Not something either party said: no actions, no trace, no timestamp.
+    if (message.role === 'system' || isPingOnly(message)) {
+      return <SystemNote text={getFullTextContent()} />
     }
 
     return (

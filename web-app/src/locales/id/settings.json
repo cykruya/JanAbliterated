@@ -256,7 +256,7 @@
     "limits": "Batas",
     "limitsDesc": "0 berarti tanpa batas.",
     "waitSeconds": "Menunggu perintah (detik)",
-    "waitSecondsDesc": "Kecuali model meminta waktu lain. Perintah yang lebih lama tidak dihentikan: perintah itu berlanjut di latar belakang, dan keluarannya masuk ke file yang bisa dibaca model.",
+    "waitSecondsDesc": "Kecuali model meminta waktu lain. Perintah yang lebih lama tetap berjalan di shell yang sama: model mendapat keluaran sejauh ini, dan sisanya setelah perintah selesai. Model juga dapat menghentikannya.",
     "outputLines": "Keluaran untuk model (baris)",
     "outputKilobytes": "Keluaran untuk model (KB)",
     "outputDesc": "Dari keluaran yang lebih panjang, model mendapat bagian akhirnya dan jalur file yang berisi semuanya.",
@@ -298,6 +298,8 @@
       "subagentTask": "Peran subagen",
       "subagentScope": "Batasan subagen",
       "subagentResults": "Hasil yang diteruskan antar-subagen"
-    }
+    },
+    "notes": "Catatan dalam hasil",
+    "notesDescription": "Yang ditambahkan JanAbliterated ke hasil alat. Catatan ditulis seperti untuk printf di C++: %d berarti angka, %s teks, dan %% tanda persen. Catatan yang dikosongkan tidak ditambahkan."
   }
 }

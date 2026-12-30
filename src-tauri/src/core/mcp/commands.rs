@@ -3,15 +3,14 @@ use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{Peer, RoleClient};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri_plugin_agent_tools::tools::calls::Tell;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
-use tokio::time::timeout;
 
 use super::{
-    calls::Call,
+    calls::{self, list_tools, Caller, Limits},
     constants::DEFAULT_MCP_CONFIG,
     helpers::{restart_active_mcp_servers, start_mcp_server},
-    truncate::truncate_tool_result,
     uploads,
 };
 use crate::core::{
@@ -83,7 +82,7 @@ async fn collect_mcp_tools<R: Runtime>(
     let listings = join_all(server_names.into_iter().map(|name| async {
         let peer = peer_of(&state.mcp_servers, &name).await;
         let result = match peer {
-            Some(peer) => Some(timeout(timeout_duration, peer.list_all_tools()).await),
+            Some(peer) => Some(list_tools(&name, &peer, timeout_duration).await),
             None => None,
         };
         (name, result)
@@ -144,6 +143,13 @@ async fn collect_mcp_tools<R: Runtime>(
     }
 
     Ok(all_tools)
+}
+
+/// Never, if there is no token to cancel it with.
+async fn cancelled(cancel: oneshot::Receiver<()>) {
+    if cancel.await.is_err() {
+        std::future::pending::<()>().await;
+    }
 }
 
 fn is_transport_error(error: &str) -> bool {
@@ -380,8 +386,10 @@ pub async fn get_server_summaries(
 /// 2. If server_name is provided, looks for the tool in that specific server
 /// 3. Otherwise, searches through all servers for one containing the named tool
 /// 4. When found, calls the tool on that server with the provided arguments
-/// 5. Supports cancellation via cancellation_token
-/// 6. Returns error if no server has the requested tool or if specified server not found
+/// 5. Answers with what there is so far once the model has waited long enough. The call
+///    goes on, and the rest is reported (see [`calls`]).
+/// 6. Supports cancellation via cancellation_token
+/// 7. Returns error if no server has the requested tool or if specified server not found
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn call_tool<R: Runtime>(
@@ -394,13 +402,9 @@ pub async fn call_tool<R: Runtime>(
     max_output_chars: Option<u64>,
     thread_id: Option<String>,
 ) -> Result<CallToolResult, String> {
-    let (list_timeout, timeout_duration, tool_output_cap) = {
+    let (list_timeout, limits) = {
         let settings = state.mcp_settings.lock().await;
-        (
-            settings.list_tools_timeout_duration(),
-            settings.tool_call_timeout_duration(),
-            settings.tool_output_cap(max_output_chars),
-        )
+        (settings.list_tools_timeout_duration(), Limits::of(&settings, max_output_chars))
     };
     // Set up cancellation if token is provided
     let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
@@ -436,7 +440,7 @@ pub async fn call_tool<R: Runtime>(
 
     // Iterate through servers and find the one that contains the tool
     for (srv_name, service) in servers_to_check.iter() {
-        let tools = match timeout(list_timeout, service.list_all_tools()).await {
+        let tools = match list_tools(srv_name, service, list_timeout).await {
             Ok(Ok(tools)) => tools,
             Err(_) => {
                 log::warn!("MCP server {srv_name} did not list its tools in time during call_tool");
@@ -463,7 +467,6 @@ pub async fn call_tool<R: Runtime>(
 
         log::info!("Found tool {tool_name} in server {srv_name}");
 
-        // Call the tool with timeout and cancellation support
         let mut params = CallToolRequestParams::new(tool_name.clone());
         if let Some(args) = arguments.clone() {
             params = params.with_arguments(args);
@@ -471,54 +474,24 @@ pub async fn call_tool<R: Runtime>(
         if let Some(thread_id) = &thread_id {
             params.meta = uploads::folders_for(&app, &tools, thread_id).await?;
         }
-        let running = Call::of(&srv_name);
-        let tool_call = service.call_tool(params);
-
-        // Race between timeout, tool call, and cancellation
-        let result = if cancellation_token.is_some() {
-            tokio::select! {
-                result = timeout(timeout_duration, tool_call) => {
-                    match result {
-                        Ok(call_result) => call_result.map_err(|e| e.to_string()),
-                        Err(_) => Err(format!(
-                            "Tool call '{tool_name}' timed out after {} seconds",
-                            timeout_duration.as_secs()
-                        )),
-                    }
+        let reconnect = state.mcp_reconnect_notify.clone();
+        let failed = {
+            let server = srv_name.clone();
+            move |error: &str| {
+                if is_transport_error(error) {
+                    log::warn!("MCP server {server} transport error during tool call: {error}");
+                    reconnect.notify_waiters();
                 }
-                _ = cancel_rx => {
-                    Err(format!("Tool call '{tool_name}' was cancelled"))
-                }
-            }
-        } else {
-            match timeout(timeout_duration, tool_call).await {
-                Ok(call_result) => call_result.map_err(|e| e.to_string()),
-                Err(_) => Err(format!(
-                    "Tool call '{tool_name}' timed out after {} seconds",
-                    timeout_duration.as_secs()
-                )),
             }
         };
-
-        drop(running);
-
-        // Signal reconnect if the tool call itself hit a transport error
-        if let Err(ref e) = result {
-            if is_transport_error(e) {
-                log::warn!(
-                    "MCP server {} transport error during tool call: {}",
-                    srv_name,
-                    e
-                );
-                state.mcp_reconnect_notify.notify_waiters();
-            }
-        }
-
+        let caller = Caller { thread: thread_id.as_deref(), tell: Tell::App };
+        let call = calls::call_tool(srv_name, service, params, &limits, caller, failed);
+        let result = tokio::select! {
+            result = call => result,
+            _ = cancelled(cancel_rx) => Err(format!("Tool call '{tool_name}' was cancelled")),
+        };
         cleanup_cancellation_token(&state, &cancellation_token).await;
-        // Cap here rather than at each caller: this is the single point every
-        // desktop MCP tool result passes through on its way into conversation
-        // history, so an unbounded result can never reach the model.
-        return result.map(|res| truncate_tool_result(&res, tool_output_cap));
+        return result;
     }
 
     // No server had the tool — check if it's because of transport errors

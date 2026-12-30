@@ -540,7 +540,7 @@ async fn test_stop_mcp_servers_prevents_concurrent_shutdown() {
 #[test]
 fn test_default_constants_values() {
     use super::constants::*;
-    assert_eq!(DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS, 30);
+    assert_eq!(DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS, 15);
     assert_eq!(DEFAULT_MCP_BASE_RESTART_DELAY_MS, 1000);
     assert_eq!(DEFAULT_MCP_MAX_RESTART_DELAY_MS, 30000);
     assert!((DEFAULT_MCP_BACKOFF_MULTIPLIER - 2.0).abs() < f64::EPSILON);
@@ -619,11 +619,11 @@ fn test_mcp_settings_tool_call_timeout_duration() {
         tool_call_timeout_seconds: 0,
         ..McpSettings::default()
     };
-    assert_eq!(s.tool_call_timeout_duration(), Duration::MAX);
+    assert_eq!(s.tool_call_wait(), None);
     s.tool_call_timeout_seconds = 5;
-    assert_eq!(s.tool_call_timeout_duration(), Duration::from_secs(5));
+    assert_eq!(s.tool_call_wait(), Some(Duration::from_secs(5)));
     s.tool_call_timeout_seconds = 600;
-    assert_eq!(s.tool_call_timeout_duration(), Duration::from_secs(600));
+    assert_eq!(s.tool_call_wait(), Some(Duration::from_secs(600)));
 }
 
 #[test]
@@ -633,13 +633,18 @@ fn every_wait_for_a_server_is_a_setting() {
     assert_eq!(s.list_tools_timeout_duration(), Duration::from_secs(30));
     assert_eq!(s.health_check_timeout_duration(), Duration::from_secs(2));
     assert_eq!(s.sign_in_timeout_duration(), Duration::from_secs(300));
-    let s: McpSettings = serde_json::from_str(
+    let mut s: McpSettings = serde_json::from_str(
         r#"{"listToolsTimeoutSeconds": 0, "healthCheckTimeoutSeconds": 7, "signInTimeoutSeconds": 0}"#,
     )
     .unwrap();
     assert_eq!(s.list_tools_timeout_duration(), Duration::MAX);
     assert_eq!(s.health_check_timeout_duration(), Duration::from_secs(7));
     assert_eq!(s.sign_in_timeout_duration(), Duration::MAX);
+
+    // A file gets time for its size on top of that.
+    assert_eq!(s.upload_timeout_duration(1024 * 1024), Duration::from_secs(60 + 10));
+    s.upload_timeout_seconds = 0;
+    assert_eq!(s.upload_timeout_duration(1024 * 1024), Duration::MAX);
 }
 
 #[test]

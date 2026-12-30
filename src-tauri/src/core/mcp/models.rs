@@ -71,6 +71,10 @@ fn default_list_tools_timeout_seconds() -> u64 {
     super::constants::DEFAULT_MCP_LIST_TOOLS_TIMEOUT_SECS
 }
 
+fn default_upload_timeout_seconds() -> u64 {
+    super::constants::DEFAULT_MCP_UPLOAD_TIMEOUT_SECS
+}
+
 fn default_health_check_timeout_seconds() -> u64 {
     super::constants::DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS
 }
@@ -115,12 +119,15 @@ fn default_max_tool_output_chars() -> u64 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpSettings {
-    /// See [`Self::tool_call_timeout_duration`].
+    /// See [`Self::tool_call_wait`].
     #[serde(default = "default_tool_call_timeout_seconds")]
     pub tool_call_timeout_seconds: u64,
     /// See [`Self::list_tools_timeout_duration`].
     #[serde(default = "default_list_tools_timeout_seconds")]
     pub list_tools_timeout_seconds: u64,
+    /// See [`Self::upload_timeout_duration`].
+    #[serde(default = "default_upload_timeout_seconds")]
+    pub upload_timeout_seconds: u64,
     /// See [`Self::health_check_timeout_duration`].
     #[serde(default = "default_health_check_timeout_seconds")]
     pub health_check_timeout_seconds: u64,
@@ -151,6 +158,7 @@ impl Default for McpSettings {
         Self {
             tool_call_timeout_seconds: super::constants::DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS,
             list_tools_timeout_seconds: super::constants::DEFAULT_MCP_LIST_TOOLS_TIMEOUT_SECS,
+            upload_timeout_seconds: super::constants::DEFAULT_MCP_UPLOAD_TIMEOUT_SECS,
             health_check_timeout_seconds:
                 super::constants::DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS,
             sign_in_timeout_seconds: super::constants::DEFAULT_MCP_SIGN_IN_TIMEOUT_SECS,
@@ -175,13 +183,23 @@ fn limit(seconds: u64) -> Duration {
 }
 
 impl McpSettings {
-    /// How long a call to a tool may take.
-    pub fn tool_call_timeout_duration(&self) -> Duration {
-        limit(self.tool_call_timeout_seconds)
+    /// How long the model waits for a call to a tool, which goes on after that, or
+    /// `None` for as long as it takes.
+    pub fn tool_call_wait(&self) -> Option<Duration> {
+        (self.tool_call_timeout_seconds > 0)
+            .then(|| Duration::from_secs(self.tool_call_timeout_seconds))
     }
 
-    /// How long a server may take to list its tools, for which every message waits, or
-    /// to send its settings page.
+    /// How long a server may take to accept a file of this many bytes.
+    pub fn upload_timeout_duration(&self, size: u64) -> Duration {
+        /// Which is what a server may do that passes it on over a bad connection.
+        const SLOWEST_BYTES_PER_SECOND: u64 = 100 * 1024;
+        limit(self.upload_timeout_seconds)
+            .saturating_add(Duration::from_secs(size / SLOWEST_BYTES_PER_SECOND))
+    }
+
+    /// How long a server may take for any other answer: to list its tools, for which
+    /// every message waits, to send its settings page, or to say how far a call is.
     pub fn list_tools_timeout_duration(&self) -> Duration {
         limit(self.list_tools_timeout_seconds)
     }

@@ -55,6 +55,22 @@ mod windows {
             command: &str,
             timeout: u64,
         ) -> String {
+            let args = json!({ "command": command, "timeout": timeout });
+            self.use_tool("shell", terminal, thread, args)
+        }
+
+        fn stop(&self, thread: &str) -> String {
+            let args = json!({ "action": "stop", "timeout": 40 });
+            self.use_tool("running_call", Terminal::standard(), thread, args)
+        }
+
+        fn use_tool(
+            &self,
+            tool: &str,
+            terminal: Terminal,
+            thread: &str,
+            args: serde_json::Value,
+        ) -> String {
             let ws = self.ws();
             let store =
                 tauri_plugin_agent_tools::workspace::project_store_in(&self.base.join("home"), &ws);
@@ -66,12 +82,11 @@ mod windows {
                 .with_terminal(Some(terminal))
                 .with_elevation(self.elevation.clone());
             let started = Instant::now();
-            let args = json!({ "command": command, "timeout": timeout });
-            let out = self
-                .rt
-                .block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx))
-                .0;
-            eprintln!("  {:.1} s  {}", started.elapsed().as_secs_f32(), command.lines().next().unwrap());
+            let tool = lookup(tool).unwrap();
+            let out = self.rt.block_on(handlers::execute_builtin(tool, &args, &ctx)).0;
+            let what = args.get("command").and_then(|command| command.as_str()?.lines().next());
+            let what = what.unwrap_or("stop");
+            eprintln!("  {:.1} s  {what}", started.elapsed().as_secs_f32());
             out
         }
     }
@@ -110,6 +125,7 @@ mod windows {
             check(&shell);
             check_state(&shell);
             check_programs(&shell);
+            check_ctrl_c(&shell);
             if shell.elevation.is_some() {
                 check_killer(&shell);
             }
@@ -159,7 +175,7 @@ mod windows {
             "powershell -NoProfile -Command \"Set-Content alive.txt x; Start-Sleep 6; Set-Content late.txt x\"",
             0,
         );
-        assert!(out.contains("still running"), "{out}");
+        assert!(out.contains("Still running"), "{out}");
         assert!(wait_for(&alive, 60), "the command does not run in the background");
         proc::kill_thread(shell.name);
         assert!(!wait_for(&late, 9), "the command outlived its end");
@@ -244,6 +260,35 @@ mod windows {
         session::close(Some("state"));
     }
 
+    /// The model presses Ctrl+C, which ends the command, but not every shell.
+    fn check_ctrl_c(shell: &Shell) {
+        let no = shell.ws().join("no.txt");
+        for (name, set, command, get, stays) in [
+            ("powershell", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
+            ("powershell", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x", true),
+            ("pwsh", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
+            ("pwsh", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
+            ("cmd", "set x=5", "echo on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
+            ("bash", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", false),
+            ("python", "x = 5", "import time\nprint('on')\ntime.sleep(60)\nopen('no.txt', 'w')", "print(x)", true),
+        ] {
+            let run = |command, timeout| shell.run_with(preset(name).unwrap(), "ctrl-c", command, timeout);
+            run(set, 90);
+            let out = run(command, 3);
+            assert!(out.starts_with("on\n\n[Still running after 3 seconds, as call "), "{name}: {out}");
+            let out = shell.stop("ctrl-c");
+            let next = run(get, 90);
+            eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
+            assert!(!out.contains("still running") && !no.exists(), "{name}: {out}");
+            assert!(!out.ends_with("Exit code: 0"), "{name}: {out}");
+            match stays {
+                true => assert_eq!(next, "5\n\nExit code: 0", "{name}"),
+                false => assert!(next.ends_with("\n\nExit code: 0"), "{name}: {next}"),
+            }
+        }
+        session::close(Some("ctrl-c"));
+    }
+
     /// Other settings: a path without `.exe`, one that takes a single command, and the
     /// simplest one for cmd.
     fn check_programs(shell: &Shell) {
@@ -326,7 +371,7 @@ mod windows {
         // Closing ends what runs, and leaves the other conversation alone.
         let (alive, late) = (shell.ws().join("alive2.txt"), shell.ws().join("late2.txt"));
         let out = shell.run("Set-Content alive2.txt x; Start-Sleep 6; Set-Content late2.txt x", 0);
-        assert!(out.contains("still running"), "{out}");
+        assert!(out.contains("Still running"), "{out}");
         assert!(wait_for(&alive, 60), "the command does not run in the background");
         let kept = number(&shell.run_in(other, "\"shell=$PID\"", 90), "shell=");
         session::close(Some(this));

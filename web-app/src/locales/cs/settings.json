@@ -288,7 +288,7 @@
     "limits": "Omezení",
     "limitsDesc": "0 znamená bez omezení.",
     "waitSeconds": "Čekání na příkaz (sekundy)",
-    "waitSecondsDesc": "Pokud si model neřekne o jinou dobu. Příkaz, který trvá déle, se neukončí: pokračuje na pozadí a jeho výstup jde do souboru, který si model může přečíst.",
+    "waitSecondsDesc": "Pokud model neurčí jiný čas. Delší příkaz běží dál ve stejném shellu: model dostane to, co už vypsal, a zbytek po jeho skončení. Model ho může také zastavit.",
     "outputLines": "Výstup pro model (řádky)",
     "outputKilobytes": "Výstup pro model (KB)",
     "outputDesc": "Z delšího výstupu dostane model konec a cestu k souboru s celým výstupem.",
@@ -330,6 +330,8 @@
       "subagentTask": "Role podagenta",
       "subagentScope": "Omezení podagenta",
       "subagentResults": "Výsledky předávané mezi podagenty"
-    }
+    },
+    "notes": "Poznámky ve výsledcích",
+    "notesDescription": "Co JanAbliterated přidává k výsledkům nástrojů. Poznámky se píší jako pro printf v C++: %d znamená číslo, %s text a %% znak procenta. Prázdná poznámka se nepřidá."
   }
 }

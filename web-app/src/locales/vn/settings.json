@@ -256,7 +256,7 @@
     "limits": "Giới hạn",
     "limitsDesc": "0 nghĩa là không giới hạn.",
     "waitSeconds": "Chờ lệnh (giây)",
-    "waitSecondsDesc": "Trừ khi mô hình yêu cầu thời gian khác. Lệnh chạy lâu hơn không bị kết thúc: nó tiếp tục chạy nền, và đầu ra được ghi vào một tệp mà mô hình có thể đọc.",
+    "waitSecondsDesc": "Trừ khi mô hình yêu cầu thời gian khác. Lệnh lâu hơn vẫn chạy tiếp trong cùng shell: mô hình nhận phần đã in ra, và phần còn lại khi lệnh kết thúc. Mô hình cũng có thể dừng lệnh.",
     "outputLines": "Đầu ra cho mô hình (dòng)",
     "outputKilobytes": "Đầu ra cho mô hình (KB)",
     "outputDesc": "Với đầu ra dài hơn, mô hình nhận phần cuối và đường dẫn của tệp chứa toàn bộ.",
@@ -298,6 +298,8 @@
       "subagentTask": "Vai trò của tác tử con",
       "subagentScope": "Giới hạn của tác tử con",
       "subagentResults": "Kết quả chuyển giữa các tác tử con"
-    }
+    },
+    "notes": "Ghi chú trong kết quả",
+    "notesDescription": "Những gì JanAbliterated thêm vào kết quả của công cụ. Ghi chú được viết như cho printf trong C++: %d là số, %s là văn bản và %% là dấu phần trăm. Ghi chú để trống sẽ không được thêm."
   }
 }

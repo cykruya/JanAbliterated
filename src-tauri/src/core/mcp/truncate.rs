@@ -7,6 +7,7 @@
 //! so the payload is bounded and the clipping is announced rather than silent.
 
 use rmcp::model::{CallToolResult, ContentBlock};
+use tauri_plugin_agent_tools::notes::note;
 
 /// Total text characters carried by a result, across every text block.
 fn total_text_chars(result: &CallToolResult) -> usize {
@@ -16,13 +17,6 @@ fn total_text_chars(result: &CallToolResult) -> usize {
         .filter_map(|c| c.as_text())
         .map(|t| t.text.chars().count())
         .sum()
-}
-
-fn truncation_marker(retained: usize, total: usize) -> String {
-    format!(
-        "[Tool output truncated: {retained} of {total} characters retained. \
-Increase \"Max tool output characters\" in Settings > MCP Servers to retain more.]"
-    )
 }
 
 /// Cap the combined text of `result` at `max_chars`, appending a marker block
@@ -74,7 +68,10 @@ pub fn truncate_tool_result(result: &CallToolResult, max_chars: u64) -> CallTool
         }
     }
 
-    new_content.push(ContentBlock::text(truncation_marker(used, total)));
+    let marker = note("resultTruncated", &[used.into(), total.into()]);
+    if !marker.is_empty() {
+        new_content.push(ContentBlock::text(marker));
+    }
 
     let mut truncated = result.clone();
     truncated.content = new_content;

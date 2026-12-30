@@ -3,7 +3,7 @@
  * has it, JSON-RPC over `postMessage`, and two things of Jan's own. The page
  * gets the server's settings as `hostContext['jan/settings']` and reports what
  * the user changes with `jan/settings-changed`. Described for the authors of
- * servers in docs/src/pages/docs/desktop/integrations/mcp-servers.mdx.
+ * servers in docs/src/pages/docs/desktop/integrations/mcp-extensions.mdx.
  */
 
 /** What a server is set up with: a program by `env`, a remote one by `headers`. */

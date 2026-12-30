@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -41,7 +41,8 @@ vi.mock('@/hooks/useServiceHub', () => {
 })
 
 import { Route } from '../prompts'
-import { usePrompts } from '@/hooks/usePrompts'
+import { note, usePrompts } from '@/hooks/usePrompts'
+import { NOTES } from '@/lib/notes'
 import { PROMPTS } from '@/lib/prompts'
 
 const renderPage = () => {
@@ -91,8 +92,26 @@ describe('prompt settings', () => {
     expect(usePrompts.getState().tools).toEqual({})
   })
 
+  it('changes a note in the results of tools, or leaves it out', async () => {
+    renderPage()
+    const row = await open('note-stillRunning')
+    const box = row.getByRole('textbox')
+    expect(box).toHaveValue(NOTES.stillRunning.text)
+    expect(row.getByText(/filledIn .*%d seconds, %d call/)).toBeInTheDocument()
+    fireEvent.change(box, { target: { value: '%2$d: noch %1$d s' } })
+    expect(note('stillRunning', 15, 1)).toBe('1: noch 15 s')
+    fireEvent.change(box, { target: { value: '' } })
+    expect(note('stillRunning', 15, 1)).toBe('')
+    await userEvent.click(row.getByTitle('settings:prompts.reset'))
+    expect(box).toHaveValue(NOTES.stillRunning.text)
+    expect(usePrompts.getState().texts).toEqual({})
+    // These are with the settings of the MCP servers.
+    expect(screen.queryByTestId('note-oldProgress')).not.toBeInTheDocument()
+  })
+
   it('offers those of Cowork only where there is Cowork', async () => {
     const { unmount } = renderPage()
+    expect(screen.queryByTestId('note-subagentSaved')).not.toBeInTheDocument()
     expect(screen.getByTestId('prompt-shellAdministrator')).toBeInTheDocument()
     expect(screen.getByTestId('tool-web_search')).toBeInTheDocument()
     expect(screen.queryByTestId('prompt-coworkIdentity')).not.toBeInTheDocument()
@@ -101,6 +120,7 @@ describe('prompt settings', () => {
     cowork.enabled = true
     renderPage()
     expect(screen.getByTestId('prompt-coworkIdentity')).toBeInTheDocument()
+    expect(screen.getByTestId('note-subagentSaved')).toBeInTheDocument()
     const row = await open('tool-todo')
     await userEvent.type(row.getByRole('textbox'), '!')
     expect(usePrompts.getState().tools).toEqual({ cowork: { todo: { '': 'Plans!' } } })

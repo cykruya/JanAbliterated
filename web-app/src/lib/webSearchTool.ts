@@ -1,6 +1,6 @@
 import { webSearch, webFetch } from '@janhq/tauri-plugin-websearch-api'
 import { useMCPServers } from '@/hooks/useMCPServers'
-import { TRUNCATION_MARKER } from '@/lib/toolPresentation'
+import { note } from '@/hooks/usePrompts'
 
 export const WEB_TOOL_NAMES = new Set(['web_search', 'web_fetch'])
 
@@ -110,16 +110,18 @@ export async function executeWebTool(
       let address = page.url
       let content = page.content
       let truncated = page.truncated
+      const said = note('contentTruncated')
+      const marker = said && `\n\n${said}`
       const render = () =>
         `Title: ${title}\nURL: ${address}\n\n${content}${
-          truncated ? TRUNCATION_MARKER : ''
+          truncated ? marker : ''
         }`
       const headerLength = () => `Title: ${title}\nURL: ${address}\n\n`.length
 
       if (cap !== undefined && render().length > cap) {
         // Over budget: cut the page, and say so - the model reads the marker.
         truncated = true
-        if (cap - headerLength() - TRUNCATION_MARKER.length < cap / 2) {
+        if (cap - headerLength() - marker.length < cap / 2) {
           // The title and url come from the page too, and here they would eat
           // the budget. The title is cut; a url that long is left out, because
           // a prefix of it is a different address, and a link built from it
@@ -130,7 +132,7 @@ export async function executeWebTool(
         }
         content = cutText(
           content,
-          cap - headerLength() - TRUNCATION_MARKER.length
+          cap - headerLength() - marker.length
         )
       }
       const text = render()
@@ -141,9 +143,9 @@ export async function executeWebTool(
       return {
         content:
           cap !== undefined && text.length > cap
-            ? cap >= TRUNCATION_MARKER.length
-              ? TRUNCATION_MARKER
-              : cutText(TRUNCATION_MARKER.trimStart(), cap)
+            ? cap >= marker.length
+              ? marker
+              : cutText(marker.trimStart(), cap)
             : text,
       }
     }

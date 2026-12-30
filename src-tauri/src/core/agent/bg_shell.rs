@@ -1,9 +1,10 @@
-//! Completion doorbell for backgrounded `bash` commands.
+//! Completion doorbell for commands and tools of MCP servers that the model no
+//! longer waits for.
 //!
-//! A `bash` call that outruns its timeout keeps running and publishes its output
-//! to a file, but nothing used to tell the model when that happened: the model
-//! had to guess when to read the path back, and a run with nothing else to do
-//! would end while the command was still going. This registry closes that gap
+//! A call that outruns its timeout keeps running (see
+//! [`tauri_plugin_agent_tools::tools::calls`]), but nothing used to tell the model
+//! when it ended, and a run with nothing else to do would end while the command
+//! was still going. This registry closes that gap
 //! the way [`crate::core::agent::subagent::BackgroundSubagents`] and
 //! `MonitorSet` do -- queue the ping, wake anyone parked, and hold the run open
 //! while a command is still owed -- so a finished shell reaches the model as a
@@ -21,6 +22,7 @@
 
 use std::sync::Mutex;
 
+use tauri_plugin_agent_tools::tools::calls::{has_ended, short};
 use tauri_plugin_agent_tools::tools::{shell_park_budget_secs, ShellBackgrounded, ShellDone};
 
 /// One finished background command, ready for delivery.
@@ -88,6 +90,13 @@ impl BackgroundShells {
         self.wake.notify_waiters();
     }
 
+    /// The model has got the result of a command by asking for it, so that it is not
+    /// owed any more.
+    pub(crate) fn collected(&self, id: u64) {
+        self.state.lock().unwrap().pending.retain(|p| p.id != id);
+        self.wake.notify_waiters();
+    }
+
     /// Take every queued ping, oldest first.
     pub(crate) fn take_notices(&self) -> Vec<ShellNotice> {
         std::mem::take(&mut self.state.lock().unwrap().notices)
@@ -149,17 +158,6 @@ impl BackgroundShells {
     }
 }
 
-/// The command line, flattened and capped, for a one-line ping.
-fn short_command(command: &str) -> String {
-    const MAX: usize = 60;
-    let flat = command.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= MAX {
-        return flat;
-    }
-    let head: String = flat.chars().take(MAX - 3).collect();
-    format!("{head}...")
-}
-
 /// Opening words of a failed command's headline. The TUI styles a headline by
 /// how it opens, so these are shared with it rather than repeated as literals.
 pub(crate) const FAILED_PREFIX: &str = "Background command failed after ";
@@ -176,35 +174,12 @@ pub(crate) fn headline(done: &ShellDone) -> String {
     format!(
         "{prefix}{}s: {}",
         done.elapsed_secs,
-        short_command(&done.command)
+        short(&done.command)
     )
 }
 
 fn text(done: &ShellDone) -> String {
-    let verb = if done.failed {
-        "finished with a nonzero exit"
-    } else {
-        "finished"
-    };
-    match &done.output_path {
-        // Hedged the way the `bash` result itself is: the published file holds
-        // the already-capped output, so past the cap it is a tail plus a
-        // pointer to the full log, not the whole thing. A `<SYSTEM>` notice
-        // reads as authoritative, so it must not overclaim.
-        Some(path) => format!(
-            "Background command `{}` {verb} after {}s. Its output is in {path} -- read \
-             that file when you need it (if the output was large that file keeps a tail \
-             and points to the full log).",
-            short_command(&done.command),
-            done.elapsed_secs
-        ),
-        None => format!(
-            "Background command `{}` {verb} after {}s. Its output was not captured, \
-             so there is nothing to read back.",
-            short_command(&done.command),
-            done.elapsed_secs
-        ),
-    }
+    has_ended(done.id, &done.command, done.elapsed_secs, done.failed, &done.output)
 }
 
 #[cfg(test)]
@@ -215,27 +190,27 @@ mod tests {
         ShellBackgrounded { id, timeout_secs }
     }
 
-    fn done(failed: bool, path: Option<&str>) -> ShellDone {
+    fn done(failed: bool, output: &str) -> ShellDone {
         ShellDone {
             id: 1,
             command: "cargo build --release".to_string(),
             elapsed_secs: 42,
-            output_path: path.map(str::to_string),
+            output: output.to_string(),
             failed,
         }
     }
 
     #[test]
-    fn a_finished_command_queues_one_ping_naming_its_output_file() {
+    fn a_finished_command_queues_one_ping_with_its_output() {
         let shells = BackgroundShells::default();
         shells.start(handoff(1, 30));
         assert!(shells.has_pending_work(), "a running command is owed");
-        shells.finish(done(false, Some("/tmp/jan-bash/out.txt")));
+        shells.finish(done(false, "the output"));
         let notices = shells.take_notices();
         assert_eq!(notices.len(), 1);
         assert!(
-            notices[0].text.contains("/tmp/jan-bash/out.txt"),
-            "must point at the output: {}",
+            notices[0].text.contains("the output"),
+            "must carry the output: {}",
             notices[0].text
         );
         assert!(
@@ -252,48 +227,26 @@ mod tests {
         assert!(!shells.has_pending_work());
     }
 
-    /// The published file holds the already-capped result, so the ping must
-    /// hedge exactly as the `bash` call's own wording does rather than promise
-    /// the complete output.
     #[test]
-    fn the_ping_does_not_promise_more_than_the_file_holds() {
+    fn a_command_whose_result_the_model_has_fetched_is_no_longer_owed() {
         let shells = BackgroundShells::default();
         shells.start(handoff(1, 30));
-        shells.finish(done(false, Some("/tmp/jan-bash/out.txt")));
-        let notices = shells.take_notices();
-        assert!(
-            !notices[0].text.contains("full output is in"),
-            "must not claim completeness: {}",
-            notices[0].text
-        );
-        assert!(
-            notices[0].text.contains("keeps a tail"),
-            "must carry the same hedge the tool result does: {}",
-            notices[0].text
-        );
+        shells.start(handoff(2, 30));
+        shells.collected(1);
+        assert!(shells.has_pending_work(), "the other one still runs");
+        shells.collected(2);
+        assert!(!shells.has_pending_work());
+        assert!(shells.take_notices().is_empty());
     }
 
     #[test]
     fn a_failing_command_says_so_in_both_registers() {
         let shells = BackgroundShells::default();
         shells.start(handoff(1, 30));
-        shells.finish(done(true, Some("/tmp/jan-bash/out.txt")));
+        shells.finish(done(true, "the output"));
         let notices = shells.take_notices();
         assert!(notices[0].headline.contains("failed"));
-        assert!(notices[0].text.contains("nonzero exit"));
-    }
-
-    #[test]
-    fn a_command_with_no_output_file_still_reports_that_it_ended() {
-        let shells = BackgroundShells::default();
-        shells.start(handoff(1, 30));
-        shells.finish(done(false, None));
-        let notices = shells.take_notices();
-        assert!(
-            notices[0].text.contains("not captured"),
-            "unexpected: {}",
-            notices[0].text
-        );
+        assert!(notices[0].text.contains("has failed"));
     }
 
     /// The ping must be queued before the command stops counting as owed, or a
@@ -304,7 +257,7 @@ mod tests {
     fn a_queued_ping_keeps_the_run_owed_even_after_the_command_ended() {
         let shells = BackgroundShells::default();
         shells.start(handoff(1, 30));
-        shells.finish(done(false, Some("/tmp/x")));
+        shells.finish(done(false, "x"));
         assert!(
             shells.has_pending_work(),
             "an undelivered ping is still owed"
@@ -319,8 +272,8 @@ mod tests {
     #[test]
     fn an_unpaired_completion_cannot_wedge_the_registry() {
         let shells = BackgroundShells::default();
-        shells.finish(done(false, Some("/tmp/x")));
-        shells.finish(done(false, Some("/tmp/x")));
+        shells.finish(done(false, "x"));
+        shells.finish(done(false, "x"));
         assert_eq!(shells.take_notices().len(), 2);
         assert!(
             !shells.has_pending_work(),
@@ -335,7 +288,7 @@ mod tests {
         let waiter = shells.clone();
         let parked = tokio::spawn(async move { waiter.wait_for_notice().await });
         tokio::task::yield_now().await;
-        shells.finish(done(false, Some("/tmp/x")));
+        shells.finish(done(false, "x"));
         tokio::time::timeout(std::time::Duration::from_secs(5), parked)
             .await
             .expect("park must wake on a completion")
@@ -405,20 +358,11 @@ mod tests {
         assert!(shells.take_notices().is_empty(), "abandoning is silent");
         shells.finish(ShellDone {
             id: 7,
-            ..done(false, Some("/tmp/x"))
+            ..done(false, "x")
         });
         let notices = shells.take_notices();
         assert_eq!(notices.len(), 1);
         assert!(notices[0].headline.contains("finished"));
         assert!(!shells.has_pending_work());
-    }
-
-    #[test]
-    fn a_long_command_line_is_flattened_and_capped() {
-        let short = short_command("  echo   hello \n world ");
-        assert_eq!(short, "echo hello world");
-        let long = short_command(&"x".repeat(200));
-        assert_eq!(long.chars().count(), 60);
-        assert!(long.ends_with("..."));
     }
 }

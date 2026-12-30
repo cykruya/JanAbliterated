@@ -25374,7 +25374,7 @@ mod tests {
             id: 1,
             command: "make build".into(),
             elapsed_secs: 12,
-            output_path: None,
+            output: String::new(),
             failed,
         };
         let cases = [
@@ -43128,7 +43128,7 @@ mod tests {
             id: 1,
             command: "cargo build".to_string(),
             elapsed_secs: 12,
-            output_path: Some("/tmp/build.log".to_string()),
+            output: "built".to_string(),
             failed: false,
         });
 
@@ -43167,7 +43167,7 @@ mod tests {
             id: 1,
             command: "cargo build".to_string(),
             elapsed_secs: 1,
-            output_path: None,
+            output: String::new(),
             failed: false,
         });
         tokio::time::timeout(Duration::from_secs(5), await_shell_ping(&set, true))

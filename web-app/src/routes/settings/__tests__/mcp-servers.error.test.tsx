@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Route as McpServersRoute } from '../mcp-servers'
 import { useAppState } from '@/hooks/useAppState'
+import type * as McpServers from '@/hooks/useMCPServers'
+import { DEFAULT_MCP_SETTINGS } from '@/hooks/useMCPServers'
+import { note, usePrompts } from '@/hooks/usePrompts'
 
 const activateMCPServer = vi.fn()
 const deactivateMCPServer = vi.fn()
@@ -115,15 +118,9 @@ vi.mock('@/hooks/useModelProvider', () => ({
     selector({ providers: [] }),
 }))
 
-vi.mock('@/hooks/useMCPServers', () => ({
-  DEFAULT_MCP_SETTINGS: {
-    toolCallTimeoutSeconds: 60,
-    enableSmartToolRouting: false,
-    useLightweightRouterModel: false,
-    routerModelProvider: '',
-    routerModelId: '',
-    maxToolOutputChars: 40000,
-  },
+const routing = vi.hoisted(() => ({ on: false }))
+vi.mock('@/hooks/useMCPServers', async (original) => ({
+  DEFAULT_MCP_SETTINGS: (await original<typeof McpServers>()).DEFAULT_MCP_SETTINGS,
   useMCPServers: () => ({
     mcpServers: {
       NotesMCP: {
@@ -135,12 +132,8 @@ vi.mock('@/hooks/useMCPServers', () => ({
       },
     },
     settings: {
-      toolCallTimeoutSeconds: 60,
-      enableSmartToolRouting: false,
-      useLightweightRouterModel: false,
-      routerModelProvider: '',
-      routerModelId: '',
-      maxToolOutputChars: 40000,
+      ...DEFAULT_MCP_SETTINGS,
+      enableSmartToolRouting: routing.on,
     },
     addServer: vi.fn(),
     editServer: vi.fn(),
@@ -287,5 +280,58 @@ describe('max tool output characters control', () => {
     fireEvent.change(capInput(), { target: { value: '' } })
 
     expect(updateSettings).toHaveBeenCalledWith({ maxToolOutputChars: 40000 })
+  })
+})
+
+describe('waits and limits of MCP servers', () => {
+  const show = async () => {
+    vi.clearAllMocks()
+    getConnectedServers.mockResolvedValue([])
+    const Component = McpServersRoute.component as React.ComponentType
+    await act(async () => {
+      render(<Component />)
+    })
+  }
+
+  it.each([
+    ['tool-call-timeout', 'toolCallTimeoutSeconds', 15],
+    ['list-tools-timeout', 'listToolsTimeoutSeconds', 30],
+    ['upload-timeout', 'uploadTimeoutSeconds', 60],
+    ['health-check-timeout', 'healthCheckTimeoutSeconds', 2],
+    ['sign-in-timeout', 'signInTimeoutSeconds', 300],
+    ['router-timeout', 'routerTimeoutSeconds', 3.5],
+    ['max-routed-servers', 'maxRoutedServers', 5],
+  ])('are all in the page: %s', async (id, setting, initial) => {
+    routing.on = true
+    await show()
+    const input = screen.getByTestId(`mcp-${id}`)
+    expect(input).toHaveValue(initial)
+    for (const [typed, value] of [['0', 0], ['7', 7], ['', initial]] as const) {
+      fireEvent.change(input, { target: { value: typed } })
+      expect(updateSettings).toHaveBeenLastCalledWith({ [setting]: value })
+    }
+    updateSettings.mockClear()
+    fireEvent.change(input, { target: { value: '1.25' } })
+    if (setting === 'routerTimeoutSeconds') {
+      expect(updateSettings).toHaveBeenCalledWith({ [setting]: 1.25 })
+    } else {
+      expect(updateSettings).not.toHaveBeenCalled()
+    }
+  })
+
+  it('has those of routing only while it is on', async () => {
+    routing.on = false
+    await show()
+    expect(screen.queryByTestId('mcp-router-timeout')).not.toBeInTheDocument()
+  })
+
+  it('has the notes in the results of their tools', async () => {
+    usePrompts.setState({ texts: {} })
+    await show()
+    const row = within(screen.getByTestId('note-oldProgress'))
+    fireEvent.click(row.getAllByRole('button')[0])
+    fireEvent.change(row.getByRole('textbox'), { target: { value: '%d s old' } })
+    expect(note('oldProgress', 40)).toBe('40 s old')
+    expect(screen.getByTestId('note-stillRunning')).toBeInTheDocument()
   })
 })

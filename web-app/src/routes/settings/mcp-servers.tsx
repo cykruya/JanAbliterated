@@ -25,6 +25,7 @@ import { serverTools, usePrompts } from '@/hooks/usePrompts'
 import { moveUploads } from '@/lib/mcpUploads'
 import { Switch } from '@/components/ui/switch'
 import { LimitInput } from '@/containers/LimitInput'
+import { NotesCard } from '@/containers/PromptEditor'
 import { twMerge } from 'tailwind-merge'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useToolApproval } from '@/hooks/useToolApproval'
@@ -44,6 +45,35 @@ import { useMcpAuth, needsAuthDetail } from '@/hooks/useMcpAuth'
 
 
 // Function to mask sensitive URL parameters
+type NumberSetting = {
+  [Key in keyof MCPSettings]: MCPSettings[Key] extends number ? Key : never
+}[keyof MCPSettings]
+
+type Limit = {
+  /** In the texts: `<text>` and `<text>Desc`. */
+  text: string
+  setting: NumberSetting
+  step?: number
+  fractions?: boolean
+}
+const LIMITS: Limit[] = [
+  { text: 'toolCallTimeout', setting: 'toolCallTimeoutSeconds' },
+  { text: 'listToolsTimeout', setting: 'listToolsTimeoutSeconds' },
+  { text: 'uploadTimeout', setting: 'uploadTimeoutSeconds' },
+  { text: 'healthCheckTimeout', setting: 'healthCheckTimeoutSeconds' },
+  { text: 'signInTimeout', setting: 'signInTimeoutSeconds' },
+  { text: 'maxToolOutputChars', setting: 'maxToolOutputChars', step: 1000 },
+  {
+    text: 'maxToolOutputContextPercent',
+    setting: 'maxToolOutputContextPercent',
+    step: 5,
+  },
+]
+const ROUTER_LIMITS: Limit[] = [
+  { text: 'routerTimeout', setting: 'routerTimeoutSeconds', fractions: true },
+  { text: 'maxRoutedServers', setting: 'maxRoutedServers' },
+]
+
 const maskSensitiveUrl = (url: string) => {
   if (!url) return url
 
@@ -166,6 +196,27 @@ function MCPServersDesktop() {
   const setErrorMessage = useAppState((state) => state.setErrorMessage)
 
   const modelProviders = useModelProvider((state) => state.providers)
+
+  const limitItem = ({ text, setting, ...input }: Limit) => (
+    <CardItem
+      key={text}
+      title={t(`mcp-servers:runtimeSettings.${text}`)}
+      description={t(`mcp-servers:runtimeSettings.${text}Desc`)}
+      actions={
+        <LimitInput
+          aria-label={t(`mcp-servers:runtimeSettings.${text}`)}
+          data-testid={`mcp-${text.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`}
+          value={settings[setting]}
+          defaultValue={DEFAULT_MCP_SETTINGS[setting]}
+          onChange={(value) => updateSettings({ [setting]: value })}
+          onBlur={() => {
+            void syncServers()
+          }}
+          {...input}
+        />
+      }
+    />
+  )
 
   const routerPickerDisabled =
     !settings.enableSmartToolRouting || !settings.useLightweightRouterModel
@@ -552,68 +603,7 @@ function MCPServersDesktop() {
                     </div>
                   }
                 />
-                <CardItem
-                  title={t('mcp-servers:runtimeSettings.toolCallTimeout')}
-                  description={t(
-                    'mcp-servers:runtimeSettings.toolCallTimeoutDesc'
-                  )}
-                  actions={
-                    <LimitInput
-                      aria-label={t('mcp-servers:runtimeSettings.toolCallTimeout')}
-                      data-testid="mcp-tool-call-timeout"
-                      value={settings.toolCallTimeoutSeconds}
-                      defaultValue={DEFAULT_MCP_SETTINGS.toolCallTimeoutSeconds}
-                      onChange={(toolCallTimeoutSeconds) =>
-                        updateSettings({ toolCallTimeoutSeconds })
-                      }
-                      onBlur={() => {
-                        void syncServers()
-                      }}
-                    />
-                  }
-                />
-                <CardItem
-                  title={t('mcp-servers:runtimeSettings.maxToolOutputChars')}
-                  description={t(
-                    'mcp-servers:runtimeSettings.maxToolOutputCharsDesc'
-                  )}
-                  actions={
-                    <LimitInput
-                      aria-label={t('mcp-servers:runtimeSettings.maxToolOutputChars')}
-                      data-testid="mcp-max-tool-output-chars"
-                      value={settings.maxToolOutputChars}
-                      defaultValue={DEFAULT_MCP_SETTINGS.maxToolOutputChars}
-                      step={1000}
-                      onChange={(maxToolOutputChars) =>
-                        updateSettings({ maxToolOutputChars })
-                      }
-                      onBlur={() => {
-                        void syncServers()
-                      }}
-                    />
-                  }
-                />
-                <CardItem
-                  title={t('mcp-servers:runtimeSettings.maxToolOutputContextPercent')}
-                  description={t(
-                    'mcp-servers:runtimeSettings.maxToolOutputContextPercentDesc'
-                  )}
-                  actions={
-                    <LimitInput
-                      aria-label={t('mcp-servers:runtimeSettings.maxToolOutputContextPercent')}
-                      data-testid="mcp-max-tool-output-context-percent"
-                      value={settings.maxToolOutputContextPercent}
-                      defaultValue={DEFAULT_MCP_SETTINGS.maxToolOutputContextPercent}
-                      step={5}
-                      onChange={(maxToolOutputContextPercent) =>
-                        updateSettings({ maxToolOutputContextPercent })
-                      }
-                      onBlur={() => {
-                        void syncServers()
-                      }}
-                    />
-                  }
-                />
+                {LIMITS.map(limitItem)}
                 <CardItem
                   title={t('mcp-servers:runtimeSettings.smartToolRouting')}
                   description={t(
@@ -700,6 +690,7 @@ function MCPServersDesktop() {
                     />
                   }
                 />
+                {settings.enableSmartToolRouting && ROUTER_LIMITS.map(limitItem)}
               </Card>
 
               {Object.keys(mcpServers).length === 0 ? (
@@ -858,6 +849,8 @@ function MCPServersDesktop() {
                   </Card>
                 ))
               )}
+
+              <NotesCard groups={['calls', 'mcp']} />
             </div>
           </div>
         </div>

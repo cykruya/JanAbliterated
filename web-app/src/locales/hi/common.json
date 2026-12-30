@@ -434,5 +434,6 @@
     "forcing": "Force quitting…",
     "shuttingDown": "Shutting down…"
   },
-  "prompts": "प्रॉम्प्ट"
+  "prompts": "प्रॉम्प्ट",
+  "stillRunning": "अभी चल रहा है"
 }

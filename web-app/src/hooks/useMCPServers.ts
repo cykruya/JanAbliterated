@@ -24,8 +24,16 @@ export type MCPServers = {
 }
 
 export type MCPSettings = {
-  /** How long a call to a tool may take. `0` lifts the limit. */
+  /** How long the model waits for a tool, which then goes on. `0` lifts any limit. */
   toolCallTimeoutSeconds: number
+  /** How long a server may take for any other answer, such as to list its tools. */
+  listToolsTimeoutSeconds: number
+  /** How long it may take to accept a file, on top of the time its size takes. */
+  uploadTimeoutSeconds: number
+  /** How long it may take to show that it still works. */
+  healthCheckTimeoutSeconds: number
+  /** How long to wait for the user to sign in to a server in the browser. */
+  signInTimeoutSeconds: number
   baseRestartDelayMs: number
   maxRestartDelayMs: number
   backoffMultiplier: number
@@ -34,6 +42,10 @@ export type MCPSettings = {
   useLightweightRouterModel: boolean
   routerModelProvider: string
   routerModelId: string
+  /** How long the model may take to choose servers. */
+  routerTimeoutSeconds: number
+  /** How many servers may be chosen for a message. `0` for all. */
+  maxRoutedServers: number
   /**
    * Per-tool-result character cap applied before the result enters conversation
    * history, so one oversized result cannot exhaust the model's context. `0`
@@ -49,7 +61,11 @@ export type MCPSettings = {
 }
 
 export const DEFAULT_MCP_SETTINGS: MCPSettings = {
-  toolCallTimeoutSeconds: 30,
+  toolCallTimeoutSeconds: 15,
+  listToolsTimeoutSeconds: 30,
+  uploadTimeoutSeconds: 60,
+  healthCheckTimeoutSeconds: 2,
+  signInTimeoutSeconds: 300,
   baseRestartDelayMs: 1000,
   maxRestartDelayMs: 30000,
   backoffMultiplier: 2,
@@ -57,6 +73,8 @@ export const DEFAULT_MCP_SETTINGS: MCPSettings = {
   useLightweightRouterModel: false,
   routerModelProvider: '',
   routerModelId: '',
+  routerTimeoutSeconds: 3.5,
+  maxRoutedServers: 5,
   maxToolOutputChars: 40000,
   maxToolOutputContextPercent: 25,
 }

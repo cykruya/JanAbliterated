@@ -1,6 +1,8 @@
 import type { ToolUIPart } from 'ai'
 import type { ToolOrigin } from './toolOrigin'
+import { takeNote } from '@/hooks/usePrompts'
 import { isRecordedShellCall } from '@/lib/agentTools'
+import type { NoteId } from '@/lib/notes'
 
 /** The call is still being written or executed: no result yet. */
 export const isToolRunning = (state: ToolUIPart['state']) =>
@@ -170,18 +172,11 @@ export type BashOutput = {
   configNotes: string[]
 }
 
-/** Global: the exit marker is not always last, so every match is considered. */
-const EXIT_LINE = /\n?\[exit (-?\d+)\]/g
 /**
  * The exit code as the shells of a chat print it themselves (`shell-presets.json`).
  * Only the end of the output, or it is something the command has printed.
  */
 const SAID_EXIT_LINE = /(?:^|\n)\s*Exit code: (-?\d+)\s*$/
-const SIGNAL_LINE = /\n?\[terminated by signal\]/
-const TRUNCATION_NOTICE = /\n?\[output truncated[^\]]*\]/
-const SANDBOX_NOTICE = /\n?\[sandbox: ([^\]]*)\]/
-/** Line-anchored: the notice names a config path, which may contain `]`. */
-const CONFIG_NOTICE = /\n?^\[hook config: (.*)\]$/gm
 
 /**
  * Split `shell`'s `[exit N]`, `Exit code: N` or `[terminated by signal]` status and its trailing
@@ -201,23 +196,28 @@ export function parseBashOutput(output: unknown): BashOutput {
         ? (output as { content: string }).content
         : ''
 
-  const truncated = TRUNCATION_NOTICE.test(text)
-  const signaled = SIGNAL_LINE.test(text)
-  const sandboxNote = text.match(SANDBOX_NOTICE)?.[1]
-  const configNotes = [...text.matchAll(CONFIG_NOTICE)].map((m) => m[1])
+  let body = text
+  const take = (id: NoteId) => {
+    const taken = takeNote(body, id)
+    body = taken.text
+    return taken
+  }
+  const configNotes: string[] = []
+  for (let last = take('hookConfig'); last.note; last = take('hookConfig')) {
+    configNotes.unshift(last.value ?? last.note)
+  }
+  const sandboxNote = take('sandbox').note
+  const truncated = [take('outputTruncatedSaved'), take('outputTruncated')].some(
+    (taken) => taken.note
+  )
+  const signaled = !!take('terminated').note
   // The last marker is the real one: a command can echo `[exit 0]` itself.
-  const exits = [...text.matchAll(EXIT_LINE)]
-  const exitMatch = exits.at(-1)
-
-  let body = exitMatch ? text.slice(0, exitMatch.index) : text
-  body = body
-    .replace(SIGNAL_LINE, '')
-    .replace(TRUNCATION_NOTICE, '')
-    .replace(SANDBOX_NOTICE, '')
-    .replace(CONFIG_NOTICE, '')
-  const said = exitMatch ? undefined : body.match(SAID_EXIT_LINE)
-  if (said) body = body.slice(0, said.index)
-  const exit = (exitMatch ?? said)?.[1]
+  let exit = take('exitCode').value
+  if (exit === undefined) {
+    const said = body.match(SAID_EXIT_LINE)
+    if (said) body = body.slice(0, said.index)
+    exit = said?.[1]
+  }
 
   return {
     text: body.replace(/\s+$/, ''),
@@ -236,7 +236,6 @@ export type WebFetchPage = {
   truncated: boolean
 }
 
-export const TRUNCATION_MARKER = '\n\n[content truncated]'
 const FETCH_HEADER = /^Title: (.*)\nURL: (.*)\n\n([\s\S]*)$/
 
 /**
@@ -253,8 +252,9 @@ export function parseWebFetchOutput(output: unknown): WebFetchPage | undefined {
         : undefined
   if (text === undefined) return undefined
 
-  const truncated = text.endsWith(TRUNCATION_MARKER)
-  const body = truncated ? text.slice(0, -TRUNCATION_MARKER.length) : text
+  const taken = takeNote(text, 'contentTruncated')
+  const truncated = !!taken.note && text.trimEnd().endsWith(taken.note)
+  const body = truncated ? taken.text : text
 
   const match = body.match(FETCH_HEADER)
   if (!match) return { content: body, truncated }

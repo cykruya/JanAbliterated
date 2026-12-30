@@ -1,9 +1,11 @@
 import type { ServerSummary } from '@/services/mcp/types'
+import { useMCPServers } from '@/hooks/useMCPServers'
 
 // Skip routing when connected servers are at or below this count.
 export const ROUTING_THRESHOLD = 5
-// Hard cap on how many servers are selected when routing is active.
-export const MAX_ROUTED_SERVERS = 5
+/** How many servers may be chosen for a message, by the settings. */
+export const maxRoutedServers = () =>
+  useMCPServers.getState().settings.maxRoutedServers || Infinity
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
@@ -56,7 +58,7 @@ function scoreServer(server: ServerSummary, messageTokens: string[]): number {
 }
 
 /**
- * Returns server names relevant to `userMessage`, up to MAX_ROUTED_SERVERS.
+ * Returns server names relevant to `userMessage`, up to `maxRoutedServers`.
  * Falls back to all servers when the count is small or no keywords match.
  */
 export function classifyIntent(
@@ -65,7 +67,7 @@ export function classifyIntent(
   options?: { threshold?: number; maxServers?: number }
 ): string[] {
   const threshold = options?.threshold ?? ROUTING_THRESHOLD
-  const maxServers = options?.maxServers ?? MAX_ROUTED_SERVERS
+  const maxServers = options?.maxServers ?? maxRoutedServers()
 
   if (servers.length === 0) return []
   if (servers.length <= threshold) return servers.map((s) => s.name)
