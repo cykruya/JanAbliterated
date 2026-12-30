@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const toolSchemas = vi.fn()
+const LIMITS = (waitSeconds = 30) => ({
+  startSeconds: 60,
+  waitSeconds,
+  outputKilobytes: 64,
+  outputLines: 2000,
+})
 const executeTool = vi.fn()
 const threadWorkspaceDelete = vi.fn()
 const threadWorkspaceSweep = vi.fn()
@@ -187,6 +193,21 @@ describe('agentTools', () => {
     expect(mode()).toBe('disabled')
   })
 
+  // The schema states them, so it cannot be the one from before.
+  it('asks for the schemas anew when the user changes the limits', async () => {
+    sandboxStatus.mockResolvedValue({ backend: 'appcontainer', enforces: true })
+    toolSchemas.mockResolvedValue([schemaFor('shell')])
+    const { getAgentToolSchemas } = await import('../agentTools')
+    const { useChatShell } = await import('@/hooks/useChatShell')
+    await getAgentToolSchemas()
+    await getAgentToolSchemas()
+    expect(toolSchemas).toHaveBeenCalledTimes(1)
+    useChatShell.getState().setLimits({ waitSeconds: 0 })
+    await getAgentToolSchemas()
+    expect(toolSchemas).toHaveBeenCalledTimes(2)
+    expect(toolSchemas).toHaveBeenLastCalledWith(undefined, LIMITS(0))
+  })
+
   it('withholds shell when the sandbox probe itself fails', async () => {
     sandboxStatus.mockRejectedValue(new Error('probe exploded'))
     toolSchemas.mockResolvedValue([schemaFor('read'), schemaFor('shell')])
@@ -217,7 +238,8 @@ describe('agentTools', () => {
       undefined,
       'appcontainer',
       undefined,
-      true
+      true,
+      LIMITS()
     )
   })
 
@@ -247,7 +269,8 @@ describe('agentTools', () => {
       undefined,
       'appcontainer',
       undefined,
-      true
+      true,
+      LIMITS()
     )
   })
 
@@ -324,7 +347,8 @@ describe('agentTools', () => {
       undefined,
       'appcontainer',
       undefined,
-      true
+      true,
+      LIMITS()
     )
   })
 
@@ -352,7 +376,8 @@ describe('agentTools', () => {
       undefined,
       'appcontainer',
       undefined,
-      true
+      true,
+      LIMITS()
     )
   })
 
@@ -401,7 +426,8 @@ describe('agentTools', () => {
       undefined,
       undefined,
       undefined,
-      undefined
+      undefined,
+      LIMITS()
     )
   })
 
@@ -463,7 +489,8 @@ describe('agentTools', () => {
       undefined,
       'appcontainer',
       undefined,
-      true
+      true,
+      LIMITS()
     )
   })
 

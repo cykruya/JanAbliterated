@@ -19,7 +19,11 @@ vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({ closeShell }))
 
 import { chatShellMode, chatTerminal, useChatShell } from '../useChatShell'
 import { HOME_CHAT_ID } from '@/constants/chat'
-import { DEFAULT_TERMINAL, SHELL_PRESETS } from '@/constants/shell'
+import {
+  DEFAULT_SHELL_LIMITS,
+  DEFAULT_TERMINAL,
+  SHELL_PRESETS,
+} from '@/constants/shell'
 
 const saved = () => JSON.parse(disk.get('setting-chat-shell') ?? '{}')
 
@@ -108,12 +112,14 @@ describe('useChatShell', () => {
     useChatShell.getState().setMode('administrator')
     useChatShell.getState().setShellEnabled('t1', false)
     useChatShell.getState().setOmitCr(false)
+    useChatShell.getState().setLimits({ waitSeconds: 0 })
     await vi.waitFor(() =>
       expect(saved()).toEqual({
         state: {
           mode: 'administrator',
           terminal: DEFAULT_TERMINAL,
           omitCr: false,
+          limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },
           offThreads: { t1: true },
         },
         version: 1,
@@ -126,7 +132,20 @@ describe('useChatShell', () => {
     expect(useChatShell.getState()).toMatchObject({
       mode: 'administrator',
       omitCr: false,
+      limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },
       offThreads: { t1: true },
+    })
+  })
+
+  it('has the usual limits after an update that brings new ones', async () => {
+    disk.set(
+      'setting-chat-shell',
+      JSON.stringify({ state: { limits: { outputLines: 7 } }, version: 1 })
+    )
+    await useChatShell.persist.rehydrate()
+    expect(useChatShell.getState().limits).toEqual({
+      ...DEFAULT_SHELL_LIMITS,
+      outputLines: 7,
     })
   })
 

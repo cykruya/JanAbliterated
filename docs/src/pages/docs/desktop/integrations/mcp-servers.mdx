@@ -72,6 +72,22 @@ With **Save tokens by omitting CR** on, the model gets the output of commands as
 progress bar is there only once. Turn it off to give the model exactly what was printed. It is the same as the
 [switch for the shell on this computer](/docs/desktop/shell#save-tokens-by-omitting-cr).
 
+#### Set limits
+
+The fields under **Limits** apply to this server only. `0` lifts a limit, and an empty field stands for the default.
+
+| Setting | Default | |
+| --- | --- | --- |
+| **Time limit for a command** | 60 seconds | The command is then ended on the other computer. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
+| **Output kept of a command** | 256 KB | The beginning is kept, of normal output and errors each. The model can ask for up to 4 MB, or what you enter, if that is more |
+| **Time limit for work with files** | 15 to 180 seconds | For each step in reading, writing and searching files. Sending and saving whole files may take longer, as long as data keeps arriving |
+| **Time limit for connecting** | 10 seconds | |
+| **Close an unused connection after** | 900 seconds | 30 seconds at least. It is opened again when it is needed |
+
+JanAbliterated itself waits only as long as **Tool call timeout** says, and passes on only as much as **Max tool output
+characters** allows; see [Settings for All Servers](#settings-for-all-servers). For commands that take longer than 30
+seconds, raise the first one as well. Otherwise the model does not get their output, although they go on.
+
 #### Save and turn it on
 
 Click **Save**, turn the server on and ask for something in a chat, for example "How full are the disks of my server?"
@@ -156,9 +172,16 @@ What JanAbliterated itself tells the models can be edited in [**Settings > Promp
 ## Settings for All Servers
 
 - **Allow All MCP Tool Permissions**: run every tool without asking. Applies to all conversations.
-- **Tool call timeout**: how long to wait for a tool, 30 seconds by default.
+- **Tool call timeout**: how long to wait for a tool, 30 seconds by default. After that, the model is told that the
+  tool did not answer in time. What the tool has begun may go on in the server. With `0`, there is no limit.
 - **Max tool output characters**: longer results are cut, so that a single one cannot fill the model's context. The
-  default is 40,000; `0` turns the limit off.
+  default is 40,000; `0` turns this limit and the next one off.
+- **Max share of the context**: where JanAbliterated knows the size of the model's context, a result is also cut if it would
+  fill more than this part of it. The default is 25%; `0` turns the limit off.
+
+A server can have limits of its own on top of these, such as those of the [SSH server](#set-limits). JanAbliterated sets no
+limit for the memory or the processor time a server uses.
+
 - **Smart MCP tool routing**: with many servers turned on, JanAbliterated first asks the model which of them the message needs and
   loads only their tools. This saves context but takes an extra step.
 - **Use a dedicated model for routing** and **Routing model**: let a smaller, faster model do that step.

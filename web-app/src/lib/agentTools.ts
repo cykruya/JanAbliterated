@@ -129,15 +129,17 @@ export function sandboxEnforces(): boolean {
 /**
  * Schemas for the advertised subset. Rust's `schema.rs` is the only source, and
  * the sandbox decides whether `shell` is among them, unless it is to run
- * `unconfined`. It says in which `shell` commands are to be written.
+ * `unconfined`. It says in which `shell` commands are to be written, and what the
+ * limits of the settings are.
  */
 export async function getAgentToolSchemas(
   unconfined = false,
   terminal?: Terminal
 ): Promise<ToolSchema[]> {
+  const { limits } = useChatShell.getState()
   const sandbox = await getSandboxStatus()
-  const schemas = (schemaCache[JSON.stringify(terminal ?? null)] ??= (
-    await toolSchemas(terminal)
+  const schemas = (schemaCache[JSON.stringify([terminal, limits])] ??= (
+    await toolSchemas(terminal, limits)
   ).filter((s) => AGENT_TOOL_NAMES.has(s.function.name)))
   return unconfined || sandbox.enforces
     ? schemas
@@ -311,7 +313,8 @@ export async function executeAgentTool(
       undefined,
       scope === 'thread' ? chatShellMode(threadId) : undefined,
       scope === 'thread' ? chatTerminal() : undefined,
-      scope === 'thread' ? useChatShell.getState().omitCr : undefined
+      scope === 'thread' ? useChatShell.getState().omitCr : undefined,
+      useChatShell.getState().limits
     )
     if (result.isError) return { error: result.content }
     // The store changed, so the recall injections must not keep serving the

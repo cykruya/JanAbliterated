@@ -47,7 +47,9 @@ use crate::tools::jail;
 use crate::tools::proc;
 use crate::tools::session;
 use crate::tools::terminal::Terminal;
-use crate::tools::{handlers, lookup, schema, Capability, ImageContentPart, ToolContext};
+use crate::tools::{
+    handlers, lookup, schema, Capability, ImageContentPart, ShellLimits, ToolContext,
+};
 use crate::workspace;
 
 #[derive(Debug, Clone, Serialize, thiserror::Error)]
@@ -352,12 +354,19 @@ pub async fn memory_delete(
 /// the schemas are never re-typed in TypeScript. `terminal` is the shell the user has
 /// set, in which commands are to be written.
 #[tauri::command]
-pub fn tool_schemas(terminal: Option<Terminal>) -> Vec<serde_json::Value> {
-    let Some(terminal) = terminal else { return schema::builtin_tool_schemas() };
+pub fn tool_schemas(
+    terminal: Option<Terminal>,
+    limits: Option<ShellLimits>,
+) -> Vec<serde_json::Value> {
+    let limits = limits.unwrap_or_default();
+    let Some(terminal) = terminal else {
+        let note = crate::tools::proc::shell().syntax_note();
+        return schema::builtin_tool_schemas_with(note.as_deref(), false, limits);
+    };
     // If the program is not there, the call says so.
     let program = terminal.program(Path::new("")).ok();
     let note = program.and_then(|program| terminal.note(&program));
-    schema::builtin_tool_schemas_with(note.as_deref(), terminal.stays())
+    schema::builtin_tool_schemas_with(note.as_deref(), terminal.stays(), limits)
 }
 
 /// What a shell the user has set turns out to be.
@@ -863,6 +872,7 @@ pub async fn execute_tool<R: tauri::Runtime>(
     shell_mode: Option<ShellMode>,
     terminal: Option<Terminal>,
     omit_cr: Option<bool>,
+    limits: Option<ShellLimits>,
 ) -> Result<ToolResult, AgentToolsError> {
     execute_tool_inner(
         screenshot_backend(&app),
@@ -880,6 +890,7 @@ pub async fn execute_tool<R: tauri::Runtime>(
         shell_mode,
         terminal,
         omit_cr,
+        limits,
         None,
     )
     .await
@@ -930,6 +941,7 @@ pub async fn execute_tool_streaming<R: tauri::Runtime>(
     shell_mode: Option<ShellMode>,
     terminal: Option<Terminal>,
     omit_cr: Option<bool>,
+    limits: Option<ShellLimits>,
     on_output: tauri::ipc::Channel<ToolOutputChunk>,
 ) -> Result<ToolResult, AgentToolsError> {
     let sink = output_sink(on_output, call_id.clone());
@@ -949,6 +961,7 @@ pub async fn execute_tool_streaming<R: tauri::Runtime>(
         shell_mode,
         terminal,
         omit_cr,
+        limits,
         Some(sink),
     )
     .await
@@ -971,6 +984,7 @@ async fn execute_tool_inner(
     shell_mode: Option<ShellMode>,
     terminal: Option<Terminal>,
     omit_cr: Option<bool>,
+    limits: Option<ShellLimits>,
     sink: Option<crate::tools::OutputSink>,
 ) -> Result<ToolResult, AgentToolsError> {
     let data_folder = workspace::host_data_folder(&data_folder);
@@ -1137,6 +1151,7 @@ async fn execute_tool_inner(
                 .then(|| terminal.unwrap_or_else(Terminal::standard)),
         )
         .with_carriage_returns(omit_cr == Some(false))
+        .with_limits(limits.unwrap_or_default())
         .with_screenshot_backend(screenshot_backend);
     if let Some(sp) = skill_project.as_deref() {
         ctx = ctx.with_skill_project_root(sp);
@@ -1727,6 +1742,7 @@ mod tests {
                 Some(preset("bash").unwrap()),
                 omit_cr,
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -1785,7 +1801,7 @@ mod tests {
         assert_eq!((found.path, found.runs_in_container), (None, false));
         assert!(found.evaluated.shell.ends_with("/threads/<chat>/"), "{:?}", found.evaluated);
         let missing = Terminal { shell: "no-such-shell".into(), ..Default::default() };
-        assert_eq!(tool_schemas(Some(missing)), tool_schemas(None));
+        assert_eq!(tool_schemas(Some(missing), None), tool_schemas(None, None));
         let _ = std::fs::remove_dir_all(&data);
     }
 

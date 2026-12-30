@@ -289,7 +289,16 @@
       "unrestricted": "AVISO: Você deu permissão ao modelo para executar comandos de shell sem AppContainer.\nSeus arquivos pessoais podem ser adulterados. Certifique-se de que o JanAbliterated esteja sendo executado em um ambiente seguro e controlado.",
       "administrator": "AVISO: Você deu permissão ao modelo para executar comandos de shell como administrador.\nSeu sistema pode ser adulterado. Certifique-se de que o JanAbliterated esteja sendo executado em um ambiente seguro e controlado.",
       "trustedinstaller": "AVISO: Você deu permissão ao modelo para executar comandos de shell como TrustedInstaller.\nSeu sistema pode ser adulterado. Certifique-se de que o JanAbliterated esteja sendo executado em um ambiente seguro e controlado."
-    }
+    },
+    "limits": "Limites",
+    "limitsDesc": "0 significa sem limite.",
+    "waitSeconds": "Esperar por um comando (segundos)",
+    "waitSecondsDesc": "A menos que o modelo peça outro tempo. Um comando que demora mais não é encerrado: continua em segundo plano, e sua saída vai para um arquivo que o modelo pode ler.",
+    "outputLines": "Saída para o modelo (linhas)",
+    "outputKilobytes": "Saída para o modelo (KB)",
+    "outputDesc": "De uma saída mais longa, o modelo recebe o final e o caminho de um arquivo com ela inteira.",
+    "startSeconds": "Esperar o shell iniciar (segundos)",
+    "startSecondsDesc": "Até ele exibir o Terminator pela primeira vez. Se demorar mais, o comando não é executado."
   },
   "prompts": {
     "description": "Tudo o que o próprio JanAbliterated diz ao modelo. Um texto segue o padrão até você alterá-lo aqui.",

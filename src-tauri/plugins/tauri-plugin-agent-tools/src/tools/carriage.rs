@@ -1,7 +1,8 @@
 //! Carriage returns in the output of a command.
 //!
-//! The rules are those of conhost, the console of Windows, whose source is at
-//! <https://github.com/microsoft/terminal>. `tests/console.rs` compares the two.
+//! The rules are those of conhost, the console of Windows. Its source is at
+//! <https://github.com/microsoft/terminal>, but newer than what comes with Windows 10,
+//! with which `tests/console.rs` compares them.
 
 use std::sync::LazyLock;
 
@@ -50,7 +51,8 @@ fn overwritten(line: &str) -> String {
         ))
         .unwrap()
     });
-    // The second one of a wide character is empty.
+    // The second one of a wide character is empty. Either half stays as it is when the
+    // other one is written over.
     let mut cells: Vec<String> = Vec::new();
     let mut at = 0;
     for part in PART.captures_iter(line) {
@@ -59,7 +61,7 @@ fn overwritten(line: &str) -> String {
             let count = numbers.clone().next().and_then(|n| n.parse().ok()).unwrap_or(0).max(1);
             let last = cells.len().max(at).max(COLUMNS - 1);
             let mut erase = |from: usize, to: usize| {
-                (from..to.min(cells.len())).for_each(|cell| blank(&mut cells, cell));
+                (from..to.min(cells.len())).for_each(|cell| cells[cell] = " ".into());
             };
             match command.as_str() {
                 "C" => at = at.saturating_add(count).min(last),
@@ -97,7 +99,6 @@ fn overwritten(line: &str) -> String {
                 if cells.len() < at + width {
                     cells.resize(at + width, " ".into());
                 }
-                (at..at + width).for_each(|cell| blank(&mut cells, cell));
                 cells[at] = c.into();
                 cells[at + 1..at + width].iter_mut().for_each(String::clear);
                 at += width;
@@ -105,17 +106,6 @@ fn overwritten(line: &str) -> String {
         }
     }
     cells.concat().trim_end_matches(' ').to_string()
-}
-
-/// Empties a cell, and the other half of the wide character it belongs to.
-fn blank(cells: &mut [String], cell: usize) {
-    if cells[cell].is_empty() && cell > 0 {
-        cells[cell - 1] = " ".into();
-    }
-    if cells.get(cell + 1).is_some_and(String::is_empty) {
-        cells[cell + 1] = " ".into();
-    }
-    cells[cell] = " ".into();
 }
 
 #[cfg(test)]
@@ -141,9 +131,10 @@ mod tests {
             ("Загрузка файла\r              \rok\r\n", "ok\n"),
             ("██████ 60%\rDone      \r\n", "Done\n"),
             ("⏳ 1/2\r✅ 2/2\r\n", "✅ 2/2\n"),
-            // A wide character takes two columns, and none is left half.
+            // A wide character takes two columns.
             ("进度 10%\r完成\r\n", "完成 10%\n"),
-            ("进度\ra\r\n", "a 度\n"),
+            ("进度\ra\r\n", "a度\n"),
+            ("进度\x08!\r\n", "进度!\n"),
             ("abcd\r进\r\n", "进cd\n"),
             ("ab进\rabc\r\n", "abc\n"),
             ("e\u{301}x\rab\u{301}\r\n", "ab\u{301}\n"),

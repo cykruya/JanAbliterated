@@ -392,12 +392,26 @@ export type Terminal = {
   terminator: string
 }
 
+/** What the user allows the `shell` tool. With 0, there is no limit. */
+export type ShellLimits = {
+  /** For a shell that stays: until it is ready for the first command. */
+  startSeconds: number
+  /** For a command, unless the model asks for another time. It then goes on in the background. */
+  waitSeconds: number
+  /** Of longer output, the model gets the end, and the path of a file with all of it. */
+  outputKilobytes: number
+  outputLines: number
+}
+
 /**
- * Function schemas for every built-in tool. Callers pick which subset to
- * advertise; the schemas are never re-typed in TypeScript.
+ * Function schemas for every built-in tool, which state the `limits`. Callers pick
+ * which subset to advertise; the schemas are never re-typed in TypeScript.
  */
-export async function toolSchemas(terminal?: Terminal): Promise<ToolSchema[]> {
-  return await invoke('plugin:agent-tools|tool_schemas', { terminal })
+export async function toolSchemas(
+  terminal?: Terminal,
+  limits?: ShellLimits
+): Promise<ToolSchema[]> {
+  return await invoke('plugin:agent-tools|tool_schemas', { terminal, limits })
 }
 
 /** What comes out of the settings of the shell. */
@@ -479,7 +493,8 @@ export async function executeTool(
   callId?: string,
   shellMode?: ShellMode,
   terminal?: Terminal,
-  omitCr?: boolean
+  omitCr?: boolean,
+  limits?: ShellLimits
 ): Promise<ToolResult> {
   return await invoke('plugin:agent-tools|execute_tool', {
     dataFolder,
@@ -496,6 +511,7 @@ export async function executeTool(
     shellMode,
     terminal,
     omitCr,
+    limits,
   })
 }
 
@@ -523,6 +539,7 @@ export async function executeToolStreaming(
     shellMode?: ShellMode
     terminal?: Terminal
     omitCr?: boolean
+    limits?: ShellLimits
   }
 ): Promise<ToolResult> {
   return await invoke('plugin:agent-tools|execute_tool_streaming', {
@@ -541,6 +558,7 @@ export async function executeToolStreaming(
     shellMode: options?.shellMode,
     terminal: options?.terminal,
     omitCr: options?.omitCr,
+    limits: options?.limits,
   })
 }
 

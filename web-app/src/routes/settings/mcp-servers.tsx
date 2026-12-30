@@ -24,7 +24,7 @@ import { McpServerSettings } from '@/containers/dialogs/McpServerSettings'
 import { serverTools, usePrompts } from '@/hooks/usePrompts'
 import { moveUploads } from '@/lib/mcpUploads'
 import { Switch } from '@/components/ui/switch'
-import { Input } from '@/components/ui/input'
+import { LimitInput } from '@/containers/LimitInput'
 import { twMerge } from 'tailwind-merge'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useToolApproval } from '@/hooks/useToolApproval'
@@ -164,34 +164,6 @@ function MCPServersDesktop() {
       )
   }, [serviceHub])
   const setErrorMessage = useAppState((state) => state.setErrorMessage)
-
-  const updateToolCallTimeout = (rawValue: string) => {
-    if (rawValue === '') {
-      updateSettings({
-        toolCallTimeoutSeconds: DEFAULT_MCP_SETTINGS.toolCallTimeoutSeconds,
-      })
-      return
-    }
-
-    const numericValue = Number(rawValue)
-    if (!Number.isNaN(numericValue)) {
-      updateSettings({ toolCallTimeoutSeconds: numericValue })
-    }
-  }
-
-  const updateMaxToolOutputChars = (rawValue: string) => {
-    if (rawValue === '') {
-      updateSettings({
-        maxToolOutputChars: DEFAULT_MCP_SETTINGS.maxToolOutputChars,
-      })
-      return
-    }
-
-    const numericValue = Number(rawValue)
-    if (!Number.isNaN(numericValue) && numericValue >= 0) {
-      updateSettings({ maxToolOutputChars: numericValue })
-    }
-  }
 
   const modelProviders = useModelProvider((state) => state.providers)
 
@@ -586,18 +558,17 @@ function MCPServersDesktop() {
                     'mcp-servers:runtimeSettings.toolCallTimeoutDesc'
                   )}
                   actions={
-                    <Input
-                      type="number"
-                      min={1}
-                      step={1}
+                    <LimitInput
+                      aria-label={t('mcp-servers:runtimeSettings.toolCallTimeout')}
+                      data-testid="mcp-tool-call-timeout"
                       value={settings.toolCallTimeoutSeconds}
-                      onChange={(event) =>
-                        updateToolCallTimeout(event.target.value)
+                      defaultValue={DEFAULT_MCP_SETTINGS.toolCallTimeoutSeconds}
+                      onChange={(toolCallTimeoutSeconds) =>
+                        updateSettings({ toolCallTimeoutSeconds })
                       }
                       onBlur={() => {
                         void syncServers()
                       }}
-                      className="w-28"
                     />
                   }
                 />
@@ -607,18 +578,39 @@ function MCPServersDesktop() {
                     'mcp-servers:runtimeSettings.maxToolOutputCharsDesc'
                   )}
                   actions={
-                    <Input
-                      type="number"
-                      min={0}
-                      step={1000}
+                    <LimitInput
+                      aria-label={t('mcp-servers:runtimeSettings.maxToolOutputChars')}
+                      data-testid="mcp-max-tool-output-chars"
                       value={settings.maxToolOutputChars}
-                      onChange={(event) =>
-                        updateMaxToolOutputChars(event.target.value)
+                      defaultValue={DEFAULT_MCP_SETTINGS.maxToolOutputChars}
+                      step={1000}
+                      onChange={(maxToolOutputChars) =>
+                        updateSettings({ maxToolOutputChars })
                       }
                       onBlur={() => {
                         void syncServers()
                       }}
-                      className="w-28"
+                    />
+                  }
+                />
+                <CardItem
+                  title={t('mcp-servers:runtimeSettings.maxToolOutputContextPercent')}
+                  description={t(
+                    'mcp-servers:runtimeSettings.maxToolOutputContextPercentDesc'
+                  )}
+                  actions={
+                    <LimitInput
+                      aria-label={t('mcp-servers:runtimeSettings.maxToolOutputContextPercent')}
+                      data-testid="mcp-max-tool-output-context-percent"
+                      value={settings.maxToolOutputContextPercent}
+                      defaultValue={DEFAULT_MCP_SETTINGS.maxToolOutputContextPercent}
+                      step={5}
+                      onChange={(maxToolOutputContextPercent) =>
+                        updateSettings({ maxToolOutputContextPercent })
+                      }
+                      onBlur={() => {
+                        void syncServers()
+                      }}
                     />
                   }
                 />

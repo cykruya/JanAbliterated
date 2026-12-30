@@ -24,6 +24,7 @@ export type MCPServers = {
 }
 
 export type MCPSettings = {
+  /** How long a call to a tool may take. `0` lifts the limit. */
   toolCallTimeoutSeconds: number
   baseRestartDelayMs: number
   maxRestartDelayMs: number
@@ -39,6 +40,12 @@ export type MCPSettings = {
    * disables the cap.
    */
   maxToolOutputChars: number
+  /**
+   * How much of the model's context window one result may fill, in percent, where
+   * the size of the window is known. The tighter of the two caps wins. `0`
+   * leaves `maxToolOutputChars` in sole charge.
+   */
+  maxToolOutputContextPercent: number
 }
 
 export const DEFAULT_MCP_SETTINGS: MCPSettings = {
@@ -51,6 +58,7 @@ export const DEFAULT_MCP_SETTINGS: MCPSettings = {
   routerModelProvider: '',
   routerModelId: '',
   maxToolOutputChars: 40000,
+  maxToolOutputContextPercent: 25,
 }
 
 type MCPServerStoreState = {

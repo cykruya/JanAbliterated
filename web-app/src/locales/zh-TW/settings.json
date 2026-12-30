@@ -293,7 +293,16 @@
       "unrestricted": "警告：您已授權模型在沒有 AppContainer 隔離的情況下執行 Shell 命令。\n您的個人檔案有可能遭到竄改。請確保 JanAbliterated 目前在安全受控的環境中執行。",
       "administrator": "警告：您已授權模型以系統管理員身分執行 Shell 命令。\n您的系統有可能遭到竄改。請確保 JanAbliterated 目前在安全受控的環境中執行。",
       "trustedinstaller": "警告：您已授權模型以 TrustedInstaller 身分執行 Shell 命令。\n您的系統有可能遭到竄改。請確保 JanAbliterated 目前在安全受控的環境中執行。"
-    }
+    },
+    "limits": "限制",
+    "limitsDesc": "0 表示不限制。",
+    "waitSeconds": "等待命令的時間（秒）",
+    "waitSecondsDesc": "模型沒有另外指定時間時使用。超過這個時間的命令不會被結束，而是轉到背景繼續執行，輸出寫進一個模型可以讀取的檔案。",
+    "outputLines": "給模型的輸出（行）",
+    "outputKilobytes": "給模型的輸出（KB）",
+    "outputDesc": "輸出更長時，模型得到結尾的部分，以及存有全部輸出的檔案路徑。",
+    "startSeconds": "等待 Shell 啟動的時間（秒）",
+    "startSecondsDesc": "從啟動到第一次出現 Terminator 為止。超過這個時間就不執行命令。"
   },
   "prompts": {
     "description": "JanAbliterated 自己告訴模型的所有內容。沒有在這裡改過的文字會一直跟隨預設值。",

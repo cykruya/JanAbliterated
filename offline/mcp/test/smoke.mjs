@@ -823,6 +823,31 @@ const tests = {
         });
       });
 
+      await test("keeps to the limits the user sets", async () => {
+        const sleep = (seconds) => ({ ...run, command: windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}` });
+        const says = (count) => ({ ...run, command: windows ? `[Console]::Out.Write('x' * ${count})` : `printf '%0${count}d' 0` });
+        const limitsOf = async (server) => {
+          const { tools } = await server.request("tools/list");
+          const { timeout_seconds: time, max_output_bytes: output } = tools.find(({ name }) => name === "ssh_exec").inputSchema.properties;
+          assert.match(time.description, new RegExp(`default: ${time.default}, max: ${time.maximum}\\)`));
+          return [time.default, time.maximum, output.default, output.maximum];
+        };
+        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "2", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "1", SSH_REMOTE_MCP_FILE_TIMEOUT: "0.001", SSH_REMOTE_MCP_CONNECT_TIMEOUT: "0", SSH_REMOTE_MCP_IDLE_TIMEOUT: "0" }), async (server) => {
+          assert.deepEqual(await limitsOf(server), [2, 600, 1024, 4194304]);
+          assert.match(await server.callError("ssh_exec", sleep(30)), /timed out after 2s/);
+          assert.match(await server.call("ssh_exec", says(1500)), /STDOUT \(TRUNCATED\) ---\n.{1024}$/);
+          assert.match(await server.call("ssh_exec", { ...says(1500), max_output_bytes: 2000 }), /STDOUT ---\n.{1500}$/);
+          assert.match(await server.callError("ssh_ls", { path: home }), /timeout|timed out|aborted/i);
+        });
+        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "0", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "0", SSH_REMOTE_MCP_FILE_TIMEOUT: "0" }), async (server) => {
+          assert.deepEqual(await limitsOf(server), [2000000, 2000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]);
+          assert.match(await server.call("ssh_exec", says(300000)), /STDOUT ---\n.{300000}$/);
+          assert.match(await server.call("ssh_ls", { path: home }), /\.ssh/);
+        });
+        // What is no number does not count.
+        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "900", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "much" }), async (server) => assert.deepEqual(await limitsOf(server), [900, 900, 262144, 4194304]));
+      });
+
       await test("shows output as a terminal does, or as it was printed", async () => {
         // The same as in src/tools/carriage.rs, for the output of Jan's own shell.
         const shown = [
@@ -841,7 +866,8 @@ const tests = {
           ["██████ 60%\rDone      \r\n", "Done\n"],
           ["⏳ 1/2\r✅ 2/2\r\n", "✅ 2/2\n"],
           ["进度 10%\r完成\r\n", "完成 10%\n"],
-          ["进度\ra\r\n", "a 度\n"],
+          ["进度\ra\r\n", "a度\n"],
+          ["进度\x08!\r\n", "进度!\n"],
           ["abcd\r进\r\n", "进cd\n"],
           ["ab进\rabc\r\n", "abc\n"],
           ["e\u0301x\rab\u0301\r\n", "ab\u0301\n"],

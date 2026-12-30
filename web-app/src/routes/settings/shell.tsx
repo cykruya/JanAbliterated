@@ -5,6 +5,7 @@ import { route } from '@/constants/routes'
 import HeaderPage from '@/containers/HeaderPage'
 import SettingsMenu from '@/containers/SettingsMenu'
 import { Card } from '@/containers/Card'
+import { ShellLimitSettings } from '@/containers/ShellLimitSettings'
 import { TerminalSettings } from '@/containers/TerminalSettings'
 import { Button } from '@/components/ui/button'
 import {
@@ -105,6 +106,7 @@ function ShellContent() {
               )}
             </Card>
             {IS_WINDOWS && <TerminalSettings />}
+            <ShellLimitSettings />
           </div>
         </div>
       </div>

@@ -284,7 +284,16 @@
       "unrestricted": "VAROVÁNÍ: Povolili jste modelu spouštět příkazy shellu bez AppContainer.\nVaše osobní soubory by mohly být pozměněny. Ujistěte se, že JanAbliterated právě běží v bezpečném a kontrolovaném prostředí.",
       "administrator": "VAROVÁNÍ: Povolili jste modelu spouštět příkazy shellu jako správce.\nVáš systém by mohl být pozměněn. Ujistěte se, že JanAbliterated právě běží v bezpečném a kontrolovaném prostředí.",
       "trustedinstaller": "VAROVÁNÍ: Povolili jste modelu spouštět příkazy shellu jako TrustedInstaller.\nVáš systém by mohl být pozměněn. Ujistěte se, že JanAbliterated právě běží v bezpečném a kontrolovaném prostředí."
-    }
+    },
+    "limits": "Omezení",
+    "limitsDesc": "0 znamená bez omezení.",
+    "waitSeconds": "Čekání na příkaz (sekundy)",
+    "waitSecondsDesc": "Pokud si model neřekne o jinou dobu. Příkaz, který trvá déle, se neukončí: pokračuje na pozadí a jeho výstup jde do souboru, který si model může přečíst.",
+    "outputLines": "Výstup pro model (řádky)",
+    "outputKilobytes": "Výstup pro model (KB)",
+    "outputDesc": "Z delšího výstupu dostane model konec a cestu k souboru s celým výstupem.",
+    "startSeconds": "Čekání na spuštění shellu (sekundy)",
+    "startSecondsDesc": "Než poprvé vypíše Terminator. Pokud to trvá déle, příkaz se nespustí."
   },
   "prompts": {
     "description": "Vše, co modelu říká sám JanAbliterated. Text se řídí výchozím zněním, dokud ho zde nezměníte.",

@@ -252,7 +252,16 @@
       "unrestricted": "CẢNH BÁO: Bạn đã cho phép mô hình chạy lệnh shell mà không có AppContainer.\nCác tệp cá nhân của bạn có thể bị can thiệp. Hãy đảm bảo JanAbliterated hiện đang chạy trong một môi trường an toàn và được kiểm soát.",
       "administrator": "CẢNH BÁO: Bạn đã cho phép mô hình chạy lệnh shell với quyền quản trị viên.\nHệ thống của bạn có thể bị can thiệp. Hãy đảm bảo JanAbliterated hiện đang chạy trong một môi trường an toàn và được kiểm soát.",
       "trustedinstaller": "CẢNH BÁO: Bạn đã cho phép mô hình chạy lệnh shell với quyền TrustedInstaller.\nHệ thống của bạn có thể bị can thiệp. Hãy đảm bảo JanAbliterated hiện đang chạy trong một môi trường an toàn và được kiểm soát."
-    }
+    },
+    "limits": "Giới hạn",
+    "limitsDesc": "0 nghĩa là không giới hạn.",
+    "waitSeconds": "Chờ lệnh (giây)",
+    "waitSecondsDesc": "Trừ khi mô hình yêu cầu thời gian khác. Lệnh chạy lâu hơn không bị kết thúc: nó tiếp tục chạy nền, và đầu ra được ghi vào một tệp mà mô hình có thể đọc.",
+    "outputLines": "Đầu ra cho mô hình (dòng)",
+    "outputKilobytes": "Đầu ra cho mô hình (KB)",
+    "outputDesc": "Với đầu ra dài hơn, mô hình nhận phần cuối và đường dẫn của tệp chứa toàn bộ.",
+    "startSeconds": "Chờ shell khởi động (giây)",
+    "startSecondsDesc": "Cho đến khi shell in ra Terminator lần đầu. Nếu lâu hơn, lệnh sẽ không được chạy."
   },
   "prompts": {
     "description": "Mọi điều chính JanAbliterated nói với mô hình. Văn bản theo mặc định cho đến khi bạn thay đổi ở đây.",

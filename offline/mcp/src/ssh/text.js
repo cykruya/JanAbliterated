@@ -16,14 +16,12 @@ const COLUMNS = 120;
  * src/tools/carriage.rs of Jan's own shell, where it is compared to conhost.
  */
 function overwritten(line) {
-  const cells = []; // The second one of a wide character is empty.
+  // The second one of a wide character is empty. Either half stays as it is when the
+  // other one is written over.
+  const cells = [];
   let at = 0;
   const erase = (from, to) => {
-    for (let cell = from; cell < Math.min(to, cells.length); cell++) {
-      if (cells[cell] === "" && cell > 0) cells[cell - 1] = " ";
-      if (cells[cell + 1] === "") cells[cell + 1] = " ";
-      cells[cell] = " ";
-    }
+    for (let cell = from; cell < Math.min(to, cells.length); cell++) cells[cell] = " ";
   };
   for (const [text, numbers, command] of line.matchAll(parts)) {
     if (command) {
@@ -48,7 +46,6 @@ function overwritten(line) {
     } else if (!/^[\x00-\x1f\x7f-\x9f]/.test(text)) {
       const width = isWide.test(text) ? 2 : 1;
       while (cells.length < at + width) cells.push(" ");
-      erase(at, at + width);
       cells[at] = text;
       if (width === 2) cells[at + 1] = "";
       at += width;

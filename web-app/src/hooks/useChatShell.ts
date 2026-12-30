@@ -2,12 +2,17 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import {
   closeShell,
+  type ShellLimits,
   type ShellMode,
   type Terminal,
 } from '@janhq/tauri-plugin-agent-tools-api'
 import { localStorageKey } from '@/constants/localStorage'
 import { HOME_CHAT_ID } from '@/constants/chat'
-import { DEFAULT_TERMINAL, isSameTerminal } from '@/constants/shell'
+import {
+  DEFAULT_SHELL_LIMITS,
+  DEFAULT_TERMINAL,
+  isSameTerminal,
+} from '@/constants/shell'
 import { backendStorage } from '@/lib/backendStorage'
 
 export type { ShellMode }
@@ -38,11 +43,14 @@ type ChatShellState = {
   terminal: Terminal
   /** Whether a carriage return does to the output what it does in a terminal. */
   omitCr: boolean
+  /** How long to wait, and how much output to give to the model. */
+  limits: ShellLimits
   /** The conversations whose switch is off. It is on in every other one. */
   offThreads: Record<string, true>
   setMode: (mode: ShellMode) => void
   setTerminal: (values: Partial<Terminal>) => void
   setOmitCr: (omitCr: boolean) => void
+  setLimits: (limits: Partial<ShellLimits>) => void
   setShellEnabled: (threadId: string, enabled: boolean) => void
   /** Give a conversation that was just created the switch of the home screen. */
   adoptThread: (threadId: string) => void
@@ -61,11 +69,14 @@ export const useChatShell = create<ChatShellState>()(
       mode: 'appcontainer',
       terminal: DEFAULT_TERMINAL,
       omitCr: true,
+      limits: DEFAULT_SHELL_LIMITS,
       offThreads: {},
       setMode: (mode) => set({ mode }),
       setTerminal: (values) =>
         set(({ terminal }) => ({ terminal: { ...terminal, ...values } })),
       setOmitCr: (omitCr) => set({ omitCr }),
+      setLimits: (values) =>
+        set(({ limits }) => ({ limits: { ...limits, ...values } })),
       setShellEnabled: (threadId, enabled) =>
         set((state) => ({
           offThreads: enabled
@@ -105,6 +116,7 @@ export const useChatShell = create<ChatShellState>()(
           ...state,
           ...saved,
           terminal: saved.terminal ? { ...empty, ...saved.terminal } : state.terminal,
+          limits: { ...state.limits, ...saved.limits },
         }
       },
     }

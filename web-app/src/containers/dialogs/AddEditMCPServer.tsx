@@ -654,7 +654,7 @@ export default function AddEditMCPServer({
                   <Input
                     value={timeout}
                     onChange={(e) => setTimeout(e.target.value)}
-                    placeholder="Enter timeout in seconds"
+                    placeholder="Enter timeout in seconds, 0 for no limit"
                     type="number"
                   />
                 </div>

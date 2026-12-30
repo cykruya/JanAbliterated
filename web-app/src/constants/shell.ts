@@ -1,4 +1,7 @@
-import type { Terminal } from '@janhq/tauri-plugin-agent-tools-api'
+import type {
+  ShellLimits,
+  Terminal,
+} from '@janhq/tauri-plugin-agent-tools-api'
 import presets from '@janhq/tauri-plugin-agent-tools-api/shell-presets.json'
 
 /** What the shell settings offer to fill in. Nothing else knows about them. */
@@ -15,6 +18,14 @@ export const SHELL_PRESETS = presets.map(({ id, name, ...preset }) => ({
 
 /** Windows PowerShell 5.1, which every Windows has. */
 export const DEFAULT_TERMINAL: Terminal = SHELL_PRESETS[0].terminal
+
+/** Those of the backend, for a call that does not say. */
+export const DEFAULT_SHELL_LIMITS: ShellLimits = {
+  startSeconds: 60,
+  waitSeconds: 30,
+  outputKilobytes: 64,
+  outputLines: 2000,
+}
 
 export const isSameTerminal = (a: Terminal, b: Terminal) =>
   a === b ||

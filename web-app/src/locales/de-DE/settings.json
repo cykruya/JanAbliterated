@@ -252,7 +252,16 @@
       "unrestricted": "WARNUNG: Du hast dem Modell erlaubt, Shell-Befehle ohne AppContainer auszuführen.\nDeine persönlichen Dateien könnten manipuliert werden. Stelle sicher, dass JanAbliterated gerade in einer sicheren, kontrollierten Umgebung läuft.",
       "administrator": "WARNUNG: Du hast dem Modell erlaubt, Shell-Befehle als Administrator auszuführen.\nDein System könnte manipuliert werden. Stelle sicher, dass JanAbliterated gerade in einer sicheren, kontrollierten Umgebung läuft.",
       "trustedinstaller": "WARNUNG: Du hast dem Modell erlaubt, Shell-Befehle als TrustedInstaller auszuführen.\nDein System könnte manipuliert werden. Stelle sicher, dass JanAbliterated gerade in einer sicheren, kontrollierten Umgebung läuft."
-    }
+    },
+    "limits": "Grenzen",
+    "limitsDesc": "0 bedeutet: keine Grenze.",
+    "waitSeconds": "Auf einen Befehl warten (Sekunden)",
+    "waitSecondsDesc": "Wenn das Modell keine andere Zeit angibt. Ein Befehl, der länger dauert, wird nicht beendet: Er läuft im Hintergrund weiter, und seine Ausgabe kommt in eine Datei, die das Modell lesen kann.",
+    "outputLines": "Ausgabe für das Modell (Zeilen)",
+    "outputKilobytes": "Ausgabe für das Modell (KB)",
+    "outputDesc": "Von einer längeren Ausgabe bekommt das Modell das Ende und den Pfad einer Datei mit der ganzen Ausgabe.",
+    "startSeconds": "Auf den Start der Shell warten (Sekunden)",
+    "startSecondsDesc": "Bis sie zum ersten Mal den Terminator ausgibt. Dauert es länger, wird der Befehl nicht ausgeführt."
   },
   "prompts": {
     "description": "Alles, was JanAbliterated selbst dem Modell mitteilt. Ein Text folgt seiner Vorgabe, bis du ihn hier änderst.",

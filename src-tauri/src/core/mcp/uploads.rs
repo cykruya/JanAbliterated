@@ -117,7 +117,7 @@ pub async fn upload_to_mcp_server<R: Runtime>(
     params.arguments = Some([(path_argument, Value::String(path.clone()))].into_iter().collect());
     params.meta = Some(folders.meta());
     let limit = state.mcp_settings.lock().await.tool_call_timeout_duration()
-        + Duration::from_secs(size / SLOWEST_BYTES_PER_SECOND);
+        .saturating_add(Duration::from_secs(size / SLOWEST_BYTES_PER_SECOND));
     log::info!("Handing {path} to {} of the MCP server {name}", tool.name);
     let (text, taken) = match timeout(limit, peer.call_tool(params)).await {
         Ok(Ok(result)) => {

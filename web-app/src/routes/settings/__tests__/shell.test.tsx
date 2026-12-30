@@ -21,7 +21,11 @@ vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({
 }))
 
 import { Route } from '../shell'
-import { DEFAULT_TERMINAL, SHELL_PRESETS } from '@/constants/shell'
+import {
+  DEFAULT_SHELL_LIMITS,
+  DEFAULT_TERMINAL,
+  SHELL_PRESETS,
+} from '@/constants/shell'
 import { useChatShell } from '@/hooks/useChatShell'
 
 const FOUND = {
@@ -54,6 +58,28 @@ describe('shell settings', () => {
     expect(omit).not.toBeChecked()
     useChatShell.getState().setTerminal(SHELL_PRESETS[2].terminal)
     expect(useChatShell.getState().omitCr).toBe(false)
+  })
+
+  it('takes whole numbers for the limits, and what is usual for an empty field', async () => {
+    renderPage()
+    const limits = () => useChatShell.getState().limits
+    const wait = screen.getByTestId('shell-waitSeconds')
+    expect(wait).toHaveValue(30)
+    await userEvent.clear(wait)
+    expect(wait).toHaveValue(null)
+    expect(limits()).toEqual(DEFAULT_SHELL_LIMITS)
+    await userEvent.type(wait, '600')
+    expect(limits()).toEqual({ ...DEFAULT_SHELL_LIMITS, waitSeconds: 600 })
+
+    // Neither a part of a number nor one below 0 arrives there.
+    await userEvent.clear(wait)
+    await userEvent.type(wait, '-5')
+    expect(limits().waitSeconds).toBe(30)
+    await userEvent.tab()
+    expect(wait).toHaveValue(30)
+    await userEvent.clear(wait)
+    await userEvent.type(wait, '0')
+    expect(limits().waitSeconds).toBe(0)
   })
 
   it('offers the five modes, confined by default', () => {

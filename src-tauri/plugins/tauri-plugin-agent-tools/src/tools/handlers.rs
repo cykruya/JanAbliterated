@@ -20,7 +20,7 @@ use crate::tools::sandbox::{
     refuse_windows_name, resolve_path, scratch_display_path, symlink_escapes_any_root, Landing,
 };
 use crate::screenshot_pages::PageScope;
-use crate::tools::{BuiltinTool, ImageContentPart, ScreenshotBackend, ToolContext};
+use crate::tools::{BuiltinTool, ImageContentPart, ScreenshotBackend, ShellLimits, ToolContext};
 
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_LINES: usize = 2000;
@@ -29,18 +29,10 @@ const MAX_LINES: usize = 2000;
 /// text file whose name ends in an image extension) cannot flood the model
 /// context as a base64 blob.
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
-/// bash output caps, matching the `read` tool. Overflow is not lost: it spills
-/// to a temp file the `read` tool can page through, so the cap is tuned for
-/// context economy (~16k tokens worst case) rather than for fitting everything.
-const BASH_MAX_BYTES: usize = MAX_BYTES;
-const BASH_MAX_LINES: usize = MAX_LINES;
 const GREP_MAX_LINE: usize = 500;
 const LS_DEFAULT_LIMIT: usize = 500;
 const FIND_DEFAULT_LIMIT: usize = 1000;
 const GREP_DEFAULT_LIMIT: usize = 100;
-/// How long a `bash` call waits for the command before backgrounding it, when
-/// the caller doesn't specify `timeout`.
-const DEFAULT_BASH_TIMEOUT_SECS: u64 = 30;
 
 /// Counter for unique temp-file names for truncated bash output.
 static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -956,7 +948,10 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
     else {
         return "ERROR: missing required argument 'command'".to_string();
     };
-    let timeout_secs = arg_u64(args, "timeout").unwrap_or(DEFAULT_BASH_TIMEOUT_SECS);
+    let timeout_secs = arg_u64(args, "timeout").or(match ctx.limits.wait_seconds {
+        0 => None,
+        seconds => Some(seconds),
+    });
 
     let root = ctx.project_root;
     if !root.is_dir() {
@@ -970,6 +965,7 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
         ctx.scratch_root.map(Path::to_path_buf),
         ctx.on_output.clone(),
         ctx.keep_cr,
+        ctx.limits,
     );
     let (running, turn, policy) = match start(command, ctx, output).await {
         Ok(started) => started,
@@ -1008,7 +1004,13 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
 
     tokio::select! {
         res = &mut rx => res.unwrap_or_else(|_| "ERROR: background command ended without producing output".to_string()),
-        _ = tokio::time::sleep(std::time::Duration::from_secs(timeout_secs)) => {
+        timeout_secs = async {
+            match timeout_secs {
+                Some(seconds) => tokio::time::sleep(std::time::Duration::from_secs(seconds)).await,
+                None => std::future::pending().await,
+            }
+            timeout_secs.unwrap_or_default()
+        } => {
             // The command outran its timeout. Rather than killing it or blocking
             // this call, let it keep running and have the detached task's result
             // land in a file the agent reads when it is ready -- no second tool
@@ -1138,7 +1140,7 @@ async fn start(
     };
     let env = proc::environment(root, sandbox_tmp.as_deref(), ctx.shell_env());
     let mut turn = Turn::new(thread).await?;
-    let running = turn.run(wanted, env, command, output).await?;
+    let running = turn.run(wanted, ctx.limits.start(), env, command, output).await?;
     Ok((running, Some(turn), policy))
 }
 
@@ -1196,8 +1198,9 @@ impl Collector {
         scratch: Option<PathBuf>,
         sink: Option<crate::tools::OutputSink>,
         keep_cr: bool,
+        limits: ShellLimits,
     ) -> Self {
-        Collector { cap: BashCapture::new(scratch, keep_cr), carry: Vec::new(), sink }
+        Collector { cap: BashCapture::new(scratch, keep_cr, limits), carry: Vec::new(), sink }
     }
 
     pub fn push(&mut self, bytes: &[u8]) {
@@ -1235,7 +1238,7 @@ pub(super) enum Ending {
 }
 
 /// Bounded, tail-preserving accumulator for a command's combined output.
-/// Keeps only the last [`BASH_MAX_BYTES`] raw bytes in memory; once total
+/// Keeps only the last [`ShellLimits::output_bytes`] raw bytes in memory; once total
 /// output exceeds that window it spills every byte to a temp file so nothing
 /// is lost while memory stays bounded.
 struct BashCapture {
@@ -1247,10 +1250,12 @@ struct BashCapture {
     scratch: Option<PathBuf>,
     /// Leave carriage returns to the model instead of doing what a terminal does.
     keep_cr: bool,
+    max_bytes: usize,
+    max_lines: usize,
 }
 
 impl BashCapture {
-    fn new(scratch: Option<PathBuf>, keep_cr: bool) -> Self {
+    fn new(scratch: Option<PathBuf>, keep_cr: bool, limits: ShellLimits) -> Self {
         BashCapture {
             tail: std::collections::VecDeque::new(),
             total_bytes: 0,
@@ -1259,6 +1264,8 @@ impl BashCapture {
             spill_path: None,
             scratch,
             keep_cr,
+            max_bytes: limits.output_bytes(),
+            max_lines: limits.output_lines(),
         }
     }
 
@@ -1268,7 +1275,7 @@ impl BashCapture {
         // point `tail` still holds every byte seen so far (nothing dropped
         // yet), so dumping it captures the full prefix before we start
         // dropping from the front.
-        if self.spill.is_none() && self.tail.len() + chunk.len() > BASH_MAX_BYTES {
+        if self.spill.is_none() && self.tail.len() + chunk.len() > self.max_bytes {
             if let Some(path) = new_temp_path(self.scratch.as_deref()) {
                 if let Ok(file) = open_spill_file(&path) {
                     let mut w = std::io::BufWriter::new(file);
@@ -1286,7 +1293,7 @@ impl BashCapture {
         self.total_bytes += chunk.len();
         self.total_newlines += bytecount_newlines(chunk);
         self.tail.extend(chunk.iter().copied());
-        while self.tail.len() > BASH_MAX_BYTES {
+        while self.tail.len() > self.max_bytes {
             self.tail.pop_front();
         }
     }
@@ -1301,7 +1308,7 @@ impl BashCapture {
             true => retained.split('\r').map(sanitize_control).collect::<Vec<_>>().join("\r"),
             false => sanitize_control(&super::carriage::as_shown(&retained)),
         };
-        let capped = tail_cap(&collapsed, BASH_MAX_LINES, BASH_MAX_BYTES);
+        let capped = tail_cap(&collapsed, self.max_lines, self.max_bytes);
         let shown_lines = capped.matches('\n').count();
         // Truncated when the model-facing output lost real lines (front dropped)
         // or bytes (tail cap). CR-only progress redraws collapse to a single
@@ -1309,7 +1316,7 @@ impl BashCapture {
         // to see each of them.
         let truncated = self.total_newlines > shown_lines
             || capped.len() < collapsed.len()
-            || (self.keep_cr && self.total_bytes > BASH_MAX_BYTES);
+            || (self.keep_cr && self.total_bytes > self.max_bytes);
 
         // Always emit an explicit exit marker on its own line. A bare exit code
         // (including 0) is the only reliable success signal: commands like
@@ -3584,7 +3591,7 @@ mod tests {
     #[test]
     fn kept_carriage_returns_count_as_output() {
         let run = |keep_cr: bool| {
-            let mut output = Collector::new(None, None, keep_cr);
+            let mut output = Collector::new(None, None, keep_cr, ShellLimits::default());
             for i in 0..30_000 {
                 output.push(format!("Receiving objects: {i}\r").as_bytes());
             }
@@ -3697,11 +3704,11 @@ mod tests {
             out.contains("output truncated at"),
             "should truncate: end of {out}"
         );
-        // Pinned just above BASH_MAX_BYTES (not at some loose multiple of it):
+        // Pinned just above MAX_BYTES (not at some loose multiple of it):
         // the notice alone already fails at the old 256KB cap, so only a tight
         // bound actually pins the byte cap itself.
         assert!(
-            out.len() < BASH_MAX_BYTES + 6 * 1024,
+            out.len() < MAX_BYTES + 6 * 1024,
             "cap not honoured: len={}",
             out.len()
         );

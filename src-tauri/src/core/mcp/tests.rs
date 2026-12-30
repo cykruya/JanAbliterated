@@ -613,15 +613,18 @@ fn test_mcp_settings_default_matches_constants() {
 }
 
 #[test]
-fn test_mcp_settings_tool_call_timeout_duration_enforces_minimum() {
+fn test_mcp_settings_tool_call_timeout_duration() {
     use super::models::McpSettings;
     let mut s = McpSettings {
         tool_call_timeout_seconds: 0,
         ..McpSettings::default()
     };
-    assert_eq!(s.tool_call_timeout_duration(), Duration::from_secs(1));
+    // No limit, except where every message would have to wait.
+    assert_eq!(s.tool_call_timeout_duration(), Duration::MAX);
+    assert_eq!(s.list_tools_timeout_duration(), Duration::from_secs(60));
     s.tool_call_timeout_seconds = 5;
     assert_eq!(s.tool_call_timeout_duration(), Duration::from_secs(5));
+    assert_eq!(s.list_tools_timeout_duration(), Duration::from_secs(5));
     s.tool_call_timeout_seconds = 600;
     assert_eq!(s.tool_call_timeout_duration(), Duration::from_secs(600));
 }

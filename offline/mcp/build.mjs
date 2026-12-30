@@ -218,7 +218,7 @@ const PATCHES = {
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
     // See src/ssh/settings.js and src/ssh/shell.js.
-    [/^/, () => `import { adapt, explained, modelDecides, output, visible } from ${sshFile("settings.js")};\nimport { shellOn, syntax } from ${sshFile("shell.js")};\n`],
+    [/^/, () => `import { adapt, explained, limits, modelDecides, output, visible } from ${sshFile("settings.js")};\nimport { shellOn, syntax } from ${sshFile("shell.js")};\n`],
     ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(new McpServer(").replace(/\);$/, "), z);")],
     ["JSON.stringify(payload, null, 2)", () => "JSON.stringify(visible(payload), null, 2)"],
     ["normalizeErrorMessage(category, pool.policyStore.redact(rawMessage))", () => "normalizeErrorMessage(category, explained(category, pool.policyStore.redact(rawMessage)))"],
@@ -234,6 +234,8 @@ const PATCHES = {
     ["---\\n${result.stdout}`", () => "---\\n${output(result.stdout)}`"],
     ["---\\n${result.stderr}`", () => "---\\n${output(result.stderr)}`"],
     ["return okJson(st);", () => "return okJson({ ...st, output: output(st.output) });"],
+    [/\.max\(600\)(\s+\.optional\(\)\s+)\.default\(60\)(\s+)\.describe\("Timeout in seconds \(default: 60, max: 600\)"\)/, (all, a, b) => `.max(limits.mostCommandSeconds)${a}.default(limits.commandSeconds)${b}.describe(\`Timeout in seconds (default: \${limits.commandSeconds}, max: \${limits.mostCommandSeconds})\`)`],
+    [/\.max\(4 \* 1024 \* 1024\)(\s+\.optional\(\)\s+)\.default\(256 \* 1024\)(\s+)\.describe\("Max stdout\/stderr bytes captured per stream \(default: 262144\)"\)/, (all, a, b) => `.max(limits.mostOutputBytes)${a}.default(limits.outputBytes)${b}.describe(\`Max stdout/stderr bytes captured per stream (default: \${limits.outputBytes})\`)`],
     [/    "Tool bug reporting \(IMPORTANT\):",\n.*\n.*\n/, () => ""],
   ],
   "ssh-remote-mcp/dist/errors.js": [
@@ -244,7 +246,9 @@ const PATCHES = {
   ],
   // See src/ssh/settings.js.
   "ssh-remote-mcp/dist/config/hosts-policy.js": [
-    [/^/, () => `import { secretsFor } from ${sshFile("settings.js")};\n`],
+    [/^/, () => `import { limits, secretsFor } from ${sshFile("settings.js")};\n`],
+    ["this._config.idleTimeoutSeconds ?? 900", () => "this._config.idleTimeoutSeconds ?? limits.idleSeconds"],
+    ["entry?.connectTimeoutSeconds ?? 10", () => "entry?.connectTimeoutSeconds ?? limits.connectSeconds"],
     ["        if (password && password.length >= 3)\n", (all) => `        const own = secretsFor(endpoint);\n        password = password || own.password;\n        passphrase = passphrase || own.passphrase;\n${all}`],
   ],
   // An account of Windows may have a space in its name.
@@ -253,10 +257,15 @@ const PATCHES = {
     ['assertSafeIdentifier("SSH username", username);', () => 'assertSafeIdentifier("SSH username", username.replace(/ /g, "_"));'],
   ],
   "ssh-remote-mcp/dist/transport/openssh-client.js": [
+    // The user may want no limit.
+    [" || connectTimeout > 600) {", () => ") {"],
+    ["must be an integer from 1 to 600 seconds", () => "must be an integer from 1"],
     ["/[\\s\\0\\r\\n]/.test(options.target)", () => '/[\\s\\0\\r\\n]/.test(options.target.slice(options.target.lastIndexOf("@") + 1))'],
   ],
   // See src/ssh/host-keys.js.
   "ssh-remote-mcp/dist/config/ssh-config.js": [
+    // The user may want no limit.
+    [" || connectTimeout > 600) {", () => ") {"],
     ["algorithms: buildAlgorithms(openSsh)", () => "algorithms: knownFirst(buildAlgorithms(openSsh), knownHostKeysForFingerprint)"],
     [/^/, () => `import { knownFirst } from ${sshFile("host-keys.js")};\nimport { noteIdentity } from ${sshFile("settings.js")};\nimport { answerFor } from ${sshFile("without-openssh.js")};\n`],
     // An account of Windows may have a space in its name.
@@ -278,7 +287,8 @@ const PATCHES = {
   ],
   // See src/ssh/windows-processes.js and src/ssh/shell.js.
   "ssh-remote-mcp/dist/adapters/windows.js": [
-    [/^/, () => `import { endTree } from ${sshFile("windows-processes.js")};\nimport { onWindows } from ${sshFile("shell.js")};\nimport { encodingIn } from ${sshFile("encoding.js")};\n`],
+    [/^/, () => `import { endTree } from ${sshFile("windows-processes.js")};\nimport { onWindows } from ${sshFile("shell.js")};\nimport { encodingIn } from ${sshFile("encoding.js")};\nimport { limits } from ${sshFile("settings.js")};\n`],
+    ["    runScript(script, options = {}, checked = true) {\n", (all) => `${all}        options = { ...options, timeoutSeconds: limits.fileSeconds(options.timeoutSeconds) };\n`],
     // With the line ends of the file, which ReadLines takes away.
     [/foreach \(\$line in \[IO\.File\]::ReadLines\(\$p\)\) \{[^]*?\n\}\n/, () => `\$reader = [IO.StreamReader]::new(\$p, \${encodingIn("$p")})
 try {
@@ -318,7 +328,9 @@ exit $__mcp_exitCode
     ],
   ],
   "ssh-remote-mcp/dist/adapters/unix.js": [
-    [/^/, () => `import { onUnix } from ${sshFile("shell.js")};\n`],
+    [/^/, () => `import { limits } from ${sshFile("settings.js")};\nimport { onUnix } from ${sshFile("shell.js")};\n`],
+    ["    runControl(script, options = {}) {\n", (all) => `${all}        options = { ...options, timeoutSeconds: limits.fileSeconds(options.timeoutSeconds) };\n`],
+    ["`)}`, { input: content, signal, timeoutSeconds: 120 });", (all) => all.replace("120", "limits.fileSeconds(120)")],
     ["+ `exec ${selectedShell} -c ${shellQuote(command)}`;", () => "+ onUnix(command, selectedShell);"],
   ],
   "ssh-remote-mcp/dist/ops/background.js": [
@@ -367,6 +379,7 @@ exit $__mcp_exitCode
     ["function reqSubsystem(chan, name, cb) {", (all) => `${all}\n  if (chan._client.sftpCommand) return reqExec(chan, chan._client.sftpCommand, {}, cb);`],
   ],
   "ssh-remote-mcp/dist/ops/transfer.js": [
+    ["const DEFAULT_STALL_TIMEOUT_MS = 60_000;", () => `import { limits } from ${sshFile("settings.js")};\nconst DEFAULT_STALL_TIMEOUT_MS = limits.fileSeconds(60) * 1000;`],
     ['import { expandLocalPath, resolveExplicitRemotePath } from "../config/target.js";', () => `import { resolveExplicitRemotePath } from "../config/target.js";\nimport { localPath as localPathOf } from ${sshFile("settings.js")};`],
     [/(async function uploadToRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],
     [/(async function downloadFromRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],

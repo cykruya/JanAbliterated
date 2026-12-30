@@ -125,10 +125,12 @@ impl Turn {
         places.get(&self.thread).is_some_and(|now| Arc::ptr_eq(now, &self.place))
     }
 
-    /// Run `command` in the conversation's shell, and start that if need be.
+    /// Run `command` in the conversation's shell, and start that if need be, which may
+    /// take no longer than `start`.
     pub async fn run(
         &mut self,
         wanted: Wanted,
+        start: Option<Duration>,
         env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
         command: &str,
         output: Collector,
@@ -146,7 +148,7 @@ impl Turn {
                 let process = self.start(&wanted, env).await?;
                 let (pid, kill) = (process.pid, process.kill.clone());
                 if new_shell {
-                    *self.shell = Some(Shell::new(wanted.clone(), process));
+                    *self.shell = Some(Shell::new(wanted.clone(), process, start));
                     (pid, kill, None)
                 } else {
                     (pid, kill, Some(process))
@@ -294,10 +296,10 @@ struct Job {
 }
 
 impl Shell {
-    fn new(wanted: Wanted, process: Process) -> Shell {
+    fn new(wanted: Wanted, process: Process, start: Option<Duration>) -> Shell {
         let (jobs, queue) = mpsc::unbounded_channel();
         let (pid, kill) = (process.pid, process.kill.clone());
-        tokio::spawn(attend(Talk::new(process, wanted.clone()), queue));
+        tokio::spawn(attend(Talk::new(process, wanted.clone()), start, queue));
         Shell { wanted, pid, kill, jobs }
     }
 
@@ -314,8 +316,6 @@ impl Shell {
     }
 }
 
-/// How long a shell may take until it has shown that it works.
-const START_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the rest of the output may take after the shell itself has ended.
 const GRACE: Duration = Duration::from_secs(1);
 /// How long to wait for what may come after the terminator, such as a prompt, so that it
@@ -324,10 +324,14 @@ const PAUSE: Duration = Duration::from_millis(200);
 
 /// Hand the shell its commands, until it ends or nobody has any more for it, which
 /// ends it.
-async fn attend(mut talk: Talk, mut jobs: mpsc::UnboundedReceiver<Job>) {
+async fn attend(
+    mut talk: Talk,
+    start: Option<Duration>,
+    mut jobs: mpsc::UnboundedReceiver<Job>,
+) {
     while let Some(Job { command, mut output, done }) = talk.next(&mut jobs).await {
         if !talk.ready {
-            if let Err(e) = talk.start().await {
+            if let Err(e) = talk.start(start).await {
                 (talk.process.kill)(true);
                 let _ = done.send(e);
                 return;
@@ -397,13 +401,13 @@ impl Talk {
 
     /// Initialize the shell, see whether it does what it is set to, and pass over its
     /// greeting.
-    async fn start(&mut self) -> Result<(), String> {
+    async fn start(&mut self, timeout: Option<Duration>) -> Result<(), String> {
         /// Enough for an error message.
         const MAX: usize = 4096;
         let text = Text::new(&self.wanted, true, None).map_err(failed)?;
         let mut printed = Vec::new();
         let said = self
-            .say(&text, Some(START_TIMEOUT), &mut |bytes| {
+            .say(&text, timeout, &mut |bytes| {
                 printed.extend_from_slice(bytes);
                 let excess = printed.len().saturating_sub(MAX);
                 printed.drain(..excess);
@@ -419,7 +423,7 @@ impl Talk {
             Said::TooLate => format!(
                 "did not print the terminator `{}` within {} seconds after its start",
                 self.wanted.terminal.terminator,
-                START_TIMEOUT.as_secs()
+                timeout.unwrap_or_default().as_secs()
             ),
         };
         let printed = String::from_utf8_lossy(&printed);
@@ -672,7 +676,7 @@ mod tests {
     #[cfg(unix)]
     mod with_real_shells {
         use super::super::*;
-        use crate::tools::{handlers::execute_builtin, lookup, ToolContext};
+        use crate::tools::{handlers::execute_builtin, lookup, ShellLimits, ToolContext};
         use serde_json::json;
 
         /// A conversation of its own for each test.
@@ -681,6 +685,7 @@ mod tests {
             folder: PathBuf,
             terminal: Terminal,
             sandbox: bool,
+            limits: ShellLimits,
         }
 
         impl Chat {
@@ -708,10 +713,14 @@ mod tests {
                 let folder = std::env::temp_dir().join(format!("jan session é {thread}"));
                 terminal.program(&folder).ok()?;
                 std::fs::create_dir_all(&folder).unwrap();
-                Some(Chat { thread, folder, terminal, sandbox: false })
+                Some(Chat { thread, folder, terminal, sandbox: false, limits: ShellLimits::default() })
             }
 
             async fn run_for(&self, command: &str, timeout: u64) -> String {
+                self.call(json!({ "command": command, "timeout": timeout })).await
+            }
+
+            async fn call(&self, args: serde_json::Value) -> String {
                 // Otherwise .NET reserves a file larger than a shell on Linux may write.
                 let env = [("DOTNET_EnableWriteXorExecute".to_string(), "0".to_string())];
                 let ctx = ToolContext::new(&self.folder, &self.folder, &[])
@@ -719,8 +728,8 @@ mod tests {
                     .with_sandbox(self.sandbox)
                     .with_scratch_root(&self.folder)
                     .with_thread_id(Some(&self.thread))
+                    .with_limits(self.limits)
                     .with_terminal(Some(self.terminal.clone()));
-                let args = json!({ "command": command, "timeout": timeout });
                 execute_builtin(lookup("shell").unwrap(), &args, &ctx).await.0
             }
 
@@ -948,6 +957,37 @@ mod tests {
                 let long = format!("echo {}", "x".repeat(300_000));
                 assert!(chat.run(&long).await.contains("Exit code: 0"));
             }
+        }
+
+        #[tokio::test]
+        async fn the_user_sets_the_limits() {
+            let Some(mut chat) = Chat::new("bash") else { return };
+            chat.limits = ShellLimits { wait_seconds: 1, output_lines: 3, ..chat.limits };
+            let started = std::time::Instant::now();
+            let out = chat.call(json!({ "command": "sleep 5" })).await;
+            assert!(out.contains("exceeded 1s") && started.elapsed().as_secs() < 4, "{out}");
+            // The model may ask for another time.
+            let out = chat.run_for("sleep 1.5; seq 9", 60).await;
+            assert!(out.starts_with("[new shell]\n9\n\nExit code: 0\n[output truncated"), "{out}");
+
+            chat.limits = ShellLimits { wait_seconds: 0, output_lines: 0, output_kilobytes: 1, ..chat.limits };
+            let out = chat.call(json!({ "command": "sleep 1.5; seq 9999" })).await;
+            assert!(out.contains("9999\n\nExit code: 0\n[output truncated"), "{out}");
+            assert!(!out.contains("9000") && out.contains("9900"), "{out}");
+            chat.limits = ShellLimits { output_kilobytes: 0, ..chat.limits };
+            let out = chat.call(json!({ "command": "seq 99999" })).await;
+            assert!(out.starts_with("1\n2\n") && out.ends_with("99999\n\nExit code: 0"), "{}", out.len());
+        }
+
+        #[tokio::test]
+        async fn a_shell_that_does_not_get_ready_is_not_waited_for() {
+            let form = terminal("sh", ["-c 'echo so far; sleep 74.75'", "", "echo $(RNG)", "$(RNG)"]);
+            let Some(mut chat) = Chat::with(form) else { return };
+            chat.limits.start_seconds = 1;
+            let started = std::time::Instant::now();
+            let out = chat.run("touch it").await;
+            assert!(out.starts_with("ERROR: the command was not run") && out.contains("so far"), "{out}");
+            assert!(started.elapsed().as_secs() < 10, "{out}");
         }
 
         /// Output of what goes on in the background belongs to no command, and

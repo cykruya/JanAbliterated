@@ -329,17 +329,26 @@ describe('compactMessages', () => {
 
 describe('deriveToolOutputCap', () => {
   it('scales the budget with the model context window', () => {
-    const small = deriveToolOutputCap(8_192)
-    const large = deriveToolOutputCap(1_000_000)
+    const small = deriveToolOutputCap(8_192, 25)
+    const large = deriveToolOutputCap(1_000_000, 25)
 
     expect(small).toBeGreaterThan(0)
     expect(large).toBeGreaterThan(small!)
   })
 
+  it('follows the share the user has set, and goes away with it', () => {
+    expect(deriveToolOutputCap(100_000, 50)).toBe(
+      2 * deriveToolOutputCap(100_000, 25)!
+    )
+    // 0 would mean "no cap" to those who apply it.
+    expect(deriveToolOutputCap(10, 0.1)).toBe(1)
+    expect(deriveToolOutputCap(100_000, 0)).toBeUndefined()
+  })
+
   it('leaves most of the window for the conversation itself', () => {
     // A single tool result must not be allowed to fill the context it lives in.
     const ctxTokens = 100_000
-    const cap = deriveToolOutputCap(ctxTokens)!
+    const cap = deriveToolOutputCap(ctxTokens, 25)!
 
     expect(estimateTokens('x'.repeat(cap))).toBeLessThan(ctxTokens / 2)
   })
@@ -347,12 +356,12 @@ describe('deriveToolOutputCap', () => {
   it('returns undefined when the context window is unknown', () => {
     // Remote providers often report no window; the user's setting then governs
     // alone rather than a fabricated budget taking over.
-    expect(deriveToolOutputCap(undefined)).toBeUndefined()
-    expect(deriveToolOutputCap(0)).toBeUndefined()
-    expect(deriveToolOutputCap(-1)).toBeUndefined()
+    expect(deriveToolOutputCap(undefined, 25)).toBeUndefined()
+    expect(deriveToolOutputCap(0, 25)).toBeUndefined()
+    expect(deriveToolOutputCap(-1, 25)).toBeUndefined()
   })
 
   it('returns a whole number of characters', () => {
-    expect(Number.isInteger(deriveToolOutputCap(8_191))).toBe(true)
+    expect(Number.isInteger(deriveToolOutputCap(8_191, 25))).toBe(true)
   })
 })

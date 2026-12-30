@@ -954,7 +954,7 @@ pub(crate) async fn collect_mcp_openai_tools(
     mcp_servers: &SharedMcpServers,
     mcp_settings: &Arc<Mutex<McpSettings>>,
 ) -> Result<(Vec<serde_json::Value>, HashMap<String, String>), String> {
-    let timeout_duration = mcp_settings.lock().await.tool_call_timeout_duration();
+    let timeout_duration = mcp_settings.lock().await.list_tools_timeout_duration();
     let servers = mcp_servers.lock().await;
 
     // Probe every server concurrently so one slow/hanging server can't serialize

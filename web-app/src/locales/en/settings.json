@@ -403,7 +403,16 @@
       "unrestricted": "WARNING: You have given the model permission to run shell commands without AppContainer.\nYour personal files could potentially be tampered with. Please ensure that JanAbliterated is currently running inside a secure controlled environment.",
       "administrator": "WARNING: You have given the model permission to run shell commands as Administrator.\nYour system could potentially be tampered with. Please ensure that JanAbliterated is currently running inside a secure controlled environment.",
       "trustedinstaller": "WARNING: You have given the model permission to run shell commands as TrustedInstaller.\nYour system could potentially be tampered with. Please ensure that JanAbliterated is currently running inside a secure controlled environment."
-    }
+    },
+    "limits": "Limits",
+    "limitsDesc": "0 means no limit.",
+    "waitSeconds": "Wait for a command (seconds)",
+    "waitSecondsDesc": "Unless the model asks for another time. A command that takes longer is not ended: it goes on in the background, and its output goes to a file the model can read.",
+    "outputLines": "Output for the model (lines)",
+    "outputKilobytes": "Output for the model (KB)",
+    "outputDesc": "Of longer output, the model gets the end, and the path of a file with all of it.",
+    "startSeconds": "Wait for the shell to start (seconds)",
+    "startSecondsDesc": "Until it prints the Terminator for the first time. If that takes longer, the command is not run."
   },
   "prompts": {
     "description": "Everything JanAbliterated itself tells the model. A text follows its default until you change it here.",

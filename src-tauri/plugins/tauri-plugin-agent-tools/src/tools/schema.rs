@@ -9,20 +9,36 @@
 
 use serde_json::{json, Value};
 
+use super::ShellLimits;
+
 /// The `bash` tool's description before any shell-specific note: for a shell that is
 /// started for each command, and for one that stays.
 const ONE_SHELL_EACH: &str = "Run a shell command in the project root. Returns combined stdout and stderr, followed by a final `[exit N]` line (or `[terminated by signal]`).";
 const ONE_SHELL: &str = "Run a command in a shell that starts in the project root and stays open for the next one. Returns what it prints, stdout and stderr combined, followed by the exit code: `Exit code: N`, or `[exit N]` (or `[terminated by signal]`) if the shell itself has ended.";
 /// And what holds for both.
-const BASH_DESCRIPTION: &str = "Judge success by that exit code, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so 0 means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check. It is truncated only when it exceeds 2000 lines or 64KB, and only then is an explicit `[output truncated ...]` notice appended with a temp-file path holding the full output; when truncated the LAST lines are kept (so the final result and errors stay visible). Absent that notice, you have the full output.";
+const BASH_DESCRIPTION: &str = "Judge success by that exit code, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so 0 means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check.";
 
 /// The `bash` description, after what there is to say about the shell. The model writes
 /// POSIX by default, so a PowerShell or cmd host says so up front rather than letting the
 /// first command fail. Fixed until the user sets another shell, so the
 /// tool array stays byte-identical across turns.
-pub fn bash_description(note: Option<&str>, stays: bool) -> String {
+pub fn bash_description(note: Option<&str>, stays: bool, limits: ShellLimits) -> String {
     let shell = if stays { ONE_SHELL } else { ONE_SHELL_EACH };
-    let parts = [note, Some(shell), Some(BASH_DESCRIPTION)];
+    let most: Vec<String> = [(limits.output_lines, " lines"), (limits.output_kilobytes, "KB")]
+        .into_iter()
+        .filter(|(most, _)| *most > 0)
+        .map(|(most, unit)| format!("{most}{unit}"))
+        .collect();
+    let truncated = (!most.is_empty()).then(|| {
+        format!(
+            "It is truncated only when it exceeds {}, and only then is an explicit `[output \
+             truncated ...]` notice appended with a temp-file path holding the full output; when \
+             truncated the LAST lines are kept (so the final result and errors stay visible). \
+             Absent that notice, you have the full output.",
+            most.join(" or ")
+        )
+    });
+    let parts = [note, Some(shell), Some(BASH_DESCRIPTION), truncated.as_deref()];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
@@ -58,12 +74,21 @@ pub fn offer_escalation(schemas: &mut [Value]) {
 /// entry. `screenshot` is desktop-only (`feature = "tauri"`), so the headless
 /// CLI advertises one fewer.
 pub fn builtin_tool_schemas() -> Vec<Value> {
-    builtin_tool_schemas_with(super::proc::shell().syntax_note().as_deref(), false)
+    let note = super::proc::shell().syntax_note();
+    builtin_tool_schemas_with(note.as_deref(), false, ShellLimits::default())
 }
 
-/// [`builtin_tool_schemas`] with a `note` about the shell commands run in, and whether
-/// that stays from one to the next.
-pub fn builtin_tool_schemas_with(note: Option<&str>, stays: bool) -> Vec<Value> {
+/// [`builtin_tool_schemas`] with a `note` about the shell commands run in, whether that
+/// stays from one to the next, and what the user allows it.
+pub fn builtin_tool_schemas_with(
+    note: Option<&str>,
+    stays: bool,
+    limits: ShellLimits,
+) -> Vec<Value> {
+    let wait = match limits.wait_seconds {
+        0 => "it is waited for however long it takes".to_string(),
+        seconds => format!("{seconds}"),
+    };
     [
         json!({
             "type": "function",
@@ -149,12 +174,12 @@ pub fn builtin_tool_schemas_with(note: Option<&str>, stays: bool) -> Vec<Value> 
             "type": "function",
             "function": {
                 "name": super::SHELL_TOOL,
-                "description": bash_description(note, stays),
+                "description": bash_description(note, stays, limits),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "command": { "type": "string", "description": "Shell command to run." },
-                        "timeout": { "type": "integer", "description": "Seconds to wait before backgrounding the command if it hasn't finished (default 30)." }
+                        "timeout": { "type": "integer", "description": format!("Seconds to wait before backgrounding the command if it hasn't finished (default: {wait}).") }
                     },
                     "required": ["command"]
                 }
@@ -423,15 +448,40 @@ mod tests {
     fn the_bash_description_leads_with_the_shells_syntax() {
         let shell =
             |program: &str| crate::tools::proc::ShellConfig::new(std::path::PathBuf::from(program));
+        let described =
+            |note: Option<&str>, stays| bash_description(note, stays, ShellLimits::default());
         #[cfg(not(windows))]
-        assert!(bash_description(shell("bash").syntax_note().as_deref(), false).starts_with("Run a shell"));
+        assert!(described(shell("bash").syntax_note().as_deref(), false).starts_with("Run a shell"));
         for shell in ["powershell.exe", "pwsh.exe", "cmd.exe"].map(shell) {
             let note = shell.syntax_note().unwrap();
             for (stays, text) in [(false, ONE_SHELL_EACH), (true, ONE_SHELL)] {
-                let expected = format!("{note} {text} {BASH_DESCRIPTION}");
-                assert_eq!(bash_description(Some(&note), stays), expected);
+                let expected = format!("{note} {text} {BASH_DESCRIPTION} It is truncated only ");
+                assert!(described(Some(&note), stays).starts_with(&expected));
             }
         }
+    }
+
+    /// What the user has set is what the model is told.
+    #[test]
+    fn the_shell_schema_states_the_limits() {
+        let stated = |limits| {
+            let schemas = builtin_tool_schemas_with(None, true, limits);
+            let shell = schemas.iter().find(|s| s["function"]["name"] == crate::tools::SHELL_TOOL);
+            let shell = &shell.unwrap()["function"];
+            let wait = shell["parameters"]["properties"]["timeout"]["description"].to_string();
+            (shell["description"].to_string(), wait)
+        };
+        let (output, wait) = stated(ShellLimits::default());
+        assert!(output.contains("when it exceeds 2000 lines or 64KB, and"), "{output}");
+        assert!(wait.contains("(default: 30)"), "{wait}");
+        // As they come from the settings.
+        let limits = json!({ "waitSeconds": 0, "outputKilobytes": 0, "outputLines": 7 });
+        let (output, wait) = stated(serde_json::from_value(limits).unwrap());
+        assert!(output.contains("when it exceeds 7 lines, and"), "{output}");
+        assert!(wait.contains("(default: it is waited for however long it takes)"), "{wait}");
+        let (output, _) =
+            stated(ShellLimits { output_kilobytes: 0, output_lines: 0, ..Default::default() });
+        assert!(!output.contains("truncated"), "{output}");
     }
 
     /// The search schemas name the arguments the handlers actually read; a

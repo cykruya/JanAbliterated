@@ -297,7 +297,16 @@
       "unrestricted": "ADVERTÈNCIA: Has donat permís al model per executar ordres de shell sense AppContainer.\nEls teus fitxers personals podrien ser alterats. Assegura't que JanAbliterated s'està executant en un entorn segur i controlat.",
       "administrator": "ADVERTÈNCIA: Has donat permís al model per executar ordres de shell com a administrador.\nEl teu sistema podria ser alterat. Assegura't que JanAbliterated s'està executant en un entorn segur i controlat.",
       "trustedinstaller": "ADVERTÈNCIA: Has donat permís al model per executar ordres de shell com a TrustedInstaller.\nEl teu sistema podria ser alterat. Assegura't que JanAbliterated s'està executant en un entorn segur i controlat."
-    }
+    },
+    "limits": "Límits",
+    "limitsDesc": "0 vol dir sense límit.",
+    "waitSeconds": "Esperar una ordre (segons)",
+    "waitSecondsDesc": "Si el model no demana un altre temps. Una ordre que triga més no s’acaba: continua en segon pla i la seva sortida va a un fitxer que el model pot llegir.",
+    "outputLines": "Sortida per al model (línies)",
+    "outputKilobytes": "Sortida per al model (KB)",
+    "outputDesc": "D’una sortida més llarga, el model en rep el final i el camí d’un fitxer que la conté sencera.",
+    "startSeconds": "Esperar que s’iniciï el shell (segons)",
+    "startSecondsDesc": "Fins que mostri el Terminator per primera vegada. Si triga més, l’ordre no s’executa."
   },
   "prompts": {
     "description": "Tot el que el mateix JanAbliterated diu al model. Un text segueix el valor predeterminat fins que el canviïs aquí.",

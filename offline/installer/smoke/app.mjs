@@ -482,6 +482,8 @@ try {
     await page.screenshot({ path: path.join(opt.out, '11-attachment-modes.png') })
     await page.getByRole('menuitem', { name: 'uploads', exact: true }).click()
     assert.equal((await mode.innerText()).trim(), 'MCP: uploads')
+    // While the menu is still closing, a click does not open it again.
+    await page.getByRole('menu').first().waitFor({ state: 'detached' })
     await mode.click()
     await page.getByRole('menuitem', { name: 'Auto', exact: true }).click()
     assert.equal((await mode.innerText()).trim(), 'Auto')

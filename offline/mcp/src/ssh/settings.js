@@ -19,6 +19,34 @@ export const modelDecides = () => /^(true|1|yes|on)$/i.test(setting("MODEL_DECID
 /** What a command has printed, for the model. SSH_REMOTE_MCP_OMIT_CR: whether a carriage return does there what it does in a terminal. */
 export const output = (text) => (/^(false|0|no|off)$/i.test(setting("OMIT_CR")) ? text : asShown(text));
 
+// ----------------------------------------------------------------- limits --
+
+/** 23 days, in seconds. A timer of Node.js can take little more, and then fires at once. */
+const FOREVER = 2000000;
+
+/** A number of the settings: `usual` if there is none, and `without` for 0, which means no limit. */
+function limit(name, usual, without) {
+  const value = Number(setting(name) || usual);
+  return value > 0 ? Math.min(value, without) : value === 0 ? without : usual;
+}
+
+/** SSH_REMOTE_MCP_COMMAND_TIMEOUT: the seconds a command may take, and the most the model may ask for. */
+const commandSeconds = limit("COMMAND_TIMEOUT", 60, FOREVER);
+/** SSH_REMOTE_MCP_OUTPUT_KILOBYTES: what is kept of its output, and the most the model may ask for. */
+const outputBytes = Math.ceil(limit("OUTPUT_KILOBYTES", 256, Number.MAX_SAFE_INTEGER / 1024) * 1024);
+export const limits = {
+  commandSeconds,
+  mostCommandSeconds: Math.max(commandSeconds, 600),
+  outputBytes,
+  mostOutputBytes: Math.max(outputBytes, 4 * 1024 * 1024),
+  /** SSH_REMOTE_MCP_FILE_TIMEOUT: for what is done with files, instead of the `usual` seconds. */
+  fileSeconds: (usual) => limit("FILE_TIMEOUT", usual, FOREVER),
+  /** SSH_REMOTE_MCP_CONNECT_TIMEOUT. OpenSSH takes whole seconds. */
+  connectSeconds: Math.ceil(limit("CONNECT_TIMEOUT", 10, FOREVER)),
+  /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when a connection nobody uses is closed. */
+  idleSeconds: limit("IDLE_TIMEOUT", 900, FOREVER),
+};
+
 /** The one computer and account of the settings, or undefined. */
 function own() {
   const address = setting("HOST").replace(/^ssh:\/\//i, "").replace(/\/+$/, "");

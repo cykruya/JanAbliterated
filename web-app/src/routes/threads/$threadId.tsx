@@ -16,6 +16,7 @@ import { useTools } from '@/hooks/useTools'
 import { useAppState } from '@/hooks/useAppState'
 import { SESSION_STORAGE_PREFIX } from '@/constants/chat'
 import { useChat } from '@/hooks/use-chat'
+import { useMCPServers } from '@/hooks/useMCPServers'
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { engineSlotsIdle } from '@janhq/tauri-plugin-llamacpp-api'
 import { useInterfaceSettings } from '@/hooks/useInterfaceSettings'
@@ -767,7 +768,8 @@ function ThreadDetail() {
             const ctxLen = useModelProvider.getState().selectedModel?.settings
               ?.ctx_len?.controller_props?.value
             const maxOutputChars = deriveToolOutputCap(
-              typeof ctxLen === 'number' ? ctxLen : undefined
+              typeof ctxLen === 'number' ? ctxLen : undefined,
+              useMCPServers.getState().settings.maxToolOutputContextPercent
             )
 
             // Raced against Stop: a call that never returns (a runaway shell,

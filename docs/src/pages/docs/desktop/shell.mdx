@@ -138,7 +138,7 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
   well, as all presets do: `echo Exit code: %errorlevel%`. Only when the shell itself ends does JanAbliterated add its
   exit code, as `[exit 5]`.
 - When the shell starts, JanAbliterated sends Initialize, and then the Prefix and the Postfix without a command, and
-  waits up to a minute for the Terminator. This skips the greeting of the shell and all that Initialize prints. If the
+  waits up to a minute ([you can change that](#limits)) for the Terminator. This skips the greeting of the shell and all that Initialize prints. If the
   Terminator does not come, no command is run, and the model is told what the shell printed instead.
 - Without a Terminator, JanAbliterated cannot tell when a command is finished. The shell is then started anew for every
   command and gets the end of its input after it, and its output ends when the shell does. What Initialize prints is
@@ -189,6 +189,26 @@ whole context.
 
 It does not change anything but the output of commands. The tools that read files always give the model the line ends as
 they are. For files you attach, there is a [switch of its own](/docs/desktop/file-upload#convert-line-endings).
+
+## Limits
+
+Under **Settings > Shell**, **Limits** says how long JanAbliterated waits and how much of the output the model gets. `0`
+lifts a limit, and an empty field goes back to the default. The limits also apply to the commands of
+[Cowork](/docs/desktop/cowork).
+
+| Setting | Default | What happens then |
+| --- | --- | --- |
+| **Wait for a command** | 30 seconds | The command is not ended. It goes on in the background, the model is told in which file its output will be, and the next command gets a new shell. The model knows this limit and can ask for another time for a single command |
+| **Output for the model** | 2000 lines and 64 KB | The model gets the end of the output, and the path of a file with all of it. The limit reached first counts |
+| **Wait for the shell to start** | 60 seconds | The command is not run, and the model is told what the shell has printed so far |
+
+- With `0` for the wait, the chat waits until the command is finished, or until you click **Stop**.
+- With `0` for both limits of the output, all of it goes to the model and is kept in memory until then. A command that
+  prints without end can fill both.
+- There is no limit for the memory, the processor time or the number of programs a command uses.
+
+What applies to MCP servers is set in
+[**Settings > MCP Servers**](/docs/desktop/integrations/mcp-servers#settings-for-all-servers).
 
 ## Allow a command
 

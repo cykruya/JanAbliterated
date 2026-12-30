@@ -23,8 +23,8 @@ use crate::core::{
 };
 use std::{collections::HashSet, fs, time::Duration};
 
-async fn tool_call_timeout(state: &AppState) -> Duration {
-    state.mcp_settings.lock().await.tool_call_timeout_duration()
+async fn list_tools_timeout(state: &AppState) -> Duration {
+    state.mcp_settings.lock().await.list_tools_timeout_duration()
 }
 
 /// Shared implementation for listing MCP tools.
@@ -45,7 +45,7 @@ async fn collect_mcp_tools<R: Runtime>(
     state: &AppState,
     server_filter: Option<HashSet<String>>,
 ) -> Result<Vec<ToolWithServer>, String> {
-    let timeout_duration = tool_call_timeout(state).await;
+    let timeout_duration = list_tools_timeout(state).await;
     let mut all_tools: Vec<ToolWithServer> = Vec::new();
     let mut removed_any = false;
 

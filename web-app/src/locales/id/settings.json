@@ -252,7 +252,16 @@
       "unrestricted": "PERINGATAN: Anda telah mengizinkan model menjalankan perintah shell tanpa AppContainer.\nFile pribadi Anda bisa saja dirusak. Pastikan JanAbliterated saat ini berjalan di lingkungan yang aman dan terkendali.",
       "administrator": "PERINGATAN: Anda telah mengizinkan model menjalankan perintah shell sebagai administrator.\nSistem Anda bisa saja dirusak. Pastikan JanAbliterated saat ini berjalan di lingkungan yang aman dan terkendali.",
       "trustedinstaller": "PERINGATAN: Anda telah mengizinkan model menjalankan perintah shell sebagai TrustedInstaller.\nSistem Anda bisa saja dirusak. Pastikan JanAbliterated saat ini berjalan di lingkungan yang aman dan terkendali."
-    }
+    },
+    "limits": "Batas",
+    "limitsDesc": "0 berarti tanpa batas.",
+    "waitSeconds": "Menunggu perintah (detik)",
+    "waitSecondsDesc": "Kecuali model meminta waktu lain. Perintah yang lebih lama tidak dihentikan: perintah itu berlanjut di latar belakang, dan keluarannya masuk ke file yang bisa dibaca model.",
+    "outputLines": "Keluaran untuk model (baris)",
+    "outputKilobytes": "Keluaran untuk model (KB)",
+    "outputDesc": "Dari keluaran yang lebih panjang, model mendapat bagian akhirnya dan jalur file yang berisi semuanya.",
+    "startSeconds": "Menunggu shell dimulai (detik)",
+    "startSecondsDesc": "Sampai shell menampilkan Terminator untuk pertama kali. Jika lebih lama, perintah tidak dijalankan."
   },
   "prompts": {
     "description": "Semua yang disampaikan JanAbliterated sendiri kepada model. Teks mengikuti bawaannya sampai Anda mengubahnya di sini.",

@@ -11,7 +11,7 @@
 <style>
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 1px 3px; overflow: hidden;
+    margin: 0; padding: 1px 3px 3px; overflow: hidden;
     font: 400 var(--font-text-sm-size, 14px)/1.5 var(--font-sans, sans-serif);
     color: var(--color-text-primary, CanvasText);
   }
@@ -21,6 +21,8 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .row label { margin: 0; font-weight: 500; }
   .box { position: relative; }
+  h2 { margin: 24px 0 0; font-size: inherit; font-weight: 600; }
+  .text.number { flex: none; width: 112px; }
   .text {
     width: 100%; height: 36px; padding: 4px 12px; font: inherit; color: inherit;
     background: transparent; border: 1px solid var(--color-border-primary, GrayText);
@@ -79,13 +81,33 @@
   <ul class="options" id="shells" role="listbox" hidden></ul>
   <p data-text="shellDesc"></p>
 </div>
-<div class="field" style="margin-bottom:0">
+<div class="field">
   <div class="row"><label for="omitCr" data-text="omitCr"></label><button type="button" class="switch" role="switch" id="omitCr"></button></div>
   <p data-text="omitCrDesc"></p>
 </div>
+<div class="field">
+  <h2 data-text="limits"></h2>
+  <p data-text="limitsDesc"></p>
+</div>
+<div class="field">
+  <div class="row"><label for="commandTimeout" data-text="commandTimeout"></label><input class="text number" id="commandTimeout" placeholder="60"></div>
+  <p data-text="commandTimeoutDesc"></p>
+</div>
+<div class="field">
+  <div class="row"><label for="outputKilobytes" data-text="outputKilobytes"></label><input class="text number" id="outputKilobytes" placeholder="256"></div>
+  <p data-text="outputKilobytesDesc"></p>
+</div>
+<div class="field">
+  <div class="row"><label for="fileTimeout" data-text="fileTimeout"></label><input class="text number" id="fileTimeout" placeholder="15–180"></div>
+  <p data-text="fileTimeoutDesc"></p>
+</div>
+<div class="field"><div class="row"><label for="connectTimeout" data-text="connectTimeout"></label><input class="text number" id="connectTimeout" placeholder="10"></div></div>
+<div class="field" style="margin-bottom:0"><div class="row"><label for="idleTimeout" data-text="idleTimeout"></label><input class="text number" id="idleTimeout" placeholder="900"></div></div>
 <script>
 const TEXTS = /*texts*/{};
-const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", shell: "SHELL", omitCr: "OMIT_CR" };
+const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", shell: "SHELL", omitCr: "OMIT_CR",
+  commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT" };
+const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "idleTimeout"];
 const SHELLS = ["powershell.exe", "pwsh.exe", "cmd.exe"];
 const $ = (id) => document.getElementById(id);
 const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -113,7 +135,7 @@ function show() {
   $("presets").setAttribute("aria-label", text.presets);
   $("shells").setAttribute("aria-label", text.presets);
   // Not while it is typed in: the cursor would jump.
-  for (const id of ["host", "user", "password", "shell"]) if ($(id).value !== get(id)) $(id).value = get(id);
+  for (const id of ["host", "user", "password", "shell", ...NUMBERS]) if ($(id).value !== get(id)) $(id).value = get(id);
 }
 
 function use({ theme, locale, styles, "jan/settings": settings }) {
@@ -131,6 +153,10 @@ $("modelDecides").onclick = () => set("modelDecides", String(get("modelDecides")
 $("omitCr").onclick = () => set("omitCr", String(!omits()));
 for (const id of ["host", "user", "password", "shell"]) {
   Object.assign($(id), { autocomplete: id === "password" ? "new-password" : "off", spellcheck: false, autocapitalize: "off" });
+  $(id).oninput = () => set(id, $(id).value);
+}
+for (const id of NUMBERS) {
+  Object.assign($(id), { type: "number", min: 0, step: 1 });
   $(id).oninput = () => set(id, $(id).value);
 }
 $("reveal").onclick = () => ($("password").type = $("password").type === "password" ? "text" : "password");

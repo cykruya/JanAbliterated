@@ -252,7 +252,16 @@
       "unrestricted": "OSTRZEŻENIE: Zezwolono modelowi na uruchamianie poleceń powłoki bez AppContainer.\nTwoje osobiste pliki mogą zostać naruszone. Upewnij się, że JanAbliterated działa teraz w bezpiecznym, kontrolowanym środowisku.",
       "administrator": "OSTRZEŻENIE: Zezwolono modelowi na uruchamianie poleceń powłoki jako administrator.\nTwój system może zostać naruszony. Upewnij się, że JanAbliterated działa teraz w bezpiecznym, kontrolowanym środowisku.",
       "trustedinstaller": "OSTRZEŻENIE: Zezwolono modelowi na uruchamianie poleceń powłoki jako TrustedInstaller.\nTwój system może zostać naruszony. Upewnij się, że JanAbliterated działa teraz w bezpiecznym, kontrolowanym środowisku."
-    }
+    },
+    "limits": "Limity",
+    "limitsDesc": "0 oznacza brak limitu.",
+    "waitSeconds": "Czekanie na polecenie (sekundy)",
+    "waitSecondsDesc": "Jeśli model nie poda innego czasu. Polecenie, które trwa dłużej, nie jest kończone: działa dalej w tle, a jego wynik trafia do pliku, który model może przeczytać.",
+    "outputLines": "Wynik dla modelu (wiersze)",
+    "outputKilobytes": "Wynik dla modelu (KB)",
+    "outputDesc": "Z dłuższego wyniku model dostaje koniec oraz ścieżkę pliku z całością.",
+    "startSeconds": "Czekanie na uruchomienie powłoki (sekundy)",
+    "startSecondsDesc": "Dopóki po raz pierwszy nie wypisze Terminatora. Jeśli trwa to dłużej, polecenie nie jest wykonywane."
   },
   "prompts": {
     "description": "Wszystko, co JanAbliterated sam mówi modelowi. Tekst pozostaje domyślny, dopóki go tu nie zmienisz.",

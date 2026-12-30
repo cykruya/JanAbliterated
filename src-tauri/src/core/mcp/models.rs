@@ -33,6 +33,8 @@ pub fn extract_command_args(config: &Value) -> Option<McpServerConfig> {
     let timeout = obj
         .get("timeout")
         .and_then(|t| t.as_u64())
+        // 0 means no limit, as everywhere in the settings.
+        .filter(|seconds| *seconds > 0)
         .map(Duration::from_secs);
     let headers = obj
         .get("headers")
@@ -101,6 +103,7 @@ fn default_max_tool_output_chars() -> u64 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpSettings {
+    /// See [`Self::tool_call_timeout_duration`].
     #[serde(default = "default_tool_call_timeout_seconds")]
     pub tool_call_timeout_seconds: u64,
     #[serde(default = "default_base_restart_delay_ms")]
@@ -139,9 +142,18 @@ impl Default for McpSettings {
 }
 
 impl McpSettings {
-    /// Returns the tool call timeout duration, enforcing a minimum of 1 second to avoid zero-duration timeouts.
-    pub fn tool_call_timeout_duration(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.tool_call_timeout_seconds.max(1))
+    /// How long a call to a tool may take. With `0`, there is no limit.
+    pub fn tool_call_timeout_duration(&self) -> Duration {
+        match self.tool_call_timeout_seconds {
+            0 => Duration::MAX,
+            seconds => Duration::from_secs(seconds),
+        }
+    }
+
+    /// How long a server may take to list its tools: as long as for a call, but every
+    /// message waits for this, so a server that hangs must not hold it up for good.
+    pub fn list_tools_timeout_duration(&self) -> Duration {
+        self.tool_call_timeout_duration().min(Duration::from_secs(60))
     }
 
     /// Effective per-tool-result character cap. `0` means uncapped.
@@ -226,6 +238,9 @@ mod tests {
             "env": {"API_KEY": "abc", "DEBUG": "1"},
             "headers": {"Authorization": "Bearer xyz"}
         });
+        let mut unlimited = cfg.clone();
+        unlimited["timeout"] = 0.into();
+        assert!(extract_command_args(&unlimited).unwrap().timeout.is_none());
         let parsed = extract_command_args(&cfg).expect("should parse");
         assert_eq!(parsed.command, "");
         assert_eq!(parsed.transport_type.as_deref(), Some("http"));

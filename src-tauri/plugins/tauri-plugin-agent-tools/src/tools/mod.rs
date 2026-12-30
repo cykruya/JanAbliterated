@@ -149,6 +149,8 @@ pub struct ToolContext<'a> {
     /// Whether the model gets the output of `shell` with its carriage returns, which
     /// otherwise overwrite the line as in a terminal.
     pub keep_cr: bool,
+    /// How long `shell` waits, and how much of the output the model gets.
+    pub limits: ShellLimits,
     /// The rights [`Self::terminal`] gets beyond this process's own, with
     /// [`Self::sandbox`] off.
     pub elevation: Option<elevated::Elevation>,
@@ -248,6 +250,7 @@ impl std::fmt::Debug for ToolContext<'_> {
             .field("sandbox", &self.sandbox)
             .field("terminal", &self.terminal)
             .field("keep_cr", &self.keep_cr)
+            .field("limits", &self.limits)
             .field("elevation", &self.elevation)
             .field("escalation", &self.escalation)
             .field("on_output", &self.on_output.is_some())
@@ -362,6 +365,47 @@ pub fn shell_park_budget_secs(timeout_secs: u64) -> u64 {
         .clamp(MIN_PARK_SECS, MAX_PARK_SECS)
 }
 
+/// What the user allows `shell`, see Settings > Shell. With 0, there is no limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ShellLimits {
+    /// For a shell that stays: until it is ready for the first command.
+    pub start_seconds: u64,
+    /// For a command, unless the model asks for another time. It then goes on in the
+    /// background.
+    pub wait_seconds: u64,
+    /// Of longer output, the model gets the end, and the path of a file with all of it.
+    /// The defaults are those of the `read` tool: about 16k tokens at worst.
+    pub output_kilobytes: usize,
+    pub output_lines: usize,
+}
+
+impl Default for ShellLimits {
+    fn default() -> Self {
+        Self { start_seconds: 60, wait_seconds: 30, output_kilobytes: 64, output_lines: 2000 }
+    }
+}
+
+impl ShellLimits {
+    pub(crate) fn start(&self) -> Option<std::time::Duration> {
+        (self.start_seconds > 0).then(|| std::time::Duration::from_secs(self.start_seconds))
+    }
+
+    pub(crate) fn output_bytes(&self) -> usize {
+        match self.output_kilobytes {
+            0 => usize::MAX,
+            n => n.saturating_mul(1024),
+        }
+    }
+
+    pub(crate) fn output_lines(&self) -> usize {
+        match self.output_lines {
+            0 => usize::MAX,
+            n => n,
+        }
+    }
+}
+
 /// Renders a local HTML/SVG file (path, width, height, scale, and what else the
 /// page may load) to PNG bytes.
 ///
@@ -402,6 +446,7 @@ impl<'a> ToolContext<'a> {
             sandbox: true,
             terminal: None,
             keep_cr: false,
+            limits: ShellLimits::default(),
             elevation: None,
             escalation: false,
             on_output: None,
@@ -615,6 +660,12 @@ impl<'a> ToolContext<'a> {
     /// See [`Self::keep_cr`].
     pub fn with_carriage_returns(mut self, keep: bool) -> Self {
         self.keep_cr = keep;
+        self
+    }
+
+    /// See [`Self::limits`].
+    pub fn with_limits(mut self, limits: ShellLimits) -> Self {
+        self.limits = limits;
         self
     }
 
