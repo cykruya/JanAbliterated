@@ -318,6 +318,7 @@
       "shellOffline": "AppContainer, bez přístupu k internetu",
       "shellLocal": "AppContainer, s místní sítí",
       "shellNotLocal": "AppContainer, bez místní sítě",
+      "shellRewound": "Po návratu zpět v konverzaci",
       "webSearch": "Vyhledávání na webu",
       "attachedFiles": "Indexované soubory",
       "fileInMessage": "Soubor vložený do zprávy",

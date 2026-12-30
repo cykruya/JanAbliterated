@@ -108,6 +108,7 @@ describe('prompt settings', () => {
       'prompt-shellOffline',
       'prompt-shellLocal',
       'prompt-shellNotLocal',
+      'prompt-shellRewound',
       'prompt-shellAdministrator',
       'note-subagentSaved',
       'tool-web_search',

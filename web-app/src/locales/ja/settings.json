@@ -352,6 +352,7 @@
       "shellOffline": "AppContainer (インターネット接続なし)",
       "shellLocal": "AppContainer (ローカルネットワークあり)",
       "shellNotLocal": "AppContainer (ローカルネットワークなし)",
+      "shellRewound": "会話を巻き戻した後",
       "webSearch": "ウェブ検索",
       "attachedFiles": "索引付けされたファイル",
       "fileInMessage": "メッセージに含めたファイル",

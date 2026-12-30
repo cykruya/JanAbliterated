@@ -328,6 +328,7 @@
       "shellOffline": "AppContainer，不可存取網際網路",
       "shellLocal": "AppContainer，可存取區域網路和本機",
       "shellNotLocal": "AppContainer，不可存取區域網路和本機",
+      "shellRewound": "對話回溯之後",
       "webSearch": "網頁搜尋",
       "attachedFiles": "已建立索引的檔案",
       "fileInMessage": "放進訊息裡的檔案",

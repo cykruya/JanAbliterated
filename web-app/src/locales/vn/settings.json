@@ -286,6 +286,7 @@
       "shellOffline": "AppContainer, không có truy cập internet",
       "shellLocal": "AppContainer, có mạng cục bộ",
       "shellNotLocal": "AppContainer, không có mạng cục bộ",
+      "shellRewound": "Sau khi quay lại trong cuộc trò chuyện",
       "webSearch": "Tìm kiếm web",
       "attachedFiles": "Tệp đã lập chỉ mục",
       "fileInMessage": "Tệp đưa vào tin nhắn",

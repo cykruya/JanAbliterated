@@ -88,6 +88,14 @@ The next command then starts a new shell, and the model sees `[new shell]` in fr
 - after a command that ends the shell, such as `exit` in `cmd.exe` and Bash or `quit()` in Python
 - while a [command that takes long](#commands-that-take-long) goes on in the old shell
 
+### Going back in a chat
+
+If you edit an earlier message, have the model answer again or switch between the versions of an answer, only the chat
+changes. There is no snapshot: the files in the scratch folder, everything else the commands have changed and the shell
+itself stay as they are. The model does not see that something was taken back, so it could take its own earlier work for
+yours. It is told about this and asked to check with you before it keeps such files or builds on them. You can edit that text in
+[**Settings > Prompts**](/docs/desktop/settings#prompts). The same goes for computers it reaches over SSH.
+
 ## When Windows asks
 
 In the last two modes, Windows asks for permission (UAC) before the first command in a chat.

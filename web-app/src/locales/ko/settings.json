@@ -509,6 +509,7 @@
       "shellOffline": "AppContainer, 인터넷 접근 없음",
       "shellLocal": "AppContainer, 로컬 네트워크 있음",
       "shellNotLocal": "AppContainer, 로컬 네트워크 없음",
+      "shellRewound": "대화를 되돌린 후",
       "webSearch": "웹 검색",
       "attachedFiles": "색인된 파일",
       "fileInMessage": "메시지에 포함된 파일",

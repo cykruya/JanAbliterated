@@ -509,6 +509,7 @@
       "shellOffline": "AppContainer, इंटरनेट एक्सेस के बिना",
       "shellLocal": "AppContainer, स्थानीय नेटवर्क के साथ",
       "shellNotLocal": "AppContainer, स्थानीय नेटवर्क के बिना",
+      "shellRewound": "बातचीत में पीछे जाने के बाद",
       "webSearch": "वेब खोज",
       "attachedFiles": "इंडेक्स की गई फ़ाइलें",
       "fileInMessage": "संदेश में शामिल फ़ाइल",

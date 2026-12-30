@@ -329,6 +329,7 @@
       "shellOffline": "AppContainer, sans accès à Internet",
       "shellLocal": "AppContainer, avec le réseau local",
       "shellNotLocal": "AppContainer, sans le réseau local",
+      "shellRewound": "Après un retour en arrière dans une conversation",
       "webSearch": "Recherche web",
       "attachedFiles": "Fichiers indexés",
       "fileInMessage": "Fichier inclus dans le message",

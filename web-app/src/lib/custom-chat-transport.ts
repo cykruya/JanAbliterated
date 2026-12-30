@@ -1845,13 +1845,15 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     if (mode === 'appcontainer' && !sandboxEnforces()) return ''
     if (mode === 'disabled') return ''
     const text = prompt(SHELL_PROMPTS[mode])
-    if (mode !== 'appcontainer') return text
     const { allowNetwork, allowLocalNetwork } = useChatShell.getState()
-    return [
-      text,
-      prompt(allowNetwork ? 'shellOnline' : 'shellOffline'),
-      prompt(allowLocalNetwork ? 'shellLocal' : 'shellNotLocal'),
-    ]
+    const network =
+      mode === 'appcontainer'
+        ? [
+            prompt(allowNetwork ? 'shellOnline' : 'shellOffline'),
+            prompt(allowLocalNetwork ? 'shellLocal' : 'shellNotLocal'),
+          ]
+        : []
+    return [text, ...network, prompt('shellRewound')]
       .filter(Boolean)
       .join('\n')
   }

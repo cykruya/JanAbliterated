@@ -116,6 +116,22 @@ describe('chat shell switch (#9222)', () => {
     setAllowLocalNetwork(false)
   })
 
+  it('tells the model in every mode that files do not go back with the chat', () => {
+    const { mode, setMode } = useChatShell.getState()
+    for (const each of [
+      'appcontainer',
+      'unrestricted',
+      'administrator',
+      'trustedinstaller',
+    ] as const) {
+      setMode(each)
+      expect(transport.buildAgentToolsSystemInstruction()).toContain(
+        "Never treat them as the user's work or decision."
+      )
+    }
+    setMode(mode)
+  })
+
   it('withholds the shell and its prompt text once the switch is off', async () => {
     switchOff()
     await transport.refreshTools()
