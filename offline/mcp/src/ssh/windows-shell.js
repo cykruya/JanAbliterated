@@ -199,7 +199,7 @@ ${START}
 $env:JAN_FOLDER = $folder
 ${files.map(({ name, text }) => `[IO.File]::WriteAllText("$folder\\${name}", ${expression(text)}, $utf8)`).join("\n")}
 $__jan_input = $utf8.GetBytes(${expression(lines)})
-$__jan_shell, $__jan_to = jan_start ${expression(program)} ${expression(parameters)} $cwd
+$__jan_shell, $__jan_to = jan_start (${expression(program)}) (${expression(parameters)}) $cwd
 # It may end without having read all of it.
 try { $__jan_to.Write($__jan_input, 0, $__jan_input.Length) } catch {}
 try { $__jan_to.Dispose() } catch {}

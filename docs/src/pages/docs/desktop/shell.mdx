@@ -202,8 +202,10 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
   so its **On Ctrl+C** has one ready. The preset has the letters for yes of several languages, one on each line, and
   the prompt takes the first it knows. If you empty the field, only the program that runs is stopped, and the batch file
   goes on with its next line.
-- **Git Bash** only notices Ctrl+C with a console, which `exec 9</dev/conin` in its Initialize opens for it. Ctrl+C ends
-  this shell together with the command, and the next command starts a new one.
+- **Git Bash** does not notice Ctrl+C, as it has no terminal. So its Initialize opens a terminal of its own, `/dev/ptmx`.
+  The loop in its Postfix watches `$(EMPTYFILE)` while a command runs. When **On Ctrl+C** is written there, it types
+  Ctrl+C into that terminal, whatever the text is. The terminal is not one anybody can type into: programs that ask for a
+  password there fail at once.
 - The model is told which shell it is, so that it writes commands that fit. What it is told can be edited in
   [**Settings > Prompts**](/docs/desktop/settings#prompts).
 

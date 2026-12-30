@@ -123,11 +123,20 @@
     "id": "bash",
     "name": "Git Bash",
     "shell": "$(ProgramFiles)\\Git\\bin\\bash.exe",
-    "parameters": "",
-    "initialize": ["exec 9</dev/conin"],
+    "parameters": "--norc --noprofile --noediting -i",
+    "initialize": [
+      "PS1= PS2= HISTFILE=",
+      "set +Hm",
+      "exec 8<>/dev/ptmx",
+      "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
+      "stty -icanon min 0 time 0 <&9"
+    ],
     "prefix": ["IFS= read -rd '' JAN_TEXT <<'$(RNG)'"],
     "postfix": [
       "$(RNG)",
+      "JAN_FILE='$(EMPTYFILE)'",
+      "JAN_FILE=$JAN_FOLDER/${JAN_FILE##*[\\\\/]}",
+      "( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { printf '\\3' >&8; : >\"$JAN_FILE\"; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1",
       "(exit ${JAN_EXIT:-0})",
       "eval \"$JAN_TEXT\" </dev/null",
       "{",
@@ -138,7 +147,7 @@
       "} 2>/dev/null"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-    "interrupt": []
+    "interrupt": ["^C"]
   },
   {
     "id": "python",

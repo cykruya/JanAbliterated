@@ -113,8 +113,11 @@ async function useHost(server, account) {
     assert.deepEqual(await exec(server, "$JanTest = '一'; $env:JAN_TEST = 'é'; Set-Location $HOME").then(({ isNew, code }) => [isNew, code]), [false, "0"]);
     const tell = "\"[$JanTest$env:JAN_TEST] $(Get-Location)\"";
     assert.equal((await exec(server, tell)).out, `[一é] ${home}`);
-    const ended = await exec(server, "exit 5");
-    assert.deepEqual([ended.code, ended.hasEnded], ["5", true]);
+    const exited = await exec(server, "exit 5; 'on'");
+    assert.deepEqual([exited.code, exited.hasEnded, exited.out], ["5", false, ""]);
+    assert.equal((await exec(server, tell)).out, `[一é] ${home}`);
+    const ended = await exec(server, "[Environment]::Exit(6)");
+    assert.deepEqual([ended.code, ended.hasEnded], ["6", true]);
     const next = await exec(server, tell);
     assert.deepEqual([next.isNew, next.out], [true, `[] ${home}`]);
     await exec(server, "$JanTest = 1");
@@ -153,7 +156,7 @@ async function useHost(server, account) {
     assert.equal(await ask(), "");
     assert.deepEqual(server.notifications, []);
     const { text } = (await running).content[0];
-    assert.match(text.replaceAll("\r\n", "\n"), /^end\n+\[exit 4\]$/);
+    assert.match(text.replaceAll("\r\n", "\n"), /^end\n+Exit code: 4$/);
     assert.deepEqual(server.notifications.splice(0).map(({ params }) => params), [{ progressToken: "long", progress: 1, total: 1 }]);
     assert.equal(await ask(), "");
   });

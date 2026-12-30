@@ -234,7 +234,7 @@ mod windows {
         run("bash", &[
             ("cd /c/Windows; x='ünï 中文'", "[new shell]\n\nExit code: 0"),
             ("pwd; echo \"$x\"; cat; (exit 3)", "/c/Windows\nünï 中文\n\nExit code: 3"),
-            ("echo bye; exit 5", "bye\n[exit 5]"),
+            ("echo bye; exit 5", "bye\nexit\n[exit 5]"),
             ("echo \"[$x]\"", "[new shell]\n[]\n\nExit code: 0"),
         ]);
         run("python", &[
@@ -271,7 +271,8 @@ mod windows {
             ("pwsh", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
             ("pwsh", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
             ("cmd", "set x=5", "echo(on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
-            ("bash", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", false),
+            ("bash", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", true),
+            ("bash", "x=5", "echo on; ping -n 60 127.0.0.1 >/dev/null; touch no.txt", "echo $x", true),
             ("python", "x = 5", "import time\nprint('on')\ntime.sleep(60)\nopen('no.txt', 'w')", "print(x)", true),
         ] {
             let run = |command, timeout| shell.run_with(preset(name).unwrap(), "ctrl-c", command, timeout);
@@ -279,13 +280,6 @@ mod windows {
             let out = run(command, 3);
             let started = out.starts_with("on\n\n[Still running after 3 seconds, as call ");
             eprintln!("  {name}: {out:?}");
-            if name == "bash" {
-                // It only hears of Ctrl+C if it is at a console.
-                let bash = r"C:\Program Files\Git\bin\bash.exe";
-                let list = "ps -ef; ls -l /proc/[0-9]*/fd/9; grep -H . /proc/[0-9]*/{ctty,cmdline}";
-                let out = std::process::Command::new(bash).args(["-c", list]).output().unwrap();
-                eprintln!("{}", String::from_utf8_lossy(&out.stdout));
-            }
             let out = shell.stop("ctrl-c");
             let next = run(get, 90);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");

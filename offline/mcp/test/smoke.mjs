@@ -839,7 +839,8 @@ const tests = {
             [`'${"x".repeat(60_000)}'.Length; $input | Measure-Object | % Count`, /60000\n0/],
             ["cd ..; $JanTest = 'a b'", new RegExp(ended(0))],
             ["$JanTest; Test-Path 'remote ü'", /^a b\nTrue\n/],
-            ["exit 5", /\[exit 5\]$/],
+            ["exit 5", new RegExp(`^${ended(5)}`)],
+            ["[Environment]::Exit(5)", /^\[exit 5\]$/],
             ["\"[$JanTest]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
           ]);
           await answers("cmd.exe", [

@@ -862,7 +862,7 @@ mod tests {
             chat.check(&[
                 ("echo \"$x\"", "a  b\n\nExit code: 0"),
                 // Ends it, and the next one starts anew.
-                ("echo bye; exit 5; echo no", "bye\n[exit 5]"),
+                ("echo bye; exit 5; echo no", "bye\nexit\n[exit 5]"),
             ])
             .await;
             let next = chat.run("echo \"[$x]\"; pwd").await;
@@ -1085,7 +1085,8 @@ mod tests {
             let Some(chat) = Chat::new("bash") else { return };
             let started = std::time::Instant::now();
             let job = "(sleep 0.3; head -c 300000 /dev/zero | tr '\\0' x; touch through; sleep 60) & echo on";
-            assert_eq!(chat.run(job).await, "[new shell]\non\n\nExit code: 0");
+            let out = chat.run(job).await;
+            assert!(out.starts_with("[new shell]\n[1] ") && out.ends_with("\non\n\nExit code: 0"), "{out}");
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert_eq!(chat.run("ls through; kill %1").await, "through\n\nExit code: 0");
             // Even if it is there still when the shell itself ends.
@@ -1115,13 +1116,19 @@ mod tests {
         #[tokio::test]
         async fn the_model_can_press_ctrl_c() {
             for (shell, set, command, stopped, get) in [
-                ("bash", "x=5", "echo on; sleep 75.25; echo no", "[terminated by signal]", None),
+                (
+                    "bash",
+                    "x=5; f() { sleep 75.25; echo no; }",
+                    "echo on; f; echo no",
+                    "\nExit code: 130",
+                    "echo $x",
+                ),
                 (
                     "python",
                     "x = 5",
                     "import time; print('on'); time.sleep(75.25); print('no')",
                     "KeyboardInterrupt\n\nExit code: 1",
-                    Some("print(x)"),
+                    "print(x)",
                 ),
             ] {
                 let Some(chat) = Chat::new(shell) else { continue };
@@ -1132,10 +1139,7 @@ mod tests {
                 let out = chat.running_call("stop", 30).await;
                 assert!(out.ends_with(stopped) && !out.contains("no\n"), "{shell}: {out}");
                 assert!(started.elapsed().as_secs() < 20, "{shell}");
-                match get {
-                    Some(get) => assert_eq!(chat.run(get).await, "5\n\nExit code: 0", "{shell}"),
-                    None => assert!(chat.run("true").await.starts_with("[new shell]")),
-                }
+                assert_eq!(chat.run(get).await, "5\n\nExit code: 0", "{shell}");
             }
             assert!(!runs("sleep 75.25"));
         }

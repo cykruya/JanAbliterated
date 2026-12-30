@@ -29,6 +29,8 @@ jobs:
             sha256: 8631f00013116388362cb06f3e6fd2c44c8e57d8f857033111f98feb34fa5bce
           - openssh: v9.8.3.0p2-Preview
             sha256: 0ca131f3a78f404dc819a6336606caec0db1663a692ccc3af1e90232706ada54
+          # Against a server of the test itself.
+          - openssh: ''
     steps:
       - name: Checkout
         shell: bash
@@ -50,6 +52,7 @@ jobs:
           node build.mjs ssh
           if ($LASTEXITCODE) { throw 'build failed' }
       - name: OpenSSH server
+        if: matrix.openssh
         shell: pwsh
         run: |
           curl.exe -fsSL --retry 5 -o openssh.zip https://github.com/PowerShell/Win32-OpenSSH/releases/download/${{ matrix.openssh }}/OpenSSH-Win64.zip
@@ -63,7 +66,6 @@ jobs:
           $d = Import-PowerShellDataFile ..\installer\downloads.psd1
           curl.exe -fsSL --retry 5 -o "$env:RUNNER_TEMP\node12.exe" $d.Node.Url
           if ((Get-FileHash "$env:RUNNER_TEMP\node12.exe").Hash -ne $d.Node.Sha256) { throw 'node.exe has another checksum' }
-          node test/smoke.mjs --node "$env:RUNNER_TEMP\node12.exe" ssh
-          $failed = $LASTEXITCODE
-          node test/windows-host.mjs --node "$env:RUNNER_TEMP\node12.exe"
-          if ($failed) { throw 'smoke test failed' }
+          $test = if ('${{ matrix.openssh }}') { @('test/windows-host.mjs') } else { @('test/smoke.mjs', 'ssh') }
+          node $test[0] --node "$env:RUNNER_TEMP\node12.exe" @($test | Select-Object -Skip 1)
+          if ($LASTEXITCODE) { throw 'test failed' }
