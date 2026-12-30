@@ -212,7 +212,7 @@ There are two for each shell. The plain one sends the command to the shell line 
 | | Plain | With command file |
 | --- | --- | --- |
 | Files | None | One for each command, deleted afterwards |
-| Ctrl+C | Stops the line that runs. The lines after it still run, in some shells | Stops the whole command |
+| Ctrl+C | Stops the line that runs. The lines after it still run, except in **Git Bash** | Stops the whole command |
 | A bracket or quote is missing | The shell waits for the rest. The model has to stop the command, or gets a new shell | An error at once |
 | Empty lines | PowerShell loses those within a here-string, and in Python one ends a block | Stay as they are |
 | Characters outside ASCII | Lost in the **Command Prompt** | Work in all shells |
@@ -236,7 +236,8 @@ There are two for each shell. The plain one sends the command to the shell line 
   its next line.
 - **Git Bash** does not notice Ctrl+C, as it has no terminal here. So its Initialize opens one, `/dev/ptmx`, and `jan_watch`
   watches `$(EMPTYFILE)` while a command runs. When **On Ctrl+C** is written there, it types Ctrl+C into that terminal,
-  whatever the text is. The terminal is not one anybody can type into: programs that ask for a password there fail at once.
+  whatever the text is. While bash is busy with a loop of its own, it misses about one in four of these, so `jan_watch` tells
+  it again every 0.3 seconds until the command is over. The programs bash has started are told only once. The terminal is not one anybody can type into: programs that ask for a password there fail at once.
 - Windows ends programs such as `ping` a moment before **Git Bash** hears of Ctrl+C. So the `trap … DEBUG` in its
   Initialize looks before each command whether the one before was stopped that way, and then stops the rest as well. After
   `set -x`, you see that in the output, too.

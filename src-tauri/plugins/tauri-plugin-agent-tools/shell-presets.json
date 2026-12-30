@@ -167,8 +167,12 @@
       "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
       "stty -icanon min 0 time 0 <&9",
       "set -T",
-      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; kill -INT 0; };; esac' DEBUG",
-      "jan_watch() { ( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; printf '\\3' >&8; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1; }"
+      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || kill -INT 0;; esac' DEBUG",
+      "jan_watch() { ( {",
+      "  until [ -s \"$JAN_FILE\" ]; do [ -e \"$JAN_FILE\" ] || exit; read -t 0.2 <&8; done",
+      "  printf '\\3' >&8",
+      "  while read -t 0.3 <&8; [ -e \"$JAN_FILE\" ]; do kill -INT $$; done",
+      "} & ) </dev/null >/dev/null 2>&1; }"
     ],
     "writeToFile": false,
     "commandExt": "",
@@ -199,8 +203,12 @@
       "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
       "stty -icanon min 0 time 0 <&9",
       "set -T",
-      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; kill -INT 0; };; esac' DEBUG",
-      "jan_watch() { ( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; printf '\\3' >&8; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1; }"
+      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || kill -INT 0;; esac' DEBUG",
+      "jan_watch() { ( {",
+      "  until [ -s \"$JAN_FILE\" ]; do [ -e \"$JAN_FILE\" ] || exit; read -t 0.2 <&8; done",
+      "  printf '\\3' >&8",
+      "  while read -t 0.3 <&8; [ -e \"$JAN_FILE\" ]; do kill -INT $$; done",
+      "} & ) </dev/null >/dev/null 2>&1; }"
     ],
     "writeToFile": true,
     "commandExt": ".sh",

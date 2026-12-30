@@ -275,6 +275,10 @@ mod windows {
             ("pwsh-file", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
             ("cmd-file", "set x=5", "echo(on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
             ("bash-file", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", true),
+            // Busy like this, bash misses one in four.
+            ("bash-file", "x=5", "echo on; while :; do :; done; touch no.txt", "echo $x", true),
+            ("bash-file", "x=5", "echo on; while :; do :; done; touch no.txt", "echo $x", true),
+            ("bash-file", "x=5", "echo on; while :; do :; done; touch no.txt", "echo $x", true),
             // Windows ends these before bash hears of Ctrl+C.
             ("bash-file", "x=5", "echo on; ping -n 60 127.0.0.1 >/dev/null; touch no.txt", "echo $x", true),
             ("bash-file", "x=5", "f() { ping -n 60 127.0.0.1 | tail -1; touch no.txt; }; echo on; f; touch no.txt", "echo $x", true),
