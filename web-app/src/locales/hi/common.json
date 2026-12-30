@@ -46,7 +46,6 @@
   "loggingOut": "लॉग आउट हो रहा है...",
   "loggedOut": "सफलतापूर्वक लॉग आउट हुआ",
   "logoutFailed": "लॉग आउट विफल",
-  "profile": "प्रोफ़ाइल",
   "reset": "रीसेट करें",
   "search": "खोजें",
   "searchThreads": "थ्रेड्स खोजें...",
@@ -69,7 +68,6 @@
   "deny": "अस्वीकार करें",
   "start": "शुरू करें",
   "stop": "रोकें",
-  "preview": "पूर्वावलोकन",
   "compactWidth": "कॉम्पैक्ट चौड़ाई",
   "fullWidth": "पूर्ण चौड़ाई",
   "dark": "डार्क",
@@ -435,5 +433,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "प्रॉम्प्ट",
+  "memories": "यादें",
   "stillRunning": "अभी चल रहा है"
 }

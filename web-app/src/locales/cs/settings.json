@@ -249,11 +249,13 @@
     "description": "Co smí model dělat, když v chatu spouští příkazy. Tlačítko Shell vedle pole zprávy zapíná nebo vypíná shell jen pro daný chat.",
     "modes": {
       "disabled": "Model nemůže spouštět příkazy.",
-      "appcontainer": "Model může spouštět příkazy, ale izolovaně v kontejneru aplikací Windows: mohou měnit jen soubory v pracovní složce daného chatu a nemají přístup k síti. Doporučeno.",
+      "appcontainer": "Model může spouštět příkazy, ale izolovaně v kontejneru aplikací Windows: mohou měnit jen soubory v pracovní složce daného chatu. Doporučeno.",
       "unrestricted": "Model spouští příkazy bez kontejneru aplikací, přímo s právy vašeho účtu.",
       "administrator": "Model spouští příkazy bez kontejneru aplikací a jako správce. Windows žádá o povolení (UAC) před prvním příkazem v každém chatu. Pokud zvolíte Ne, tento příkaz se nespustí a další se zeptá znovu.",
       "trustedinstaller": "Model spouští příkazy bez kontejneru aplikací a jako TrustedInstaller, účet, kterému patří soubory samotných Windows. Určeno pro pokusy se systémem ve virtuálním počítači. Windows žádá o povolení (UAC) před prvním příkazem v každém chatu. Pokud zvolíte Ne, tento příkaz se nespustí a další se zeptá znovu."
     },
+    "network": "Povolit přístup k síti",
+    "networkDesc": "Příkazy se mohou připojovat k internetu, například aby něco stáhly. K místní síti a k serverům na tomto počítači (localhost) systém Windows kontejnery aplikací ani tak nepustí.",
     "warnings": {
       "unrestricted": "Příkazy nic neizoluje. Mohou číst, měnit, mazat nebo odesílat všechny soubory, ke kterým má váš účet přístup, včetně dokumentů, uložených hesel a dat prohlížeče, a mohou instalovat programy.",
       "administrator": "Příkazy mohou změnit nebo poškodit celý počítač: soubory všech uživatelů, nainstalované programy, ovladače, registr i nastavení zabezpečení. Jediný chybný příkaz může nenávratně smazat data nebo způsobit, že se Windows nespustí.",
@@ -272,6 +274,7 @@
     "prefixDesc": "Odesílá se do shellu před každým příkazem. $(RNG) znamená náhodné číslo.",
     "postfixDesc": "Odesílá se do shellu po každém příkazu. Musí vypsat Terminator, a také návratový kód, má-li ho model vidět. $(RNG) znamená náhodné číslo.",
     "terminatorDesc": "Výstup příkazu končí tam, kde se objeví tento text. Je-li pole prázdné, shell se pro každý příkaz spustí znovu.",
+    "interruptDesc": "Zapíše se do $(EMPTYFILE), když se příkaz zastaví pomocí Ctrl+C, pro shell, který se pak na něco ptá. Příkazový řádek se ptá, zda má ukončit dávkový soubor, a bez kladné odpovědi pokračuje dalším řádkem.",
     "omitCr": "Šetřit tokeny vynecháním CR",
     "omitCrDesc": "Když program aktualizuje průběh, vypíše návrat vozíku (CR) a řádek znovu. Je-li volba zapnutá, model dostane to, co nakonec ukazuje terminál. Je-li vypnutá, dostane výstup beze změny.",
     "filesNeedShell": "Model může otevírat soubory v pracovním adresáři, jen když je shell zapnutý.",
@@ -302,6 +305,8 @@
     "changed": "Změněno",
     "tool": "Nástroj: {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, s přístupem k síti",
+      "shellOffline": "AppContainer, bez přístupu k síti",
       "webSearch": "Vyhledávání na webu",
       "attachedFiles": "Indexované soubory",
       "fileInMessage": "Soubor vložený do zprávy",
@@ -314,24 +319,23 @@
       "compactRequest": "Žádost o shrnutí",
       "compactSummary": "Shrnutí v chatu",
       "routerInstructions": "Výběr serverů MCP",
-      "routerRequest": "Žádost o výběr serverů",
-      "coworkIdentity": "Role",
-      "coworkGuidelines": "Zásady",
-      "coworkEnvironment": "O tomto počítači",
-      "coworkProject": "Složka projektu",
-      "coworkWorkspace": "Pracovní prostor bez složky projektu",
-      "coworkNoShell": "Shell není k dispozici",
-      "coworkSubagents": "Podagenti",
-      "coworkPlan": "Režim plánování",
-      "coworkInit": "Příkaz /init",
-      "coworkFiles": "Přiložené soubory",
-      "coworkUnanswered": "Nezodpovězená otázka",
-      "coworkDispatched": "Práce předaná podagentům",
-      "subagentTask": "Role podagenta",
-      "subagentScope": "Omezení podagenta",
-      "subagentResults": "Výsledky předávané mezi podagenty"
+      "routerRequest": "Žádost o výběr serverů"
     },
     "notes": "Poznámky ve výsledcích",
     "notesDescription": "Co JanAbliterated přidává k výsledkům nástrojů. Poznámky se píší jako pro printf v C++: %d znamená číslo, %s text a %% znak procenta. Prázdná poznámka se nepřidá."
+  },
+  "memories": {
+    "description": "Co uložilo tlačítko „Remember this“ pod odpovědí. Každá nová zpráva v každém chatu s sebou nese tyto poznámky, nejnovější první, celkem nejvýše 2 KB.",
+    "openFolder": "Otevřít složku",
+    "add": "Přidat",
+    "empty": "Zatím žádné vzpomínky.",
+    "edit": "Upravit vzpomínku",
+    "editDesc": "Jedno téma na poznámku. Poznámka delší než 2 KB se nikdy neodešle.",
+    "namePlaceholder": "Název",
+    "contentPlaceholder": "Obsah",
+    "loadFailed": "Vzpomínky se nepodařilo načíst",
+    "saveFailed": "Nepodařilo se uložit",
+    "deleteFailed": "Nepodařilo se smazat",
+    "revealFailed": "Složku se nepodařilo otevřít"
   }
 }

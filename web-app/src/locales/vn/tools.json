@@ -38,9 +38,6 @@
     "originWeb": "Web",
     "originDocuments": "Tài liệu",
     "originWorkspace": "Không gian làm việc",
-    "originSubagent": "Tác tử phụ",
-    "subagentPlaceholder": "tác tử phụ",
-    "dispatching": "Đang giao việc...",
     "viewRaw": "Thô",
     "viewTable": "Bảng",
     "showMore": "Xem thêm",
@@ -56,14 +53,6 @@
     "terminal": "Terminal",
     "exitCode": "mã thoát {{code}}",
     "terminated": "bị kết thúc",
-    "outputTruncated": "Đầu ra đã bị cắt bớt; chỉ hiển thị các dòng cuối.",
-    "pathPlaceholder": "đường dẫn",
-    "reading": "Đang đọc...",
-    "writing": "Đang ghi...",
-    "editing": "Đang chỉnh sửa...",
-    "listing": "Đang liệt kê...",
-    "patternPlaceholder": "mẫu",
-    "namePlaceholder": "tên",
-    "workspaceRoot": "thư mục gốc không gian làm việc"
+    "outputTruncated": "Đầu ra đã bị cắt bớt; chỉ hiển thị các dòng cuối."
   }
 }

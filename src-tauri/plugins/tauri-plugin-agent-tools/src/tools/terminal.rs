@@ -36,6 +36,9 @@ pub struct Terminal {
     /// Tells the end of the output. Without a terminator there is nothing to tell it but the end of
     /// the shell itself, so that every command gets one of its own.
     pub terminator: String,
+    /// What to write to the [`EMPTYFILE`] when a command is stopped with Ctrl+C, for a
+    /// shell that then asks something. May have several lines.
+    pub interrupt: String,
 }
 
 /// One of the shells the settings suggest.
@@ -49,6 +52,7 @@ pub struct Preset {
     prefix: Vec<String>,
     postfix: Vec<String>,
     terminator: String,
+    interrupt: Vec<String>,
 }
 
 impl Preset {
@@ -60,6 +64,7 @@ impl Preset {
             prefix: self.prefix.join("\n"),
             postfix: self.postfix.join("\n"),
             terminator: self.terminator.clone(),
+            interrupt: self.interrupt.join("\n"),
         }
     }
 }
@@ -90,7 +95,7 @@ pub const PIPE: &str = "PIPE";
 /// then not written in between.
 pub const BATCHFILE: &str = "BATCHFILE";
 /// In what the shell reads: an empty file, for what must find nothing to read. `NUL` is
-/// out of reach inside the AppContainer.
+/// out of reach inside the AppContainer. On Ctrl+C, [`Terminal::interrupt`] is written to it.
 pub const EMPTYFILE: &str = "EMPTYFILE";
 
 /// Holds the folder of the last two for the shell. In their paths, it stands for that
@@ -231,6 +236,7 @@ impl Terminal {
             prefix: expand(&self.prefix, value),
             postfix: expand(&self.postfix, value),
             terminator: expand(&self.terminator, value),
+            interrupt: expand(&self.interrupt, value),
         }
     }
 
@@ -380,9 +386,11 @@ mod tests {
             assert!(terminal.stays() && mentions(&terminal.terminator, RNG), "{}", preset.name);
             assert!(terminal.postfix.contains(&terminal.terminator), "{}", preset.name);
             // Nothing to be mistaken for a macro by accident.
-            let Terminal { parameters, initialize, prefix, postfix, .. } = &terminal;
-            for (_, _, name) in
-                [parameters, initialize, prefix, postfix].into_iter().flat_map(|text| macros(text))
+            let Terminal { parameters, initialize, prefix, postfix, interrupt, .. } = &terminal;
+            assert!(interrupt.is_empty() || terminal.wants_empty_file(), "{}", preset.name);
+            for (_, _, name) in [parameters, initialize, prefix, postfix, interrupt]
+                .into_iter()
+                .flat_map(|text| macros(text))
             {
                 let known = [RNG, CHATDIR, PIPE, BATCHFILE, EMPTYFILE];
                 assert!(known.contains(&name), "{}: $({name})", preset.name);

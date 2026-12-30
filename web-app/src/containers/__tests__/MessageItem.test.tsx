@@ -164,27 +164,6 @@ describe('MessageItem', () => {
     expect(screen.getByText('Hi there')).toBeInTheDocument()
     expect(screen.queryByTestId('render-markdown')).not.toBeInTheDocument()
   })
-  it('highlights a recognized skill prefix in a submitted user message', () => {
-    render(
-      <MessageItem
-        message={
-          makeMsg({
-            role: 'user',
-            parts: [{ type: 'text', text: '/code-review inspect this change' }],
-          }) as any
-        }
-        highlightedPrefix="/code-review"
-        isFirstMessage
-        isLastMessage
-        status={'ready' as any}
-      />
-    )
-
-    expect(screen.getByTestId('skill-command-prefix')).toHaveTextContent(
-      '/code-review'
-    )
-    expect(screen.getByText(/inspect this change/)).toBeInTheDocument()
-  })
 
   it('renders attached files from user text metadata', () => {
     render(
@@ -339,48 +318,6 @@ describe('MessageItem', () => {
     )
     fireEvent.click(screen.getByTestId('delete-btn'))
     expect(onDelete).toHaveBeenCalledWith('msg-1')
-  })
-
-  /// One click to ask the same question again, from partway up the transcript
-  /// -- an agent turn is a chain of tool calls, so "regenerate" only ever
-  /// applied to the last one.
-  it('fires onRetry with the question text', () => {
-    const onRetry = vi.fn()
-    render(
-      <MessageItem
-        message={
-          makeMsg({
-            role: 'user',
-            parts: [{ type: 'text', text: 'ask me again' }],
-          }) as any
-        }
-        isFirstMessage
-        isLastMessage
-        status={'ready' as any}
-        onRetry={onRetry}
-      />
-    )
-    fireEvent.click(screen.getByTitle('chat:actions.askAgain'))
-    expect(onRetry).toHaveBeenCalledWith(
-      'msg-1',
-      expect.stringContaining('ask me again')
-    )
-  })
-
-  /// Offered only where a caller opts in: an ordinary chat has `onRegenerate`
-  /// on the answer and no use for a second way to re-ask.
-  it('offers no retry without a handler', () => {
-    render(
-      <MessageItem
-        message={
-          makeMsg({ role: 'user', parts: [{ type: 'text', text: 'x' }] }) as any
-        }
-        isFirstMessage
-        isLastMessage
-        status={'ready' as any}
-      />
-    )
-    expect(screen.queryByTitle('chat:actions.askAgain')).not.toBeInTheDocument()
   })
 
   it('hides actions when hideActions is set', () => {
@@ -593,62 +530,6 @@ describe('MessageItem', () => {
     )
     expect(screen.queryByTestId('prompt-progress')).not.toBeInTheDocument()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  })
-
-  it('shows a persistent badge for a successfully loaded skill', () => {
-    render(
-      <MessageItem
-        message={
-          makeMsg({
-            parts: [
-              {
-                type: 'tool-skill_read',
-                state: 'output-available',
-                toolCallId: 'skill-1',
-                input: { name: 'pptx' },
-                output: 'skill instructions',
-              },
-              { type: 'text', text: 'Done' },
-            ],
-          }) as any
-        }
-        isFirstMessage
-        isLastMessage
-        status={'ready' as any}
-      />
-    )
-
-    expect(
-      screen.getByText('common:skillsUsed pptx')
-    ).toBeInTheDocument()
-    expect(screen.getByText('Used pptx')).toBeInTheDocument()
-  })
-
-  it('defers the persistent skills badge until generation finishes', () => {
-    render(
-      <MessageItem
-        message={
-          makeMsg({
-            parts: [
-              {
-                type: 'tool-skill_read',
-                state: 'output-available',
-                toolCallId: 'skill-1',
-                input: { name: 'pptx' },
-                output: 'skill instructions',
-              },
-            ],
-          }) as any
-        }
-        isFirstMessage
-        isLastMessage
-        status={'streaming' as any}
-      />
-    )
-
-    expect(
-      screen.queryByLabelText('common:skillsUsedLabel')
-    ).not.toBeInTheDocument()
   })
 
   /// A note the run folded in, not something either party said: the turn after

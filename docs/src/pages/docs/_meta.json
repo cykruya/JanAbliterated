@@ -3,6 +3,5 @@
   "desktop": {
     "title": "Jan Desktop",
     "display": "children"
-  },
-  "agent": "Cowork Agent"
+  }
 }

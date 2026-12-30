@@ -46,7 +46,6 @@
   "loggingOut": "Cerrando sesión...",
   "loggedOut": "Sesión cerrada correctamente",
   "logoutFailed": "Error al cerrar sesión",
-  "profile": "Perfil",
   "reset": "Restablecer",
   "search": "Buscar",
   "searchThreads": "Buscar hilos...",
@@ -69,7 +68,6 @@
   "deny": "Denegar",
   "start": "Iniciar",
   "stop": "Detener",
-  "preview": "Vista previa",
   "compactWidth": "Ancho compacto",
   "fullWidth": "Ancho completo",
   "dark": "Oscuro",
@@ -435,5 +433,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "Prompts",
+  "memories": "Recuerdos",
   "stillRunning": "Sigue en ejecución"
 }

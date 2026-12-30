@@ -258,11 +258,13 @@
     "description": "模型在對話中執行命令時可以做什麼。輸入框旁的 Shell 按鈕只控制目前對話是否開啟 Shell。",
     "modes": {
       "disabled": "模型不能執行命令。",
-      "appcontainer": "模型可以執行命令，但由 Windows 應用程式容器隔離：命令只能修改本對話自己的暫存資料夾，且不能存取網路。建議使用。",
+      "appcontainer": "模型可以執行命令，但由 Windows 應用程式容器隔離：命令只能修改本對話自己的暫存資料夾。建議使用。",
       "unrestricted": "模型執行命令時沒有應用程式容器隔離，直接使用您目前帳戶的權限。",
       "administrator": "模型執行命令時沒有應用程式容器隔離，並提升為系統管理員權限。每個對話執行第一個命令前，Windows 會跳出 UAC 授權視窗。選「否」則這個命令不會執行，下一個會再次跳出。",
       "trustedinstaller": "模型執行命令時沒有應用程式容器隔離，並使用 TrustedInstaller 的權限，也就是擁有 Windows 系統檔案的那個帳戶。適合在虛擬機器裡做要更動系統的實驗。每個對話執行第一個命令前，Windows 會跳出 UAC 授權視窗。選「否」則這個命令不會執行，下一個會再次跳出。"
     },
+    "network": "允許存取網路",
+    "networkDesc": "命令可以連線到網際網路，例如下載檔案。但 Windows 仍然不允許應用程式容器存取區域網路和本機上的伺服器（localhost）。",
     "warnings": {
       "unrestricted": "命令沒有任何隔離。它們可以讀取、修改、刪除或上傳您的帳戶能存取的所有檔案，包括文件、已儲存的密碼和瀏覽器資料，還可以安裝程式。",
       "administrator": "命令可以更動或損壞整台電腦：所有使用者的檔案、已安裝的程式、驅動程式、登錄檔和安全性設定。一個錯誤的命令就可能永久刪除資料，或讓 Windows 無法啟動。",
@@ -281,6 +283,7 @@
     "prefixDesc": "每個命令之前傳送給 Shell 的內容。$(RNG) 表示隨機數。",
     "postfixDesc": "每個命令之後傳送給 Shell 的內容。它必須印出 Terminator；想讓模型看到傳回值，也要在這裡印出。$(RNG) 表示隨機數。",
     "terminatorDesc": "命令的輸出到這段文字出現為止。留空則每個命令都重新啟動一次 Shell。",
+    "interruptDesc": "以 Ctrl+C 停止命令時寫入 $(EMPTYFILE) 的內容，供停止時會提問的 shell 讀取。命令提示字元會問是否終止批次工作，讀不到「是」就繼續執行下一行。",
     "omitCr": "省略 CR 以節省 token",
     "omitCrDesc": "程式更新進度時，會輸出一個歸位字元（CR）再重寫這一行。開啟時，模型看到的是終端機最後顯示的樣子；關閉時，輸出原樣交給模型。",
     "filesNeedShell": "只有開啟 shell，模型才能讀取工作目錄裡的檔案。",
@@ -311,6 +314,8 @@
     "changed": "已修改",
     "tool": "工具：{{name}}",
     "titles": {
+      "shellOnline": "AppContainer，可存取網路",
+      "shellOffline": "AppContainer，不可存取網路",
       "webSearch": "網頁搜尋",
       "attachedFiles": "已建立索引的檔案",
       "fileInMessage": "放進訊息裡的檔案",
@@ -323,24 +328,23 @@
       "compactRequest": "總結請求",
       "compactSummary": "對話裡的總結",
       "routerInstructions": "挑選 MCP 伺服器",
-      "routerRequest": "挑選伺服器的請求",
-      "coworkIdentity": "角色",
-      "coworkGuidelines": "準則",
-      "coworkEnvironment": "關於這台電腦",
-      "coworkProject": "專案資料夾",
-      "coworkWorkspace": "沒有專案資料夾時的工作區",
-      "coworkNoShell": "沒有可用的 Shell",
-      "coworkSubagents": "子代理",
-      "coworkPlan": "計畫模式",
-      "coworkInit": "/init 指令",
-      "coworkFiles": "附加的檔案",
-      "coworkUnanswered": "使用者沒有回答的提問",
-      "coworkDispatched": "交給子代理的工作",
-      "subagentTask": "子代理的角色",
-      "subagentScope": "子代理的限制",
-      "subagentResults": "子代理之間傳遞的結果"
+      "routerRequest": "挑選伺服器的請求"
     },
     "notes": "回傳結果中的提示",
     "notesDescription": "JanAbliterated 附加在工具回傳結果裡的提示。寫法與 C++ 的 printf 相同：%d 代表數字，%s 代表文字，%% 代表百分號。清空的提示不會附加。"
+  },
+  "memories": {
+    "description": "回答下方的「Remember this」按鈕儲存的內容。每個對話的每則新訊息都會附上這些筆記，最新的優先，總共不超過 2 KB。",
+    "openFolder": "開啟資料夾",
+    "add": "新增",
+    "empty": "還沒有記憶。",
+    "edit": "編輯記憶",
+    "editDesc": "每則筆記只寫一個主題。超過 2 KB 的筆記不會傳送。",
+    "namePlaceholder": "名稱",
+    "contentPlaceholder": "內容",
+    "loadFailed": "無法載入記憶",
+    "saveFailed": "無法儲存",
+    "deleteFailed": "無法刪除",
+    "revealFailed": "無法開啟資料夾"
   }
 }

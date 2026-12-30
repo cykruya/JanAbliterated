@@ -87,12 +87,6 @@ pub struct ImageContentPart {
 pub struct ToolContext<'a> {
     pub project_root: &'a Path,
     pub store_root: &'a Path,
-    /// A project's co-located store whose `skills/` layer on top of `store_root`
-    /// for discovery and `skill_read`, so the desktop/Cowork agent sees an
-    /// attached folder's skills alongside the permanent ones (#8879). `None` on
-    /// every surface with no folder attached. Skill *writes* and all memory ops
-    /// still target `store_root`; only skill reads consult this overlay.
-    pub skill_project_root: Option<&'a Path>,
     /// A richer skill resolver supplied by the host (the CLI's layering of
     /// project, plugin, user and built-in skills). When set, `skill_list`/`skill_read` go
     /// through it instead of the plain layered store scan, so every surface the
@@ -182,14 +176,6 @@ pub struct ToolContext<'a> {
     /// is useless), and the default is empty -- attaching stays read-only unless
     /// a surface opts in.
     pub write_roots: &'a [PathBuf],
-    /// Correlation id echoed on every streamed output chunk.
-    ///
-    /// Needed because `bash` with `timeout: 0` backgrounds and keeps streaming
-    /// after the tool has returned: without an id the caller cannot route late
-    /// chunks to the tool call that produced them. Minted by the caller (the
-    /// frontend's tool-call id) rather than inside `bash`, so the sink can carry
-    /// it from the first chunk.
-    pub call_id: Option<&'a str>,
     /// The session (thread) this call belongs to, so a `bash` child is
     /// registered under it and a per-session Stop (`proc::kill_thread`) reaps
     /// exactly this session's shells. `None` on run-owned callers with no
@@ -205,11 +191,6 @@ pub struct ToolContext<'a> {
     /// `[tools].env_set`. Applied after `env_passthrough` and winning per key;
     /// the one way to inject a secret-named variable on purpose.
     pub env_set: &'a [(String, String)],
-    /// Renders HTML/SVG to PNG for the `screenshot` tool. `None` renders through
-    /// headless Chrome; the desktop injects a webview-backed renderer, whose
-    /// failures are returned as-is rather than retried in Chrome. See
-    /// [`ScreenshotBackend`].
-    pub screenshot_backend: Option<ScreenshotBackend>,
     /// The run's lifecycle hooks. Carried on the context rather than passed to
     /// the dispatcher so `PreToolUse`/`PostToolUse` wrap
     /// [`crate::tools::handlers::execute_builtin`] itself: every caller of the
@@ -234,7 +215,6 @@ impl std::fmt::Debug for ToolContext<'_> {
         f.debug_struct("ToolContext")
             .field("project_root", &self.project_root)
             .field("store_root", &self.store_root)
-            .field("skill_project_root", &self.skill_project_root)
             .field("skill_source", &self.skill_source.is_some())
             .field("skill_user_root", &self.skill_user_root)
             .field("memory_home", &self.memory_home)
@@ -255,11 +235,9 @@ impl std::fmt::Debug for ToolContext<'_> {
             .field("on_output", &self.on_output.is_some())
             .field("read_roots", &self.read_roots)
             .field("write_roots", &self.write_roots)
-            .field("call_id", &self.call_id)
             .field("thread_id", &self.thread_id)
             .field("env_passthrough", &self.env_passthrough)
             .field("env_set", &self.env_set)
-            .field("screenshot_backend", &self.screenshot_backend.is_some())
             .field("hooks", &self.hooks.map(|h| h.len()).unwrap_or(0))
             .field("plan_mode", &self.plan_mode)
             .field("hook_sink", &self.hook_sink.is_some())
@@ -408,32 +386,11 @@ impl ShellLimits {
     }
 }
 
-/// Renders a local HTML/SVG file (path, width, height, scale, and what else the
-/// page may load) to PNG bytes.
-///
-/// Injected by the desktop so `screenshot` can capture through the app's own
-/// webview instead of shelling out to Chrome. A boxed closure so this module
-/// stays Tauri-free: the webview implementation lives behind the `tauri` feature
-/// (`crate::webview_shot`). `None` keeps the Chrome-only path.
-pub type ScreenshotBackend = std::sync::Arc<
-    dyn Fn(
-            std::path::PathBuf,
-            u64,
-            u64,
-            f64,
-            crate::screenshot_pages::PageScope,
-        ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<Vec<u8>, String>> + Send>,
-        > + Send
-        + Sync,
->;
-
 impl<'a> ToolContext<'a> {
     pub fn new(project_root: &'a Path, store_root: &'a Path, enabled_skills: &'a [String]) -> Self {
         Self {
             project_root,
             store_root,
-            skill_project_root: None,
             skill_source: None,
             skill_user_root: None,
             memory_home: None,
@@ -454,11 +411,9 @@ impl<'a> ToolContext<'a> {
             on_output: None,
             read_roots: &[],
             write_roots: &[],
-            call_id: None,
             thread_id: None,
             env_passthrough: &[],
             env_set: &[],
-            screenshot_backend: None,
             hooks: None,
             plan_mode: false,
             hook_sink: None,
@@ -487,12 +442,6 @@ impl<'a> ToolContext<'a> {
         self
     }
 
-    /// Inject the `screenshot` PNG renderer. See [`Self::screenshot_backend`].
-    pub fn with_screenshot_backend(mut self, backend: Option<ScreenshotBackend>) -> Self {
-        self.screenshot_backend = backend;
-        self
-    }
-
     /// The session (thread) this call belongs to. See [`Self::thread_id`].
     pub fn with_thread_id(mut self, thread_id: Option<&'a str>) -> Self {
         self.thread_id = thread_id;
@@ -509,13 +458,6 @@ impl<'a> ToolContext<'a> {
     /// Explicit key=value pairs injected into the shell env. See [`Self::env_set`].
     pub fn with_env_set(mut self, set: &'a [(String, String)]) -> Self {
         self.env_set = set;
-        self
-    }
-
-    /// Overlay a project's co-located skill store on top of the permanent one.
-    /// See [`Self::skill_project_root`].
-    pub fn with_skill_project_root(mut self, root: &'a Path) -> Self {
-        self.skill_project_root = Some(root);
         self
     }
 
@@ -550,15 +492,6 @@ impl<'a> ToolContext<'a> {
         }
     }
 
-    /// Skill stores in precedence order for discovery and `skill_read`: the
-    /// project overlay (when attached) on top of the permanent store.
-    pub fn skill_roots(&self) -> Vec<&Path> {
-        match self.skill_project_root {
-            Some(project) => vec![project, self.store_root],
-            None => vec![self.store_root],
-        }
-    }
-
     /// The shell env policy this context carries, for [`crate::tools::proc::spawn`].
     pub fn shell_env(&self) -> crate::tools::proc::ShellEnv<'a> {
         crate::tools::proc::ShellEnv {
@@ -578,12 +511,6 @@ impl<'a> ToolContext<'a> {
     /// the same canonical paths they put in `read_roots`.
     pub fn with_write_roots(mut self, write_roots: &'a [PathBuf]) -> Self {
         self.write_roots = write_roots;
-        self
-    }
-
-    /// Tag streamed output with `call_id`. See [`Self::call_id`].
-    pub fn with_call_id(mut self, call_id: &'a str) -> Self {
-        self.call_id = Some(call_id);
         self
     }
 
@@ -716,15 +643,6 @@ pub const BUILTIN_TOOLS: &[BuiltinTool] = &[
     },
     BuiltinTool {
         name: "grep",
-        capability: Capability::Read,
-        path_args: &["path"],
-    },
-    // Read: it renders a file that is already reachable and writes nothing back.
-    // Desktop-only: the headless CLI has no webview/window, so it is not built
-    // with `feature = "tauri"` and never advertises or dispatches `screenshot`.
-    #[cfg(feature = "tauri")]
-    BuiltinTool {
-        name: "screenshot",
         capability: Capability::Read,
         path_args: &["path"],
     },
@@ -886,11 +804,8 @@ mod tests {
 
     #[test]
     fn builtin_count_matches_expected() {
-        // 8 coding tools + `running_call` + 6 dedicated skill/memory tools + 2 native web tools.
-        // `screenshot` (one of the coding tools) is desktop-only, so the headless
-        // CLI build (`feature = "tauri"` off) has one fewer.
-        let expected = if cfg!(feature = "tauri") { 17 } else { 16 };
-        assert_eq!(BUILTIN_TOOLS.len(), expected);
+        // 7 coding tools + `running_call` + 6 dedicated skill/memory tools + 2 native web tools.
+        assert_eq!(BUILTIN_TOOLS.len(), 16);
     }
 
     #[test]

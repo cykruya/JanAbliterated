@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
-import { PREVIEW_SHIM_SCRIPT, previewShimError } from '../previewShim'
+import { PREVIEW_SHIM_SCRIPT } from '../previewShim'
 
 describe('PREVIEW_SHIM_SCRIPT', () => {
   const posted: unknown[] = []
@@ -104,17 +104,5 @@ describe('PREVIEW_SHIM_SCRIPT', () => {
         message: 'Failed to load script https://cdn.example/lib.js',
       },
     ])
-  })
-})
-
-describe('previewShimError', () => {
-  it('extracts the message from a shim report only', () => {
-    expect(
-      previewShimError({ source: 'jan-preview-shim', type: 'error', message: 'x' })
-    ).toBe('x')
-    expect(previewShimError({ source: 'jan-preview-inspector', type: 'pin' })).toBeNull()
-    expect(previewShimError({ source: 'jan-preview-shim', type: 'error' })).toBeNull()
-    expect(previewShimError('nope')).toBeNull()
-    expect(previewShimError(null)).toBeNull()
   })
 })

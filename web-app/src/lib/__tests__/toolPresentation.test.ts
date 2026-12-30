@@ -157,36 +157,8 @@ describe('describeNativeToolCall for agent tools', () => {
     })
   })
 
-  it('leads with the pattern for find and grep, path as detail', () => {
-    expect(
-      describeNativeToolCall(agent, 'grep', { pattern: 'TODO', path: 'src' })
-    ).toEqual({ variant: 'workspace', tool: 'grep', target: 'TODO', detail: 'src' })
-    expect(describeNativeToolCall(agent, 'find', { pattern: '**/*.rs' })).toEqual({
-      variant: 'workspace',
-      tool: 'find',
-      target: '**/*.rs',
-    })
-  })
-
-  it('leads with the path for read and ls', () => {
-    expect(describeNativeToolCall(agent, 'read', { path: 'a.txt' })).toEqual({
-      variant: 'workspace',
-      tool: 'read',
-      target: 'a.txt',
-    })
-    expect(describeNativeToolCall(agent, 'ls', {})).toEqual({
-      variant: 'workspace',
-      tool: 'ls',
-      target: '',
-    })
-  })
-
-  it('leads with the name for memory and skill tools', () => {
-    expect(describeNativeToolCall(agent, 'memory_read', { name: 'prefs' })).toEqual({
-      variant: 'workspace',
-      tool: 'memory_read',
-      target: 'prefs',
-    })
+  it('leaves other tools of saved chats to the general card', () => {
+    expect(describeNativeToolCall(agent, 'read', { path: 'a.txt' })).toBeUndefined()
   })
 })
 

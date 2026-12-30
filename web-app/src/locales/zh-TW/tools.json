@@ -38,9 +38,6 @@
     "originWeb": "網路",
     "originDocuments": "文件",
     "originWorkspace": "工作區",
-    "originSubagent": "子代理",
-    "subagentPlaceholder": "子代理",
-    "dispatching": "正在分派...",
     "viewRaw": "原始",
     "viewTable": "表格",
     "showMore": "顯示更多",
@@ -56,14 +53,6 @@
     "terminal": "終端機",
     "exitCode": "結束代碼 {{code}}",
     "terminated": "已終止",
-    "outputTruncated": "輸出已截斷，僅顯示最後幾行。",
-    "pathPlaceholder": "路徑",
-    "reading": "正在讀取...",
-    "writing": "正在寫入...",
-    "editing": "正在編輯...",
-    "listing": "正在列出...",
-    "patternPlaceholder": "模式",
-    "namePlaceholder": "名稱",
-    "workspaceRoot": "工作區根目錄"
+    "outputTruncated": "輸出已截斷，僅顯示最後幾行。"
   }
 }

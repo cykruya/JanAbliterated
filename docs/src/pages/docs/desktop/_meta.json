@@ -12,9 +12,9 @@
     "title": "Core concepts",
     "type": "separator"
   },
-  "cowork": "Cowork (Preview)",
   "projects": "Projects",
   "assistants": "Assistants",
+  "memories": "Memories",
   "web-search": "Web Search",
   "shell": "Shell",
   "file-upload": "File Upload",

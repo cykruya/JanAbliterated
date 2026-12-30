@@ -16,7 +16,7 @@ vi.mock('@/containers/SettingsMenu', () => ({ default: () => null }))
 vi.mock('@/lib/agentTools', () => ({
   CHAT_AGENT_TOOL_NAMES: new Set(['shell']),
   getAgentToolSchemas: async () =>
-    ['shell', 'read'].map((name) => ({
+    ['shell'].map((name) => ({
       function: {
         name,
         description: `The ${name}`,
@@ -26,14 +26,6 @@ vi.mock('@/lib/agentTools', () => ({
         },
       },
     })),
-}))
-const cowork = vi.hoisted(() => ({ enabled: false }))
-vi.mock('@/lib/version', () => ({ isCoworkEnabled: () => cowork.enabled }))
-vi.mock('@/lib/coworkTools', () => ({
-  describedCoworkTools: async () => [
-    { name: 'todo', description: 'Plans', inputSchema: {}, scope: 'cowork' },
-    { name: 'web_search', description: 'x', inputSchema: {}, scope: 'chat' },
-  ],
 }))
 vi.mock('@/hooks/useServiceHub', () => {
   const hub = { rag: () => ({ getTools: async () => [] }) }
@@ -57,7 +49,6 @@ const open = async (id: string) => {
 
 describe('prompt settings', () => {
   beforeEach(() => {
-    cowork.enabled = false
     usePrompts.setState({ texts: {}, tools: {} })
   })
 
@@ -81,7 +72,6 @@ describe('prompt settings', () => {
   it('changes what the model is told of a tool that chats have', async () => {
     renderPage()
     const row = await open('tool-shell')
-    expect(screen.queryByTestId('tool-read')).not.toBeInTheDocument()
     await userEvent.type(row.getByLabelText('shell command'), '!')
     expect(usePrompts.getState().tools).toEqual({
       chat: { shell: { command: 'What to run!' } },
@@ -109,22 +99,17 @@ describe('prompt settings', () => {
     expect(screen.queryByTestId('note-oldProgress')).not.toBeInTheDocument()
   })
 
-  it('offers those of Cowork only where there is Cowork', async () => {
-    const { unmount } = renderPage()
-    expect(screen.queryByTestId('note-subagentSaved')).not.toBeInTheDocument()
-    expect(screen.getByTestId('prompt-shellAdministrator')).toBeInTheDocument()
-    expect(screen.getByTestId('tool-web_search')).toBeInTheDocument()
-    expect(screen.queryByTestId('prompt-coworkIdentity')).not.toBeInTheDocument()
-    unmount()
-
-    cowork.enabled = true
+  it('has the texts of all modes of the shell, and those of the web search', async () => {
     renderPage()
-    expect(screen.getByTestId('prompt-coworkIdentity')).toBeInTheDocument()
-    expect(screen.getByTestId('note-subagentSaved')).toBeInTheDocument()
-    const row = await open('tool-todo')
-    await userEvent.type(row.getByRole('textbox'), '!')
-    expect(usePrompts.getState().tools).toEqual({ cowork: { todo: { '': 'Plans!' } } })
-    // Shared with chats, so it is only there once.
-    expect(screen.getAllByTestId('tool-web_search')).toHaveLength(1)
+    await screen.findByTestId('tool-shell')
+    for (const id of [
+      'prompt-shellAppcontainer',
+      'prompt-shellOnline',
+      'prompt-shellOffline',
+      'prompt-shellAdministrator',
+      'note-subagentSaved',
+      'tool-web_search',
+    ])
+      expect(screen.getByTestId(id)).toBeInTheDocument()
   })
 })

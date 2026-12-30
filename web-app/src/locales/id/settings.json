@@ -217,11 +217,13 @@
     "description": "Apa yang boleh dilakukan model saat menjalankan perintah dalam obrolan. Tombol Shell di samping kotak pesan menyalakan atau mematikan shell hanya untuk obrolan itu.",
     "modes": {
       "disabled": "Model tidak dapat menjalankan perintah.",
-      "appcontainer": "Model dapat menjalankan perintah, terisolasi dalam kontainer aplikasi Windows: perintah hanya dapat mengubah file di folder sementara milik obrolan dan tidak memiliki akses jaringan. Disarankan.",
+      "appcontainer": "Model dapat menjalankan perintah, terisolasi dalam kontainer aplikasi Windows: perintah hanya dapat mengubah file di folder sementara milik obrolan. Disarankan.",
       "unrestricted": "Model menjalankan perintah tanpa kontainer aplikasi, langsung dengan hak akun Anda.",
       "administrator": "Model menjalankan perintah tanpa kontainer aplikasi dan sebagai administrator. Windows meminta izin (UAC) sebelum perintah pertama di setiap obrolan. Jika Anda memilih Tidak, perintah itu tidak dijalankan dan perintah berikutnya akan meminta lagi.",
       "trustedinstaller": "Model menjalankan perintah tanpa kontainer aplikasi dan sebagai TrustedInstaller, akun pemilik file Windows itu sendiri. Dibuat untuk eksperimen pada sistem di mesin virtual. Windows meminta izin (UAC) sebelum perintah pertama di setiap obrolan. Jika Anda memilih Tidak, perintah itu tidak dijalankan dan perintah berikutnya akan meminta lagi."
     },
+    "network": "Izinkan akses jaringan",
+    "networkDesc": "Perintah boleh terhubung ke internet, misalnya untuk mengunduh sesuatu. Meski begitu, Windows menjauhkan kontainer aplikasi dari jaringan lokal dan dari server di komputer ini (localhost).",
     "warnings": {
       "unrestricted": "Tidak ada yang mengisolasi perintah. Perintah dapat membaca, mengubah, menghapus, atau mengunggah semua file yang dapat diakses akun Anda, termasuk dokumen, kata sandi tersimpan, dan data peramban, serta dapat memasang program.",
       "administrator": "Perintah dapat mengubah atau merusak seluruh komputer: file semua pengguna, program terpasang, driver, registri, dan pengaturan keamanan. Satu perintah yang salah dapat menghapus data selamanya atau membuat Windows tidak bisa dijalankan.",
@@ -240,6 +242,7 @@
     "prefixDesc": "Dikirim ke shell sebelum setiap perintah. $(RNG) berarti angka acak.",
     "postfixDesc": "Dikirim ke shell setelah setiap perintah. Isinya harus mencetak Terminator, dan juga kode keluar jika model perlu melihatnya. $(RNG) berarti angka acak.",
     "terminatorDesc": "Keluaran perintah berakhir di tempat teks ini muncul. Jika kosong, shell dimulai ulang untuk setiap perintah.",
+    "interruptDesc": "Ditulis ke $(EMPTYFILE) saat perintah dihentikan dengan Ctrl+C, untuk shell yang lalu menanyakan sesuatu. Command Prompt menanyakan apakah berkas batch harus dihentikan, dan tanpa jawaban ya melanjutkan ke baris berikutnya.",
     "omitCr": "Hemat token dengan menghilangkan CR",
     "omitCrDesc": "Untuk memperbarui progres, program mencetak carriage return (CR) lalu baris itu lagi. Jika aktif, model menerima apa yang akhirnya ditampilkan terminal. Jika tidak, model menerima keluaran apa adanya.",
     "filesNeedShell": "Model hanya dapat membuka berkas di direktori kerja saat shell aktif.",
@@ -270,6 +273,8 @@
     "changed": "Diubah",
     "tool": "Alat: {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, dengan akses jaringan",
+      "shellOffline": "AppContainer, tanpa akses jaringan",
       "webSearch": "Pencarian web",
       "attachedFiles": "Berkas terindeks",
       "fileInMessage": "Berkas di dalam pesan",
@@ -282,24 +287,23 @@
       "compactRequest": "Permintaan ringkasan",
       "compactSummary": "Ringkasan di obrolan",
       "routerInstructions": "Memilih server MCP",
-      "routerRequest": "Permintaan pemilihan server",
-      "coworkIdentity": "Peran",
-      "coworkGuidelines": "Pedoman",
-      "coworkEnvironment": "Tentang komputer ini",
-      "coworkProject": "Folder proyek",
-      "coworkWorkspace": "Ruang kerja tanpa folder proyek",
-      "coworkNoShell": "Shell tidak tersedia",
-      "coworkSubagents": "Subagen",
-      "coworkPlan": "Mode rencana",
-      "coworkInit": "Perintah /init",
-      "coworkFiles": "File terlampir",
-      "coworkUnanswered": "Pertanyaan yang tidak dijawab",
-      "coworkDispatched": "Pekerjaan yang diserahkan ke subagen",
-      "subagentTask": "Peran subagen",
-      "subagentScope": "Batasan subagen",
-      "subagentResults": "Hasil yang diteruskan antar-subagen"
+      "routerRequest": "Permintaan pemilihan server"
     },
     "notes": "Catatan dalam hasil",
     "notesDescription": "Yang ditambahkan JanAbliterated ke hasil alat. Catatan ditulis seperti untuk printf di C++: %d berarti angka, %s teks, dan %% tanda persen. Catatan yang dikosongkan tidak ditambahkan."
+  },
+  "memories": {
+    "description": "Yang disimpan tombol “Remember this” di bawah jawaban. Setiap pesan baru di setiap obrolan membawa catatan ini, yang terbaru dahulu, paling banyak 2 KB seluruhnya.",
+    "openFolder": "Buka Folder",
+    "add": "Tambah",
+    "empty": "Belum ada memori.",
+    "edit": "Edit Memori",
+    "editDesc": "Satu topik per catatan. Catatan yang lebih dari 2 KB tidak pernah dikirim.",
+    "namePlaceholder": "Nama",
+    "contentPlaceholder": "Isi",
+    "loadFailed": "Tidak dapat memuat memori",
+    "saveFailed": "Tidak dapat menyimpan",
+    "deleteFailed": "Tidak dapat menghapus",
+    "revealFailed": "Tidak dapat membuka folder"
   }
 }

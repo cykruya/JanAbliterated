@@ -5,10 +5,10 @@
 /**
  * The one llama.cpp slot Jan pins, and the thread identities that share it.
  *
- * Every surface -- chat, Cowork, background tasks -- sends `id_slot: 0` plus a
+ * Chats and background tasks send `id_slot: 0` plus a
  * `thread_id`. Jan reserves no slot of its own, so the emitted "Parallel
  * Sequences" count is exactly what the user configured (llama.cpp's own default
- * when unset). What keeps the surfaces from destroying each other's KV cache is
+ * when unset). What keeps them from destroying each other's KV cache is
  * not a slot each but the engine's per-`thread_id` slot-cache park/restore
  * (`engine/http.rs`'s `SlotHint`): a claim by a different identity saves the
  * outgoing thread's prefix before overwriting it, and restores it on return.
@@ -27,6 +27,3 @@ export const CHAT_SLOT_ID = 0
 
 /** Thread identity for background work (title generation) sharing slot 0. */
 export const BACKGROUND_THREAD_ID = 'background'
-
-/** Thread identity for a Cowork session sharing slot 0 with the chat it names. */
-export const coworkThreadId = (threadId?: string) => `cowork:${threadId ?? ''}`

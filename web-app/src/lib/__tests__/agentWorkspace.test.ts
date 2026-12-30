@@ -2,10 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = {
   workspacePath: vi.fn(),
-  skillList: vi.fn(),
-  skillRead: vi.fn(),
-  skillWrite: vi.fn(),
-  skillDelete: vi.fn(),
   memoryList: vi.fn(),
   memoryRead: vi.fn(),
   memoryWrite: vi.fn(),
@@ -14,8 +10,6 @@ const api = {
   // imports from this module must exist on the mock even though these tests
   // never call them.
   memoryCatalog: vi.fn(),
-  subagentResultReserve: vi.fn(),
-  subagentResultFill: vi.fn(),
   toolSchemas: vi.fn(),
   executeTool: vi.fn(),
   sandboxStatus: vi.fn(),
@@ -45,36 +39,23 @@ describe('agentWorkspace', () => {
     openPath.mockReset()
   })
 
-  /// Every call resolves the data folder first; none of them take a project
-  /// path, so the settings page always edits the permanent store.
   it('reads and writes the permanent store', async () => {
-    api.skillList.mockResolvedValue([{ name: 'deploy', description: 'd' }])
     api.memoryList.mockResolvedValue(['prefs'])
-    api.skillRead.mockResolvedValue('body')
     api.memoryRead.mockResolvedValue('note')
     const ws = await import('../agentWorkspace')
 
     await expect(ws.storePath()).resolves.toBe('/data/agent-workspace')
-    await expect(ws.listSkills()).resolves.toEqual([
-      { name: 'deploy', description: 'd' },
-    ])
     await expect(ws.listMemories()).resolves.toEqual(['prefs'])
-    await expect(ws.readSkill('deploy')).resolves.toBe('body')
     await expect(ws.readMemory('prefs')).resolves.toBe('note')
 
-    expect(api.skillList).toHaveBeenCalledWith('/data')
     expect(api.memoryRead).toHaveBeenCalledWith('/data', 'prefs')
   })
 
   it('writes and deletes by name', async () => {
     const ws = await import('../agentWorkspace')
-    await ws.writeSkill('deploy', 'x')
-    await ws.deleteSkill('deploy')
     await ws.writeMemory('prefs', 'y')
     await ws.deleteMemory('prefs')
 
-    expect(api.skillWrite).toHaveBeenCalledWith('/data', 'deploy', 'x')
-    expect(api.skillDelete).toHaveBeenCalledWith('/data', 'deploy')
     expect(api.memoryWrite).toHaveBeenCalledWith('/data', 'prefs', 'y')
     expect(api.memoryDelete).toHaveBeenCalledWith('/data', 'prefs')
   })

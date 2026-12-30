@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   reports: [] as { id: number; text: string }[],
-  tell: vi.fn(),
 }))
 vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({
   CALL_ENDED_EVENT: 'agent-call-ended',
@@ -10,21 +9,12 @@ vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({
 }))
 vi.mock('@/lib/platform/utils', () => ({ isPlatformTauri: () => true }))
 vi.mock('@/hooks/useServiceHub', () => ({ useServiceHub: () => ({}) }))
-vi.mock('@/hooks/useCoworkSessions', () => ({
-  useCoworkSessions: { getState: () => ({ sessions: [{ id: 'session' }] }) },
-}))
-vi.mock('@/lib/coworkMonitor', () => ({
-  monitorLaneFor: (id: string) => ({
-    tell: (note: unknown) => h.tell(id, note),
-  }),
-}))
 
 import { asPing, splitPing, useCallReports, withPing } from '../useCallReports'
 
 describe('reports of calls that have ended', () => {
   beforeEach(() => {
     h.reports = []
-    h.tell.mockClear()
     useCallReports.setState({ reports: {} })
   })
 
@@ -40,17 +30,6 @@ describe('reports of calls that have ended', () => {
     expect(take('other')).toEqual([])
     expect(take('chat')).toEqual(['one', 'three'])
     expect(take('chat')).toEqual([])
-    expect(h.tell).not.toHaveBeenCalled()
-  })
-
-  it('go to the session of Cowork that has made the call', async () => {
-    h.reports = [{ id: 1, text: 'Call 1 has ended.\nDone' }]
-    await useCallReports.getState().load('session')
-    expect(h.tell).toHaveBeenCalledExactlyOnceWith('session', {
-      headline: 'Call 1 has ended.',
-      text: 'Call 1 has ended.\nDone',
-    })
-    expect(useCallReports.getState().take('session')).toEqual([])
   })
 
   it.each([

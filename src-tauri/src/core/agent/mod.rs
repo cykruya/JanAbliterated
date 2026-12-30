@@ -8,9 +8,6 @@
 
 /// Completion pings for backgrounded `bash` commands.
 pub mod bg_shell;
-// Tauri IPC surface for the desktop agent; the CLI drives the loop directly.
-#[cfg(not(feature = "cli"))]
-pub mod commands;
 pub mod compaction;
 pub mod context;
 pub mod correlation;
@@ -49,7 +46,6 @@ pub mod reminder;
 pub mod request_headers;
 pub mod secrets;
 pub mod session;
-pub mod skill_hub;
 pub mod skills;
 pub mod run_record;
 pub mod store_migration;

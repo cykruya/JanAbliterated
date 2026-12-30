@@ -49,7 +49,6 @@
   "loggingOut": "ログアウト中...",
   "loggedOut": "正常にログアウトしました",
   "logoutFailed": "ログアウトに失敗しました",
-  "profile": "プロフィール",
   "reset": "リセット",
   "search": "検索",
   "searchThreads": "スレッドを検索...",
@@ -73,7 +72,6 @@
   "deny": "拒否",
   "start": "開始",
   "stop": "停止",
-  "preview": "プレビュー",
   "compactWidth": "コンパクト幅",
   "fullWidth": "全幅",
   "dark": "ダーク",
@@ -483,5 +481,6 @@
     "shuttingDown": "シャットダウンしています…"
   },
   "prompts": "プロンプト",
+  "memories": "メモリ",
   "stillRunning": "実行中"
 }

@@ -44,7 +44,6 @@ Five spec files, run in this order (see [Spec order](#spec-order-is-maintained-b
 | `chat.e2e.ts` | Configure a provider and a model through the real dialogs; send; stream a reply; a second turn; survive a webview reload; delete the thread and confirm it left disk. |
 | `message-actions.e2e.ts` | Regenerate; switch between reply versions; edit a user message and re-run; delete a single message; stop a reply mid-stream; New Chat into a fresh thread. |
 | `image-limit.e2e.ts` | Image/document defaults and disabled state; persisted image limit; oversized rejection and accepted images through paste, drop and the hidden file input; inline base64 parts received by the mock. |
-| `cowork-channel.e2e.ts` | The absent half of the channel gate: no sidebar tab, no settings entry, and a bookmarked `/cowork`, `/artifacts` or `/settings/cowork` URL lands where the guard sends it. |
 
 The image spec generates valid PNGs inside the webview and dispatches synthetic
 `ClipboardEvent` / `DragEvent` events, plus assigns a generated `FileList` to the
@@ -598,7 +597,7 @@ and `chat.e2e.ts` configures a provider, which under an alphabetically sorted
 glob ran first and broke it.
 
 The order is pristine first, most-configured last — `smoke` → `chat` →
-`message-actions` → `image-limit` → `cowork-channel` — and it is the reason
+`message-actions` → `image-limit` — and it is the reason
 `message-actions.e2e.ts` can assume a provider has already been configured and
 the analytics panel already answered.
 

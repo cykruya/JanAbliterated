@@ -46,7 +46,7 @@
   "attachments": {
     "fileTooLarge": {"text": "[File too large to include: %s]", "values": ["%s name"]}
   },
-  "cowork": {
+  "agent": {
     "readTruncated": {"text": "[truncated: use offset/limit to read more]"},
     "entriesTruncated": {"text": "[truncated: %d entry limit]", "values": ["%d limit"]},
     "sizeTruncated": {"text": "[truncated: %dKB limit]", "values": ["%d kilobytes"]},

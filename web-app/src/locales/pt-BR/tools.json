@@ -38,9 +38,6 @@
     "originWeb": "Web",
     "originDocuments": "Documentos",
     "originWorkspace": "Workspace",
-    "originSubagent": "Subagente",
-    "subagentPlaceholder": "subagente",
-    "dispatching": "Enviando...",
     "viewRaw": "Bruto",
     "viewTable": "Tabela",
     "showMore": "Mostrar mais",
@@ -56,14 +53,6 @@
     "terminal": "Terminal",
     "exitCode": "saída {{code}}",
     "terminated": "encerrado",
-    "outputTruncated": "A saída foi truncada; apenas as últimas linhas são exibidas.",
-    "pathPlaceholder": "caminho",
-    "reading": "Lendo...",
-    "writing": "Gravando...",
-    "editing": "Editando...",
-    "listing": "Listando...",
-    "patternPlaceholder": "padrão",
-    "namePlaceholder": "nome",
-    "workspaceRoot": "raiz do workspace"
+    "outputTruncated": "A saída foi truncada; apenas as últimas linhas são exibidas."
   }
 }

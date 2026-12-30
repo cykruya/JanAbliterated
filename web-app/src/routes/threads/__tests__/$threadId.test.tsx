@@ -210,7 +210,6 @@ vi.mock('@/containers/ChatInput', () => ({
           onSubmit(
             'summarise\n\n---\nReferenced file contents:\n\nbody',
             undefined,
-            undefined,
             'summarise @notes.md'
           )
         }

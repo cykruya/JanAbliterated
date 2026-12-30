@@ -779,25 +779,11 @@ function ThreadDetail() {
                     maxOutputChars,
                   })
                 } else if (chatShellRoute(toolName, threadId) === 'builtin') {
-                  // In its sandbox, chat's shell runs with the network closed:
-                  // the default `allowNetwork = false` is the contract here, not
-                  // an accident.
-                  const agentResult = await executeAgentTool(
+                  return await executeAgentTool(
                     toolName,
                     toolCall.input,
                     threadId
                   )
-                  // The diff is display-only, so it goes to the runtime store
-                  // rather than into `result`: anything in `result` reaches the
-                  // model, and a full diff there would duplicate the file it
-                  // just wrote.
-                  const { diff, ...rest } = agentResult
-                  if (diff) {
-                    useToolCallRuntime
-                      .getState()
-                      .recordDiff(toolCall.toolCallId, diff)
-                  }
-                  return rest
                 } else if (ragToolNames.has(toolName)) {
                   return await serviceHub.rag().callTool({
                     toolName,
@@ -1676,8 +1662,6 @@ function ThreadDetail() {
     async (
       text: string,
       files?: Array<{ type: string; mediaType: string; url: string }>,
-      // This route reads documents back out of the attachments store.
-      _documents?: unknown,
       draft?: string
     ) => {
       clearBannerErrors()

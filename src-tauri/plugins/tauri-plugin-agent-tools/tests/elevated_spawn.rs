@@ -279,6 +279,13 @@ mod windows {
             let out = run(command, 3);
             let started = out.starts_with("on\n\n[Still running after 3 seconds, as call ");
             eprintln!("  {name}: {out:?}");
+            if name == "bash" {
+                // It only hears of Ctrl+C if it is at a console.
+                let bash = r"C:\Program Files\Git\bin\bash.exe";
+                let list = "ps -ef; ls -l /proc/[0-9]*/fd/9; grep -H . /proc/[0-9]*/{ctty,cmdline}";
+                let out = std::process::Command::new(bash).args(["-c", list]).output().unwrap();
+                eprintln!("{}", String::from_utf8_lossy(&out.stdout));
+            }
             let out = shell.stop("ctrl-c");
             let next = run(get, 90);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");

@@ -40,7 +40,6 @@
   "loggingOut": "Déconnexion en cours...",
   "loggedOut": "Déconnexion réussie",
   "logoutFailed": "Échec de la déconnexion",
-  "profile": "Profil",
   "reset": "Réinitialiser",
   "search": "Rechercher",
   "name": "Nom",
@@ -58,7 +57,6 @@
   "deny": "Refuser",
   "start": "Démarrer",
   "stop": "Arrêter",
-  "preview": "Aperçu",
   "compactWidth": "Largeur compacte",
   "fullWidth": "Pleine largeur",
   "dark": "Sombre",
@@ -367,5 +365,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "Prompts",
+  "memories": "Souvenirs",
   "stillRunning": "Toujours en cours"
 }

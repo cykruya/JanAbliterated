@@ -217,11 +217,13 @@
     "description": "Was das Modell darf, wenn es in einem Chat Befehle ausführt. Die Shell-Schaltfläche neben dem Eingabefeld schaltet die Shell nur für diesen Chat ein oder aus.",
     "modes": {
       "disabled": "Das Modell kann keine Befehle ausführen.",
-      "appcontainer": "Das Modell kann Befehle ausführen, isoliert in einem Windows-App-Container: Sie können nur Dateien im eigenen Arbeitsordner des Chats ändern und haben keinen Netzwerkzugriff. Empfohlen.",
+      "appcontainer": "Das Modell kann Befehle ausführen, isoliert in einem Windows-App-Container: Sie können nur Dateien im eigenen Arbeitsordner des Chats ändern. Empfohlen.",
       "unrestricted": "Das Modell führt Befehle ohne App-Container direkt mit den Rechten deines Kontos aus.",
       "administrator": "Das Modell führt Befehle ohne App-Container und mit Administratorrechten aus. Windows fragt vor dem ersten Befehl in jedem Chat um Erlaubnis (UAC). Bei „Nein“ wird dieser Befehl nicht ausgeführt, und beim nächsten wird erneut gefragt.",
       "trustedinstaller": "Das Modell führt Befehle ohne App-Container und als TrustedInstaller aus, dem Konto, dem die Dateien von Windows selbst gehören. Gedacht für Experimente am System in einer virtuellen Maschine. Windows fragt vor dem ersten Befehl in jedem Chat um Erlaubnis (UAC). Bei „Nein“ wird dieser Befehl nicht ausgeführt, und beim nächsten wird erneut gefragt."
     },
+    "network": "Netzwerkzugriff erlauben",
+    "networkDesc": "Befehle dürfen sich mit dem Internet verbinden, zum Beispiel um etwas herunterzuladen. Vom lokalen Netzwerk und von Servern auf diesem Computer (localhost) hält Windows App-Container trotzdem fern.",
     "warnings": {
       "unrestricted": "Nichts isoliert die Befehle. Sie können jede Datei lesen, ändern, löschen oder hochladen, auf die dein Konto Zugriff hat, auch Dokumente, gespeicherte Passwörter und Browserdaten, und sie können Programme installieren.",
       "administrator": "Die Befehle können den ganzen Computer verändern oder beschädigen: die Dateien aller Benutzer, installierte Programme, Treiber, die Registrierung und Sicherheitseinstellungen. Ein einziger falscher Befehl kann Daten endgültig löschen oder dazu führen, dass Windows nicht mehr startet.",
@@ -240,6 +242,7 @@
     "prefixDesc": "Wird vor jedem Befehl an die Shell gesendet. $(RNG) steht für eine Zufallszahl.",
     "postfixDesc": "Wird nach jedem Befehl an die Shell gesendet. Es muss den Terminator ausgeben, und auch den Exitcode, wenn das Modell ihn sehen soll. $(RNG) steht für eine Zufallszahl.",
     "terminatorDesc": "Die Ausgabe eines Befehls endet, wo dieser Text erscheint. Ist das Feld leer, wird die Shell für jeden Befehl neu gestartet.",
+    "interruptDesc": "Wird in $(EMPTYFILE) geschrieben, wenn ein Befehl mit Strg+C gestoppt wird, für eine Shell, die dann etwas fragt. Die Eingabeaufforderung fragt, ob die Batchdatei abgebrochen werden soll, und macht ohne ein Ja mit der nächsten Zeile weiter.",
     "omitCr": "Token sparen durch Weglassen von CR",
     "omitCrDesc": "Um seinen Fortschritt zu zeigen, gibt ein Programm einen Wagenrücklauf (CR) und die Zeile noch einmal aus. Ist dies eingeschaltet, bekommt das Modell, was ein Terminal am Ende zeigt. Sonst bekommt es die Ausgabe unverändert.",
     "filesNeedShell": "Das Modell kann Dateien im Arbeitsverzeichnis nur öffnen, wenn die Shell eingeschaltet ist.",
@@ -270,6 +273,8 @@
     "changed": "Geändert",
     "tool": "Werkzeug: {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, mit Netzwerkzugriff",
+      "shellOffline": "AppContainer, ohne Netzwerkzugriff",
       "webSearch": "Websuche",
       "attachedFiles": "Indizierte Dateien",
       "fileInMessage": "Datei in der Nachricht",
@@ -282,24 +287,23 @@
       "compactRequest": "Bitte um die Zusammenfassung",
       "compactSummary": "Zusammenfassung im Chat",
       "routerInstructions": "Auswahl der MCP-Server",
-      "routerRequest": "Bitte um die Auswahl der Server",
-      "coworkIdentity": "Rolle",
-      "coworkGuidelines": "Richtlinien",
-      "coworkEnvironment": "Über diesen Computer",
-      "coworkProject": "Projektordner",
-      "coworkWorkspace": "Arbeitsbereich ohne Projektordner",
-      "coworkNoShell": "Keine Shell verfügbar",
-      "coworkSubagents": "Subagenten",
-      "coworkPlan": "Planmodus",
-      "coworkInit": "Der Befehl /init",
-      "coworkFiles": "Angehängte Dateien",
-      "coworkUnanswered": "Unbeantwortete Frage",
-      "coworkDispatched": "An Subagenten übergebene Arbeit",
-      "subagentTask": "Rolle eines Subagenten",
-      "subagentScope": "Grenzen eines Subagenten",
-      "subagentResults": "Zwischen Subagenten weitergegebene Ergebnisse"
+      "routerRequest": "Bitte um die Auswahl der Server"
     },
     "notes": "Hinweise in Ergebnissen",
     "notesDescription": "Was JanAbliterated den Ergebnissen von Tools hinzufügt. Die Hinweise sind wie für printf in C++ geschrieben: %d steht für eine Zahl, %s für Text und %% für ein Prozentzeichen. Ein leerer Hinweis wird weggelassen."
+  },
+  "memories": {
+    "description": "Was die Schaltfläche „Remember this“ unter einer Antwort gespeichert hat. Jede neue Nachricht in jedem Chat bringt diese Notizen mit, die neuesten zuerst, zusammen höchstens 2 KB.",
+    "openFolder": "Ordner öffnen",
+    "add": "Hinzufügen",
+    "empty": "Noch keine Erinnerungen.",
+    "edit": "Erinnerung bearbeiten",
+    "editDesc": "Ein Thema pro Notiz. Eine Notiz mit mehr als 2 KB wird nie gesendet.",
+    "namePlaceholder": "Name",
+    "contentPlaceholder": "Inhalt",
+    "loadFailed": "Die Erinnerungen konnten nicht geladen werden",
+    "saveFailed": "Speichern fehlgeschlagen",
+    "deleteFailed": "Löschen fehlgeschlagen",
+    "revealFailed": "Der Ordner konnte nicht geöffnet werden"
   }
 }

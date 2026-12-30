@@ -44,15 +44,6 @@ const DYNAMIC_KEYS: Record<string, string[]> = {
     'checkSearchProbeFailed',
     'checkSearchUnavailable',
   ],
-  common: [
-    // CoworkEmptyState picks its example set by whether a folder is attached.
-    'coworkEmpty.sandbox.first',
-    'coworkEmpty.sandbox.second',
-    'coworkEmpty.sandbox.third',
-    'coworkEmpty.folder.first',
-    'coworkEmpty.folder.second',
-    'coworkEmpty.folder.third',
-  ],
   'model-errors': [
     'engine.unknown',
     'engine.MODEL_LOAD_FAILED',

@@ -254,11 +254,13 @@
     "description": "O que o modelo pode fazer ao executar comandos em uma conversa. O botão Shell ao lado da caixa de mensagem ativa ou desativa o shell apenas nessa conversa.",
     "modes": {
       "disabled": "O modelo não pode executar comandos.",
-      "appcontainer": "O modelo pode executar comandos, isolados em um contêiner de aplicativo do Windows: eles só podem alterar arquivos na pasta temporária da conversa e não têm acesso à rede. Recomendado.",
+      "appcontainer": "O modelo pode executar comandos, isolados em um contêiner de aplicativo do Windows: eles só podem alterar arquivos na pasta temporária da conversa. Recomendado.",
       "unrestricted": "O modelo executa comandos sem o contêiner de aplicativo, diretamente com as permissões da sua conta.",
       "administrator": "O modelo executa comandos sem o contêiner de aplicativo e como administrador. O Windows pede permissão (UAC) antes do primeiro comando de cada conversa. Se você escolher Não, esse comando não é executado e o próximo pede de novo.",
       "trustedinstaller": "O modelo executa comandos sem o contêiner de aplicativo e como TrustedInstaller, a conta dona dos arquivos do próprio Windows. Feito para experimentos com o sistema em uma máquina virtual. O Windows pede permissão (UAC) antes do primeiro comando de cada conversa. Se você escolher Não, esse comando não é executado e o próximo pede de novo."
     },
+    "network": "Permitir acesso à rede",
+    "networkDesc": "Os comandos podem se conectar à internet, por exemplo para baixar algo. Mesmo assim, o Windows mantém os contêineres de aplicativo longe da rede local e dos servidores deste computador (localhost).",
     "warnings": {
       "unrestricted": "Nada isola os comandos. Eles podem ler, alterar, excluir ou enviar qualquer arquivo a que sua conta tenha acesso, incluindo documentos, senhas salvas e dados do navegador, e podem instalar programas.",
       "administrator": "Os comandos podem alterar ou danificar o computador inteiro: os arquivos de todos os usuários, programas instalados, drivers, o registro e as configurações de segurança. Um único comando errado pode apagar dados para sempre ou impedir o Windows de iniciar.",
@@ -277,6 +279,7 @@
     "prefixDesc": "Enviado ao shell antes de cada comando. $(RNG) representa um número aleatório.",
     "postfixDesc": "Enviado ao shell depois de cada comando. Precisa imprimir o Terminator e também o código de saída, se o modelo tiver de vê-lo. $(RNG) representa um número aleatório.",
     "terminatorDesc": "A saída de um comando termina onde este texto aparece. Se estiver vazio, o shell é iniciado de novo a cada comando.",
+    "interruptDesc": "Gravado em $(EMPTYFILE) quando um comando é interrompido com Ctrl+C, para um shell que então pergunta algo. O Prompt de Comando pergunta se deve encerrar o arquivo em lotes e, sem um sim, continua na linha seguinte.",
     "omitCr": "Economizar tokens omitindo CR",
     "omitCrDesc": "Para atualizar o progresso, um programa imprime um retorno de carro (CR) e a linha de novo. Com isto ativado, o modelo recebe o que um terminal mostra no fim. Desativado, recebe a saída exatamente como foi impressa.",
     "filesNeedShell": "O modelo só pode abrir arquivos no diretório de trabalho com o shell ativado.",
@@ -307,6 +310,8 @@
     "changed": "Alterado",
     "tool": "Ferramenta: {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, com acesso à rede",
+      "shellOffline": "AppContainer, sem acesso à rede",
       "webSearch": "Pesquisa na web",
       "attachedFiles": "Arquivos indexados",
       "fileInMessage": "Arquivo incluído na mensagem",
@@ -319,24 +324,23 @@
       "compactRequest": "Pedido do resumo",
       "compactSummary": "Resumo no chat",
       "routerInstructions": "Escolha de servidores MCP",
-      "routerRequest": "Pedido para escolher servidores",
-      "coworkIdentity": "Função",
-      "coworkGuidelines": "Diretrizes",
-      "coworkEnvironment": "Sobre este computador",
-      "coworkProject": "Pasta do projeto",
-      "coworkWorkspace": "Espaço de trabalho sem pasta de projeto",
-      "coworkNoShell": "Nenhum shell disponível",
-      "coworkSubagents": "Subagentes",
-      "coworkPlan": "Modo de planejamento",
-      "coworkInit": "O comando /init",
-      "coworkFiles": "Arquivos anexados",
-      "coworkUnanswered": "Pergunta sem resposta",
-      "coworkDispatched": "Trabalho entregue a subagentes",
-      "subagentTask": "Função de um subagente",
-      "subagentScope": "Limites de um subagente",
-      "subagentResults": "Resultados passados entre subagentes"
+      "routerRequest": "Pedido para escolher servidores"
     },
     "notes": "Notas nos resultados",
     "notesDescription": "O que o JanAbliterated acrescenta aos resultados das ferramentas. As notas são escritas como para printf em C++: %d representa um número, %s um texto e %% um sinal de porcentagem. Uma nota deixada vazia não é acrescentada."
+  },
+  "memories": {
+    "description": "O que o botão “Remember this” abaixo de uma resposta salvou. Cada nova mensagem de cada conversa leva estas notas, as mais recentes primeiro, até 2 KB no total.",
+    "openFolder": "Abrir pasta",
+    "add": "Adicionar",
+    "empty": "Ainda não há memórias.",
+    "edit": "Editar memória",
+    "editDesc": "Um assunto por nota. Uma nota com mais de 2 KB nunca é enviada.",
+    "namePlaceholder": "Nome",
+    "contentPlaceholder": "Conteúdo",
+    "loadFailed": "Não foi possível carregar as memórias",
+    "saveFailed": "Não foi possível salvar",
+    "deleteFailed": "Não foi possível excluir",
+    "revealFailed": "Não foi possível abrir a pasta"
   }
 }

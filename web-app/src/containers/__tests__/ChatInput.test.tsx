@@ -428,7 +428,6 @@ describe('ChatInput', () => {
       expect(onSubmit).toHaveBeenCalledWith(
         'hello world',
         undefined,
-        undefined,
         'hello world'
       )
     )
@@ -466,7 +465,6 @@ describe('ChatInput', () => {
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith(
         'button submit',
-        undefined,
         undefined,
         'button submit'
       )
@@ -600,29 +598,10 @@ describe('ChatInput', () => {
             url: 'data:image/png;base64,xxx',
           }),
         ]),
-        undefined,
         'with image'
       )
     )
     expect(clearAttachmentsMock).toHaveBeenCalled()
-  })
-
-  it('passes document attachments to onSubmit as the third argument', async () => {
-    promptState = 'read this'
-    attachmentsList = [
-      { type: 'document', name: 'spec.pdf', path: '/docs/spec.pdf', fileType: 'pdf' },
-    ]
-    const onSubmit = vi.fn()
-    renderInput({ onSubmit })
-    fireEvent.keyDown(getTextarea(), { key: 'Enter' })
-    await waitFor(() =>
-      expect(onSubmit).toHaveBeenCalledWith(
-        'read this',
-        undefined,
-        [expect.objectContaining({ name: 'spec.pdf', path: '/docs/spec.pdf' })],
-        'read this'
-      )
-    )
   })
 
   it('shows the queued-message chips from the message queue', () => {
@@ -771,10 +750,6 @@ describe('ChatInput', () => {
         expect(!!hint()).toBe(grey)
         unmount()
       }
-      parseMode = 'copy'
-      useChatShell.setState({ mode: 'disabled' })
-      renderInput({ scopeKey: 'cowork-1' })
-      expect(button()).toBeEnabled()
     })
 
     it('refuses to include what is no text', async () => {
@@ -805,59 +780,15 @@ describe('ChatInput', () => {
         expect.anything()
       )
     })
-
-    it('changes nothing for Cowork, which imports every file', async () => {
-      parseMode = 'mcp:ssh'
-      expect(await attach(['/a.exe'], { scopeKey: 'cowork-1' })).toEqual([
-        'a.exe',
-      ])
-    })
-  })
-
-  // Cowork is not keyed by thread: it passes its session id as scopeKey, and
-  // the preview panel writes annotation images under that same id. Reading the
-  // thread key here silently dropped every annotation.
-  it('reads attachments under scopeKey and shows them in the input', () => {
-    attachmentsByKey['code-session-1'] = [
-      {
-        type: 'image',
-        name: 'annotation.png',
-        dataUrl: 'data:image/png;base64,annotated',
-        mimeType: 'image/png',
-      },
-    ]
-    renderInput({ scopeKey: 'code-session-1' })
-    expect(readKeys).toContain('code-session-1')
-    const thumb = document.querySelector(
-      'img[src="data:image/png;base64,annotated"]'
-    )
-    expect(thumb).toBeTruthy()
-  })
-
-  it('falls back to the thread key when no scopeKey is given', () => {
-    renderInput()
-    expect(readKeys.length).toBeGreaterThan(0)
-    expect(readKeys).not.toContain('code-session-1')
-  })
-
-  // A scopeKey caller owns a stable id from the start; migrating the general
-  // chat's "new thread" draft into it would steal another surface's files.
-  it('does not migrate the new-thread draft into a scopeKey surface', () => {
-    renderInput({ scopeKey: 'code-session-1' })
-    expect(transferAttachmentsMock).not.toHaveBeenCalled()
   })
 
   describe('tool controls', () => {
     const icons = (cls: string) =>
       document.querySelectorAll(`.tabler-icon-${cls}`).length
 
-    // Web access is a global capability both surfaces honour -- Cowork reads
-    // the same store when it builds its tool set -- so the toggle travels.
-    it('offers the web-search toggle on every surface', () => {
+    it('offers the web-search toggle', () => {
       renderInput()
       expect(icons('world-search')).toBe(1)
-      renderInput({ ownsToolSet: false })
-      expect(icons('world-search')).toBeGreaterThan(0)
     })
 
     // Its only switch is Settings > Agent Tools now. In the composer it read as
@@ -890,43 +821,17 @@ describe('ChatInput', () => {
       })
 
       it.each([
-        ['is confined', 'appcontainer', {}, ['tools']],
-        ['is disabled', 'disabled', {}, ['tools']],
-        ['is not the chat\'s', 'trustedinstaller', { ownsToolSet: false }, ['tools']],
-        ['is of no use to the model', 'trustedinstaller', {}, []],
-      ] as const)('does not warn if the shell %s', (_, mode, props, capabilities) => {
+        ['is confined', 'appcontainer', ['tools']],
+        ['is disabled', 'disabled', ['tools']],
+        ['is of no use to the model', 'trustedinstaller', []],
+      ] as const)('does not warn if the shell %s', (_, mode, capabilities) => {
         useChatShell.setState({ mode })
         selectedModelOverride.capabilities = capabilities
-        renderInput(props)
+        renderInput()
         expect(banner()).toBeNull()
         if (mode !== 'appcontainer')
           expect(screen.queryByTestId('shell-switch')).toBeNull()
       })
-    })
-
-    it('withholds MCP controls from a surface that owns its tool set', () => {
-      renderInput({ ownsToolSet: false })
-      // The composer still works: the textarea and attachments stay.
-      expect(getTextarea()).toBeInTheDocument()
-    })
-  })
-
-  describe('surfaceControls', () => {
-    it('docks a surface\'s own controls in the control row', () => {
-      renderInput({ surfaceControls: <button>plan</button> })
-      expect(screen.getByText('plan')).toBeInTheDocument()
-    })
-
-    // They configure the next message, not the run in flight, so streaming
-    // must not disable them the way it dims the tool icons.
-    it('keeps them live while streaming', () => {
-      renderInput({
-        surfaceControls: <button>plan</button>,
-        chatStatus: 'streaming',
-      })
-      const dimmed = document.querySelector('.pointer-events-none')
-      expect(dimmed).toBeTruthy()
-      expect(dimmed!.contains(screen.getByText('plan'))).toBe(false)
     })
   })
 

@@ -32,6 +32,7 @@ const FIELDS: Record<Field, { label: string; lines?: number }> = {
   prefix: { label: 'Prefix', lines: 1 },
   postfix: { label: 'Postfix', lines: 3 },
   terminator: { label: 'Terminator' },
+  interrupt: { label: 'On Ctrl+C', lines: 1 },
 }
 
 /** How the shell of the chats is started and talked to. */

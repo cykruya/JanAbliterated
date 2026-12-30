@@ -7,15 +7,10 @@ import {
 } from '@janhq/tauri-plugin-agent-tools-api'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { invalidateMemory } from '@/lib/agentTools'
-import * as skillStore from '@/lib/skillStore'
-import type { SkillMeta } from '@/lib/skillStore'
-
-export type { SkillMeta }
 
 /**
- * The management surface over the agent's permanent store, for the settings UI.
- * Separate from `agentTools.ts`, which is the chat-loop surface: this one edits
- * what the agent remembers, that one executes what the model calls.
+ * What Settings > Memories and the "Remember" button do with the notes every chat
+ * gets to read.
  *
  * Errors are thrown rather than swallowed. Unlike a tool call, a failed edit has
  * a user waiting on it, so the page surfaces it.
@@ -27,20 +22,10 @@ const dataFolder = async (): Promise<string> => {
   return folder
 }
 
-/** Path of the permanent store, created if absent. */
+/** Path of the folder that has the notes, created if absent. */
 export async function storePath(): Promise<string> {
   return await workspacePath(await dataFolder())
 }
-
-// Skill CRUD is shared with the code screen's per-project skills; only the root
-// differs. These bind this page to the permanent store.
-export const listSkills = () => skillStore.listSkills(skillStore.storeScope)
-export const readSkill = (name: string) =>
-  skillStore.readSkill(skillStore.storeScope, name)
-export const writeSkill = (name: string, content: string) =>
-  skillStore.writeSkill(skillStore.storeScope, name, content)
-export const deleteSkill = (name: string) =>
-  skillStore.deleteSkill(skillStore.storeScope, name)
 
 export async function listMemories(): Promise<string[]> {
   return await memoryList(await dataFolder())

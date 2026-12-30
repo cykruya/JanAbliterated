@@ -9,32 +9,15 @@
 //! available in both configurations; only `init()` and the IPC shims in
 //! `commands` are gated.
 
-pub mod artifact;
 pub mod memory;
 pub mod notes;
 pub mod permissions;
-pub mod preview;
-pub mod screenshot_pages;
 pub mod skills;
 pub mod tools;
 pub mod workspace;
 
 #[cfg(feature = "tauri")]
 mod commands;
-
-/// Webview-backed `screenshot` renderer, so the tool works without Chrome, on
-/// all three desktop platforms; other targets keep the Chrome path.
-#[cfg(all(
-    feature = "tauri",
-    any(target_os = "linux", target_os = "macos", target_os = "windows")
-))]
-mod webview_shot;
-
-/// Label prefix of the hidden windows the webview `screenshot` renderer opens.
-/// The app's navigation guard keys on it: those windows load their target as a
-/// `file:` URL, which no other webview may, and only the files
-/// [`screenshot_pages`] records for them.
-pub const SCREENSHOT_WINDOW_LABEL_PREFIX: &str = "jan-shot-";
 
 /// Runs the confined-spawn helper and exits, when this process was re-exec'd as
 /// one by the Windows sandbox backend. A no-op on every other platform and on a
@@ -56,17 +39,8 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("agent-tools")
         .invoke_handler(tauri::generate_handler![
             commands::workspace_path,
-            commands::thread_workspace_path,
             commands::thread_workspace_delete,
             commands::thread_workspace_sweep,
-            commands::session_workspace_path,
-            commands::session_workspace_delete,
-            commands::session_workspace_sweep,
-            commands::skill_list,
-            commands::skill_read,
-            commands::skill_write,
-            commands::skill_delete,
-            commands::skill_invoke,
             commands::memory_list,
             commands::memory_read,
             commands::memory_write,
@@ -75,42 +49,21 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             commands::tool_schemas,
             commands::check_shell,
             commands::sandbox_status,
-            commands::subagent_result_reserve,
-            commands::subagent_result_fill,
-            commands::blackboard_write,
-            commands::attachment_import,
             commands::copy_to_workspace,
             commands::execute_tool,
-            commands::execute_tool_streaming,
-            commands::start_monitor,
-            commands::stop_monitor,
-            commands::list_monitors,
-            commands::session_monitor_ids,
-            commands::stop_session_monitors,
             commands::cancel_thread_bash,
             commands::close_shell,
             commands::running_calls,
             commands::stop_call,
-            commands::take_call_reports,
-            commands::preview_register_root,
-            commands::preview_unregister_root,
-            commands::open_artifact
+            commands::take_call_reports
         ])
         .setup(|app, _api| {
-            use tauri::{Emitter, Manager};
-            app.manage(preview::PreviewRoots::default());
+            use tauri::Emitter;
             let app = app.clone();
             tools::calls::on_ended(move |thread| {
                 let _ = app.emit(commands::CALL_ENDED_EVENT, thread);
             });
             Ok(())
-        })
-        .register_asynchronous_uri_scheme_protocol("preview", |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
-            // Off the webview thread: canonicalize and read touch the disk.
-            std::thread::spawn(move || {
-                responder.respond(commands::preview_response(&app, request.uri().path()));
-            });
         })
         .build()
 }

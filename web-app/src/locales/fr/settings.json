@@ -260,11 +260,13 @@
     "description": "Ce que le modèle peut faire lorsqu'il exécute des commandes dans une discussion. Le bouton Shell à côté de la zone de saisie active ou désactive le shell pour cette discussion seulement.",
     "modes": {
       "disabled": "Le modèle ne peut pas exécuter de commandes.",
-      "appcontainer": "Le modèle peut exécuter des commandes, isolées dans un conteneur d'application Windows : elles ne peuvent modifier que les fichiers du dossier temporaire de la discussion et n'ont pas accès au réseau. Recommandé.",
+      "appcontainer": "Le modèle peut exécuter des commandes, isolées dans un conteneur d'application Windows : elles ne peuvent modifier que les fichiers du dossier temporaire de la discussion. Recommandé.",
       "unrestricted": "Le modèle exécute les commandes sans conteneur d'application, directement avec les droits de votre compte.",
       "administrator": "Le modèle exécute les commandes sans conteneur d'application et en tant qu'administrateur. Windows demande l'autorisation (UAC) avant la première commande de chaque discussion. Si vous choisissez Non, cette commande n'est pas exécutée et la suivante la redemande.",
       "trustedinstaller": "Le modèle exécute les commandes sans conteneur d'application et en tant que TrustedInstaller, le compte propriétaire des fichiers de Windows. Conçu pour des expériences sur le système dans une machine virtuelle. Windows demande l'autorisation (UAC) avant la première commande de chaque discussion. Si vous choisissez Non, cette commande n'est pas exécutée et la suivante la redemande."
     },
+    "network": "Autoriser l'accès au réseau",
+    "networkDesc": "Les commandes peuvent se connecter à Internet, par exemple pour télécharger quelque chose. Windows tient malgré tout les conteneurs d'application à l'écart du réseau local et des serveurs de cet ordinateur (localhost).",
     "warnings": {
       "unrestricted": "Rien n'isole les commandes. Elles peuvent lire, modifier, supprimer ou envoyer tous les fichiers accessibles à votre compte, y compris vos documents, mots de passe enregistrés et données de navigateur, et elles peuvent installer des programmes.",
       "administrator": "Les commandes peuvent modifier ou endommager tout l'ordinateur : les fichiers de tous les utilisateurs, les programmes installés, les pilotes, le registre et les paramètres de sécurité. Une seule commande erronée peut supprimer définitivement des données ou empêcher Windows de démarrer.",
@@ -283,6 +285,7 @@
     "prefixDesc": "Envoyé au shell avant chaque commande. $(RNG) représente un nombre aléatoire.",
     "postfixDesc": "Envoyé au shell après chaque commande. Il doit afficher le Terminator, ainsi que le code de sortie si le modèle doit le voir. $(RNG) représente un nombre aléatoire.",
     "terminatorDesc": "La sortie d’une commande se termine là où ce texte apparaît. Si ce champ est vide, le shell est relancé pour chaque commande.",
+    "interruptDesc": "Écrit dans $(EMPTYFILE) quand une commande est arrêtée avec Ctrl+C, pour un shell qui pose alors une question. L’invite de commandes demande s’il faut terminer le fichier de commandes et, sans oui, continue avec la ligne suivante.",
     "omitCr": "Économiser des tokens en omettant les CR",
     "omitCrDesc": "Pour actualiser sa progression, un programme affiche un retour chariot (CR), puis de nouveau la ligne. Si cette option est activée, le modèle reçoit ce qu’un terminal affiche à la fin. Sinon, il reçoit la sortie telle quelle.",
     "filesNeedShell": "Le modèle ne peut ouvrir les fichiers du répertoire de travail que si le shell est activé.",
@@ -313,6 +316,8 @@
     "changed": "Modifié",
     "tool": "Outil : {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, avec accès au réseau",
+      "shellOffline": "AppContainer, sans accès au réseau",
       "webSearch": "Recherche web",
       "attachedFiles": "Fichiers indexés",
       "fileInMessage": "Fichier inclus dans le message",
@@ -325,24 +330,23 @@
       "compactRequest": "Demande du résumé",
       "compactSummary": "Résumé dans la discussion",
       "routerInstructions": "Choix des serveurs MCP",
-      "routerRequest": "Demande du choix des serveurs",
-      "coworkIdentity": "Rôle",
-      "coworkGuidelines": "Consignes",
-      "coworkEnvironment": "À propos de cet ordinateur",
-      "coworkProject": "Dossier du projet",
-      "coworkWorkspace": "Espace de travail sans dossier de projet",
-      "coworkNoShell": "Aucun shell disponible",
-      "coworkSubagents": "Sous-agents",
-      "coworkPlan": "Mode plan",
-      "coworkInit": "La commande /init",
-      "coworkFiles": "Fichiers joints",
-      "coworkUnanswered": "Question restée sans réponse",
-      "coworkDispatched": "Travail confié à des sous-agents",
-      "subagentTask": "Rôle d’un sous-agent",
-      "subagentScope": "Limites d’un sous-agent",
-      "subagentResults": "Résultats transmis entre sous-agents"
+      "routerRequest": "Demande du choix des serveurs"
     },
     "notes": "Notes dans les résultats",
     "notesDescription": "Ce que JanAbliterated ajoute aux résultats des outils. Les notes s’écrivent comme pour printf en C++ : %d représente un nombre, %s un texte et %% un signe pour cent. Une note laissée vide n’est pas ajoutée."
+  },
+  "memories": {
+    "description": "Ce que le bouton « Remember this » sous une réponse a enregistré. Chaque nouveau message de chaque discussion est accompagné de ces notes, les plus récentes d’abord, 2 Ko au plus au total.",
+    "openFolder": "Ouvrir le dossier",
+    "add": "Ajouter",
+    "empty": "Aucun souvenir pour l’instant.",
+    "edit": "Modifier le souvenir",
+    "editDesc": "Un sujet par note. Une note de plus de 2 Ko n’est jamais envoyée.",
+    "namePlaceholder": "Nom",
+    "contentPlaceholder": "Contenu",
+    "loadFailed": "Impossible de charger les souvenirs",
+    "saveFailed": "Impossible d’enregistrer",
+    "deleteFailed": "Impossible de supprimer",
+    "revealFailed": "Impossible d’ouvrir le dossier"
   }
 }

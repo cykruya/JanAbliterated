@@ -262,11 +262,13 @@
     "description": "Què pot fer el model quan executa ordres en un xat. El botó Shell al costat del quadre de missatge activa o desactiva el shell només per a aquest xat.",
     "modes": {
       "disabled": "El model no pot executar ordres.",
-      "appcontainer": "El model pot executar ordres, aïllades en un contenidor d'aplicacions de Windows: només poden canviar fitxers de la carpeta temporal del xat i no tenen accés a la xarxa. Recomanat.",
+      "appcontainer": "El model pot executar ordres, aïllades en un contenidor d'aplicacions de Windows: només poden canviar fitxers de la carpeta temporal del xat. Recomanat.",
       "unrestricted": "El model executa ordres sense el contenidor d'aplicacions, directament amb els permisos del teu compte.",
       "administrator": "El model executa ordres sense el contenidor d'aplicacions i com a administrador. Windows demana permís (UAC) abans de la primera ordre de cada xat. Si tries No, aquesta ordre no s'executa i la següent torna a demanar-lo.",
       "trustedinstaller": "El model executa ordres sense el contenidor d'aplicacions i com a TrustedInstaller, el compte propietari dels fitxers del mateix Windows. Pensat per a experiments amb el sistema en una màquina virtual. Windows demana permís (UAC) abans de la primera ordre de cada xat. Si tries No, aquesta ordre no s'executa i la següent torna a demanar-lo."
     },
+    "network": "Permet l'accés a la xarxa",
+    "networkDesc": "Les ordres es poden connectar a Internet, per exemple per baixar alguna cosa. Tot i així, Windows manté els contenidors d'aplicacions lluny de la xarxa local i dels servidors d'aquest ordinador (localhost).",
     "warnings": {
       "unrestricted": "Res no aïlla les ordres. Poden llegir, canviar, suprimir o pujar qualsevol fitxer al qual tingui accés el teu compte, inclosos documents, contrasenyes desades i dades del navegador, i poden instal·lar programes.",
       "administrator": "Les ordres poden canviar o malmetre tot l'ordinador: els fitxers de tots els usuaris, els programes instal·lats, els controladors, el registre i la configuració de seguretat. Una sola ordre equivocada pot esborrar dades per sempre o impedir que Windows arrenqui.",
@@ -285,6 +287,7 @@
     "prefixDesc": "S’envia a l’intèrpret abans de cada ordre. $(RNG) representa un nombre aleatori.",
     "postfixDesc": "S’envia a l’intèrpret després de cada ordre. Ha d’imprimir el Terminator, i també el codi de sortida si el model l’ha de veure. $(RNG) representa un nombre aleatori.",
     "terminatorDesc": "La sortida d’una ordre acaba on apareix aquest text. Si és buit, l’intèrpret es torna a iniciar per a cada ordre.",
+    "interruptDesc": "S’escriu a $(EMPTYFILE) quan una ordre s’atura amb Ctrl+C, per a un intèrpret que llavors pregunta alguna cosa. El símbol del sistema pregunta si ha d’acabar el fitxer per lots i, sense un sí, continua amb la línia següent.",
     "omitCr": "Estalvia tokens ometent els CR",
     "omitCrDesc": "Per actualitzar el progrés, un programa escriu un retorn de carro (CR) i torna a escriure la línia. Si està activat, el model rep el que un terminal mostra al final. Si no, rep la sortida tal com és.",
     "filesNeedShell": "El model només pot obrir els fitxers del directori de treball si l’intèrpret d’ordres està activat.",
@@ -315,6 +318,8 @@
     "changed": "Modificat",
     "tool": "Eina: {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, amb accés a la xarxa",
+      "shellOffline": "AppContainer, sense accés a la xarxa",
       "webSearch": "Cerca web",
       "attachedFiles": "Fitxers indexats",
       "fileInMessage": "Fitxer inclòs al missatge",
@@ -327,24 +332,23 @@
       "compactRequest": "Petició del resum",
       "compactSummary": "Resum al xat",
       "routerInstructions": "Elecció de servidors MCP",
-      "routerRequest": "Petició per triar servidors",
-      "coworkIdentity": "Funció",
-      "coworkGuidelines": "Directrius",
-      "coworkEnvironment": "Sobre aquest ordinador",
-      "coworkProject": "Carpeta del projecte",
-      "coworkWorkspace": "Espai de treball sense carpeta de projecte",
-      "coworkNoShell": "Cap shell disponible",
-      "coworkSubagents": "Subagents",
-      "coworkPlan": "Mode de planificació",
-      "coworkInit": "L’ordre /init",
-      "coworkFiles": "Fitxers adjunts",
-      "coworkUnanswered": "Pregunta sense resposta",
-      "coworkDispatched": "Feina encarregada a subagents",
-      "subagentTask": "Funció d’un subagent",
-      "subagentScope": "Límits d’un subagent",
-      "subagentResults": "Resultats que es passen entre subagents"
+      "routerRequest": "Petició per triar servidors"
     },
     "notes": "Notes als resultats",
     "notesDescription": "El que JanAbliterated afegeix als resultats de les eines. Les notes s’escriuen com per a printf en C++: %d representa un nombre, %s un text i %% un signe de percentatge. Una nota buida no s’afegeix."
+  },
+  "memories": {
+    "description": "El que ha desat el botó «Remember this» sota una resposta. Cada missatge nou de cada xat porta aquestes notes, primer les més recents, fins a 2 KB en total.",
+    "openFolder": "Obre la carpeta",
+    "add": "Afegeix",
+    "empty": "Encara no hi ha records.",
+    "edit": "Edita el record",
+    "editDesc": "Un tema per nota. Una nota de més de 2 KB no s’envia mai.",
+    "namePlaceholder": "Nom",
+    "contentPlaceholder": "Contingut",
+    "loadFailed": "No s’han pogut carregar els records",
+    "saveFailed": "No s’ha pogut desar",
+    "deleteFailed": "No s’ha pogut eliminar",
+    "revealFailed": "No s’ha pogut obrir la carpeta"
   }
 }

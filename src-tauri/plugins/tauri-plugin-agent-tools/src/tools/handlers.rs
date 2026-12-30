@@ -21,9 +21,8 @@ use crate::tools::sandbox::{
     escapes_write_roots, hidden_under, in_scratch, landing, lexical_normalize,
     refuse_windows_name, resolve_path, scratch_display_path, symlink_escapes_any_root, Landing,
 };
-use crate::screenshot_pages::PageScope;
 use crate::tools::{
-    BuiltinTool, ImageContentPart, ScreenshotBackend, ShellBackgrounded, ShellEvent, ShellLimits,
+    BuiltinTool, ImageContentPart, ShellBackgrounded, ShellEvent, ShellLimits,
     ToolContext,
 };
 
@@ -52,13 +51,6 @@ fn arg_u64(args: &serde_json::Value, key: &str) -> Option<u64> {
 
 fn arg_bool(args: &serde_json::Value, key: &str) -> bool {
     args.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
-}
-
-/// Single-quote a value for a POSIX shell. Single quotes disable `$`/backtick
-/// expansion and globbing, and the only escape (closing quote) is handled by
-/// the `'\''` idiom. Used when launching headless Chrome through the shell.
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 fn rel_to(base: &Path, path: &Path) -> String {
@@ -164,17 +156,6 @@ async fn execute_builtin_unhooked(
     let (content, images) = match tool.name {
         "read" => read(args, project_root, scratch, ctx.read_roots).await,
         crate::tools::RUNNING_CALL_TOOL => running_call(args, ctx).await,
-        #[cfg(feature = "tauri")]
-        "screenshot" => {
-            screenshot(
-                args,
-                project_root,
-                scratch,
-                ctx.read_roots,
-                ctx.screenshot_backend.as_ref(),
-            )
-            .await
-        }
         _ => (execute_text(tool, args, ctx).await, None),
     };
     (content, images)
@@ -459,7 +440,7 @@ fn render_write_diff(prior: Option<&str>, content: &str) -> String {
 fn skill_list(ctx: &ToolContext<'_>) -> String {
     let entries: Vec<(String, String)> = match &ctx.skill_source {
         Some(source) => source.catalog(),
-        None => skills::catalog_layered(&ctx.skill_roots(), ctx.enabled_skills)
+        None => skills::catalog_layered(&[ctx.store_root], ctx.enabled_skills)
             .into_iter()
             .map(|m| (m.name, m.description))
             .collect(),
@@ -490,7 +471,7 @@ fn skill_read(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
     if !skills::is_enabled(ctx.enabled_skills, name) {
         return format!("ERROR: skill '{name}' not found");
     }
-    let raw = match skills::read_raw_layered(&ctx.skill_roots(), name) {
+    let raw = match skills::read_raw_layered(&[ctx.store_root], name) {
         Ok(raw) => raw,
         Err(e) => return e,
     };
@@ -1444,243 +1425,6 @@ fn remove_spill_file(path: &Path) {
         }
     }
     let _ = std::fs::remove_file(path);
-}
-
-const SCREENSHOT_MAX_PNG_BYTES: usize = 4 * 1024 * 1024; // 4 MiB
-
-fn chrome_binary() -> Option<PathBuf> {
-    if let Ok(env) = std::env::var("CHROME_PATH") {
-        if !env.is_empty() {
-            return Some(PathBuf::from(env));
-        }
-    }
-    const CANDIDATES: &[&str] = &[
-        // macOS (bundled browsers)
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        // Linux
-        "/usr/bin/google-chrome",
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
-    ];
-    CANDIDATES
-        .iter()
-        .find(|p| Path::new(p).exists())
-        .map(PathBuf::from)
-}
-
-/// Render a local HTML/SVG file to PNG bytes.
-///
-/// `backend`, when present, renders through the desktop's own webview (no Chrome
-/// needed), and its result is final: the webview checks every frame the page
-/// loads against the screenshot's own folder, and headless Chrome has no such
-/// check, so a page that makes the webview fail must not get a second render
-/// through Chrome. `None` (no desktop webview, e.g. the CLI) goes to Chrome.
-/// Either way the viewport clamping and output cap are identical.
-///
-/// `width`/`height` are the viewport in CSS pixels; `scale` is the device pixel
-/// ratio, so the PNG comes out `width*scale` pixels wide with the layout
-/// unchanged.
-pub async fn render_html_png(
-    target: &Path,
-    width: u64,
-    height: u64,
-    scale: f64,
-    scope: PageScope,
-    backend: Option<&ScreenshotBackend>,
-) -> Result<Vec<u8>, String> {
-    let ext = target
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    if ext != "html" && ext != "htm" && ext != "svg" {
-        return Err(format!(
-            "screenshot only renders .html/.htm/.svg files, got .{ext}"
-        ));
-    }
-    if !target.is_file() {
-        return Err(format!("file not found: {}", target.display()));
-    }
-
-    let width = width.clamp(320, 4096);
-    let height = height.clamp(240, 4096);
-    let scale = if scale.is_finite() {
-        scale.clamp(1.0, 3.0)
-    } else {
-        1.0
-    };
-
-    // The desktop's webview capture, when injected, is the only renderer: see
-    // the doc comment for why a failure here does not fall through to Chrome.
-    if let Some(backend) = backend {
-        let png = backend(target.to_path_buf(), width, height, scale, scope).await?;
-        return finalize_screenshot_png(png);
-    }
-
-    let Some(chrome) = chrome_binary() else {
-        return Err(
-            "no Chrome/Chromium binary found (set CHROME_PATH to point at one)".to_string(),
-        );
-    };
-
-    // A per-call profile (pid + nanos) keeps headless Chrome from colliding
-    // with a running browser or a leftover from a previous call; `--screenshot`
-    // exits after writing, but the wait below is bounded in case it lingers.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let shot = std::env::temp_dir().join(format!("jan-shot-{}-{nanos}.png", std::process::id()));
-    let profile = std::env::temp_dir().join(format!("jan-chrome-{}-{nanos}", std::process::id()));
-
-    // file:// lets the page resolve relative assets against its own directory,
-    // matching what the artifact preview does.
-    let file_url = format!("file://{}", target.display());
-    // Chrome is spawned through the shell (`sh -c`): on macOS, a Chrome
-    // headless-new process spawned directly by a non-bundled parent fails its
-    // singleton/TCC check with "Multiple targets are not supported in headless
-    // mode", while the same invocation via the shell succeeds. The `bash` tool
-    // already relies on this property, so we inherit it here. The quoting below
-    // is POSIX, so a PowerShell or cmd shell (Windows, where the quirk does not
-    // exist) gets Chrome directly with its arguments instead.
-    let chrome_args = [
-        "--headless=new".to_string(),
-        "--disable-gpu".to_string(),
-        "--hide-scrollbars".to_string(),
-        "--no-sandbox".to_string(),
-        "--disable-dev-shm-usage".to_string(),
-        "--no-first-run".to_string(),
-        format!("--user-data-dir={}", profile.display()),
-        format!("--force-device-scale-factor={scale}"),
-        format!("--window-size={width},{height}"),
-        format!("--screenshot={}", shot.display()),
-        file_url.clone(),
-    ];
-    let shell = proc::shell();
-    let mut launcher = if shell.kind == proc::ShellKind::Posix {
-        let line = std::iter::once(chrome.to_string_lossy().into_owned())
-            .chain(chrome_args.iter().cloned())
-            .map(|a| shell_quote(&a))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let mut c = tokio::process::Command::new(&shell.program);
-        c.args(shell.with_command_argument(&line).args);
-        c
-    } else {
-        let mut c = tokio::process::Command::new(&chrome);
-        c.args(&chrome_args);
-        c
-    };
-    let mut child = match launcher
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => return Err(format!("failed to launch Chrome: {e}")),
-    };
-    // Bounded: headless Chrome can linger after writing the PNG. Give it a
-    // generous window, then reap whatever is left and proceed if the file
-    // exists. stderr is drained on a background task so a chatty Chrome never
-    // fills the pipe and deadlocks.
-    let stderr_pipe = child.stderr.take();
-    let drain = tokio::spawn(async move {
-        use tokio::io::AsyncReadExt as _;
-        let mut buf = Vec::new();
-        if let Some(mut pipe) = stderr_pipe {
-            let _ = pipe.read_to_end(&mut buf).await;
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(30), child.wait()).await;
-    let _ = child.kill().await;
-    let stderr = drain.await.unwrap_or_default();
-    let _ = tokio::fs::remove_dir_all(&profile).await;
-
-    let png = match tokio::fs::read(&shot).await {
-        Ok(b) => b,
-        Err(e) => {
-            let detail = stderr.lines().take(3).collect::<Vec<_>>().join(" | ");
-            return Err(format!("screenshot not produced: {e} (chrome: {detail})"));
-        }
-    };
-    let _ = tokio::fs::remove_file(&shot).await;
-
-    finalize_screenshot_png(png)
-}
-
-/// Shared empty-check and size cap for a rendered PNG, whatever produced it.
-fn finalize_screenshot_png(png: Vec<u8>) -> Result<Vec<u8>, String> {
-    if png.is_empty() {
-        return Err("screenshot came out empty (page may be blank)".to_string());
-    }
-    if png.len() > SCREENSHOT_MAX_PNG_BYTES {
-        return Err(format!(
-            "screenshot is {} KiB, over the {}-MiB cap; try a smaller viewport",
-            png.len() / 1024,
-            SCREENSHOT_MAX_PNG_BYTES / 1024 / 1024
-        ));
-    }
-    Ok(png)
-}
-
-/// Render a local HTML/SVG file and hand the model the image.
-///
-/// Returns an `ImageContentPart` rather than a data URL pasted into the text,
-/// matching what `read` does for images: that is the form a vision model
-/// actually consumes, and it keeps a megabyte of base64 out of the transcript.
-///
-/// Desktop-only (`feature = "tauri"`): the headless CLI has no webview to render
-/// through and no window to show a Chrome fallback, so `screenshot` is not
-/// advertised there. See `BUILTIN_TOOLS` and `builtin_tool_schemas`.
-#[cfg(feature = "tauri")]
-async fn screenshot(
-    args: &serde_json::Value,
-    root: &Path,
-    scratch: Option<&Path>,
-    read_roots: &[PathBuf],
-    backend: Option<&ScreenshotBackend>,
-) -> (String, Option<Vec<ImageContentPart>>) {
-    let Some(path) = arg_str(args, "path") else {
-        return ("ERROR: missing required argument 'path'".to_string(), None);
-    };
-    let width = arg_u64(args, "width").unwrap_or(1280).clamp(320, 4096);
-    let height = arg_u64(args, "height").unwrap_or(960).clamp(240, 4096);
-    let target = resolve_path(root, scratch, path);
-    // A page the user approved outside the trusted roots gets no neighbours:
-    // its directory was never part of what they approved.
-    let scope = match landing(root, scratch, read_roots, &target) {
-        Landing::Escapes => {
-            return (
-                format!(
-                    "ERROR: refused to screenshot through a symlink out of the workspace: {path}"
-                ),
-                None,
-            );
-        }
-        Landing::Inside(_) => PageScope::Directory,
-        Landing::Outside(_) => PageScope::FileOnly,
-    };
-    let png = match render_html_png(&target, width, height, 1.0, scope, backend).await {
-        Ok(b) => b,
-        Err(e) => return (format!("ERROR: {e}"), None),
-    };
-    use base64::Engine as _;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string());
-    (
-        format!("Screenshot of {path} ({width}x{height})"),
-        Some(vec![ImageContentPart {
-            data_url: format!("data:image/png;base64,{b64}"),
-            name,
-        }]),
-    )
 }
 
 async fn find(
@@ -4120,148 +3864,6 @@ mod tests {
                 "name {bad:?} should be rejected: {out}"
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
-    }
-    // ---- screenshot ---------------------------------------------------------
-
-    /// Two headless Chromes racing for the same profile dir collide, so the
-    /// tests that actually launch one are serialised. An async mutex so the test
-    /// can hold it across the awaited screenshot without `await_holding_lock`.
-    #[cfg(feature = "tauri")]
-    static CHROME_TEST_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
-        std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
-
-    #[cfg(feature = "tauri")]
-    #[tokio::test]
-    async fn screenshot_rejects_a_non_html_file() {
-        let root = unique_root();
-        std::fs::write(root.join("a.txt"), b"nope").unwrap();
-        let (out, images) = screenshot(&json!({"path": "a.txt"}), &root, None, &[], None).await;
-        assert!(out.contains("only renders"), "{out}");
-        assert!(images.is_none());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[cfg(feature = "tauri")]
-    #[tokio::test]
-    async fn screenshot_rejects_a_missing_file() {
-        let root = unique_root();
-        let (out, images) = screenshot(&json!({"path": "gone.html"}), &root, None, &[], None).await;
-        assert!(out.contains("file not found"), "{out}");
-        assert!(images.is_none());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[cfg(feature = "tauri")]
-    #[tokio::test]
-    async fn screenshot_requires_a_path() {
-        let root = unique_root();
-        let (out, _) = screenshot(&json!({}), &root, None, &[], None).await;
-        assert!(out.contains("missing required argument"), "{out}");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[cfg(all(unix, feature = "tauri"))]
-    #[tokio::test]
-    async fn screenshot_refuses_a_symlink_out_of_the_workspace() {
-        let root = unique_root();
-        let outside = unique_root();
-        let secret = outside.join("secret.html");
-        std::fs::write(&secret, b"<h1>secret</h1>").unwrap();
-        let link = root.join("innocent.html");
-        std::os::unix::fs::symlink(&secret, &link).unwrap();
-
-        let (out, images) = screenshot(&json!({"path": "innocent.html"}), &root, None, &[], None).await;
-        assert!(out.contains("symlink"), "{out}");
-        assert!(images.is_none());
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&outside);
-    }
-
-    /// A page in a trusted root may load the files beside it; one the user
-    /// approved outside every root may load only itself.
-    #[cfg(feature = "tauri")]
-    #[tokio::test]
-    async fn screenshot_confines_a_page_outside_the_roots_to_itself() {
-        let root = unique_root();
-        let outside = unique_root();
-        std::fs::write(root.join("in.html"), b"<h1>in</h1>").unwrap();
-        let out_page = outside.join("out.html");
-        std::fs::write(&out_page, b"<h1>out</h1>").unwrap();
-        let out_page = out_page.to_str().unwrap();
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let seen_by_backend = seen.clone();
-        let backend: ScreenshotBackend = std::sync::Arc::new(move |_, _, _, _, scope| {
-            seen_by_backend.lock().unwrap().push(scope);
-            Box::pin(async { Ok(b"png".to_vec()) })
-        });
-
-        for (path, read_roots) in [
-            ("in.html", vec![]),
-            (out_page, vec![]),
-            (out_page, vec![outside.clone()]),
-        ] {
-            let (out, _) =
-                screenshot(&json!({"path": path}), &root, None, &read_roots, Some(&backend)).await;
-            assert!(!out.starts_with("ERROR"), "{out}");
-        }
-        assert_eq!(
-            *seen.lock().unwrap(),
-            [PageScope::Directory, PageScope::FileOnly, PageScope::Directory]
-        );
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&outside);
-    }
-
-    /// A failing desktop renderer is the answer: the page is not rendered a
-    /// second time through Chrome, which would not check its frames.
-    #[tokio::test]
-    async fn a_failing_screenshot_backend_does_not_fall_back_to_chrome() {
-        let root = unique_root();
-        let page = root.join("page.html");
-        std::fs::write(&page, b"<h1>page</h1>").unwrap();
-        let backend: ScreenshotBackend = std::sync::Arc::new(|_, _, _, _, _| {
-            Box::pin(async { Err("webview capture timed out".to_string()) })
-        });
-
-        let result =
-            render_html_png(&page, 800, 600, 1.0, PageScope::Directory, Some(&backend)).await;
-        assert_eq!(result, Err("webview capture timed out".to_string()));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Renders for real when a browser is present, and returns an image part
-    /// rather than a data URL buried in the text.
-    #[cfg(feature = "tauri")]
-    #[tokio::test]
-    #[allow(clippy::await_holding_lock)]
-    async fn screenshot_returns_an_image_part_when_chrome_is_present() {
-        if chrome_binary().is_none() {
-            return;
-        }
-        let _guard = CHROME_TEST_LOCK.lock().await;
-        let root = unique_root();
-        std::fs::write(
-            root.join("page.html"),
-            b"<html><body style=\"background:#0af\"><h1>hi</h1></body></html>",
-        )
-        .unwrap();
-
-        let (out, images) = screenshot(
-            &json!({"path": "page.html", "width": 400, "height": 300}),
-            &root,
-            None,
-            &[],
-            None,
-        )
-        .await;
-        assert!(!out.starts_with("ERROR"), "{out}");
-        let images = images.expect("an image part");
-        assert_eq!(images.len(), 1);
-        assert!(images[0].data_url.starts_with("data:image/png;base64,"));
-        assert_eq!(images[0].name, "page.html");
-        // The base64 stays out of the model-facing text.
-        assert!(!out.contains("base64"), "{out}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

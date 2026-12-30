@@ -6,59 +6,15 @@ import {
   threadWorkspaceSweep,
   memoryCatalog,
   memoryRead,
-  subagentResultReserve,
-  subagentResultFill,
-  blackboardWrite,
-  attachmentImport,
   copyToWorkspace,
-  startMonitor,
-  stopMonitor,
-  listMonitors,
-  sessionMonitorIds,
-  stopSessionMonitors,
   cancelThreadBash,
-  type MemoryCatalogEntry,
-  type MonitorUpdate,
   type SandboxStatus,
   type ToolImage,
   type Terminal,
   type ToolSchema,
-  type WorkspaceScope,
 } from '@janhq/tauri-plugin-agent-tools-api'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { chatShellMode, chatTerminal, useChatShell } from '@/hooks/useChatShell'
-
-/**
- * The built-in agent tools the desktop can dispatch.
- *
- * `write` and `edit` are included: they can only touch the thread's ephemeral
- * sandbox, which is deleted with the conversation, so `execute_tool` allows them
- * without a prompt. Withholding them while `shell` can write the same files would
- * be a restriction a sibling tool trivially bypasses.
- *
- * `web_search`/`web_fetch` are also built-ins but are already advertised through
- * the websearch plugin (see `webSearchTool.ts`), so they are not duplicated here.
- */
-export const AGENT_TOOL_NAMES = new Set([
-  'read',
-  'ls',
-  'find',
-  'grep',
-  'write',
-  'edit',
-  'shell',
-  'memory_list',
-  'memory_read',
-  'memory_write',
-  'skill_list',
-  'skill_read',
-  'skill_write',
-  // Waits for a call that has outlived its time limit, or stops it.
-  'running_call',
-  // Renders a local .html/.svg with headless Chrome so the agent can see what
-  // it built. Read capability: it writes nothing back.
-  'screenshot',
-])
 
 /**
  * Whether a recorded tool call ran the shell, for *displaying saved history*
@@ -73,17 +29,15 @@ export const isRecordedShellCall = (toolName: string): boolean =>
 export const RUNNING_CALL_TOOL = 'running_call'
 
 /**
- * The subset the main chat surface advertises and dispatches: the shell, sandboxed and
- * with no network unless Settings > Shell says otherwise, and what is about its calls.
- * The full toolset above is Cowork's — chat is a conversation that occasionally runs a
- * command, not an agent surface.
+ * The built-in tools of the plugin that chats offer: the shell, as Settings > Shell
+ * says, and what is about its calls. `web_search` and `web_fetch` come from another
+ * plugin (see `webSearchTool.ts`).
  */
 export const CHAT_AGENT_TOOL_NAMES = new Set(['shell', RUNNING_CALL_TOOL])
 
 /**
- * Tools that only run under an enforcing OS sandbox. They stay in
- * `AGENT_TOOL_NAMES` -- the desktop still owns dispatching them -- but are held
- * back from the advertised schemas when no backend can confine them.
+ * Tools that only run under an enforcing OS sandbox. They are held back from the
+ * advertised schemas when no backend can confine them.
  */
 const SANDBOX_REQUIRED_TOOLS = new Set(['shell'])
 
@@ -146,54 +100,48 @@ export async function getAgentToolSchemas(
   const sandbox = await getSandboxStatus()
   const schemas = (schemaCache[JSON.stringify([terminal, limits])] ??= (
     await toolSchemas(terminal, limits)
-  ).filter((s) => AGENT_TOOL_NAMES.has(s.function.name)))
+  ).filter((s) => CHAT_AGENT_TOOL_NAMES.has(s.function.name)))
   return unconfined || sandbox.enforces
     ? schemas
     : schemas.filter((s) => !SANDBOX_REQUIRED_TOOLS.has(s.function.name))
 }
 
-export type { MemoryCatalogEntry, ToolImage }
+export type { ToolImage }
 
 /**
- * Injection caps for the shared memory store. The *store* is unbounded; what
- * every conversation pays for is not: Cowork's catalog lists at most the 50
- * most recently modified notes, and chat's digest carries at most 2 KiB of
- * whole notes. Beyond that, the settings page is the pruning tool.
+ * There may be any number of memories, but what every conversation pays for is
+ * limited: at most 2 KiB of whole notes, the newest first. Beyond that, the settings
+ * page is the pruning tool.
  */
-export const MEMORY_CATALOG_MAX_NOTES = 50
 export const MEMORY_DIGEST_BUDGET = 2048
 
-type MemorySnapshot = { catalog: MemoryCatalogEntry[]; digest: string }
-
-let memoryCache: Promise<MemorySnapshot> | null = null
+let memoryCache: Promise<string> | null = null
 let digestNow = ''
 
 /**
- * Drop the cached snapshot so the next run/send re-reads the store. Called from
- * every in-app write path (the `memory_write` tool, the settings editors, the
- * chat Remember action); an edit made outside the app is picked up on restart.
+ * Forget the cached digest so the next message re-reads the store. Called from
+ * every in-app write path (the settings page, the Remember action of chats); an
+ * edit made outside the app is picked up on restart.
  */
 export function invalidateMemory(): void {
   memoryCache = null
 }
 
-async function loadMemorySnapshot(): Promise<MemorySnapshot> {
+async function loadMemoryDigest(): Promise<string> {
   const dataFolder = await getServiceHub().app().getJanDataFolder()
-  if (!dataFolder) return { catalog: [], digest: '' }
+  if (!dataFolder) return ''
   const newestFirst = (await memoryCatalog(dataFolder)).sort(
     (a, b) => b.mtimeMs - a.mtimeMs
   )
-  const catalog = newestFirst.slice(0, MEMORY_CATALOG_MAX_NOTES)
 
-  // The digest is self-contained: whole notes only, newest first, under a
-  // strict budget. A note that does not fit is simply absent -- chat has no
-  // memory_read to dereference a truncated one with.
+  // Whole notes only: chats have no tool to read the rest of one with.
   let remaining = MEMORY_DIGEST_BUDGET
   const parts: string[] = []
   for (const entry of newestFirst) {
     if (remaining <= 0) break
-    const body = (await memoryRead(dataFolder, entry.name).catch(() => ''))
-      .trim()
+    const body = (
+      await memoryRead(dataFolder, entry.name).catch(() => '')
+    ).trim()
     if (!body) continue
     const block = `## ${entry.name}\n${body}`
     // The joiner counts too, or the assembled digest could exceed the budget.
@@ -202,34 +150,18 @@ async function loadMemorySnapshot(): Promise<MemorySnapshot> {
     parts.push(block)
     remaining -= cost
   }
-  return { catalog, digest: parts.join('\n\n') }
-}
-
-function getMemorySnapshot(): Promise<MemorySnapshot> {
-  memoryCache ??= loadMemorySnapshot()
-    .catch((e) => {
-      console.warn('[agentTools] Failed to load memory:', messageOf(e))
-      return { catalog: [], digest: '' }
-    })
-    .then((snapshot) => {
-      digestNow = snapshot.digest
-      return snapshot
-    })
-  return memoryCache
-}
-
-/**
- * The memory catalog for prompt injection: the newest notes, capped, then
- * name-sorted so the block is stable when nothing changed.
- */
-export async function getMemoryCatalog(): Promise<MemoryCatalogEntry[]> {
-  const { catalog } = await getMemorySnapshot()
-  return [...catalog].sort((a, b) => a.name.localeCompare(b.name))
+  return parts.join('\n\n')
 }
 
 /** Ensure the digest is loaded; chat awaits this before building its prompt. */
-export async function refreshMemoryDigest(): Promise<string> {
-  return (await getMemorySnapshot()).digest
+export function refreshMemoryDigest(): Promise<string> {
+  memoryCache ??= loadMemoryDigest()
+    .catch((e) => {
+      console.warn('[agentTools] Failed to load memory:', messageOf(e))
+      return ''
+    })
+    .then((digest) => (digestNow = digest))
+  return memoryCache
 }
 
 /**
@@ -243,8 +175,6 @@ export function memoryDigestNow(): string {
 type AgentToolResult = {
   content?: unknown
   error?: string
-  /** Unified diff from `write`/`edit`. Display-only; never sent to the model. */
-  diff?: string
   /** Images the tool returned, for a vision model to see. */
   images?: ToolImage[]
 }
@@ -255,165 +185,37 @@ const messageOf = (e: unknown): string =>
     : String(e)
 
 /**
- * Execute one built-in agent tool.
- *
- * The filesystem tools are confined to this thread's own sandbox, so scratch
- * files from one conversation are invisible to the next; memory and skill tools
- * reach the permanent store instead and persist. No project path is passed --
- * the desktop has no project picker yet, so the plugin uses the permanent store
- * in the Jan data folder.
- *
- * `shell` additionally runs under an OS sandbox whose network access is closed
- * unless the caller opens it. Chat never does; Cowork passes its own setting.
- * Chat's shell can also run without the sandbox, as set in Settings > Shell.
+ * Execute one built-in tool, in the work directory of this conversation and as
+ * Settings > Shell says.
  */
 export async function executeAgentTool(
   toolName: string,
   input: unknown,
-  threadId: string,
-  /**
-   * A project folder to attach read-only. Rust validates it and refuses one
-   * that overlaps the workspace or the Jan data folder, rather than silently
-   * dropping it, so an unusable attachment surfaces as a tool error.
-   */
-  readOnlyProject?: string | null,
-  /**
-   * Which sandbox namespace `threadId` names. Load-bearing: a Cowork session id
-   * is not a chat thread id, so running one under `'thread'` would put its files
-   * where the thread sweep's keep-list can never mention them — and the sweep
-   * would delete the only copy of the agent's work.
-   */
-  scope: WorkspaceScope = 'thread',
-  /** Opens the sandboxed shell's network namespace. Closed by default. */
-  allowNetwork = false,
-  /** Opt the attached folder into writes and edits in place (Cowork's shared
-   * folder). Off by default, so chat's attachment stays read-only. */
-  projectWritable = false,
-  /**
-   * A project folder whose project-store skills (`~/.jan/projects/<slug>/skills`)
-   * layer on top of the permanent store for `skill_list`/`skill_read`, so an
-   * attached folder's skills reach the agent alongside the global ones (#8879).
-   * Cowork passes its attached folder; chat leaves it unset, keeping its skills
-   * global-only. Memory and skill writes stay on the permanent store regardless.
-   */
-  skillProject?: string | null
+  threadId: string
 ): Promise<AgentToolResult> {
   try {
     const dataFolder = await getServiceHub().app().getJanDataFolder()
-    if (!dataFolder) return { error: 'JanAbliterated data folder is unavailable' }
+    if (!dataFolder)
+      return { error: 'JanAbliterated data folder is unavailable' }
     const args =
       input && typeof input === 'object'
         ? (input as Record<string, unknown>)
         : {}
-    const result = await executeTool(
-      dataFolder,
-      threadId,
-      toolName,
-      args,
-      skillProject ?? undefined,
-      undefined,
+    const { allowNetwork, omitCr, limits } = useChatShell.getState()
+    const result = await executeTool(dataFolder, threadId, toolName, args, {
+      shellMode: chatShellMode(threadId),
       allowNetwork,
-      readOnlyProject ?? undefined,
-      projectWritable,
-      scope,
-      undefined,
-      scope === 'thread' ? chatShellMode(threadId) : undefined,
-      scope === 'thread' ? chatTerminal() : undefined,
-      scope === 'thread' ? useChatShell.getState().omitCr : undefined,
-      useChatShell.getState().limits
-    )
+      terminal: chatTerminal(),
+      omitCr,
+      limits,
+    })
     if (result.isError) return { error: result.content }
-    // The store changed, so the recall injections must not keep serving the
-    // snapshot taken before this note existed.
-    if (toolName === 'memory_write') invalidateMemory()
     return {
       content: result.content,
-      diff: result.diff ?? undefined,
       images: result.images?.length ? result.images : undefined,
     }
   } catch (e) {
     return { error: messageOf(e) }
-  }
-}
-
-export type { MonitorUpdate }
-
-/**
- * Start a file monitor for a Cowork session. `onUpdate` receives every match
- * (and the terminal all-met/timeout update) as it happens; the returned string
- * is the model-facing `monitor` tool result. An error comes back as an
- * `ERROR:`-prefixed output rather than a throw, matching the tool contract.
- */
-export async function startAgentMonitor(
-  sessionId: string,
-  args: unknown,
-  onUpdate: (update: MonitorUpdate) => void,
-  readOnlyProject?: string | null,
-  allowNetwork = false,
-  projectWritable = false
-): Promise<{ output: string; isError?: boolean }> {
-  try {
-    const dataFolder = await getServiceHub().app().getJanDataFolder()
-    if (!dataFolder) return { output: 'ERROR: JanAbliterated data folder is unavailable', isError: true }
-    const input =
-      args && typeof args === 'object' ? (args as Record<string, unknown>) : {}
-    const output = await startMonitor(dataFolder, sessionId, input, onUpdate, {
-      allowNetwork,
-      readOnlyProject: readOnlyProject ?? undefined,
-      projectWritable,
-      scope: 'session',
-    })
-    return { output }
-  } catch (e) {
-    return { output: `ERROR: ${messageOf(e)}`, isError: true }
-  }
-}
-
-/** Stop one monitor. The result string is model-facing either way. */
-export async function stopAgentMonitor(
-  sessionId: string,
-  monitorId: string
-): Promise<string> {
-  try {
-    return await stopMonitor(sessionId, monitorId)
-  } catch (e) {
-    return `ERROR: ${messageOf(e)}`
-  }
-}
-
-/** One line per active monitor, for `monitor {op:"list"}`. */
-export async function listAgentMonitors(sessionId: string): Promise<string> {
-  try {
-    return await listMonitors(sessionId)
-  } catch (e) {
-    return `ERROR: ${messageOf(e)}`
-  }
-}
-
-/**
- * The ids of a session's still-active monitors, for the rail to reconcile
- * against. Best-effort: on failure the caller keeps its current rail rather
- * than clearing them, so a transient error never wrongly settles a live watcher.
- */
-export async function activeAgentMonitorIds(sessionId: string): Promise<string[] | null> {
-  try {
-    return await sessionMonitorIds(sessionId)
-  } catch (e) {
-    console.warn('[agentTools] Failed to list active monitors:', messageOf(e))
-    return null
-  }
-}
-
-/**
- * Abort every monitor a session still has. Best-effort teardown when the
- * session is deleted: a failure leaves watchers whose updates go nowhere, not
- * user-visible damage.
- */
-export async function stopAgentSessionMonitors(sessionId: string): Promise<void> {
-  try {
-    await stopSessionMonitors(sessionId)
-  } catch (e) {
-    console.warn('[agentTools] Failed to stop session monitors:', messageOf(e))
   }
 }
 
@@ -427,96 +229,6 @@ export async function cancelAgentThreadBash(sessionId: string): Promise<void> {
     await cancelThreadBash(sessionId)
   } catch (e) {
     console.warn('[agentTools] Failed to cancel session shells:', messageOf(e))
-  }
-}
-
-/** A file claimed for a subagent's answer: the name to fill it by, and the
- * model-visible path (`/tmp/subagents/<id>.md`, where the scratch is mounted
- * over `/tmp`) the parent agent can `read`. */
-export type SubagentResultFile = { file: string; path: string }
-
-/**
- * Claim a file in the session scratch for a subagent's answer.
- *
- * Claimed before the child starts, because `task` reports where the answer will
- * be while it is still working. `null` when no scratch is reachable (the web
- * build), in which case the caller falls back to delivering the answer inline.
- */
-export async function reserveSubagentResult(
-  sessionId: string,
-  id: string
-): Promise<SubagentResultFile | null> {
-  try {
-    return await subagentResultReserve(sessionId, id)
-  } catch (e) {
-    console.warn('[agentTools] Failed to claim a result file:', messageOf(e))
-    return null
-  }
-}
-
-/** Write a finished subagent's answer into the file claimed for it. `false`
- * when it could not be written, so the caller can deliver it inline instead. */
-export async function fillSubagentResult(
-  sessionId: string,
-  file: string,
-  content: string
-): Promise<boolean> {
-  try {
-    await subagentResultFill(sessionId, file, content)
-    return true
-  } catch (e) {
-    console.warn('[agentTools] Failed to save subagent result:', messageOf(e))
-    return false
-  }
-}
-
-/**
- * The model-visible blackboard directory on Linux only, where the session
- * scratch is bound over `/tmp` (see `scratch_display_path`, whose `/tmp`
- * mapping is gated on `target_os = "linux"`), so a finished child's answer is
- * read from `/tmp/blackboard/<name>.md`. On macOS/Windows the scratch is a real
- * host path, so callers must not advertise this constant there. Reported up
- * front by the plan summary; each child's completion notice always carries the
- * exact path `writeBlackboard` returns.
- */
-export const BLACKBOARD_DIR_DISPLAY = '/tmp/blackboard'
-
-/**
- * Write a finished subagent's answer to `blackboard/<name>.md` in the session
- * scratch -- the name-keyed coordination file a phased dispatch's next phase
- * reads. Returns the model-visible path, or `null` when no scratch is reachable
- * (the web build), so the caller can fall back to delivering the answer inline.
- */
-export async function writeBlackboard(
-  sessionId: string,
-  name: string,
-  content: string
-): Promise<string | null> {
-  try {
-    return await blackboardWrite(sessionId, name, content)
-  } catch (e) {
-    console.warn('[agentTools] Failed to write the blackboard:', messageOf(e))
-    return null
-  }
-}
-
-/**
- * Copy a user attachment into the session workspace, with its extracted text
- * beside it. `null` when it could not be copied, so the caller can tell the
- * agent instead of naming a path that is not there.
- */
-export async function importAttachment(
-  sessionId: string,
-  source: string,
-  text?: string
-): Promise<{ path: string; textPath: string | null } | null> {
-  try {
-    const dataFolder = await getServiceHub().app().getJanDataFolder()
-    if (!dataFolder) return null
-    return await attachmentImport(dataFolder, sessionId, source, text)
-  } catch (e) {
-    console.warn('[agentTools] Failed to import attachment:', messageOf(e))
-    return null
   }
 }
 
@@ -563,7 +275,10 @@ export async function sweepThreadWorkspaces(
     if (!dataFolder) return 0
     return await threadWorkspaceSweep(dataFolder, liveThreadIds)
   } catch (e) {
-    console.warn('[agentTools] Failed to sweep thread workspaces:', messageOf(e))
+    console.warn(
+      '[agentTools] Failed to sweep thread workspaces:',
+      messageOf(e)
+    )
     return 0
   }
 }

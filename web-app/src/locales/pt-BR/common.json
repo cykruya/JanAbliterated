@@ -39,7 +39,6 @@
   "loggingOut": "Saindo...",
   "loggedOut": "Saída Realizada com Sucesso",
   "logoutFailed": "Falha ao Sair",
-  "profile": "Perfil",
   "reset": "Redefinir",
   "search": "Buscar",
   "name": "Nome",
@@ -57,7 +56,6 @@
   "deny": "Negar",
   "start": "Iniciar",
   "stop": "Parar",
-  "preview": "Visualizar",
   "compactWidth": "Largura Compacta",
   "fullWidth": "Largura Completa",
   "dark": "Escuro",
@@ -365,5 +363,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "Prompts",
+  "memories": "Memórias",
   "stillRunning": "Ainda em execução"
 }

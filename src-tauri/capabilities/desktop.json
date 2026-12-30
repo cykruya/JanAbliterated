@@ -62,7 +62,7 @@
     },
     {
       "identifier": "opener:allow-open-path",
-      "description": "Open a Cowork artifact in the OS default application. Scoped to any path because a Cowork project folder is user-chosen and can live anywhere; the same breadth the assetProtocol scope already has.",
+      "description": "Open a folder in the file manager: that of the logs, and that of the memories. Scoped to any path because the data folder is user-chosen and can live anywhere; the same breadth the assetProtocol scope already has.",
       "windows": ["*"],
       "allow": [
         {

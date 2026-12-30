@@ -135,13 +135,3 @@ export const PREVIEW_SHIM_SCRIPT = `(function () {
     report('Blocked by the preview policy: ' + (e.blockedURI || e.violatedDirective))
   })
 })()`
-
-export const PREVIEW_SHIM_SOURCE = 'jan-preview-shim'
-
-/** The error message carried by a shim report, or null for any other message. */
-export function previewShimError(data: unknown): string | null {
-  if (!data || typeof data !== 'object') return null
-  const d = data as { source?: unknown; type?: unknown; message?: unknown }
-  if (d.source !== PREVIEW_SHIM_SOURCE || d.type !== 'error') return null
-  return typeof d.message === 'string' && d.message ? d.message : null
-}

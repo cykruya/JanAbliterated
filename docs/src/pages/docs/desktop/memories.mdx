@@ -1,0 +1,47 @@
+---
+title: Memories
+description: Notes that every chat gets to read, so that you do not have to say things twice.
+keywords: [JanAbliterated, memory, memories, notes, remember, preferences]
+---
+
+import { Bookmark } from 'lucide-react'
+
+# Memories
+
+A model knows nothing of your other chats. What it should always know, you save as a memory: a short note that goes along
+with your messages in every chat.
+
+Good memories look like this:
+
+- "Reports are written in British English and saved as PDF."
+- "My computer runs Windows 10 1809. Newer programs often do not start."
+- "The API client is generated. Edit `openapi.yaml`, never `client.ts`."
+
+## Save an answer
+
+Click **Remember this** (<Bookmark width={16} height={16} style={{display:"inline"}}/>) below an answer. The whole answer
+becomes a note with the name of the chat. If the chat has a note already, the new one gets a number, such as
+`my-chat-2`.
+
+Models cannot write memories themselves.
+
+## View and change them
+
+**Settings > Memories** lists the notes. Click **Add** to write one, or the pencil to edit one. **Open folder** shows the
+files.
+
+Each note is a Markdown file in the [JanAbliterated Data Folder](/docs/desktop/data-folder), in
+`agent-workspace\memory`. You can also change and delete the files there. JanAbliterated notices that when it starts
+the next time.
+
+## What the model gets
+
+With every message, the model gets the notes, the newest first, up to 2 KB in total. A note that does not fit in is left
+out as a whole, so keep them short: one subject for each note, and no more than a few lines. Delete what is no longer
+true.
+
+The text around the notes can be edited in [**Settings > Prompts**](/docs/desktop/settings#prompts), under **Memories**.
+If you empty it, no chat gets any notes.
+
+What a model should be like, rather than what it should know, is better put into an
+[assistant](/docs/desktop/assistants) or a [project](/docs/desktop/projects).

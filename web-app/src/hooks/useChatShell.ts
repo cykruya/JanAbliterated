@@ -36,9 +36,10 @@ type ChatShellState = {
   /**
    * What the shell may do wherever it is on. A command runner is something a
    * user must be able to refuse outright (#9222), so `disabled` is among them.
-   * Cowork owns its own tool set and does not read this.
    */
   mode: ShellMode
+  /** Whether commands in the AppContainer may connect to the internet. */
+  allowNetwork: boolean
   /** The program that runs the commands, and how it is talked to. */
   terminal: Terminal
   /** Whether a carriage return does to the output what it does in a terminal. */
@@ -48,6 +49,7 @@ type ChatShellState = {
   /** The conversations whose switch is off. It is on in every other one. */
   offThreads: Record<string, true>
   setMode: (mode: ShellMode) => void
+  setAllowNetwork: (allowNetwork: boolean) => void
   setTerminal: (values: Partial<Terminal>) => void
   setOmitCr: (omitCr: boolean) => void
   setLimits: (limits: Partial<ShellLimits>) => void
@@ -67,11 +69,13 @@ export const useChatShell = create<ChatShellState>()(
   persist(
     (set, get) => ({
       mode: 'appcontainer',
+      allowNetwork: true,
       terminal: DEFAULT_TERMINAL,
       omitCr: true,
       limits: DEFAULT_SHELL_LIMITS,
       offThreads: {},
       setMode: (mode) => set({ mode }),
+      setAllowNetwork: (allowNetwork) => set({ allowNetwork }),
       setTerminal: (values) =>
         set(({ terminal }) => ({ terminal: { ...terminal, ...values } })),
       setOmitCr: (omitCr) => set({ omitCr }),
@@ -111,7 +115,9 @@ export const useChatShell = create<ChatShellState>()(
       // A field that was not there yet when the form was saved is empty.
       merge: (stored, state) => {
         const saved = (stored ?? {}) as Partial<ChatShellState>
-        const empty = { shell: '', parameters: '', initialize: '', prefix: '', postfix: '', terminator: '' }
+        const empty = Object.fromEntries(
+          Object.keys(DEFAULT_TERMINAL).map((field) => [field, ''])
+        ) as Terminal
         return {
           ...state,
           ...saved,
@@ -142,6 +148,7 @@ export async function endShell(threadId?: string): Promise<void> {
 useChatShell.subscribe((now, before) => {
   if (
     now.mode !== before.mode ||
+    (now.mode === 'appcontainer' && now.allowNetwork !== before.allowNetwork) ||
     !isSameTerminal(now.terminal, before.terminal)
   ) {
     void endShell()

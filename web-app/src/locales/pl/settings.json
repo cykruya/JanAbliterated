@@ -217,11 +217,13 @@
     "description": "Co model może robić, gdy uruchamia polecenia na czacie. Przycisk Shell obok pola wiadomości włącza lub wyłącza powłokę tylko w tym czacie.",
     "modes": {
       "disabled": "Model nie może uruchamiać poleceń.",
-      "appcontainer": "Model może uruchamiać polecenia, odizolowane w kontenerze aplikacji systemu Windows: mogą zmieniać tylko pliki w folderze roboczym czatu i nie mają dostępu do sieci. Zalecane.",
+      "appcontainer": "Model może uruchamiać polecenia, odizolowane w kontenerze aplikacji systemu Windows: mogą zmieniać tylko pliki w folderze roboczym czatu. Zalecane.",
       "unrestricted": "Model uruchamia polecenia bez kontenera aplikacji, bezpośrednio z uprawnieniami Twojego konta.",
       "administrator": "Model uruchamia polecenia bez kontenera aplikacji i jako administrator. Windows prosi o zgodę (UAC) przed pierwszym poleceniem w każdym czacie. Jeśli wybierzesz Nie, to polecenie nie zostanie uruchomione, a przy następnym prośba pojawi się ponownie.",
       "trustedinstaller": "Model uruchamia polecenia bez kontenera aplikacji i jako TrustedInstaller, konto, do którego należą pliki samego systemu Windows. Przeznaczone do eksperymentów na systemie w maszynie wirtualnej. Windows prosi o zgodę (UAC) przed pierwszym poleceniem w każdym czacie. Jeśli wybierzesz Nie, to polecenie nie zostanie uruchomione, a przy następnym prośba pojawi się ponownie."
     },
+    "network": "Zezwalaj na dostęp do sieci",
+    "networkDesc": "Polecenia mogą łączyć się z internetem, na przykład aby coś pobrać. Mimo to Windows nie dopuszcza kontenerów aplikacji do sieci lokalnej ani do serwerów na tym komputerze (localhost).",
     "warnings": {
       "unrestricted": "Nic nie izoluje poleceń. Mogą odczytywać, zmieniać, usuwać lub wysyłać wszystkie pliki, do których ma dostęp Twoje konto, w tym dokumenty, zapisane hasła i dane przeglądarki, a także instalować programy.",
       "administrator": "Polecenia mogą zmienić lub uszkodzić cały komputer: pliki wszystkich użytkowników, zainstalowane programy, sterowniki, rejestr i ustawienia zabezpieczeń. Jedno błędne polecenie może trwale usunąć dane lub sprawić, że Windows się nie uruchomi.",
@@ -240,6 +242,7 @@
     "prefixDesc": "Wysyłane do powłoki przed każdym poleceniem. $(RNG) oznacza liczbę losową.",
     "postfixDesc": "Wysyłane do powłoki po każdym poleceniu. Musi wypisać Terminator, a także kod wyjścia, jeśli model ma go widzieć. $(RNG) oznacza liczbę losową.",
     "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka jest uruchamiana od nowa dla każdego polecenia.",
+    "interruptDesc": "Zapisywane do $(EMPTYFILE), gdy polecenie zostaje zatrzymane przez Ctrl+C, dla powłoki, która wtedy o coś pyta. Wiersz polecenia pyta, czy zakończyć plik wsadowy, i bez odpowiedzi „tak” przechodzi do następnego wiersza.",
     "omitCr": "Oszczędzaj tokeny, pomijając CR",
     "omitCrDesc": "Aby odświeżyć postęp, program wypisuje znak powrotu karetki (CR) i ponownie cały wiersz. Gdy ta opcja jest włączona, model dostaje to, co terminal pokazuje na końcu. Gdy jest wyłączona, dostaje wynik bez zmian.",
     "filesNeedShell": "Model może otwierać pliki w katalogu roboczym tylko przy włączonej powłoce.",
@@ -270,6 +273,8 @@
     "changed": "Zmieniono",
     "tool": "Narzędzie: {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, z dostępem do sieci",
+      "shellOffline": "AppContainer, bez dostępu do sieci",
       "webSearch": "Wyszukiwanie w sieci",
       "attachedFiles": "Zindeksowane pliki",
       "fileInMessage": "Plik dołączony do wiadomości",
@@ -282,24 +287,23 @@
       "compactRequest": "Prośba o streszczenie",
       "compactSummary": "Streszczenie w czacie",
       "routerInstructions": "Wybór serwerów MCP",
-      "routerRequest": "Prośba o wybór serwerów",
-      "coworkIdentity": "Rola",
-      "coworkGuidelines": "Wytyczne",
-      "coworkEnvironment": "O tym komputerze",
-      "coworkProject": "Folder projektu",
-      "coworkWorkspace": "Obszar roboczy bez folderu projektu",
-      "coworkNoShell": "Brak dostępnej powłoki",
-      "coworkSubagents": "Podagenci",
-      "coworkPlan": "Tryb planowania",
-      "coworkInit": "Polecenie /init",
-      "coworkFiles": "Załączone pliki",
-      "coworkUnanswered": "Pytanie bez odpowiedzi",
-      "coworkDispatched": "Praca przekazana podagentom",
-      "subagentTask": "Rola podagenta",
-      "subagentScope": "Ograniczenia podagenta",
-      "subagentResults": "Wyniki przekazywane między podagentami"
+      "routerRequest": "Prośba o wybór serwerów"
     },
     "notes": "Uwagi w wynikach",
     "notesDescription": "To, co JanAbliterated dodaje do wyników narzędzi. Uwagi zapisuje się jak dla printf w C++: %d oznacza liczbę, %s tekst, a %% znak procentu. Pusta uwaga nie jest dodawana."
+  },
+  "memories": {
+    "description": "To, co zapisał przycisk „Remember this” pod odpowiedzią. Każda nowa wiadomość w każdym czacie zawiera te notatki, najnowsze najpierw, łącznie do 2 KB.",
+    "openFolder": "Otwórz folder",
+    "add": "Dodaj",
+    "empty": "Nie ma jeszcze wspomnień.",
+    "edit": "Edytuj wspomnienie",
+    "editDesc": "Jeden temat na notatkę. Notatka dłuższa niż 2 KB nigdy nie jest wysyłana.",
+    "namePlaceholder": "Nazwa",
+    "contentPlaceholder": "Treść",
+    "loadFailed": "Nie udało się wczytać wspomnień",
+    "saveFailed": "Nie udało się zapisać",
+    "deleteFailed": "Nie udało się usunąć",
+    "revealFailed": "Nie udało się otworzyć folderu"
   }
 }

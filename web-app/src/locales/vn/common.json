@@ -40,7 +40,6 @@
   "loggingOut": "Đang Đăng Xuất...",
   "loggedOut": "Đăng Xuất Thành Công",
   "logoutFailed": "Đăng Xuất Thất Bại",
-  "profile": "Hồ Sơ",
   "reset": "Đặt lại",
   "search": "Tìm kiếm",
   "name": "Tên",
@@ -58,7 +57,6 @@
   "deny": "Từ chối",
   "start": "Bắt đầu",
   "stop": "Dừng",
-  "preview": "Xem trước",
   "compactWidth": "Chiều rộng nhỏ gọn",
   "fullWidth": "Chiều rộng đầy đủ",
   "dark": "Tối",
@@ -364,5 +362,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "Lời nhắc",
+  "memories": "Ghi nhớ",
   "stillRunning": "Vẫn đang chạy"
 }

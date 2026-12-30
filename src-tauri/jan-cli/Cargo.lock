@@ -5288,8 +5288,6 @@ dependencies = [
  "glob",
  "ignore",
  "nix 0.30.1",
- "percent-encoding",
- "png 0.17.16",
  "regex",
  "schemars 1.2.2",
  "serde",

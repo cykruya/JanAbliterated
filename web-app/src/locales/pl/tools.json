@@ -38,9 +38,6 @@
     "originWeb": "Sieć",
     "originDocuments": "Dokumenty",
     "originWorkspace": "Obszar roboczy",
-    "originSubagent": "Podagent",
-    "subagentPlaceholder": "podagent",
-    "dispatching": "Przekazywanie...",
     "viewRaw": "Surowe",
     "viewTable": "Tabela",
     "showMore": "Pokaż więcej",
@@ -56,14 +53,6 @@
     "terminal": "Terminal",
     "exitCode": "kod wyjścia {{code}}",
     "terminated": "zakończono",
-    "outputTruncated": "Dane wyjściowe zostały przycięte; wyświetlane są tylko ostatnie wiersze.",
-    "pathPlaceholder": "ścieżka",
-    "reading": "Odczytywanie...",
-    "writing": "Zapisywanie...",
-    "editing": "Edytowanie...",
-    "listing": "Listowanie...",
-    "patternPlaceholder": "wzorzec",
-    "namePlaceholder": "nazwa",
-    "workspaceRoot": "katalog główny obszaru roboczego"
+    "outputTruncated": "Dane wyjściowe zostały przycięte; wyświetlane są tylko ostatnie wiersze."
   }
 }

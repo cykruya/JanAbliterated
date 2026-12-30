@@ -100,6 +100,16 @@ describe('chat shell switch (#9222)', () => {
     expect(transport.buildAgentToolsSystemInstruction()).toContain('# Shell')
   })
 
+  it('tells the model whether its commands reach the internet', () => {
+    const { setAllowNetwork, setMode } = useChatShell.getState()
+    expect(transport.buildAgentToolsSystemInstruction()).toContain('can reach the internet')
+    setAllowNetwork(false)
+    expect(transport.buildAgentToolsSystemInstruction()).toContain('has no network access')
+    setMode('unrestricted')
+    expect(transport.buildAgentToolsSystemInstruction()).not.toContain('has no network access')
+    setAllowNetwork(true)
+  })
+
   it('withholds the shell and its prompt text once the switch is off', async () => {
     switchOff()
     await transport.refreshTools()

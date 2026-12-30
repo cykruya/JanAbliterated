@@ -118,6 +118,28 @@ mod windows {
         assert!(!ok && !out.contains("it runs"), "Git's bash works in the container: {out}");
         eprintln!("sandbox_spawn: Git's bash does not start: {}", out.trim());
 
+        // The internet is there if the policy says so, and this computer never is.
+        let here = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+        let here = here.local_addr().expect("address").port();
+        let connect = |host: &str, port: u16| {
+            format!(
+                "$c = New-Object Net.Sockets.TcpClient\n\
+                 if ($c.ConnectAsync('{host}', {port}).Wait(15000)) {{ 'connected' }}"
+            )
+        };
+        for (label, shell) in &shells {
+            for network in [true, false] {
+                let run = |command: &str| rt.block_on(spawn_with(shell, &ws, command, network)).1;
+                let out = run(&connect("github.com", 443));
+                eprintln!("sandbox_spawn: {label}, network {network}: {}", out.trim());
+                assert_eq!(out.contains("connected"), network, "{label}: {out}");
+                let out = run("curl.exe -sS -o NUL -w 'status %{http_code}' https://github.com");
+                assert_eq!(out.contains("status 200"), network, "{label}: {out}");
+                let out = run(&connect("127.0.0.1", here));
+                assert!(!out.contains("connected"), "{label}: {out}");
+            }
+        }
+
         let _ = std::fs::remove_dir_all(scratch(&ws));
         let _ = std::fs::remove_dir_all(&ws);
     }
@@ -139,8 +161,18 @@ mod windows {
 
     /// [`spawn`] with the exit code itself.
     async fn spawn_code(shell: &ShellConfig, ws: &Path, command: &str) -> (Option<i32>, String) {
+        spawn_with(shell, ws, command, false).await
+    }
+
+    /// The same, with or without the network.
+    async fn spawn_with(
+        shell: &ShellConfig,
+        ws: &Path,
+        command: &str,
+        network: bool,
+    ) -> (Option<i32>, String) {
         let scratch = scratch(ws);
-        let policy = Policy::new(ws, false).with_scratch_root(&scratch);
+        let policy = Policy::new(ws, network).with_scratch_root(&scratch);
         let wrapped = jail::wrap(shell, &policy).expect("AppContainer wrapper");
         let child = proc::spawn(&wrapped, command, ws, Some(&scratch), ShellEnv::default(), None)
             .await

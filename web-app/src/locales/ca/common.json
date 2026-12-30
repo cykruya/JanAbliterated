@@ -34,7 +34,6 @@
   "loggingOut": "Tancant la sessió...",
   "loggedOut": "Sessió tancada correctament",
   "logoutFailed": "No s’ha pogut tancar la sessió",
-  "profile": "Perfil",
   "reset": "Restableix",
   "search": "Cerca",
   "name": "Nom",
@@ -51,7 +50,6 @@
   "deny": "Denega",
   "start": "Inicia",
   "stop": "Atura",
-  "preview": "Previsualitza",
   "compactWidth": "Amplada compacta",
   "fullWidth": "Amplada completa",
   "dark": "Fosc",
@@ -368,5 +366,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "Prompts",
+  "memories": "Records",
   "stillRunning": "Encara s’executa"
 }

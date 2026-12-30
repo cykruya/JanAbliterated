@@ -38,9 +38,6 @@
     "originWeb": "ウェブ",
     "originDocuments": "ドキュメント",
     "originWorkspace": "ワークスペース",
-    "originSubagent": "サブエージェント",
-    "subagentPlaceholder": "サブエージェント",
-    "dispatching": "送信中...",
     "viewRaw": "生データ",
     "viewTable": "表",
     "showMore": "もっと見る",
@@ -56,14 +53,6 @@
     "terminal": "ターミナル",
     "exitCode": "終了コード {{code}}",
     "terminated": "強制終了",
-    "outputTruncated": "出力は省略されました。最後の数行のみ表示しています。",
-    "pathPlaceholder": "パス",
-    "reading": "読み込み中...",
-    "writing": "書き込み中...",
-    "editing": "編集中...",
-    "listing": "一覧を取得中...",
-    "patternPlaceholder": "パターン",
-    "namePlaceholder": "名前",
-    "workspaceRoot": "ワークスペースのルート"
+    "outputTruncated": "出力は省略されました。最後の数行のみ表示しています。"
   }
 }

@@ -133,23 +133,6 @@ pub fn builtin_tool_schemas_with(
         // in BUILTIN_TOOLS -- recognized, gated, and executable if named -- and
         // their schemas live in `search_tool_schemas` for callers that have no
         // `bash` to cover them.
-        #[cfg(feature = "tauri")]
-        json!({
-            "type": "function",
-            "function": {
-                "name": "screenshot",
-                "description": "Render a local HTML or SVG file and return a PNG screenshot of it, so you can see what you built and iterate on the visual result. Use after writing an HTML/SVG artifact to check its appearance; the returned image is what a viewer would see. Relative assets (images, css, js) resolve against the file's own directory. Non-HTML/SVG files are rejected.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string", "description": "Project-relative or absolute path to the .html/.htm/.svg file to render." },
-                        "width": { "type": "integer", "description": "Viewport width in pixels (default 1280)." },
-                        "height": { "type": "integer", "description": "Viewport height in pixels (default 960)." }
-                    },
-                    "required": ["path"]
-                }
-            }
-        }),
         json!({
             "type": "function",
             "function": {

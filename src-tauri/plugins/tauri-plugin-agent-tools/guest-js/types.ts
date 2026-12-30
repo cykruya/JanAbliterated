@@ -1,11 +1,3 @@
-/** A skill's summary as returned by `skillList`. */
-export interface SkillMeta {
-  name: string
-  description: string
-  user_invocable?: boolean
-  model_invocable?: boolean
-}
-
 /** An image a tool returned, as a `data:` URL plus its display name. */
 export interface ToolImage {
   dataUrl: string
@@ -15,10 +7,8 @@ export interface ToolImage {
 /** Outcome of a built-in tool execution. */
 export interface ToolResult {
   content: string
-  /** Display-only diff for write/edit; never part of model context. */
-  diff: string | null
   isError: boolean
-  /** Present when the tool returned images (`read` of an image, `screenshot`). */
+  /** Present when the tool returned images. */
   images?: ToolImage[]
 }
 
@@ -57,29 +47,3 @@ export type ShellMode =
   | 'unrestricted'
   | 'administrator'
   | 'trustedinstaller'
-
-/** Which sandbox namespace an id belongs to. */
-export type WorkspaceScope = 'thread' | 'session'
-
-/** One fragment of a tool's live output. */
-export type ToolOutputChunk = {
-  /** Monotonic per call, so a receiver can assert ordering. */
-  seq: number
-  /** The tool call this belongs to; a backgrounded `bash` needs it. */
-  callId: string | null
-  text: string
-}
-
-/**
- * One monitor notice, in the two registers a background ping needs: `headline`
- * for the transcript row, `text` for the `<SYSTEM>` reminder the model gets.
- * Every update is terminal (the script matched, or the monitor timed out), so
- * it also closes the monitor; `matched` tells the two apart.
- */
-export type MonitorUpdate = {
-  monitorId: string
-  name: string
-  headline: string
-  text: string
-  matched: boolean
-}

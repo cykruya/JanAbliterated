@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Real zustand persist, fake disk, as in useCoworkConfig.test.ts.
+// Real zustand persist, fake disk.
 const disk = vi.hoisted(() => new Map<string, string>())
 vi.mock('@/lib/backendStorage', () => ({
   backendStorage: {
@@ -117,6 +117,7 @@ describe('useChatShell', () => {
       expect(saved()).toEqual({
         state: {
           mode: 'administrator',
+          allowNetwork: true,
           terminal: DEFAULT_TERMINAL,
           omitCr: false,
           limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },
@@ -174,10 +175,10 @@ describe('useChatShell', () => {
   })
 
   // A preset only fills in the form.
-  it('has six values from every preset, and nothing else', () => {
+  it('has seven values from every preset, and nothing else', () => {
     for (const { terminal } of SHELL_PRESETS) {
       expect(Object.keys(terminal).sort()).toEqual(
-        ['initialize', 'parameters', 'postfix', 'prefix', 'shell', 'terminator']
+        ['initialize', 'interrupt', 'parameters', 'postfix', 'prefix', 'shell', 'terminator']
       )
       expect(Object.values(terminal).every((v) => typeof v === 'string')).toBe(true)
     }
@@ -190,7 +191,7 @@ describe('useChatShell', () => {
       JSON.stringify({ state: { mode: 'unrestricted', offThreads: {}, terminal: saved }, version: 1 })
     )
     await useChatShell.persist.rehydrate()
-    expect(useChatShell.getState().terminal).toEqual({ ...saved, initialize: '' })
+    expect(useChatShell.getState().terminal).toEqual({ ...saved, initialize: '', interrupt: '' })
   })
 
   it('has the default shell with settings saved before there was a choice', async () => {

@@ -33,6 +33,7 @@ import {
   chatTerminal,
   isUnconfined,
   type ShellMode,
+  useChatShell,
 } from '@/hooks/useChatShell'
 import {
   CHAT_TOOLS,
@@ -84,7 +85,7 @@ import {
   hasVideoSentinel,
   parseVideoDataUrl,
 } from '@/lib/video-sentinel'
-import { PING_OPEN } from '@/lib/coworkPing'
+import { PING_OPEN } from '@/lib/ping'
 import { CHAT_SLOT_ID } from '@/constants/models'
 import { createStepMetadata } from '@/lib/stepMetadata'
 
@@ -399,8 +400,8 @@ function isAssistantMessageEmpty(message: UIMessage): boolean {
  * in the earlier bubble, so a follow-up like "what is in it?" must still reach
  * the model with them. By this point images are `file` parts, audio and video
  * are sentinel-only text parts, and documents are an [ATTACHED_FILES] block
- * (plus any inlined contents) appended after the question text. Cowork pings
- * are carried too.
+ * (plus any inlined contents) appended after the question text. What Jan has told
+ * the model by itself is carried too.
  */
 function carryAttachmentsForward(
   dropped: UIMessage['parts'],
@@ -411,8 +412,8 @@ function carryAttachmentsForward(
     if (part.type === 'file') {
       attachments.push(part)
     } else if (part.type === 'text' && typeof part.text === 'string') {
-      // Cowork's <SYSTEM> pings (finished subagents) ride as their own user
-      // turn; they are context the model has not seen yet, not a question.
+      // What Jan says by itself, as when a command has ended, rides as a user turn
+      // of its own; the model has not seen it yet, and it is no question.
       if (
         hasAudioSentinel(part.text) ||
         hasVideoSentinel(part.text) ||
@@ -921,17 +922,6 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     this.lastUserMessage = message
   }
 
-  /**
-   * Whether this transport's load state and its `llamacpp-model-load-progress`
-   * events belong to a Cowork run. Cowork overrides the two writers below and
-   * this flag so the load card is fed from useCoworkRun's session mirror,
-   * keeping session ids out of useAppState's thread-keyed slots (which drive
-   * chat-thread active detection).
-   */
-  protected get streamRoutesToCowork(): boolean {
-    return false
-  }
-
   /** Route the model-loading flag. Base writes useAppState (global + thread). */
   protected setLoadingModel(threadId: string, loading: boolean): void {
     useAppState.getState().updateLoadingModel(loading)
@@ -1201,9 +1191,8 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         }
       }
 
-      // The main chat offers the shell, by default sandboxed and with no network;
-      // the full toolset lives in Cowork. Schemas come from Rust so they are never
-      // re-typed here, and `getAgentToolSchemas` already withholds shell when no
+      // Chats offer the shell, by default sandboxed. Schemas come from Rust so they
+      // are never re-typed here, and `getAgentToolSchemas` already withholds shell when no
       // sandbox backend can confine it. A user who switched it off (#9222) gets none
       // of it. What takes too long goes on without the model, whether it is a command
       // or a tool of an MCP server, so either brings the tool that waits for it.
@@ -1368,9 +1357,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
   ): Promise<ReadableStream<UIMessageChunk>> {
     const threadId = this.threadId ?? options.chatId
     const myGeneration = ++this.streamGeneration
-    useAppState
-      .getState()
-      .setCurrentStreamThreadId(threadId, this.streamRoutesToCowork)
+    useAppState.getState().setCurrentStreamThreadId(threadId)
     // Capture the effective provider name early so the Anthropic serial
     // tool-use repair later uses the same value that was used to create the
     // model, even if the user switches provider mid-request.
@@ -1435,7 +1422,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         ...reasoningParams,
       }
       // Pin chat to slot 0 so llama-server reuses this thread's cached KV
-      // prefix across turns. Cowork and background tasks share the same slot;
+      // prefix across turns. Background tasks share the same slot;
       // what keeps them from destroying this prefix is thread_id below.
       //
       // thread_id names whose cache that is, which is what lets the engine
@@ -1856,7 +1843,12 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     const mode = chatShellMode(this.threadId)
     // Describing a tool the model was not given only invites it to ask for it.
     if (mode === 'appcontainer' && !sandboxEnforces()) return ''
-    return mode === 'disabled' ? '' : prompt(SHELL_PROMPTS[mode])
+    if (mode === 'disabled') return ''
+    const text = prompt(SHELL_PROMPTS[mode])
+    if (mode !== 'appcontainer') return text
+    const { allowNetwork } = useChatShell.getState()
+    const network = prompt(allowNetwork ? 'shellOnline' : 'shellOffline')
+    return [text, network].filter(Boolean).join('\n')
   }
 
   mapUserInlineAttachments(messages: UIMessage[]): UIMessage[] {

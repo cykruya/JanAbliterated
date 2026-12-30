@@ -4,7 +4,7 @@ import { IconAlertTriangle } from '@tabler/icons-react'
 import { route } from '@/constants/routes'
 import HeaderPage from '@/containers/HeaderPage'
 import SettingsMenu from '@/containers/SettingsMenu'
-import { Card } from '@/containers/Card'
+import { Card, CardItem } from '@/containers/Card'
 import { ShellLimitSettings } from '@/containers/ShellLimitSettings'
 import { TerminalSettings } from '@/containers/TerminalSettings'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Switch } from '@/components/ui/switch'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import {
   isUnconfined,
@@ -37,7 +38,7 @@ const WINDOWS_ONLY: ShellMode[] = ['administrator', 'trustedinstaller']
 
 function ShellContent() {
   const { t } = useTranslation()
-  const { mode, setMode } = useChatShell()
+  const { mode, setMode, allowNetwork, setAllowNetwork } = useChatShell()
   const [asking, setAsking] = useState<UnconfinedMode>()
   const modes = (Object.keys(SHELL_MODES) as ShellMode[]).filter(
     (m) => IS_WINDOWS || !WINDOWS_ONLY.includes(m)
@@ -95,6 +96,22 @@ function ShellContent() {
                   </div>
                 ))}
               </RadioGroup>
+              {mode === 'appcontainer' && (
+                <div className="mt-4">
+                  <CardItem
+                    title={t('settings:shell.network')}
+                    description={t('settings:shell.networkDesc')}
+                    actions={
+                      <Switch
+                        data-testid="shell-network"
+                        aria-label={t('settings:shell.network')}
+                        checked={allowNetwork}
+                        onCheckedChange={setAllowNetwork}
+                      />
+                    }
+                  />
+                </div>
+              )}
               {isUnconfined(mode) && (
                 <div
                   role="alert"

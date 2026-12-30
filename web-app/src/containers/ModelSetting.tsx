@@ -29,10 +29,8 @@ type ModelSettingProps = {
 }
 
 /**
- * Shared model-settings form + persistence, driven by both the header Sheet
- * (ModelSetting) and the Cowork right rail (CoworkModelPanel). Keeping the
- * handlers here avoids two copies of the debounced yaml-write / router-restart
- * logic diverging.
+ * The model-settings form's persistence: the debounced yaml-write / router-restart
+ * logic.
  */
 function useModelSettingControls(model: Model, provider: ProviderObject) {
   const { updateProvider } = useModelProvider()
@@ -261,7 +259,7 @@ function useModelSettingControls(model: Model, provider: ProviderObject) {
   }
 }
 
-/** The settings body, shared by the header Sheet and the Cowork rail. */
+/** The settings body. */
 export function ModelSettingFields({ model, provider }: ModelSettingProps) {
   const { t } = useTranslation()
   const {

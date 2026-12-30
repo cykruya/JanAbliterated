@@ -45,7 +45,6 @@
   "loggingOut": "Disconnessione in corso...",
   "loggedOut": "Disconnessione effettuata con successo",
   "logoutFailed": "Disconnessione non riuscita",
-  "profile": "Profilo",
   "reset": "Ripristina",
   "search": "Cerca",
   "searchThreads": "Cerca conversazioni...",
@@ -69,7 +68,6 @@
   "deny": "Rifiuta",
   "start": "Avvia",
   "stop": "Interrompi",
-  "preview": "Anteprima",
   "compactWidth": "Larghezza compatta",
   "fullWidth": "Larghezza intera",
   "dark": "Scuro",
@@ -460,5 +458,6 @@
     "shuttingDown": "Arresto in corso…"
   },
   "prompts": "Prompt",
+  "memories": "Memorie",
   "stillRunning": "Ancora in esecuzione"
 }

@@ -515,7 +515,7 @@ describe('coalesceMessagesForAlternation', () => {
     ])
   })
 
-  it('carries a Cowork ping turn forward into the next user message', () => {
+  it('carries a user turn without an answer forward into the next user message', () => {
     const ping = {
       type: 'text',
       text: '<SYSTEM>\nsubagent a1 finished\n</SYSTEM>',

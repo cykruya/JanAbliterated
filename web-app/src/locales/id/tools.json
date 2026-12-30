@@ -38,9 +38,6 @@
     "originWeb": "Web",
     "originDocuments": "Dokumen",
     "originWorkspace": "Ruang Kerja",
-    "originSubagent": "Subagen",
-    "subagentPlaceholder": "subagen",
-    "dispatching": "Mengirim...",
     "viewRaw": "Mentah",
     "viewTable": "Tabel",
     "showMore": "Tampilkan lebih banyak",
@@ -56,14 +53,6 @@
     "terminal": "Terminal",
     "exitCode": "keluar {{code}}",
     "terminated": "dihentikan",
-    "outputTruncated": "Output dipotong; hanya baris terakhir yang ditampilkan.",
-    "pathPlaceholder": "jalur",
-    "reading": "Membaca...",
-    "writing": "Menulis...",
-    "editing": "Mengedit...",
-    "listing": "Mengambil daftar...",
-    "patternPlaceholder": "pola",
-    "namePlaceholder": "nama",
-    "workspaceRoot": "root ruang kerja"
+    "outputTruncated": "Output dipotong; hanya baris terakhir yang ditampilkan."
   }
 }

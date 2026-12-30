@@ -258,11 +258,13 @@
     "description": "模型在对话中运行命令时可以做什么。输入框旁的 Shell 按钮只控制当前对话是否开启 Shell。",
     "modes": {
       "disabled": "模型不能运行命令。",
-      "appcontainer": "模型可以运行命令，但由 Windows 应用容器隔离：命令只能修改本对话自己的临时文件夹，且不能访问网络。推荐使用。",
+      "appcontainer": "模型可以运行命令，但由 Windows 应用容器隔离：命令只能修改本对话自己的临时文件夹。推荐使用。",
       "unrestricted": "模型运行命令时没有应用容器隔离，直接使用您当前账户的权限。",
       "administrator": "模型运行命令时没有应用容器隔离，并提升为管理员权限。每个对话运行第一条命令前，Windows 会弹出 UAC 授权窗口。点“否”则这条命令不会运行，下一条会重新弹出。",
       "trustedinstaller": "模型运行命令时没有应用容器隔离，并使用 TrustedInstaller 的权限，也就是拥有 Windows 系统文件的那个账户。适合在虚拟机里做要改动系统的实验。每个对话运行第一条命令前，Windows 会弹出 UAC 授权窗口。点“否”则这条命令不会运行，下一条会重新弹出。"
     },
+    "network": "允许访问网络",
+    "networkDesc": "命令可以连接互联网，例如下载文件。但 Windows 仍然不允许应用容器访问局域网和本机上的服务器（localhost）。",
     "warnings": {
       "unrestricted": "命令没有任何隔离。它们可以读取、修改、删除或上传您的账户能访问的所有文件，包括文档、已保存的密码和浏览器数据，还可以安装程序。",
       "administrator": "命令可以改动或损坏整台电脑：所有用户的文件、已安装的程序、驱动、注册表和安全设置。一条错误的命令就可能永久删除数据，或让 Windows 无法启动。",
@@ -281,6 +283,7 @@
     "prefixDesc": "每条命令之前发送给 Shell 的内容。$(RNG) 表示随机数。",
     "postfixDesc": "每条命令之后发送给 Shell 的内容。它必须打印出 Terminator；想让模型看到返回值，也要在这里打印。$(RNG) 表示随机数。",
     "terminatorDesc": "命令的输出到这段文字出现为止。留空则每条命令都重新启动一次 Shell。",
+    "interruptDesc": "用 Ctrl+C 停止命令时写入 $(EMPTYFILE) 的内容，供停止时会提问的 shell 读取。命令提示符会问是否终止批处理，读不到“是”就继续执行下一行。",
     "omitCr": "省略 CR 以节省 token",
     "omitCrDesc": "程序刷新进度时，会输出一个回车符（CR）再重写这一行。打开时，模型看到的是终端里最后显示的样子；关闭时，输出原样交给模型。",
     "filesNeedShell": "只有打开 shell，模型才能读取工作目录里的文件。",
@@ -311,6 +314,8 @@
     "changed": "已修改",
     "tool": "工具：{{name}}",
     "titles": {
+      "shellOnline": "AppContainer，可访问网络",
+      "shellOffline": "AppContainer，不可访问网络",
       "webSearch": "网页搜索",
       "attachedFiles": "已索引的文件",
       "fileInMessage": "放进消息里的文件",
@@ -323,24 +328,23 @@
       "compactRequest": "总结请求",
       "compactSummary": "对话里的总结",
       "routerInstructions": "挑选 MCP 服务器",
-      "routerRequest": "挑选服务器的请求",
-      "coworkIdentity": "角色",
-      "coworkGuidelines": "准则",
-      "coworkEnvironment": "关于这台电脑",
-      "coworkProject": "项目文件夹",
-      "coworkWorkspace": "没有项目文件夹时的工作区",
-      "coworkNoShell": "没有可用的 Shell",
-      "coworkSubagents": "子代理",
-      "coworkPlan": "计划模式",
-      "coworkInit": "/init 命令",
-      "coworkFiles": "附加的文件",
-      "coworkUnanswered": "用户没有回答的提问",
-      "coworkDispatched": "交给子代理的工作",
-      "subagentTask": "子代理的角色",
-      "subagentScope": "子代理的限制",
-      "subagentResults": "子代理之间传递的结果"
+      "routerRequest": "挑选服务器的请求"
     },
     "notes": "返回结果中的提示",
     "notesDescription": "JanAbliterated 附加在工具返回结果里的提示。写法与 C++ 的 printf 相同：%d 代表数字，%s 代表文本，%% 代表百分号。清空的提示不会附加。"
+  },
+  "memories": {
+    "description": "回答下方的“Remember this”按钮保存的内容。每个对话的每条新消息都会带上这些笔记，最新的优先，总共不超过 2 KB。",
+    "openFolder": "打开文件夹",
+    "add": "添加",
+    "empty": "还没有记忆。",
+    "edit": "编辑记忆",
+    "editDesc": "每条笔记只写一个主题。超过 2 KB 的笔记不会发送。",
+    "namePlaceholder": "名称",
+    "contentPlaceholder": "内容",
+    "loadFailed": "无法加载记忆",
+    "saveFailed": "无法保存",
+    "deleteFailed": "无法删除",
+    "revealFailed": "无法打开文件夹"
   }
 }

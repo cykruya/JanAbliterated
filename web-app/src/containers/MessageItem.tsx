@@ -3,7 +3,6 @@ import { memo, useState, useCallback, useEffect, useMemo } from 'react'
 import type { UIMessage, ChatStatus } from 'ai'
 import { RenderMarkdown } from './RenderMarkdown'
 import { cn } from '@/lib/utils'
-import { usedSkillNames } from '@/lib/agentActivity'
 
 import { ChainOfThoughtGroup } from './message/ChainOfThoughtGroup'
 import {
@@ -28,7 +27,7 @@ import {
   IconChevronRight,
 } from '@tabler/icons-react'
 import { SystemNote } from '@/containers/SystemNote'
-import { isPingOnly } from '@/lib/coworkPing'
+import { isPingOnly } from '@/lib/ping'
 import { EditMessageDialog } from '@/containers/dialogs/EditMessageDialog'
 import { DeleteMessageDialog } from '@/containers/dialogs/DeleteMessageDialog'
 import TokenSpeedIndicator from '@/containers/TokenSpeedIndicator'
@@ -57,18 +56,12 @@ export type MessageItemProps = {
   onContinue?: (messageId: string) => void
   onEdit?: (messageId: string, newText: string) => void
   onDelete?: (messageId: string) => void
-  /** Ask this question again, unchanged, dropping whatever it produced. Only
-   * offered where re-running from partway up the transcript is meaningful --
-   * the agent surfaces, where a turn is a chain of tool calls rather than a
-   * single reply. */
-  onRetry?: (messageId: string, text: string) => void
   versionInfo?: { index: number; count: number }
   onSwitchVersion?: (messageId: string, dir: -1 | 1) => void
   isAnimating?: boolean
   /** Suppress the per-message action buttons (regenerate/continue/edit/...),
    * e.g. while a continue is pending and re-running would be ambiguous. */
   hideActions?: boolean
-  highlightedPrefix?: string | null
 }
 
 export const MessageItem = memo(
@@ -87,10 +80,8 @@ export const MessageItem = memo(
     onContinue,
     onEdit,
     onDelete,
-    onRetry,
     versionInfo,
     onSwitchVersion,
-    highlightedPrefix,
   }: MessageItemProps) => {
     const { t } = useTranslation()
     const selectedModel = useModelProvider((state) => state.selectedModel)
@@ -174,11 +165,6 @@ export const MessageItem = memo(
         return Boolean(toolCallId && pendingApprovals[toolCallId])
       })
     }, [hasPendingToolCall, message.parts, pendingApprovals])
-
-    const usedSkills = useMemo(
-      () => usedSkillNames(message.parts as never),
-      [message.parts]
-    )
 
     const isStreaming =
       (isLastMessage &&
@@ -335,19 +321,7 @@ export const MessageItem = memo(
                 )}
                 {displayText && (
                   <div dir="auto" className="select-text whitespace-pre-wrap">
-                    {highlightedPrefix && displayText.startsWith(highlightedPrefix) ? (
-                      <>
-                        <span
-                          data-testid="skill-command-prefix"
-                          className="rounded-sm bg-primary-foreground/20 px-1 font-medium"
-                        >
-                          {highlightedPrefix}
-                        </span>
-                        {displayText.slice(highlightedPrefix.length)}
-                      </>
-                    ) : (
-                      displayText
-                    )}
+                    {displayText}
                   </div>
                 )}
               </div>
@@ -565,20 +539,8 @@ export const MessageItem = memo(
           !isStreaming &&
           webCitations.length > 0 && <WebSourcesRow citations={webCitations} />}
 
-        {message.role === 'assistant' &&
-          !isStreaming &&
-          usedSkills.length > 0 && (
-            <div
-              aria-label={t('common:skillsUsedLabel')}
-              className="mt-3 inline-flex rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground"
-            >
-              {t('common:skillsUsed', { skills: usedSkills.join(', ') })}
-            </div>
-          )}
-
         {/* Model-load and prompt-reading progress only: a running tool call
-            reports itself on its own card, and a running subagent on the chip
-            beside the composer. */}
+            reports itself on its own card. */}
         {isLastMessage &&
           message.role === 'assistant' &&
           !awaitingApproval &&
@@ -639,19 +601,6 @@ export const MessageItem = memo(
                     imageUrls={imageUrls.length > 0 ? imageUrls : undefined}
                     onSave={handleEdit}
                   />
-                )}
-
-              {onRetry &&
-                status !== CHAT_STATUS.STREAMING &&
-                status !== CHAT_STATUS.SUBMITTED && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => onRetry(message.id, getFullTextContent())}
-                    title={t('chat:actions.askAgain')}
-                  >
-                    <IconRefresh size={16} className="text-muted-foreground" />
-                  </Button>
                 )}
 
               {onDelete &&

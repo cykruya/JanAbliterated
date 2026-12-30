@@ -155,6 +155,7 @@ impl Turn {
             }
         }
         let (done, result) = oneshot::channel();
+        let answer = self.shell.as_ref().map(|shell| shell.answer.clone()).unwrap_or_default();
         let new_shell = self.shell.is_none() && wanted.terminal.stays();
         let (pid, kill, interrupt, once) = match self.shell.as_ref() {
             Some(shell) => (shell.pid, shell.kill.clone(), shell.interrupt.clone(), None),
@@ -164,7 +165,7 @@ impl Turn {
                 let interrupt = process.interrupt.clone();
                 if new_shell {
                     output.lock().unwrap().head = new_shell_note();
-                    *self.shell = Some(Shell::new(wanted.clone(), process, start));
+                    *self.shell = Some(Shell::new(wanted.clone(), process, start, answer.clone()));
                     (pid, kill, interrupt, None)
                 } else {
                     (pid, kill, interrupt, Some(process))
@@ -180,6 +181,7 @@ impl Turn {
         match (once, self.shell.as_ref()) {
             (Some(process), _) => {
                 let text = Text::new(&wanted, true, Some(command));
+                *answer.lock().unwrap() = text.as_ref().ok().and_then(Text::answer);
                 tokio::spawn(async move {
                     let said = match text {
                         Ok(text) => run_once(process, &text.lines, output).await,
@@ -195,7 +197,7 @@ impl Turn {
                 let _ = shell.map(|shell| shell.give(job));
             }
         }
-        Ok(Running { pid, interrupt, result })
+        Ok(Running { pid, interrupt: stopper(interrupt, answer), result })
     }
 
     async fn start(
@@ -247,6 +249,9 @@ struct Text {
     /// The lines with the terminator in them, unless there is nothing else.
     shown: Vec<String>,
     files: Vec<PathBuf>,
+    empty_file: Option<PathBuf>,
+    /// What to write to that on Ctrl+C.
+    interrupt: String,
 }
 
 impl Text {
@@ -255,6 +260,7 @@ impl Text {
         let number = terminal::random_number();
         let frame = wanted.terminal.frame(&wanted.cwd, &number);
         let in_file = wanted.terminal.in_file();
+        let line_end = if cfg!(windows) { "\r\n" } else { "\n" };
         let mut text = Text {
             lines: frame.text(new, command.filter(|_| !in_file)),
             shown: [&frame.prefix, &frame.postfix]
@@ -265,6 +271,8 @@ impl Text {
                 .collect(),
             terminator: frame.terminator,
             files: Vec::new(),
+            empty_file: None,
+            interrupt: frame.interrupt.lines().flat_map(|line| [line, line_end]).collect(),
         };
         if in_file {
             // Which `cmd` looks for labels in, and may miss them without these line ends.
@@ -273,8 +281,14 @@ impl Text {
         }
         if wanted.terminal.wants_empty_file() {
             text.add_file(&wanted.folder, terminal::empty_file(&number), "")?;
+            text.empty_file = text.files.last().cloned();
         }
         Ok(text)
+    }
+
+    fn answer(&self) -> Option<(PathBuf, String)> {
+        let file = self.empty_file.clone().filter(|_| !self.interrupt.is_empty())?;
+        Some((file, self.interrupt.clone()))
     }
 
     fn add_file(&mut self, folder: &Path, name: String, text: &str) -> std::io::Result<()> {
@@ -293,12 +307,29 @@ impl Drop for Text {
     }
 }
 
+/// The empty file of the command that runs, and what to write to it on Ctrl+C, if there is
+/// anything.
+type Answer = Arc<Mutex<Option<(PathBuf, String)>>>;
+
+/// Presses Ctrl+C, with the answer to what the shell may ask then at hand, in the file it
+/// reads from.
+fn stopper(press: Interrupt, answer: Answer) -> Interrupt {
+    Arc::new(move || {
+        if let Some((file, text)) = &*answer.lock().unwrap() {
+            // If that fails, the shell finds nothing to read, as before.
+            let _ = std::fs::write(file, text);
+        }
+        press()
+    })
+}
+
 /// A shell that stays. Without this, it still finishes the command it is at.
 struct Shell {
     wanted: Wanted,
     pid: u32,
     kill: Kill,
     interrupt: Interrupt,
+    answer: Answer,
     jobs: mpsc::UnboundedSender<Job>,
     /// Whether it is at a command.
     busy: Arc<AtomicBool>,
@@ -312,13 +343,14 @@ struct Job {
 }
 
 impl Shell {
-    fn new(wanted: Wanted, process: Process, start: Option<Duration>) -> Shell {
+    fn new(wanted: Wanted, process: Process, start: Option<Duration>, answer: Answer) -> Shell {
         let (jobs, queue) = mpsc::unbounded_channel();
         let (pid, kill) = (process.pid, process.kill.clone());
         let interrupt = process.interrupt.clone();
         let busy = Arc::new(AtomicBool::new(false));
-        tokio::spawn(attend(Talk::new(process, wanted.clone()), start, queue, busy.clone()));
-        Shell { wanted, pid, kill, interrupt, jobs, busy }
+        let talk = Talk::new(process, wanted.clone(), answer.clone());
+        tokio::spawn(attend(talk, start, queue, busy.clone()));
+        Shell { wanted, pid, kill, interrupt, answer, jobs, busy }
     }
 
     fn give(&self, job: Job) {
@@ -382,6 +414,7 @@ struct Talk {
     ready: bool,
     /// Whether it shows what it reads. Assumed until it is known.
     echoes: bool,
+    answer: Answer,
 }
 
 /// How the shell has reacted to a [`Text`].
@@ -395,8 +428,8 @@ enum Said {
 }
 
 impl Talk {
-    fn new(process: Process, wanted: Wanted) -> Talk {
-        Talk { process, wanted, open: true, ready: false, echoes: true }
+    fn new(process: Process, wanted: Wanted, answer: Answer) -> Talk {
+        Talk { process, wanted, open: true, ready: false, echoes: true, answer }
     }
 
     /// The next command. Until there is one, what still runs in the background may go
@@ -426,7 +459,9 @@ impl Talk {
             Ok(text) => text,
             Err(e) => return (failed(e), true),
         };
+        *self.answer.lock().unwrap() = text.answer();
         let said = self.say(&text, None, &mut |bytes| output.lock().unwrap().push(bytes)).await;
+        *self.answer.lock().unwrap() = None;
         let ending = match said {
             Said::All => Ending::Stays,
             // With `exit`, say, or killed.
@@ -600,7 +635,14 @@ mod tests {
 
     fn text(terminator: &str, shown: &str) -> Text {
         let shown = shown.lines().map(str::to_string).collect();
-        Text { lines: String::new(), terminator: terminator.into(), shown, files: Vec::new() }
+        Text {
+            lines: String::new(),
+            terminator: terminator.into(),
+            shown,
+            files: Vec::new(),
+            empty_file: None,
+            interrupt: String::new(),
+        }
     }
 
     /// What is taken for output of `chunks`, whether the terminator was found, and whether
@@ -1097,6 +1139,20 @@ mod tests {
                 }
             }
             assert!(!runs("sleep 75.25"));
+        }
+
+        /// As cmd does within a batch file.
+        #[tokio::test]
+        async fn a_shell_that_asks_on_ctrl_c_gets_the_answer() {
+            let Some(mut chat) = Chat::new("bash") else { return };
+            let postfix = chat.terminal.postfix.replace("</dev/null", "<\"$(EMPTYFILE)\"");
+            chat.terminal.postfix = postfix;
+            chat.terminal.interrupt = "Y\n$(CHATDIR)".into();
+            let ask = "trap 'read a; read b; echo \"[$a] [$b]\"; exit 3' INT";
+            let out = chat.run_for(&format!("{ask}; cat; echo on; sleep 77.25; echo no"), 1).await;
+            assert!(out.contains("on\n\n[Still running"), "{out}");
+            let out = chat.running_call("stop", 30).await;
+            assert_eq!(out.trim_start(), format!("[Y] [{}/]\n[exit 3]", chat.folder.display()));
         }
 
         /// Whether a process with this text in its command line is there.

@@ -38,9 +38,6 @@
     "originWeb": "Web",
     "originDocuments": "Dokumenty",
     "originWorkspace": "Pracovní prostor",
-    "originSubagent": "Subagent",
-    "subagentPlaceholder": "subagent",
-    "dispatching": "Odesílání...",
     "viewRaw": "Surový",
     "viewTable": "Tabulka",
     "showMore": "Zobrazit více",
@@ -56,14 +53,6 @@
     "terminal": "Terminál",
     "exitCode": "kód {{code}}",
     "terminated": "ukončeno",
-    "outputTruncated": "Výstup byl zkrácen; zobrazeny jsou jen poslední řádky.",
-    "pathPlaceholder": "cesta",
-    "reading": "Čtení...",
-    "writing": "Zápis...",
-    "editing": "Úpravy...",
-    "listing": "Výpis...",
-    "patternPlaceholder": "vzor",
-    "namePlaceholder": "název",
-    "workspaceRoot": "kořen pracovního prostoru"
+    "outputTruncated": "Výstup byl zkrácen; zobrazeny jsou jen poslední řádky."
   }
 }

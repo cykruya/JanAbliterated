@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { IconBellRinging, IconChevronRight } from '@tabler/icons-react'
-import { PING_CLOSE, PING_OPEN } from '@/lib/coworkPing'
+import { PING_CLOSE, PING_OPEN } from '@/lib/ping'
 import { cn } from '@/lib/utils'
 
 /**

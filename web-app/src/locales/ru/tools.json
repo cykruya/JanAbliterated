@@ -38,9 +38,6 @@
     "originWeb": "Веб",
     "originDocuments": "Документы",
     "originWorkspace": "Рабочая область",
-    "originSubagent": "Субагент",
-    "subagentPlaceholder": "субагент",
-    "dispatching": "Отправка...",
     "viewRaw": "Исходный",
     "viewTable": "Таблица",
     "showMore": "Показать больше",
@@ -56,14 +53,6 @@
     "terminal": "Терминал",
     "exitCode": "код {{code}}",
     "terminated": "прерван",
-    "outputTruncated": "Вывод обрезан; показаны только последние строки.",
-    "pathPlaceholder": "путь",
-    "reading": "Чтение...",
-    "writing": "Запись...",
-    "editing": "Редактирование...",
-    "listing": "Получение списка...",
-    "patternPlaceholder": "шаблон",
-    "namePlaceholder": "имя",
-    "workspaceRoot": "корень рабочей области"
+    "outputTruncated": "Вывод обрезан; показаны только последние строки."
   }
 }

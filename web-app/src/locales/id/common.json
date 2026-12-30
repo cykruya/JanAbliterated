@@ -40,7 +40,6 @@
   "loggingOut": "Sedang Keluar...",
   "loggedOut": "Berhasil Keluar",
   "logoutFailed": "Gagal Keluar",
-  "profile": "Profil",
   "reset": "Setel Ulang",
   "search": "Cari",
   "name": "Nama",
@@ -58,7 +57,6 @@
   "deny": "Tolak",
   "start": "Mulai",
   "stop": "Hentikan",
-  "preview": "Pratinjau",
   "compactWidth": "Lebar Ringkas",
   "fullWidth": "Lebar Penuh",
   "dark": "Gelap",
@@ -364,5 +362,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "Prompt",
+  "memories": "Memori",
   "stillRunning": "Masih berjalan"
 }

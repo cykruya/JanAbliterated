@@ -13,8 +13,6 @@ import { useFavoriteModel } from '@/hooks/useFavoriteModel'
 import { useDefaultEmbeddingModel } from '@/hooks/useDefaultEmbeddingModel'
 import { useAgentMode } from '@/hooks/useAgentMode'
 import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
-import { useCoworkSessions } from '@/hooks/useCoworkSessions'
-import { useCoworkConfig } from '@/hooks/useCoworkConfig'
 import { useChatShell } from '@/hooks/useChatShell'
 import { usePrompts } from '@/hooks/usePrompts'
 import { useCoTDuration } from '@/hooks/useCoTDuration'
@@ -45,8 +43,6 @@ const secondaryStores = [
   useDefaultEmbeddingModel,
   useAgentMode,
   useWebSearchConfig,
-  useCoworkSessions,
-  useCoworkConfig,
   useChatShell,
   usePrompts,
   useCoTDuration,

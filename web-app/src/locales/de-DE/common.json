@@ -40,7 +40,6 @@
   "loggingOut": "Melde ab...",
   "loggedOut": "Erfolgreich abgemeldet",
   "logoutFailed": "Abmeldung fehlgeschlagen",
-  "profile": "Profil",
   "reset": "Zurücksetzen",
   "search": "Suchen",
   "name": "Name",
@@ -58,7 +57,6 @@
   "deny": "Verbieten",
   "start": "Start",
   "stop": "Stop",
-  "preview": "Vorschau",
   "compactWidth": "Kompakte Breite",
   "fullWidth": "Volle Breite",
   "dark": "Dunkel",
@@ -364,5 +362,6 @@
     "shuttingDown": "Shutting down…"
   },
   "prompts": "Prompts",
+  "memories": "Erinnerungen",
   "stillRunning": "Läuft noch"
 }

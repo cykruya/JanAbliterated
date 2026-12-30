@@ -3,7 +3,7 @@ import { useAppState } from '@/hooks/useAppState'
 import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
 import { hostOf } from '@/lib/webUrl'
 import { resolveToolOrigin, type ToolOrigin } from '@/lib/toolOrigin'
-import { AGENT_TOOL_NAMES, isRecordedShellCall } from '@/lib/agentTools'
+import { CHAT_AGENT_TOOL_NAMES, isRecordedShellCall } from '@/lib/agentTools'
 
 /**
  * Resolve which family a tool call belongs to. Each selector returns a
@@ -16,7 +16,7 @@ export const useToolOrigin = (toolName: string): ToolOrigin | undefined => {
   )
   const isRagTool = useAppState((s) => s.ragToolNames.has(toolName))
   const isAgentTool =
-    AGENT_TOOL_NAMES.has(toolName) || isRecordedShellCall(toolName)
+    CHAT_AGENT_TOOL_NAMES.has(toolName) || isRecordedShellCall(toolName)
   const searchEngine = useWebSearchConfig((s) => hostOf(s.engine.url))
 
   return useMemo(

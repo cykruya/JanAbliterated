@@ -217,11 +217,13 @@
     "description": "Những gì mô hình được phép làm khi chạy lệnh trong một cuộc trò chuyện. Nút Shell bên cạnh ô tin nhắn chỉ bật hoặc tắt shell cho cuộc trò chuyện đó.",
     "modes": {
       "disabled": "Mô hình không thể chạy lệnh.",
-      "appcontainer": "Mô hình có thể chạy lệnh nhưng được cô lập trong vùng chứa ứng dụng của Windows: lệnh chỉ có thể thay đổi tệp trong thư mục tạm của cuộc trò chuyện và không có quyền truy cập mạng. Khuyên dùng.",
+      "appcontainer": "Mô hình có thể chạy lệnh nhưng được cô lập trong vùng chứa ứng dụng của Windows: lệnh chỉ có thể thay đổi tệp trong thư mục tạm của cuộc trò chuyện. Khuyên dùng.",
       "unrestricted": "Mô hình chạy lệnh không có vùng chứa ứng dụng, trực tiếp với quyền của tài khoản của bạn.",
       "administrator": "Mô hình chạy lệnh không có vùng chứa ứng dụng và với quyền quản trị viên. Windows hỏi quyền (UAC) trước lệnh đầu tiên trong mỗi cuộc trò chuyện. Nếu bạn chọn Không, lệnh đó sẽ không chạy và lệnh tiếp theo sẽ hỏi lại.",
       "trustedinstaller": "Mô hình chạy lệnh không có vùng chứa ứng dụng và dưới tài khoản TrustedInstaller, tài khoản sở hữu các tệp của chính Windows. Dành cho các thử nghiệm với hệ thống trong máy ảo. Windows hỏi quyền (UAC) trước lệnh đầu tiên trong mỗi cuộc trò chuyện. Nếu bạn chọn Không, lệnh đó sẽ không chạy và lệnh tiếp theo sẽ hỏi lại."
     },
+    "network": "Cho phép truy cập mạng",
+    "networkDesc": "Lệnh có thể kết nối internet, chẳng hạn để tải xuống. Dù vậy, Windows vẫn không cho vùng chứa ứng dụng truy cập mạng cục bộ và các máy chủ trên máy tính này (localhost).",
     "warnings": {
       "unrestricted": "Không có gì cô lập các lệnh. Chúng có thể đọc, thay đổi, xóa hoặc tải lên mọi tệp mà tài khoản của bạn truy cập được, kể cả tài liệu, mật khẩu đã lưu và dữ liệu trình duyệt, và có thể cài đặt chương trình.",
       "administrator": "Các lệnh có thể thay đổi hoặc làm hỏng toàn bộ máy tính: tệp của mọi người dùng, chương trình đã cài, trình điều khiển, registry và thiết lập bảo mật. Chỉ một lệnh sai cũng có thể xóa vĩnh viễn dữ liệu hoặc khiến Windows không khởi động được.",
@@ -240,6 +242,7 @@
     "prefixDesc": "Được gửi tới shell trước mỗi lệnh. $(RNG) là một số ngẫu nhiên.",
     "postfixDesc": "Được gửi tới shell sau mỗi lệnh. Nội dung này phải in ra Terminator, và cả mã thoát nếu muốn mô hình thấy mã đó. $(RNG) là một số ngẫu nhiên.",
     "terminatorDesc": "Kết quả của lệnh kết thúc tại nơi văn bản này xuất hiện. Nếu để trống, shell sẽ được khởi động lại cho mỗi lệnh.",
+    "interruptDesc": "Được ghi vào $(EMPTYFILE) khi lệnh bị dừng bằng Ctrl+C, dành cho shell sẽ hỏi điều gì đó lúc ấy. Command Prompt hỏi có kết thúc tệp batch không, và nếu không đọc được câu trả lời có thì chạy tiếp dòng sau.",
     "omitCr": "Tiết kiệm token bằng cách bỏ CR",
     "omitCrDesc": "Khi cập nhật tiến trình, chương trình in ký tự về đầu dòng (CR) rồi in lại dòng đó. Khi bật, mô hình nhận những gì terminal hiển thị cuối cùng. Khi tắt, mô hình nhận nguyên văn kết quả.",
     "filesNeedShell": "Mô hình chỉ có thể mở tệp trong thư mục làm việc khi shell được bật.",
@@ -270,6 +273,8 @@
     "changed": "Đã thay đổi",
     "tool": "Công cụ: {{name}}",
     "titles": {
+      "shellOnline": "AppContainer, có truy cập mạng",
+      "shellOffline": "AppContainer, không có truy cập mạng",
       "webSearch": "Tìm kiếm web",
       "attachedFiles": "Tệp đã lập chỉ mục",
       "fileInMessage": "Tệp đưa vào tin nhắn",
@@ -282,24 +287,23 @@
       "compactRequest": "Yêu cầu tóm tắt",
       "compactSummary": "Bản tóm tắt trong cuộc trò chuyện",
       "routerInstructions": "Chọn máy chủ MCP",
-      "routerRequest": "Yêu cầu chọn máy chủ",
-      "coworkIdentity": "Vai trò",
-      "coworkGuidelines": "Nguyên tắc",
-      "coworkEnvironment": "Về máy tính này",
-      "coworkProject": "Thư mục dự án",
-      "coworkWorkspace": "Không gian làm việc không có thư mục dự án",
-      "coworkNoShell": "Không có shell",
-      "coworkSubagents": "Tác tử con",
-      "coworkPlan": "Chế độ lập kế hoạch",
-      "coworkInit": "Lệnh /init",
-      "coworkFiles": "Tệp đính kèm",
-      "coworkUnanswered": "Câu hỏi chưa được trả lời",
-      "coworkDispatched": "Việc giao cho tác tử con",
-      "subagentTask": "Vai trò của tác tử con",
-      "subagentScope": "Giới hạn của tác tử con",
-      "subagentResults": "Kết quả chuyển giữa các tác tử con"
+      "routerRequest": "Yêu cầu chọn máy chủ"
     },
     "notes": "Ghi chú trong kết quả",
     "notesDescription": "Những gì JanAbliterated thêm vào kết quả của công cụ. Ghi chú được viết như cho printf trong C++: %d là số, %s là văn bản và %% là dấu phần trăm. Ghi chú để trống sẽ không được thêm."
+  },
+  "memories": {
+    "description": "Những gì nút “Remember this” bên dưới câu trả lời đã lưu. Mỗi tin nhắn mới trong mọi cuộc trò chuyện đều kèm các ghi chú này, mới nhất trước, tổng cộng tối đa 2 KB.",
+    "openFolder": "Mở thư mục",
+    "add": "Thêm",
+    "empty": "Chưa có ghi nhớ nào.",
+    "edit": "Sửa ghi nhớ",
+    "editDesc": "Mỗi ghi chú một chủ đề. Ghi chú dài hơn 2 KB không bao giờ được gửi.",
+    "namePlaceholder": "Tên",
+    "contentPlaceholder": "Nội dung",
+    "loadFailed": "Không tải được các ghi nhớ",
+    "saveFailed": "Không lưu được",
+    "deleteFailed": "Không xóa được",
+    "revealFailed": "Không mở được thư mục"
   }
 }

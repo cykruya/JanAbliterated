@@ -40,10 +40,15 @@ Three settings decide what happens:
 | Mode | The commands run | Windows asks (UAC) |
 | --- | --- | --- |
 | **Disabled** | Not at all | |
-| **AppContainer** (default) | Isolated in a Windows app container. They can only change files in the chat's own scratch folder and have no network access | No |
+| **AppContainer** (default) | Isolated in a Windows app container. They can only change files in the chat's own scratch folder | No |
 | **Unrestricted** | With the rights of your account, without the app container | No |
 | **Administrator** | Elevated to administrator, without the app container | Once per chat |
 | **TrustedInstaller** | As TrustedInstaller, the account that owns Windows' own files, without the app container | Once per chat |
+
+In the app container, **Allow network access** decides whether commands can connect to the internet, for example to
+download something. It is on unless you turn it off. Even then, Windows keeps app containers away from the local network
+and from servers on this computer (`localhost`), and with them from a proxy that runs here. The other modes have no such
+limits.
 
 JanAbliterated itself runs with ordinary rights. If you start it with more, because UAC is off, or as administrator, or
 with NSudo, the shell has them as well, and a mode whose rights are already there works without a prompt.
@@ -56,7 +61,8 @@ current folder, variables and functions that one command sets are there for the 
 The shell ends, together with the command it is running, when you:
 
 - turn the shell off in this chat
-- choose another mode, or change anything about the shell program, which ends it in all chats
+- choose another mode, turn the network access on or off, or change anything about the shell program, which ends it in
+  all chats
 - delete the chat
 - close JanAbliterated
 
@@ -120,6 +126,7 @@ shell:
 | **Prefix** | What it sends before every command |
 | **Postfix** | What it sends after every command |
 | **Terminator** | The text that ends the output of a command |
+| **On Ctrl+C** | What it writes to `$(EMPTYFILE)` when a command is stopped, for a shell that then asks something |
 
 For every command, JanAbliterated writes the Prefix, the command and the Postfix to the shell, each on lines of its own.
 Whatever the shell prints from then on, normal output and errors alike, is the output of the command, until the
@@ -133,6 +140,7 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 | **Prefix** | |
 | **Postfix** | `echo $(RNG)` |
 | **Terminator** | `$(RNG)` |
+| **On Ctrl+C** | |
 
 - The model sees what the shell prints and nothing else. If it is to know the exit code, print that in the Postfix as
   well, as all presets do: `echo Exit code: %errorlevel%`. Only when the shell itself ends does JanAbliterated add its
@@ -154,7 +162,7 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
 | `$(RNG)` | A random number, so that no output can contain the Terminator by accident. It is the same everywhere in the Prefix, the Postfix and the Terminator of one command, and another one for the next command. Initialize has the one of the Prefix that follows it. In **Shell** and **Parameters**, which are used only when the shell starts, it does not change |
 | `$(CHATDIR)` | The scratch folder of the chat, with a backslash at the end. This is where the shell starts, and the only folder it can change inside the app container. The macro works in all modes |
 | `$(BATCHFILE)` | A batch file with the command in it. If the Prefix or the Postfix contains this macro, the command is not sent to the shell itself |
-| `$(EMPTYFILE)` | An empty file, for programs that would otherwise read the commands to come as their input |
+| `$(EMPTYFILE)` | An empty file, for programs that would otherwise read the commands to come as their input. When the command is stopped, it gets what **On Ctrl+C** says |
 | `$(PIPE)` | Only for **Parameters**: the number of a handle the shell can read from. If this macro is there, the shell gets everything through that handle, and its standard input is empty |
 | `$(TEMP)`, `$(SystemRoot)`, … | Environment variables |
 
@@ -176,6 +184,12 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
   refuses some of its built-in commands.
 - `chcp 65001` in Initialize of the **Command Prompt** makes it use UTF-8. `(call )` in its Postfix sets the error level
   to 0 before every command, as commands like `echo` leave it as it is and would seem to have failed after one that did.
+- When the **Command Prompt** is stopped with Ctrl+C, it asks `Terminate batch job (Y/N)?`. Nobody can type an answer,
+  so its **On Ctrl+C** has one ready. The preset has the letters for yes of several languages, one on each line, and
+  the prompt takes the first it knows. If you empty the field, only the program that runs is stopped, and the batch file
+  goes on with its next line.
+- **Git Bash** only notices Ctrl+C with a console, which `exec 9</dev/conin` in its Initialize opens for it. Ctrl+C ends
+  this shell together with the command, and the next command starts a new one.
 - The model is told which shell it is, so that it writes commands that fit. What it is told can be edited in
   [**Settings > Prompts**](/docs/desktop/settings#prompts).
 
@@ -193,8 +207,7 @@ they are. For files you attach, there is a [switch of its own](/docs/desktop/fil
 ## Limits
 
 Under **Settings > Shell**, **Limits** says how long JanAbliterated waits and how much of the output the model gets. `0`
-lifts a limit, and an empty field goes back to the default. The limits also apply to the commands of
-[Cowork](/docs/desktop/cowork).
+lifts a limit, and an empty field goes back to the default.
 
 | Setting | Default | What happens then |
 | --- | --- | --- |
@@ -244,13 +257,14 @@ container run without asking.
   belongs to.
 - To avoid the UAC prompts altogether in a virtual machine, lower the level in Windows under **Change User Account
   Control settings**.
-- [Cowork](/docs/desktop/cowork) has its own settings and always isolates its commands.
 
 ## Troubleshooting
 
 - **"The command was not run, because the shell …"**: the shell did not start, or the Terminator did not appear after its
   start. The message shows what the shell printed. Choose a preset again, or check **Postfix** and **Terminator**.
 - **The button is missing**: check that the mode is not **Disabled** and that **Tools** is turned on for the model.
+- **A download fails in the app container**: turn on **Allow network access**. If the address is in your own network or
+  on this computer, choose another mode.
 - **"Access is denied" in the app container**: the command wants to change something outside the scratch folder.
   This is what the app container prevents. If you want it to happen, choose another mode.
 - **TrustedInstaller does not start**: this mode uses [NSudo](https://github.com/M2TeamArchived/NSudo), which is

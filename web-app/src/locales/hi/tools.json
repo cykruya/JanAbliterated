@@ -38,9 +38,6 @@
     "originWeb": "वेब",
     "originDocuments": "दस्तावेज़",
     "originWorkspace": "वर्कस्पेस",
-    "originSubagent": "सबएजेंट",
-    "subagentPlaceholder": "सबएजेंट",
-    "dispatching": "भेजा जा रहा है...",
     "viewRaw": "रॉ",
     "viewTable": "तालिका",
     "showMore": "और दिखाएँ",
@@ -56,14 +53,6 @@
     "terminal": "टर्मिनल",
     "exitCode": "एग्ज़िट {{code}}",
     "terminated": "समाप्त किया गया",
-    "outputTruncated": "आउटपुट छोटा किया गया; केवल अंतिम पंक्तियाँ दिखाई गई हैं।",
-    "pathPlaceholder": "पथ",
-    "reading": "पढ़ा जा रहा है...",
-    "writing": "लिखा जा रहा है...",
-    "editing": "संपादित किया जा रहा है...",
-    "listing": "सूची बनाई जा रही है...",
-    "patternPlaceholder": "पैटर्न",
-    "namePlaceholder": "नाम",
-    "workspaceRoot": "वर्कस्पेस रूट"
+    "outputTruncated": "आउटपुट छोटा किया गया; केवल अंतिम पंक्तियाँ दिखाई गई हैं।"
   }
 }

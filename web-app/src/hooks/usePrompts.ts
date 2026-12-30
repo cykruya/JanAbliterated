@@ -32,9 +32,8 @@ type PromptsState = {
 export const defaultText = (id: PromptId | NoteId): string =>
   id in NOTES ? NOTES[id as NoteId].text : PROMPTS[id as PromptId]
 
-/** The tools of Jan itself in chats, and those of Cowork. */
+/** The tools of Jan itself. */
 export const CHAT_TOOLS = 'chat'
-export const COWORK_TOOLS = 'cowork'
 export const serverTools = (server: string) => `mcp:${server}`
 
 /** `record` with `key` set, or without it if there is no value or an empty object. */

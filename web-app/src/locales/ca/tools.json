@@ -38,9 +38,6 @@
     "originWeb": "Web",
     "originDocuments": "Documents",
     "originWorkspace": "Espai de treball",
-    "originSubagent": "Subagent",
-    "subagentPlaceholder": "subagent",
-    "dispatching": "Enviant...",
     "viewRaw": "En brut",
     "viewTable": "Taula",
     "showMore": "Mostra’n més",
@@ -56,14 +53,6 @@
     "terminal": "Terminal",
     "exitCode": "sortida {{code}}",
     "terminated": "finalitzat",
-    "outputTruncated": "La sortida s’ha truncat; només es mostren les últimes línies.",
-    "pathPlaceholder": "camí",
-    "reading": "Llegint...",
-    "writing": "Escrivint...",
-    "editing": "Editant...",
-    "listing": "Llistant...",
-    "patternPlaceholder": "patró",
-    "namePlaceholder": "nom",
-    "workspaceRoot": "arrel de l’espai de treball"
+    "outputTruncated": "La sortida s’ha truncat; només es mostren les últimes línies."
   }
 }

@@ -1,8 +1,7 @@
 //! Scratch spill files: host-side writes into the session scratch.
 //!
 //! Two producers share this: truncated `bash` output (`handlers.rs`) and
-//! subagent final answers (the CLI loop's `await_subagent` and the desktop's
-//! `subagent_result_reserve`/`subagent_result_fill` commands). The scratch is
+//! subagent final answers (the CLI loop's `await_subagent`). The scratch is
 //! writable by the sandboxed shell, so every path here is symlink-defended: a
 //! redirected subdirectory or a pre-planted file must never route our bytes
 //! onto a host path.
@@ -12,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::notes::{note, with_note};
 
-/// Scratch subdirectory holding subagent result files.
+/// Scratch subdirectory holding the transcripts of subagents.
 pub const SUBAGENT_DIR: &str = "subagents";
 
 /// Bytes of a subagent's final answer kept inline in the `task`/`await`
@@ -84,40 +83,12 @@ pub(crate) fn sanitize_stem(id: &str) -> String {
     }
 }
 
-/// Claim `<scratch>/subagents/<id>.md` as an empty file, returning the host path.
-///
-/// Reserving is split from writing because a backgrounded subagent has to name
-/// the file at dispatch -- the parent is told where the answer will land long
-/// before there is an answer -- and the empty file is what stops a later
-/// reservation taking the same name. `create_new` semantics mean an existing
-/// name gets a `-2`, `-3`, ... suffix rather than being overwritten: two
-/// children of one run may share a name, and neither result is the other's to
-/// replace.
-pub fn reserve_subagent_result(scratch: &Path, id: &str) -> Option<PathBuf> {
-    let dir = validated_subdir(scratch, SUBAGENT_DIR)?;
-    let stem = sanitize_stem(id);
-    for n in 1..100 {
-        let name = if n == 1 {
-            format!("{stem}.md")
-        } else {
-            format!("{stem}-{n}.md")
-        };
-        let path = dir.join(name);
-        match open_excl(&path) {
-            Ok(_) => return Some(path),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
 /// Scratch subdirectory holding the shared blackboard: one `<name>.md` per
 /// subagent, the coordination surface a phased dispatch reads from and writes to.
 pub const BLACKBOARD_DIR: &str = "blackboard";
 
 /// Reserve `<scratch>/blackboard/<name>.md` as an empty file, returning the host
-/// path. Unlike [`reserve_subagent_result`], the name is predictable and stable:
+/// path. The name is predictable and stable:
 /// it is how the next phase and sibling agents find this subagent's answer, so a
 /// stale file left by an earlier plan is truncated in place rather than suffixed.
 /// A pre-planted symlink at the leaf is still refused.
@@ -167,7 +138,7 @@ pub fn read_blackboard_result(scratch: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(&path).ok()
 }
 
-/// Fill a path [`reserve_subagent_result`] handed out. The shell could have
+/// Fill a path [`reserve_blackboard_result`] handed out. The shell could have
 /// swapped our empty file for a link in the meantime, so the same fail-closed
 /// re-check applies: write only to a real file, never through a redirect.
 pub fn fill_subagent_result(path: &Path, text: &str) -> bool {
@@ -189,36 +160,6 @@ pub(crate) fn open_truncating(path: &Path) -> std::io::Result<std::fs::File> {
         .truncate(true)
         .create(false)
         .open(path)
-}
-
-/// Fill a reservation named by file name alone -- the shape a caller outside
-/// this process (the Cowork loop, over the plugin boundary) can hand back.
-///
-/// The name is validated to one safe component and re-resolved under the
-/// scratch's own `subagents/`, so nothing the caller says can aim the write
-/// somewhere else. The directory is re-validated too: [`fill_subagent_result`]
-/// only vouches for the leaf, and a `subagents/` swapped for a link would
-/// otherwise resolve the leaf on the far side of it.
-pub fn fill_named_subagent_result(scratch: &Path, file: &str, text: &str) -> bool {
-    if !is_result_file_name(file) {
-        return false;
-    }
-    match validated_subdir(scratch, SUBAGENT_DIR) {
-        Some(dir) => fill_subagent_result(&dir.join(file), text),
-        None => false,
-    }
-}
-
-/// A name [`reserve_subagent_result`] could have produced: one component, the
-/// `sanitize_stem` charset, and a `.md` tail (which is also what rules out
-/// `.` and `..`).
-fn is_result_file_name(name: &str) -> bool {
-    name.len() <= 128
-        && name.ends_with(".md")
-        && !name.starts_with('.')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// The model-facing `task`/`await_subagent` result for a child's final answer.
@@ -258,25 +199,6 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    /// The dispatch-time path is the one the answer lands in, and a second
-    /// reservation cannot take it even while it is still empty.
-    #[test]
-    fn a_reserved_path_is_held_until_it_is_filled() {
-        let scratch = tmp("reserve");
-        let a = reserve_subagent_result(&scratch, "sub-a-1").unwrap();
-        let b = reserve_subagent_result(&scratch, "sub-a-1").unwrap();
-        assert_eq!(a, scratch.join("subagents/sub-a-1.md"));
-        assert_eq!(b, scratch.join("subagents/sub-a-1-2.md"));
-        assert_eq!(std::fs::read_to_string(&a).unwrap(), "");
-        assert!(fill_subagent_result(&a, "the answer"));
-        assert_eq!(std::fs::read_to_string(&a).unwrap(), "the answer");
-        // Never recreated: a reservation that vanished is a failure, not an
-        // invitation to write somewhere new.
-        std::fs::remove_file(&b).unwrap();
-        assert!(!fill_subagent_result(&b, "x"));
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     /// The blackboard path is name-keyed and predictable, and a re-dispatch of
@@ -340,7 +262,7 @@ mod tests {
         let scratch = tmp("swap");
         let host = tmp("swap-host").join("secret");
         std::fs::write(&host, "original").unwrap();
-        let path = reserve_subagent_result(&scratch, "sub-a-1").unwrap();
+        let path = reserve_blackboard_result(&scratch, "sub-a-1").unwrap();
         std::fs::remove_file(&path).unwrap();
         std::os::unix::fs::symlink(&host, &path).unwrap();
         assert!(!fill_subagent_result(&path, "overwritten"));
@@ -355,52 +277,19 @@ mod tests {
         assert_eq!(sanitize_stem("..."), "result");
         assert_eq!(sanitize_stem(""), "result");
         let scratch = tmp("hostile");
-        let p = reserve_subagent_result(&scratch, "a/b\\c").unwrap();
-        assert!(p.starts_with(scratch.join(SUBAGENT_DIR)));
+        let p = reserve_blackboard_result(&scratch, "a/b\\c").unwrap();
+        assert!(p.starts_with(scratch.join(BLACKBOARD_DIR)));
         assert_eq!(p.file_name().unwrap().to_str().unwrap(), "a-b-c.md");
-        let _ = std::fs::remove_dir_all(&scratch);
-    }
-
-    /// The file name crosses the plugin boundary and comes back, so it is
-    /// re-validated rather than trusted: only a name a reservation could have
-    /// produced, resolved under the scratch's own directory.
-    #[test]
-    fn a_returned_file_name_cannot_aim_the_write_elsewhere() {
-        let scratch = tmp("named");
-        let reserved = reserve_subagent_result(&scratch, "sub-a-1").unwrap();
-        assert!(fill_named_subagent_result(&scratch, "sub-a-1.md", "answer"));
-        assert_eq!(std::fs::read_to_string(&reserved).unwrap(), "answer");
-
-        for hostile in [
-            "../../etc/passwd",
-            "../sub-a-1.md",
-            "sub-a-1.md/../../x.md",
-            ".hidden.md",
-            "sub-a-1.txt",
-            "",
-        ] {
-            assert!(
-                !fill_named_subagent_result(&scratch, hostile, "x"),
-                "accepted {hostile:?}"
-            );
-        }
-        // A well-formed name that was never reserved is still refused: fill
-        // never creates.
-        assert!(!fill_named_subagent_result(
-            &scratch,
-            "never-reserved.md",
-            "x"
-        ));
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[cfg(unix)]
     #[test]
-    fn refuses_a_redirected_subagents_dir() {
+    fn refuses_a_redirected_blackboard_dir() {
         let scratch = tmp("redirect");
         let target = tmp("redirect-target");
-        std::os::unix::fs::symlink(&target, scratch.join(SUBAGENT_DIR)).unwrap();
-        assert!(reserve_subagent_result(&scratch, "id").is_none());
+        std::os::unix::fs::symlink(&target, scratch.join(BLACKBOARD_DIR)).unwrap();
+        assert!(reserve_blackboard_result(&scratch, "id").is_none());
         let _ = std::fs::remove_dir_all(&scratch);
         let _ = std::fs::remove_dir_all(&target);
     }

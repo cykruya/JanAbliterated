@@ -11,14 +11,13 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SystemMonitorRouteImport } from './routes/system-monitor'
 import { Route as LogsRouteImport } from './routes/logs'
-import { Route as CoworkRouteImport } from './routes/cowork'
-import { Route as ArtifactsRouteImport } from './routes/artifacts'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ThreadsThreadIdRouteImport } from './routes/threads/$threadId'
 import { Route as SettingsWebSearchRouteImport } from './routes/settings/web-search'
 import { Route as SettingsShortcutsRouteImport } from './routes/settings/shortcuts'
 import { Route as SettingsShellRouteImport } from './routes/settings/shell'
 import { Route as SettingsPromptsRouteImport } from './routes/settings/prompts'
+import { Route as SettingsMemoriesRouteImport } from './routes/settings/memories'
 import { Route as SettingsMcpServersRouteImport } from './routes/settings/mcp-servers'
 import { Route as SettingsLocalApiServerRouteImport } from './routes/settings/local-api-server'
 import { Route as SettingsInterfaceRouteImport } from './routes/settings/interface'
@@ -26,7 +25,6 @@ import { Route as SettingsHttpsProxyRouteImport } from './routes/settings/https-
 import { Route as SettingsHardwareRouteImport } from './routes/settings/hardware'
 import { Route as SettingsGeneralRouteImport } from './routes/settings/general'
 import { Route as SettingsExtensionsRouteImport } from './routes/settings/extensions'
-import { Route as SettingsCoworkRouteImport } from './routes/settings/cowork'
 import { Route as SettingsAttachmentsRouteImport } from './routes/settings/attachments'
 import { Route as SettingsAssistantRouteImport } from './routes/settings/assistant'
 import { Route as ProjectProjectIdRouteImport } from './routes/project/$projectId'
@@ -42,16 +40,6 @@ const SystemMonitorRoute = SystemMonitorRouteImport.update({
 const LogsRoute = LogsRouteImport.update({
   id: '/logs',
   path: '/logs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CoworkRoute = CoworkRouteImport.update({
-  id: '/cowork',
-  path: '/cowork',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ArtifactsRoute = ArtifactsRouteImport.update({
-  id: '/artifacts',
-  path: '/artifacts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexRoute = IndexRouteImport.update({
@@ -82,6 +70,11 @@ const SettingsShellRoute = SettingsShellRouteImport.update({
 const SettingsPromptsRoute = SettingsPromptsRouteImport.update({
   id: '/settings/prompts',
   path: '/settings/prompts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsMemoriesRoute = SettingsMemoriesRouteImport.update({
+  id: '/settings/memories',
+  path: '/settings/memories',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsMcpServersRoute = SettingsMcpServersRouteImport.update({
@@ -119,11 +112,6 @@ const SettingsExtensionsRoute = SettingsExtensionsRouteImport.update({
   path: '/settings/extensions',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SettingsCoworkRoute = SettingsCoworkRouteImport.update({
-  id: '/settings/cowork',
-  path: '/settings/cowork',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SettingsAttachmentsRoute = SettingsAttachmentsRouteImport.update({
   id: '/settings/attachments',
   path: '/settings/attachments',
@@ -158,15 +146,12 @@ const SettingsProvidersProviderNameRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/artifacts': typeof ArtifactsRoute
-  '/cowork': typeof CoworkRoute
   '/logs': typeof LogsRoute
   '/system-monitor': typeof SystemMonitorRoute
   '/local-api-server/logs': typeof LocalApiServerLogsRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/settings/assistant': typeof SettingsAssistantRoute
   '/settings/attachments': typeof SettingsAttachmentsRoute
-  '/settings/cowork': typeof SettingsCoworkRoute
   '/settings/extensions': typeof SettingsExtensionsRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/hardware': typeof SettingsHardwareRoute
@@ -174,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/settings/interface': typeof SettingsInterfaceRoute
   '/settings/local-api-server': typeof SettingsLocalApiServerRoute
   '/settings/mcp-servers': typeof SettingsMcpServersRoute
+  '/settings/memories': typeof SettingsMemoriesRoute
   '/settings/prompts': typeof SettingsPromptsRoute
   '/settings/shell': typeof SettingsShellRoute
   '/settings/shortcuts': typeof SettingsShortcutsRoute
@@ -184,15 +170,12 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/artifacts': typeof ArtifactsRoute
-  '/cowork': typeof CoworkRoute
   '/logs': typeof LogsRoute
   '/system-monitor': typeof SystemMonitorRoute
   '/local-api-server/logs': typeof LocalApiServerLogsRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/settings/assistant': typeof SettingsAssistantRoute
   '/settings/attachments': typeof SettingsAttachmentsRoute
-  '/settings/cowork': typeof SettingsCoworkRoute
   '/settings/extensions': typeof SettingsExtensionsRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/hardware': typeof SettingsHardwareRoute
@@ -200,6 +183,7 @@ export interface FileRoutesByTo {
   '/settings/interface': typeof SettingsInterfaceRoute
   '/settings/local-api-server': typeof SettingsLocalApiServerRoute
   '/settings/mcp-servers': typeof SettingsMcpServersRoute
+  '/settings/memories': typeof SettingsMemoriesRoute
   '/settings/prompts': typeof SettingsPromptsRoute
   '/settings/shell': typeof SettingsShellRoute
   '/settings/shortcuts': typeof SettingsShortcutsRoute
@@ -211,15 +195,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/artifacts': typeof ArtifactsRoute
-  '/cowork': typeof CoworkRoute
   '/logs': typeof LogsRoute
   '/system-monitor': typeof SystemMonitorRoute
   '/local-api-server/logs': typeof LocalApiServerLogsRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/settings/assistant': typeof SettingsAssistantRoute
   '/settings/attachments': typeof SettingsAttachmentsRoute
-  '/settings/cowork': typeof SettingsCoworkRoute
   '/settings/extensions': typeof SettingsExtensionsRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/hardware': typeof SettingsHardwareRoute
@@ -227,6 +208,7 @@ export interface FileRoutesById {
   '/settings/interface': typeof SettingsInterfaceRoute
   '/settings/local-api-server': typeof SettingsLocalApiServerRoute
   '/settings/mcp-servers': typeof SettingsMcpServersRoute
+  '/settings/memories': typeof SettingsMemoriesRoute
   '/settings/prompts': typeof SettingsPromptsRoute
   '/settings/shell': typeof SettingsShellRoute
   '/settings/shortcuts': typeof SettingsShortcutsRoute
@@ -239,15 +221,12 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/artifacts'
-    | '/cowork'
     | '/logs'
     | '/system-monitor'
     | '/local-api-server/logs'
     | '/project/$projectId'
     | '/settings/assistant'
     | '/settings/attachments'
-    | '/settings/cowork'
     | '/settings/extensions'
     | '/settings/general'
     | '/settings/hardware'
@@ -255,6 +234,7 @@ export interface FileRouteTypes {
     | '/settings/interface'
     | '/settings/local-api-server'
     | '/settings/mcp-servers'
+    | '/settings/memories'
     | '/settings/prompts'
     | '/settings/shell'
     | '/settings/shortcuts'
@@ -265,15 +245,12 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/artifacts'
-    | '/cowork'
     | '/logs'
     | '/system-monitor'
     | '/local-api-server/logs'
     | '/project/$projectId'
     | '/settings/assistant'
     | '/settings/attachments'
-    | '/settings/cowork'
     | '/settings/extensions'
     | '/settings/general'
     | '/settings/hardware'
@@ -281,6 +258,7 @@ export interface FileRouteTypes {
     | '/settings/interface'
     | '/settings/local-api-server'
     | '/settings/mcp-servers'
+    | '/settings/memories'
     | '/settings/prompts'
     | '/settings/shell'
     | '/settings/shortcuts'
@@ -291,15 +269,12 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/artifacts'
-    | '/cowork'
     | '/logs'
     | '/system-monitor'
     | '/local-api-server/logs'
     | '/project/$projectId'
     | '/settings/assistant'
     | '/settings/attachments'
-    | '/settings/cowork'
     | '/settings/extensions'
     | '/settings/general'
     | '/settings/hardware'
@@ -307,6 +282,7 @@ export interface FileRouteTypes {
     | '/settings/interface'
     | '/settings/local-api-server'
     | '/settings/mcp-servers'
+    | '/settings/memories'
     | '/settings/prompts'
     | '/settings/shell'
     | '/settings/shortcuts'
@@ -318,15 +294,12 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ArtifactsRoute: typeof ArtifactsRoute
-  CoworkRoute: typeof CoworkRoute
   LogsRoute: typeof LogsRoute
   SystemMonitorRoute: typeof SystemMonitorRoute
   LocalApiServerLogsRoute: typeof LocalApiServerLogsRoute
   ProjectProjectIdRoute: typeof ProjectProjectIdRoute
   SettingsAssistantRoute: typeof SettingsAssistantRoute
   SettingsAttachmentsRoute: typeof SettingsAttachmentsRoute
-  SettingsCoworkRoute: typeof SettingsCoworkRoute
   SettingsExtensionsRoute: typeof SettingsExtensionsRoute
   SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsHardwareRoute: typeof SettingsHardwareRoute
@@ -334,6 +307,7 @@ export interface RootRouteChildren {
   SettingsInterfaceRoute: typeof SettingsInterfaceRoute
   SettingsLocalApiServerRoute: typeof SettingsLocalApiServerRoute
   SettingsMcpServersRoute: typeof SettingsMcpServersRoute
+  SettingsMemoriesRoute: typeof SettingsMemoriesRoute
   SettingsPromptsRoute: typeof SettingsPromptsRoute
   SettingsShellRoute: typeof SettingsShellRoute
   SettingsShortcutsRoute: typeof SettingsShortcutsRoute
@@ -357,20 +331,6 @@ declare module '@tanstack/react-router' {
       path: '/logs'
       fullPath: '/logs'
       preLoaderRoute: typeof LogsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/cowork': {
-      id: '/cowork'
-      path: '/cowork'
-      fullPath: '/cowork'
-      preLoaderRoute: typeof CoworkRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/artifacts': {
-      id: '/artifacts'
-      path: '/artifacts'
-      fullPath: '/artifacts'
-      preLoaderRoute: typeof ArtifactsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/': {
@@ -413,6 +373,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/prompts'
       fullPath: '/settings/prompts'
       preLoaderRoute: typeof SettingsPromptsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/memories': {
+      id: '/settings/memories'
+      path: '/settings/memories'
+      fullPath: '/settings/memories'
+      preLoaderRoute: typeof SettingsMemoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/mcp-servers': {
@@ -464,13 +431,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsExtensionsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/settings/cowork': {
-      id: '/settings/cowork'
-      path: '/settings/cowork'
-      fullPath: '/settings/cowork'
-      preLoaderRoute: typeof SettingsCoworkRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/settings/attachments': {
       id: '/settings/attachments'
       path: '/settings/attachments'
@@ -518,15 +478,12 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ArtifactsRoute: ArtifactsRoute,
-  CoworkRoute: CoworkRoute,
   LogsRoute: LogsRoute,
   SystemMonitorRoute: SystemMonitorRoute,
   LocalApiServerLogsRoute: LocalApiServerLogsRoute,
   ProjectProjectIdRoute: ProjectProjectIdRoute,
   SettingsAssistantRoute: SettingsAssistantRoute,
   SettingsAttachmentsRoute: SettingsAttachmentsRoute,
-  SettingsCoworkRoute: SettingsCoworkRoute,
   SettingsExtensionsRoute: SettingsExtensionsRoute,
   SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsHardwareRoute: SettingsHardwareRoute,
@@ -534,6 +491,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsInterfaceRoute: SettingsInterfaceRoute,
   SettingsLocalApiServerRoute: SettingsLocalApiServerRoute,
   SettingsMcpServersRoute: SettingsMcpServersRoute,
+  SettingsMemoriesRoute: SettingsMemoriesRoute,
   SettingsPromptsRoute: SettingsPromptsRoute,
   SettingsShellRoute: SettingsShellRoute,
   SettingsShortcutsRoute: SettingsShortcutsRoute,

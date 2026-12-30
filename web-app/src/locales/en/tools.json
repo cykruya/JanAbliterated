@@ -38,9 +38,6 @@
     "originWeb": "Web",
     "originDocuments": "Documents",
     "originWorkspace": "Workspace",
-    "originSubagent": "Subagent",
-    "subagentPlaceholder": "subagent",
-    "dispatching": "Dispatching...",
     "viewRaw": "Raw",
     "viewTable": "Table",
     "showMore": "Show more",
@@ -56,14 +53,6 @@
     "terminal": "Terminal",
     "exitCode": "exit {{code}}",
     "terminated": "terminated",
-    "outputTruncated": "Output was truncated; only the last lines are shown.",
-    "pathPlaceholder": "path",
-    "reading": "Reading...",
-    "writing": "Writing...",
-    "editing": "Editing...",
-    "listing": "Listing...",
-    "patternPlaceholder": "pattern",
-    "namePlaceholder": "name",
-    "workspaceRoot": "workspace root"
+    "outputTruncated": "Output was truncated; only the last lines are shown."
   }
 }

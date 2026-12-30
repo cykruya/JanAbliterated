@@ -46,7 +46,8 @@
       "[Console]::WriteLine('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
       "$(RNG)"
     ],
-    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": []
   },
   {
     "id": "pwsh",
@@ -100,7 +101,8 @@
       "[Console]::WriteLine('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
       "$(RNG)"
     ],
-    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": []
   },
   {
     "id": "cmd",
@@ -114,14 +116,15 @@
       "@echo off& echo.& echo Exit code: %errorlevel%",
       "@echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
     ],
-    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": ["Y", "J", "O", "S"]
   },
   {
     "id": "bash",
     "name": "Git Bash",
     "shell": "$(ProgramFiles)\\Git\\bin\\bash.exe",
     "parameters": "",
-    "initialize": [],
+    "initialize": ["exec 9</dev/conin"],
     "prefix": ["IFS= read -rd '' JAN_TEXT <<'$(RNG)'"],
     "postfix": [
       "$(RNG)",
@@ -134,7 +137,8 @@
       "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
       "} 2>/dev/null"
     ],
-    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": []
   },
   {
     "id": "python",
@@ -169,6 +173,7 @@
       "jan_run('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
       "$(RNG)"
     ],
-    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": []
   }
 ]

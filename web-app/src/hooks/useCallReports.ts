@@ -5,9 +5,7 @@ import {
   takeCallReports,
 } from '@janhq/tauri-plugin-agent-tools-api'
 import { useServiceHub } from '@/hooks/useServiceHub'
-import { useCoworkSessions } from '@/hooks/useCoworkSessions'
-import { monitorLaneFor } from '@/lib/coworkMonitor'
-import { PING_CLOSE, PING_OPEN } from '@/lib/coworkPing'
+import { PING_CLOSE, PING_OPEN } from '@/lib/ping'
 import { isPlatformTauri } from '@/lib/platform/utils'
 import type { UnlistenFn } from '@/services/events/types'
 
@@ -35,14 +33,6 @@ export const useCallReports = create<CallReportsState>((set, get) => ({
     // The user may have left nothing of the text for one.
     const texts = reports.map(({ text }) => text).filter(Boolean)
     if (!texts.length) return
-    const isSession = useCoworkSessions
-      .getState()
-      .sessions.some(({ id }) => id === threadId)
-    if (isSession) {
-      const lane = monitorLaneFor(threadId)
-      texts.forEach((text) => lane.tell({ headline: text.split('\n')[0], text }))
-      return
-    }
     set(({ reports }) => ({
       reports: {
         ...reports,
