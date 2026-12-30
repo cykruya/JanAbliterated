@@ -861,6 +861,7 @@ mod tests {
                 ("cat <<'END'\n$x\nEND", "$x\n\nExit code: 0"),
                 ("cat; read y; echo \"[$y]\"", "[]\n\nExit code: 0"),
                 ("printf 'no line end'; (exit 3)", "no line end\nExit code: 3"),
+                ("echo $?", "0\n\nExit code: 0"),
                 ("for i in 1 2; do echo out$i; echo err$i >&2; done", "out1\nerr1\nout2\nerr2\n\nExit code: 0"),
                 ("echo '$(RNG)' '$(CHATDIR)' %24", "$(RNG) $(CHATDIR) %24\n\nExit code: 0"),
             ])

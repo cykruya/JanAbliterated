@@ -178,7 +178,7 @@
     "commandExt": "",
     "lineEnd": "lf",
     "prefix": [
-      "read -t 0.01 2>/dev/null </dev/tty"
+      "read -t 0.01 2>/dev/null </dev/tty || true"
     ],
     "postfix": [
       "JAN_EXIT=$?",
@@ -206,7 +206,7 @@
     "commandExt": ".sh",
     "lineEnd": "lf",
     "prefix": [
-      "read -t 0.01 2>/dev/null </dev/tty",
+      "read -t 0.01 2>/dev/null </dev/tty || true",
       ". \"$(COMMANDFILE)$(COMMANDEXT)\" </dev/null"
     ],
     "postfix": [
