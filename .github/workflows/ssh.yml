@@ -66,6 +66,6 @@ jobs:
           $d = Import-PowerShellDataFile ..\installer\downloads.psd1
           curl.exe -fsSL --retry 5 -o "$env:RUNNER_TEMP\node12.exe" $d.Node.Url
           if ((Get-FileHash "$env:RUNNER_TEMP\node12.exe").Hash -ne $d.Node.Sha256) { throw 'node.exe has another checksum' }
-          $test = if ('${{ matrix.openssh }}') { @('test/windows-host.mjs') } else { @('test/smoke.mjs', 'ssh') }
-          node $test[0] --node "$env:RUNNER_TEMP\node12.exe" @($test | Select-Object -Skip 1)
+          [string[]]$test = if ('${{ matrix.openssh }}') { 'test/windows-host.mjs' } else { 'test/smoke.mjs', 'ssh' }
+          node @test --node "$env:RUNNER_TEMP\node12.exe"
           if ($LASTEXITCODE) { throw 'test failed' }
