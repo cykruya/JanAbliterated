@@ -603,7 +603,7 @@ function ProviderDetail() {
               )}
             >
               <Card>
-                {provider && (
+                {provider && !isLlamacpp && (
                   <CardItem
                     title={t('provider:iconLabel')}
                     actions={

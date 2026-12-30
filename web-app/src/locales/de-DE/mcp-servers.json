@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Einstellungen von {{serverName}}",
     "loading": "Einstellungen werden beim Server abgefragt…",
-    "failed": "Der Server konnte zum Abfragen seiner Einstellungen nicht gestartet werden: {{error}}"
+    "failed": "Der Server konnte zum Abfragen seiner Einstellungen nicht gestartet werden: {{error}}",
+    "openPage": "Einstellungsseite im Browser öffnen"
   }
 }

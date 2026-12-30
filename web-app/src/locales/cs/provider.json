@@ -5,6 +5,5 @@
   "iconLabel": "Ikona",
   "chooseIcon": "Vybrat obrázek…",
   "removeIcon": "Odebrat",
-  "invalidIcon": "{{name}} není čitelný obrázek.",
-  "builtInEngine": "Vestavěný engine"
+  "invalidIcon": "{{name}} není čitelný obrázek."
 }

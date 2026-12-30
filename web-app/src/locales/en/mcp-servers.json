@@ -108,6 +108,7 @@
   "serverSettings": {
     "title": "Settings of {{serverName}}",
     "loading": "Asking the server for its settings…",
-    "failed": "The server could not be started to ask for its settings: {{error}}"
+    "failed": "The server could not be started to ask for its settings: {{error}}",
+    "openPage": "Open the settings page in the browser"
   }
 }

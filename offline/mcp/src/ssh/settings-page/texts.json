@@ -36,7 +36,8 @@
     "fileTimeout": "Time limit for work with files (seconds)",
     "fileTimeoutDesc": "For reading, writing and searching files. If this is empty, it is 15 to 180 seconds, depending on what is done.",
     "connectTimeout": "Time limit for connecting (seconds)",
-    "idleTimeout": "Close an unused connection after (seconds)"
+    "idleTimeout": "Close an unused connection after (seconds)",
+    "save": "Save"
   },
   "ca": {
     "modelDecides": "Deixa que el model decideixi on connectar-se",
@@ -75,7 +76,8 @@
     "fileTimeout": "Temps límit per treballar amb fitxers (segons)",
     "fileTimeoutDesc": "Per llegir, escriure i cercar fitxers. Si és buit, de 15 a 180 segons segons la tasca.",
     "connectTimeout": "Temps límit per connectar (segons)",
-    "idleTimeout": "Tancar una connexió sense ús al cap de (segons)"
+    "idleTimeout": "Tancar una connexió sense ús al cap de (segons)",
+    "save": "Desa"
   },
   "cs": {
     "modelDecides": "Nechat model rozhodnout, kam se připojí",
@@ -114,7 +116,8 @@
     "fileTimeout": "Časový limit pro práci se soubory (sekundy)",
     "fileTimeoutDesc": "Pro čtení, zápis a prohledávání souborů. Je-li pole prázdné, je to 15 až 180 sekund podle úkolu.",
     "connectTimeout": "Časový limit připojení (sekundy)",
-    "idleTimeout": "Zavřít nepoužívané připojení po (sekundy)"
+    "idleTimeout": "Zavřít nepoužívané připojení po (sekundy)",
+    "save": "Uložit"
   },
   "de-DE": {
     "modelDecides": "Das Modell entscheiden lassen, wohin es sich verbindet",
@@ -153,7 +156,8 @@
     "fileTimeout": "Zeitlimit für die Arbeit mit Dateien (Sekunden)",
     "fileTimeoutDesc": "Für das Lesen, Schreiben und Durchsuchen von Dateien. Ist das Feld leer, sind es je nach Aufgabe 15 bis 180 Sekunden.",
     "connectTimeout": "Zeitlimit für die Verbindung (Sekunden)",
-    "idleTimeout": "Unbenutzte Verbindung schließen nach (Sekunden)"
+    "idleTimeout": "Unbenutzte Verbindung schließen nach (Sekunden)",
+    "save": "Speichern"
   },
   "es": {
     "modelDecides": "Dejar que el modelo decida dónde conectarse",
@@ -192,7 +196,8 @@
     "fileTimeout": "Tiempo límite para trabajar con archivos (segundos)",
     "fileTimeoutDesc": "Para leer, escribir y buscar archivos. Si está vacío, de 15 a 180 segundos según la tarea.",
     "connectTimeout": "Tiempo límite para conectar (segundos)",
-    "idleTimeout": "Cerrar una conexión sin uso después de (segundos)"
+    "idleTimeout": "Cerrar una conexión sin uso después de (segundos)",
+    "save": "Guardar"
   },
   "fr": {
     "modelDecides": "Laisser le modèle décider où se connecter",
@@ -231,7 +236,8 @@
     "fileTimeout": "Durée maximale du travail sur les fichiers (secondes)",
     "fileTimeoutDesc": "Pour lire, écrire et chercher des fichiers. Si ce champ est vide, 15 à 180 secondes selon l’opération.",
     "connectTimeout": "Durée maximale de la connexion (secondes)",
-    "idleTimeout": "Fermer une connexion inutilisée après (secondes)"
+    "idleTimeout": "Fermer une connexion inutilisée après (secondes)",
+    "save": "Sauvegarder"
   },
   "hi": {
     "modelDecides": "मॉडल को तय करने दें कि कहाँ कनेक्ट करना है",
@@ -270,7 +276,8 @@
     "fileTimeout": "फ़ाइलों के काम की समय सीमा (सेकंड)",
     "fileTimeoutDesc": "फ़ाइलें पढ़ने, लिखने और खोजने के लिए। खाली होने पर काम के अनुसार 15 से 180 सेकंड।",
     "connectTimeout": "कनेक्ट होने की समय सीमा (सेकंड)",
-    "idleTimeout": "बेकार पड़े कनेक्शन को इतने समय बाद बंद करें (सेकंड)"
+    "idleTimeout": "बेकार पड़े कनेक्शन को इतने समय बाद बंद करें (सेकंड)",
+    "save": "सहेजें"
   },
   "id": {
     "modelDecides": "Biarkan model menentukan tujuan koneksi",
@@ -309,7 +316,8 @@
     "fileTimeout": "Batas waktu pekerjaan dengan file (detik)",
     "fileTimeoutDesc": "Untuk membaca, menulis, dan mencari file. Jika kosong, 15 sampai 180 detik tergantung tugasnya.",
     "connectTimeout": "Batas waktu menyambung (detik)",
-    "idleTimeout": "Tutup koneksi yang tidak dipakai setelah (detik)"
+    "idleTimeout": "Tutup koneksi yang tidak dipakai setelah (detik)",
+    "save": "Simpan"
   },
   "it": {
     "modelDecides": "Lascia che il modello decida dove connettersi",
@@ -348,7 +356,8 @@
     "fileTimeout": "Tempo limite per il lavoro sui file (secondi)",
     "fileTimeoutDesc": "Per leggere, scrivere e cercare file. Se è vuoto, da 15 a 180 secondi a seconda dell’operazione.",
     "connectTimeout": "Tempo limite per la connessione (secondi)",
-    "idleTimeout": "Chiudi una connessione inutilizzata dopo (secondi)"
+    "idleTimeout": "Chiudi una connessione inutilizzata dopo (secondi)",
+    "save": "Salva"
   },
   "ja": {
     "modelDecides": "接続先をモデルに決めさせる",
@@ -387,7 +396,8 @@
     "fileTimeout": "ファイル操作の制限時間（秒）",
     "fileTimeoutDesc": "ファイルの読み取り、書き込み、検索に適用されます。空の場合は、操作に応じて 15～180 秒です。",
     "connectTimeout": "接続の制限時間（秒）",
-    "idleTimeout": "未使用の接続を閉じるまでの時間（秒）"
+    "idleTimeout": "未使用の接続を閉じるまでの時間（秒）",
+    "save": "保存"
   },
   "ko": {
     "modelDecides": "모델이 연결할 곳을 정하도록 허용",
@@ -426,7 +436,8 @@
     "fileTimeout": "파일 작업의 제한 시간(초)",
     "fileTimeoutDesc": "파일 읽기, 쓰기, 검색에 적용됩니다. 비워 두면 작업에 따라 15~180초입니다.",
     "connectTimeout": "연결 제한 시간(초)",
-    "idleTimeout": "사용하지 않는 연결을 닫기까지의 시간(초)"
+    "idleTimeout": "사용하지 않는 연결을 닫기까지의 시간(초)",
+    "save": "저장"
   },
   "pl": {
     "modelDecides": "Pozwól modelowi decydować, z czym się połączyć",
@@ -465,7 +476,8 @@
     "fileTimeout": "Limit czasu pracy z plikami (sekundy)",
     "fileTimeoutDesc": "Dla odczytu, zapisu i przeszukiwania plików. Puste pole oznacza 15 do 180 sekund, zależnie od zadania.",
     "connectTimeout": "Limit czasu łączenia (sekundy)",
-    "idleTimeout": "Zamknij nieużywane połączenie po (sekundy)"
+    "idleTimeout": "Zamknij nieużywane połączenie po (sekundy)",
+    "save": "Zapisz"
   },
   "pt-BR": {
     "modelDecides": "Deixar o modelo decidir onde se conectar",
@@ -504,7 +516,8 @@
     "fileTimeout": "Tempo limite para trabalhar com arquivos (segundos)",
     "fileTimeoutDesc": "Para ler, gravar e pesquisar arquivos. Se estiver vazio, de 15 a 180 segundos, conforme a tarefa.",
     "connectTimeout": "Tempo limite para conectar (segundos)",
-    "idleTimeout": "Fechar uma conexão sem uso após (segundos)"
+    "idleTimeout": "Fechar uma conexão sem uso após (segundos)",
+    "save": "Salvar"
   },
   "ru": {
     "modelDecides": "Разрешить модели решать, куда подключаться",
@@ -543,7 +556,8 @@
     "fileTimeout": "Ограничение времени работы с файлами (секунды)",
     "fileTimeoutDesc": "Для чтения, записи и поиска в файлах. Если поле пустое, от 15 до 180 секунд в зависимости от задачи.",
     "connectTimeout": "Ограничение времени подключения (секунды)",
-    "idleTimeout": "Закрывать неиспользуемое подключение через (секунды)"
+    "idleTimeout": "Закрывать неиспользуемое подключение через (секунды)",
+    "save": "Сохранить"
   },
   "vi": {
     "modelDecides": "Để mô hình quyết định kết nối đến đâu",
@@ -582,7 +596,8 @@
     "fileTimeout": "Giới hạn thời gian làm việc với tệp (giây)",
     "fileTimeoutDesc": "Để đọc, ghi và tìm kiếm tệp. Nếu để trống, từ 15 đến 180 giây tùy việc.",
     "connectTimeout": "Giới hạn thời gian kết nối (giây)",
-    "idleTimeout": "Đóng kết nối không dùng sau (giây)"
+    "idleTimeout": "Đóng kết nối không dùng sau (giây)",
+    "save": "Lưu"
   },
   "zh-CN": {
     "modelDecides": "让模型自己决定连接到哪里",
@@ -621,7 +636,8 @@
     "fileTimeout": "文件操作的时间限制（秒）",
     "fileTimeoutDesc": "用于读取、写入和搜索文件。留空时按操作不同为 15 到 180 秒。",
     "connectTimeout": "连接的时间限制（秒）",
-    "idleTimeout": "连接闲置多久后关闭（秒）"
+    "idleTimeout": "连接闲置多久后关闭（秒）",
+    "save": "保存"
   },
   "zh-TW": {
     "modelDecides": "讓模型自行決定連線到哪裡",
@@ -660,6 +676,7 @@
     "fileTimeout": "檔案操作的時間限制（秒）",
     "fileTimeoutDesc": "用於讀取、寫入和搜尋檔案。留空時依操作不同為 15 到 180 秒。",
     "connectTimeout": "連線的時間限制（秒）",
-    "idleTimeout": "連線閒置多久後關閉（秒）"
+    "idleTimeout": "連線閒置多久後關閉（秒）",
+    "save": "儲存"
   }
 }

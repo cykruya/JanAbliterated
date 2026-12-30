@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { getProviderTitle, isLocalProvider } from '@/lib/utils'
+import { IconLlamacpp } from '@/containers/IconLlamacpp'
 import ProvidersAvatar from '@/containers/ProvidersAvatar'
 import { AddProviderDialog } from '@/containers/dialogs'
 import { createRemoteProvider } from '@/constants/providers'
@@ -65,8 +66,7 @@ const SettingsMenu = () => {
     [providers, addProvider, t, navigate]
   )
 
-  // The engine is a part of the app, and not one of the servers the user has added.
-  const engines = providers.filter((p) => isLocalProvider(p.provider))
+  // The engine is a part of the app, and in the list above.
   const servers = providers.filter((p) => !isLocalProvider(p.provider))
   const activeServers = servers.filter((provider) => provider.active)
   const hiddenServers = servers.filter((provider) => !provider.active)
@@ -82,7 +82,7 @@ const SettingsMenu = () => {
       <div
         key={provider.provider}
         className={cn(
-          'flex px-2 items-center gap-1.5 cursor-pointer hover:bg-secondary/60 py-1 w-full rounded-sm',
+          'flex px-2 items-center gap-2 cursor-pointer hover:bg-secondary/60 py-1 w-full rounded-sm',
           provider.active ? 'text-foreground' : 'text-muted-foreground',
           isRouteActive && 'bg-secondary'
         )}
@@ -176,13 +176,16 @@ const SettingsMenu = () => {
       isEnabled: true,
       icon: IconCpu,
     },
-  ]
-
-  const integrationSettings = [
     {
       title: 'common:mcp-servers',
       route: route.settings.mcp_servers,
       icon: IconTopologyStar3,
+    },
+    {
+      title: 'Llama.cpp',
+      route: route.settings.providers,
+      params: { providerName: 'llamacpp' },
+      icon: IconLlamacpp,
     },
   ]
 
@@ -195,6 +198,7 @@ const SettingsMenu = () => {
             <div key={menu.title}>
               <Link
                 to={menu.route}
+                params={menu.params}
                 className="block px-2 gap-1.5 cursor-pointer hover:dark:bg-secondary/60 hover:bg-secondary py-1 w-full rounded-sm [&.active]:dark:bg-secondary/80 [&.active]:bg-secondary"
               >
                 <div className="flex items-center gap-2">
@@ -205,45 +209,11 @@ const SettingsMenu = () => {
             </div>
           ))}
 
-          {/* Integrations section */}
-          <div className="mt-4">
-            <span className="px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {t('common:integrations')}
-              <span className="text-[11px] capitalize ml-2 font-medium px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-600 dark:text-blue-400">
-                {t('common:experimental')}
-              </span>
-            </span>
-            <div className="mt-1 flex flex-col gap-1">
-              {integrationSettings.map((menu) => (
-                <Link
-                  key={menu.title}
-                  to={menu.route}
-                  className="flex items-center gap-2 px-2 py-1 cursor-pointer hover:dark:bg-secondary/60 hover:bg-secondary rounded-sm [&.active]:dark:bg-secondary/80 [&.active]:bg-secondary"
-                >
-                  <menu.icon size={18} className="shrink-0 text-muted-foreground" />
-                  <span>{t(menu.title)}</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          {/* The engine */}
-          {engines.length > 0 && (
-            <div className="mt-4" data-testid="built-in-engine">
-              <span className="px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {t('provider:builtInEngine')}
-              </span>
-              <div className="mt-1 flex flex-col gap-0.5">
-                {engines.map(renderProvider)}
-              </div>
-            </div>
-          )}
-
           {/* Model Providers section */}
           <div className="mt-4">
             <div className="flex items-center justify-between pl-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {t('common:modelProviders')}
+                {t('common:onlineModelProviders')}
               </span>
               <AddProviderDialog onCreateProvider={createProvider}>
                 <Button variant="ghost" size="icon-xs">

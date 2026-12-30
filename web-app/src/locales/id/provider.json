@@ -5,6 +5,5 @@
   "iconLabel": "Ikon",
   "chooseIcon": "Pilih gambar…",
   "removeIcon": "Hapus",
-  "invalidIcon": "{{name}} bukan gambar yang dapat dibaca.",
-  "builtInEngine": "Mesin bawaan"
+  "invalidIcon": "{{name}} bukan gambar yang dapat dibaca."
 }

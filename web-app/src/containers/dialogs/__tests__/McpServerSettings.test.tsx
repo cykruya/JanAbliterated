@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-const describeServer = vi.hoisted(() => vi.fn())
+const { describeServer, closeServerSettings, listeners } = vi.hoisted(() => ({
+  describeServer: vi.fn(),
+  closeServerSettings: vi.fn(),
+  listeners: new Set<() => void>(),
+}))
 vi.mock('@/i18n/react-i18next-compat', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, string>) =>
@@ -12,13 +16,18 @@ vi.mock('@/i18n/react-i18next-compat', () => ({
 }))
 vi.mock('@/hooks/useServiceHub', () => {
   const hub = {
-    mcp: () => ({ describeServer }),
-    core: () => ({
-      convertFileSrc: (path: string, scheme: string) => `${scheme}://localhost/${path}`,
+    mcp: () => ({ describeServer, closeServerSettings }),
+    events: () => ({
+      listen: async (_: string, listener: () => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
     }),
   }
   return { useServiceHub: () => hub, getServiceHub: () => hub }
 })
+const openExternalUrl = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/externalLink', () => ({ openExternalUrl }))
 
 import { McpServerSettings } from '../McpServerSettings'
 import { usePrompts } from '@/hooks/usePrompts'
@@ -32,117 +41,50 @@ const config: MCPServerConfig = {
 const tools = [
   { name: 'say', description: 'Says it', inputSchema: {}, server: 'some' },
 ]
-const onSave = vi.fn().mockResolvedValue(undefined)
 const renderDialog = (of = config) =>
-  render(
-    <McpServerSettings serverName="some" config={of} onClose={vi.fn()} onSave={onSave} />
-  )
-
-/** The page in the frame: what it says, and what it is told. */
-async function thePage() {
-  const frame = (await screen.findByTestId('mcp-settings-page')) as HTMLIFrameElement
-  const told = vi.spyOn(frame.contentWindow!, 'postMessage')
-  return {
-    frame,
-    told,
-    says: (data: unknown, source: unknown = frame.contentWindow) =>
-      act(async () => {
-        window.dispatchEvent(
-          new MessageEvent('message', { data, source: source as Window })
-        )
-      }),
-  }
-}
-const save = () => screen.getByRole('button', { name: 'common:save' })
+  render(<McpServerSettings serverName="some" config={of} onClose={vi.fn()} />)
 
 describe('McpServerSettings', () => {
   beforeEach(() => {
-    vi.stubGlobal('VERSION', '1.2.3')
     usePrompts.setState({ texts: {}, tools: {} })
-    onSave.mockClear()
     describeServer.mockReset()
-    describeServer.mockResolvedValue({ tools, settingsPage: 'page-id' })
-  })
-
-  it("shows the server's page, sandboxed, and hands it the settings", async () => {
-    renderDialog()
-    const { frame, told, says } = await thePage()
-    expect(describeServer).toHaveBeenCalledWith('some', config)
-    expect(frame.src).toBe('mcp-ui://localhost/page-id')
-    expect(frame.getAttribute('sandbox')).not.toContain('same-origin')
-
-    await says({ jsonrpc: '2.0', id: 7, method: 'ui/initialize', params: {} })
-    const [answer] = told.mock.calls.map(([message]) => message).filter((m) => m.id === 7)
-    expect(answer.result.hostInfo).toEqual({ name: 'JanAbliterated', version: '1.2.3' })
-    expect(answer.result.hostContext).toMatchObject({
-      'theme': 'light',
-      'locale': 'vi',
-      'jan/settings': { env: config.env, headers: {} },
-    })
-    await says({
-      jsonrpc: '2.0',
-      method: 'ui/notifications/size-changed',
-      params: { height: 321 },
-    })
-    expect(frame.style.height).toBe('321px')
-    await says({ jsonrpc: '2.0', id: 'x', method: 'tools/call', params: {} })
-    expect(told).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: 'x', error: expect.anything() }),
-      '*'
-    )
-  })
-
-  it('saves what is changed in it, and nothing before that', async () => {
-    renderDialog()
-    const { frame, says } = await thePage()
-    const change = (env: unknown) => ({
-      jsonrpc: '2.0',
-      method: 'jan/settings-changed',
-      params: { env },
-    })
-    expect(save()).toBeDisabled()
-    await says(change({ TOKEN: 'theirs' }), window)
-    expect(save()).toBeDisabled()
-
-    await says(change({ TOKEN: ' new ' }))
-    await says(change({ NEW: 'x', OTHER: null, BAD: 5 }))
-    expect(onSave).not.toHaveBeenCalled()
+    closeServerSettings.mockReset()
     describeServer.mockResolvedValue({
-      tools: [{ ...tools[0], name: 'shout' }],
-      settingsPage: 'other-id',
+      tools,
+      settingsPage: 'http://127.0.0.1:4321/key/?tab=1',
     })
-    await userEvent.click(save())
-    expect(onSave).toHaveBeenCalledWith({
-      ...config,
-      env: { TOKEN: ' new ', NEW: 'x' },
-    })
-    // The tools as they are now, but the same page.
-    expect(await screen.findByTestId('tool-shout')).toBeInTheDocument()
-    expect(frame).toBeInTheDocument()
-    expect(frame.src).toContain('page-id')
-    await waitFor(() => expect(save()).toBeDisabled())
   })
 
-  it('sets up a remote server by its headers', async () => {
-    const remote: MCPServerConfig = {
-      command: '',
-      args: [],
-      env: {},
-      type: 'http',
-      url: 'https://x',
-    }
-    renderDialog(remote)
-    const { says } = await thePage()
-    await says({
-      jsonrpc: '2.0',
-      method: 'jan/settings-changed',
-      params: { headers: { Authorization: 'Bearer x' }, env: { A: 'b' } },
-    })
-    await userEvent.click(save())
-    expect(onSave).toHaveBeenCalledWith({
-      ...remote,
-      headers: { Authorization: 'Bearer x' },
-    })
+  it("opens the server's website, and tells it what Jan looks like", async () => {
+    const { unmount } = renderDialog()
+    const frame = (await screen.findByTestId('mcp-settings-page')) as HTMLIFrameElement
+    expect(describeServer).toHaveBeenCalledWith('some', config)
+    const { origin, pathname, searchParams } = new URL(frame.src)
+    expect(origin + pathname).toBe('http://127.0.0.1:4321/key/')
+    expect(Object.fromEntries(searchParams)).toMatchObject({ tab: '1', theme: 'light', locale: 'vi' })
+    // It cannot take the place of the app.
+    expect(frame.getAttribute('sandbox')).not.toContain('top-navigation')
+
+    // What the server says of its tools can change with the settings.
+    describeServer.mockResolvedValue({ tools: [{ ...tools[0], name: 'shout' }], settingsPage: 'http://127.0.0.1:4321/other/' })
+    await waitFor(() => expect(listeners.size).toBe(1))
+    listeners.forEach((listener) => listener())
+    expect(await screen.findByTestId('tool-shout')).toBeInTheDocument()
+    expect(screen.getByTestId('mcp-settings-page')).toBe(frame)
+    expect(frame.src).toContain('/key/')
+
+    expect(closeServerSettings).not.toHaveBeenCalled()
+    unmount()
+    await waitFor(() => expect(closeServerSettings).toHaveBeenCalledWith('some'))
+    expect(listeners.size).toBe(0)
+  })
+
+  it('opens that of another computer in the browser', async () => {
+    describeServer.mockResolvedValue({ tools, settingsPage: 'https://nas.lan/settings' })
+    renderDialog()
+    await userEvent.click(await screen.findByRole('button', { name: 'mcp-servers:serverSettings.openPage' }))
+    expect(openExternalUrl).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/nas\.lan\/settings\?theme=light&/))
+    expect(screen.queryByTestId('mcp-settings-page')).not.toBeInTheDocument()
   })
 
   it('edits what any server says of its tools, with or without a page', async () => {

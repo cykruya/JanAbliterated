@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Cài đặt của {{serverName}}",
     "loading": "Đang hỏi máy chủ về cài đặt…",
-    "failed": "Không thể khởi động máy chủ để lấy cài đặt: {{error}}"
+    "failed": "Không thể khởi động máy chủ để lấy cài đặt: {{error}}",
+    "openPage": "Mở trang cài đặt trong trình duyệt"
   }
 }

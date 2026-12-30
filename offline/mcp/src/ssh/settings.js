@@ -7,12 +7,11 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { expandLocalPath, parseSshTarget } from "ssh-remote-mcp/dist/config/target.js";
-import page from "./settings-page/page.html";
-import texts from "./settings-page/texts.json";
-import { presets } from "./terminal.js";
 import { here } from "./chats.js";
+import { address } from "./settings-page.js";
 import { asShown } from "./text.js";
 
+// They can change at any time: see main.js.
 const setting = (name) => (process.env[`SSH_REMOTE_MCP_${name}`] || "").trim();
 
 /** SSH_REMOTE_MCP_MODEL_DECIDES: whether the model says where to connect. */
@@ -32,27 +31,37 @@ function limit(name, usual, without) {
   return value > 0 ? Math.min(value, without) : value === 0 ? without : usual || without;
 }
 
-/** SSH_REMOTE_MCP_COMMAND_TIMEOUT: the seconds a command may take, and the most the model may ask for. The client need not wait for it: see progress.js. */
-const commandSeconds = limit("COMMAND_TIMEOUT", 0, FOREVER);
-const mostCommandSeconds = Math.max(commandSeconds, 600);
 const inWords = (seconds) => (seconds === FOREVER ? "no limit" : seconds);
-/** SSH_REMOTE_MCP_CONNECT_TIMEOUT. OpenSSH takes whole seconds. */
-const connectSeconds = Math.ceil(limit("CONNECT_TIMEOUT", 10, FOREVER));
-/** SSH_REMOTE_MCP_OUTPUT_KILOBYTES: what is kept of its output, and the most the model may ask for. */
-const outputBytes = Math.ceil(limit("OUTPUT_KILOBYTES", 256, Number.MAX_SAFE_INTEGER / 1024) * 1024);
 export const limits = {
-  commandSeconds,
-  mostCommandSeconds,
-  commandText: `Stop the command after this many seconds (default: ${inWords(commandSeconds)}, max: ${inWords(mostCommandSeconds)})`,
-  outputBytes,
-  mostOutputBytes: Math.max(outputBytes, 4 * 1024 * 1024),
+  /** SSH_REMOTE_MCP_COMMAND_TIMEOUT: the seconds a command may take, and the most the model may ask for. The client need not wait for it: see progress.js. */
+  get commandSeconds() {
+    return limit("COMMAND_TIMEOUT", 0, FOREVER);
+  },
+  get mostCommandSeconds() {
+    return Math.max(limits.commandSeconds, 600);
+  },
+  get commandText() {
+    return `Stop the command after this many seconds (default: ${inWords(limits.commandSeconds)}, max: ${inWords(limits.mostCommandSeconds)})`;
+  },
+  /** SSH_REMOTE_MCP_OUTPUT_KILOBYTES: what is kept of its output, and the most the model may ask for. */
+  get outputBytes() {
+    return Math.ceil(limit("OUTPUT_KILOBYTES", 256, Number.MAX_SAFE_INTEGER / 1024) * 1024);
+  },
+  get mostOutputBytes() {
+    return Math.max(limits.outputBytes, 4 * 1024 * 1024);
+  },
   /** SSH_REMOTE_MCP_FILE_TIMEOUT: for what is done with files, instead of the `usual` seconds. */
   fileSeconds: (usual) => limit("FILE_TIMEOUT", usual, FOREVER),
-  connectSeconds,
+  /** SSH_REMOTE_MCP_CONNECT_TIMEOUT. OpenSSH takes whole seconds. */
+  get connectSeconds() {
+    return Math.ceil(limit("CONNECT_TIMEOUT", 10, FOREVER));
+  },
   /** For what belongs to connecting and is quick otherwise. */
-  whileConnecting: (usual) => Math.max(usual, connectSeconds),
+  whileConnecting: (usual) => Math.max(usual, limits.connectSeconds),
   /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when a connection nobody uses is closed, together with its shell. */
-  idleSeconds: limit("IDLE_TIMEOUT", 0, FOREVER),
+  get idleSeconds() {
+    return limit("IDLE_TIMEOUT", 0, FOREVER);
+  },
 };
 
 /** The one computer and account of the settings, or undefined. */
@@ -157,14 +166,9 @@ const NO_TARGET = "The user has not set which computer to connect to. Ask them t
 /** Jan's mark for a tool that takes the files the user attaches to a message. */
 const UPLOADS = "jan/fileUpload";
 
-const PAGE = { mimeType: "text/html;profile=mcp-app", _meta: { "jan/settings": true } };
-// A text must not end the script it is in.
-const inPage = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
-const html = page.replace("/*texts*/{}", () => inPage(texts)).replace("/*presets*/[]", () => inPage(presets));
-
 /** Lets `server` offer its tools as the settings want them, and the page for those. `z` is its zod. */
 export function adapt(server, z) {
-  server.registerResource("settings", "ui://ssh/settings", { title: "Settings", ...PAGE }, ({ href }) => ({ contents: [{ uri: href, text: html, ...PAGE }] }));
+  if (address) server.server.registerCapabilities({ experimental: { "jan/settings": { url: address } } });
   const add = server.registerTool.bind(server);
   // Where the files of the conversation are, each call says.
   const register = (name, config, handle) =>

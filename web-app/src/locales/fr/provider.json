@@ -5,6 +5,5 @@
   "iconLabel": "Icône",
   "chooseIcon": "Choisir une image…",
   "removeIcon": "Retirer",
-  "invalidIcon": "{{name}} n’est pas une image lisible.",
-  "builtInEngine": "Moteur intégré"
+  "invalidIcon": "{{name}} n’est pas une image lisible."
 }

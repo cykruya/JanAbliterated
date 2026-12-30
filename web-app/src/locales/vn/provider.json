@@ -5,6 +5,5 @@
   "iconLabel": "Biểu tượng",
   "chooseIcon": "Chọn ảnh…",
   "removeIcon": "Gỡ bỏ",
-  "invalidIcon": "{{name}} không phải là ảnh đọc được.",
-  "builtInEngine": "Công cụ tích hợp sẵn"
+  "invalidIcon": "{{name}} không phải là ảnh đọc được."
 }

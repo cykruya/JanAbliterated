@@ -485,7 +485,7 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
 
         match client {
             Ok(client) => {
-                log::info!("Connected to server: {:?}", client.peer_info());
+                log::info!("Connected to server: {:?}", client.peer_info().map(|info| info.server_info.clone()));
                 Ok(client)
             }
             Err(e) => {
@@ -652,7 +652,7 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
                 }
             });
         }
-        log::trace!("Connected to server: {:#?}", server.peer_info());
+        log::trace!("Connected to server: {:?}", server.peer_info().map(|info| info.server_info.clone()));
         Ok(server)
     }
 }

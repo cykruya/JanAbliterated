@@ -61,7 +61,7 @@ export type MCPUpload = {
 
 export type MCPServerDetails = {
   tools: MCPTool[]
-  /** Where its settings page is under the `mcp-ui://` scheme, if it has one. */
+  /** The address of its settings page, if it has one. */
   settingsPage: string | null
 }
 
@@ -74,8 +74,9 @@ export interface MCPService {
   getToolsForServers(serverNames: string[]): Promise<MCPTool[]>
   /** Hands a copy of a file to a server that deals with uploads. */
   uploadFile(server: string, threadId: string, path: string): Promise<MCPUpload>
-  /** Starts the server for the moment if it is not running. */
+  /** Starts the server if it is not running, until `closeServerSettings`. */
   describeServer(name: string, config: MCPServerConfig): Promise<MCPServerDetails>
+  closeServerSettings(name: string): Promise<void>
   /** Return name/capabilities/description for all connected servers. */
   getServerSummaries(): Promise<ServerSummary[]>
   getConnectedServers(): Promise<string[]>

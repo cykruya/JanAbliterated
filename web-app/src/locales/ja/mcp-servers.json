@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "{{serverName}} の設定",
     "loading": "サーバーに設定を問い合わせています…",
-    "failed": "設定を読み込むためにサーバーを起動できませんでした：{{error}}"
+    "failed": "設定を読み込むためにサーバーを起動できませんでした：{{error}}",
+    "openPage": "設定ページをブラウザーで開く"
   }
 }

@@ -35,6 +35,8 @@ function ModelProviders() {
   )
   const navigate = useNavigate()
 
+  const servers = providers.filter((p) => !isLocalProvider(p.provider))
+
   const createProvider = useCallback(
     (
       name: string,
@@ -111,88 +113,72 @@ function ModelProviders() {
                 }
               />
             </Card>
-            {/* The engine that is part of the app, and the servers it can talk to */}
-            {[
-              {
-                title: t('provider:builtInEngine'),
-                members: providers.filter((p) => isLocalProvider(p.provider)),
-              },
-              {
-                title: t('common:modelProviders'),
-                members: providers.filter((p) => !isLocalProvider(p.provider)),
-              },
-            ].map(
-              ({ title, members }) =>
-                members.length > 0 && (
-                  <Card
-                    key={title}
-                    header={
-                      <div className="flex items-center justify-between w-full mb-6">
-                        <span className="font-medium text-base font-studio text-foreground">
-                          {title}
-                        </span>
+            <Card
+              header={
+                <div className="flex items-center justify-between w-full mb-6">
+                  <span className="font-medium text-base font-studio text-foreground">
+                    {t('common:onlineModelProviders')}
+                  </span>
+                </div>
+              }
+            >
+              {servers.map((provider, index) => (
+                <CardItem
+                  key={index}
+                  title={
+                    <div className="flex items-center gap-3">
+                      <ProvidersAvatar provider={provider} />
+                      <div>
+                        <h3 className="font-medium">
+                          {getProviderTitle(provider.provider)}
+                        </h3>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {provider.models.length} Models
+                        </p>
                       </div>
-                    }
-                  >
-                    {members.map((provider, index) => (
-                      <CardItem
-                        key={index}
-                        title={
-                          <div className="flex items-center gap-3">
-                            <ProvidersAvatar provider={provider} />
-                            <div>
-                              <h3 className="font-medium">
-                                {getProviderTitle(provider.provider)}
-                              </h3>
-                              <p className="text-xs text-muted-foreground mt-1">
-                                {provider.models.length} Models
-                              </p>
-                            </div>
-                          </div>
-                        }
-                        actions={
-                          <div className="flex items-center gap-2">
-                            {provider.active && (
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                onClick={() => {
-                                  navigate({
-                                    to: route.settings.providers,
-                                    params: {
-                                      providerName: provider.provider,
-                                    },
-                                  })
-                                }}
-                              >
-                                <IconSettings
-                                  className="text-muted-foreground"
-                                  size={16}
-                                />
-                              </Button>
-                            )}
-                            <Switch
-                              checked={provider.active}
-                              onCheckedChange={async (e) => {
-                                if (
-                                  !e &&
-                                  provider.provider.toLowerCase() === 'llamacpp'
-                                ) {
-                                  await serviceHub.models().stopAllModels()
-                                }
-                                updateProvider(provider.provider, {
-                                  ...provider,
-                                  active: e,
-                                })
-                              }}
-                            />
-                          </div>
-                        }
+                    </div>
+                  }
+                  actions={
+                    <div className="flex items-center gap-2">
+                      {provider.active && (
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => {
+                            navigate({
+                              to: route.settings.providers,
+                              params: {
+                                providerName: provider.provider,
+                              },
+                            })
+                          }}
+                        >
+                          <IconSettings
+                            className="text-muted-foreground"
+                            size={16}
+                          />
+                        </Button>
+                      )}
+                      <Switch
+                        checked={provider.active}
+                        onCheckedChange={async (e) => {
+                          if (
+                            !e &&
+                            provider.provider.toLowerCase() === 'llamacpp'
+                          ) {
+                            await serviceHub.models().stopAllModels()
+                          }
+                          updateProvider(provider.provider, {
+                            ...provider,
+                            active: e,
+                          })
+                        }}
                       />
-                    ))}
-                  </Card>
-                )
-            )}
+                    </div>
+                  }
+                />
+              ))}
+            </Card>
           </div>
         </div>
       </div>

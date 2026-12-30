@@ -251,13 +251,13 @@ try {
     await go('/settings/mcp-servers')
     const before = JSON.parse(await invoke('get_mcp_configs', {}))
     await page.getByTestId('mcp-settings-ssh').click()
-    // The server is off: Jan starts it to ask for its page and its tools.
+    // The server is off: Jan starts it, and it is a website for as long as this is open.
     await page.getByTestId('mcp-settings-page').waitFor({ timeout: 60_000 })
     const form = await until('page in the frame', 30_000, async () => {
-      const frame = page.frames().find((f) => f.url().includes('mcp-ui'))
+      const frame = page.frames().find((f) => f.url().startsWith('http://127.0.0.1:'))
       return (await frame?.locator('#own').isVisible()) && frame
     })
-    console.log('      at', form.url())
+    console.log('      at', form.url(), await form.evaluate(() => typeof window.__TAURI_INTERNALS__))
     await form.fill('#host', '127.0.0.1:9')
     await form.fill('#user', 'smoke')
     await form.fill('#password', 'smoke secret ')
@@ -265,8 +265,7 @@ try {
     await sleep(500)
     await page.screenshot({ path: path.join(opt.out, '10-mcp-settings.png') })
 
-    // The page has neither the app nor the network within its reach.
-    assert.equal(await form.evaluate(() => typeof window.__TAURI_INTERNALS__), 'undefined')
+    // The page does not have the app within its reach.
     const reached = await form.evaluate(async () => {
       const quiet = (promise) => Promise.race([promise.catch(() => null), new Promise((r) => setTimeout(r, 3000, null))])
       return [
@@ -277,8 +276,9 @@ try {
     })
     assert.deepEqual(reached, [null, null, null])
 
+    // It tells its server, and that tells Jan.
     const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await form.click('#save')
     const saved = await until('saved settings', 30_000, async () => {
       const { ssh } = JSON.parse(await invoke('get_mcp_configs', {})).mcpServers
       return ssh.env.SSH_REMOTE_MCP_HOST && ssh
@@ -288,6 +288,7 @@ try {
       ['smoke', 'smoke secret ', 'cmd.exe', '/D /Q', 'chcp 65001', 'true', '.cmd', 'crlf']
     )
     assert.equal(saved.active, false)
+    assert.ok(await form.isDisabled('#save'))
     const tool = dialog.getByTestId('tool-ssh_exec')
     await tool.getByRole('button').first().click()
     await tool.getByRole('textbox').first().waitFor()

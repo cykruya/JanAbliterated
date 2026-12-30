@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Pengaturan {{serverName}}",
     "loading": "Meminta pengaturan dari server…",
-    "failed": "Server tidak dapat dijalankan untuk meminta pengaturannya: {{error}}"
+    "failed": "Server tidak dapat dijalankan untuk meminta pengaturannya: {{error}}",
+    "openPage": "Buka halaman pengaturan di browser"
   }
 }

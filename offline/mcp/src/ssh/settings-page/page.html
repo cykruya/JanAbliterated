@@ -1,23 +1,32 @@
 <!doctype html>
 <!--
-  The settings of the SSH server, as MCP Apps (SEP-1865) shows a page, with
-  two things of Jan's: hostContext["jan/settings"] is what is set, and
-  "jan/settings-changed" says what the user changes. See "Settings Page" in
-  docs/src/pages/docs/desktop/integrations/mcp-extensions.mdx.
+  The settings of the SSH server, which serves this page itself: see
+  ../settings-page.js. Jan says in the address what it looks like. See "Settings
+  Page" in docs/src/pages/docs/desktop/integrations/mcp-extensions.mdx.
 -->
 <html>
 <head>
 <meta charset="utf-8">
+<title>ssh</title>
 <style>
   * { box-sizing: border-box; }
+  :root {
+    color-scheme: light; --font-size: 14px; --radius: 8px; --accent: rgb(241, 116, 85);
+    --background: rgb(255, 255, 255); --raised: rgb(245, 245, 245); --border: rgb(229, 229, 229); --ring: rgb(161, 161, 161);
+    --text: rgb(10, 10, 10); --quiet: rgb(115, 115, 115); --danger: rgb(231, 0, 11);
+  }
+  :root.dark {
+    color-scheme: dark;
+    --background: rgb(18, 18, 18); --raised: rgb(38, 38, 38); --border: rgba(255, 255, 255, .15); --ring: rgb(115, 115, 115);
+    --text: rgb(250, 250, 250); --quiet: rgb(161, 161, 161); --danger: rgb(255, 100, 103);
+  }
   body {
-    margin: 0; padding: 1px 3px 3px; overflow: hidden;
-    font: 400 var(--font-text-sm-size, 14px)/1.5 var(--font-sans, sans-serif);
-    color: var(--color-text-primary, CanvasText);
+    margin: 0; padding: 1px 12px 0 3px;
+    font: 400 var(--font-size)/1.5 Inter, "Segoe UI", sans-serif; color: var(--text);
   }
   .field { margin-bottom: 16px; }
   label { display: block; margin-bottom: 8px; }
-  p { margin: 8px 0 0; color: var(--color-text-secondary, GrayText); }
+  p { margin: 8px 0 0; color: var(--quiet); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .row label { margin: 0; font-weight: 500; }
   .box { position: relative; }
@@ -25,52 +34,58 @@
   .text.number { flex: none; width: 112px; }
   .text {
     width: 100%; height: 36px; padding: 4px 12px; font: inherit; color: inherit;
-    background: transparent; border: 1px solid var(--color-border-primary, GrayText);
-    border-radius: var(--border-radius-md, 8px); outline: none;
+    background: transparent; border: 1px solid var(--border);
+    border-radius: var(--radius); outline: none;
   }
-  .text::placeholder { color: var(--color-text-secondary, GrayText); }
+  .text::placeholder { color: var(--quiet); }
   .with-button { padding-right: 40px; }
-  .text:focus, .switch:focus-visible, .button:focus-visible { box-shadow: 0 0 0 3px var(--color-ring-primary, Highlight); }
+  .text:focus, .switch:focus-visible, .button:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
   .button {
     position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; padding: 4px; outline: none;
-    border: 0; border-radius: 6px; background: none; color: var(--color-text-secondary, GrayText); cursor: pointer;
+    border: 0; border-radius: 6px; background: none; color: var(--quiet); cursor: pointer;
   }
   .button svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .button:hover, .macro:hover { background: var(--color-background-secondary, ButtonFace); }
-  .mono, textarea.text { font-family: var(--font-mono, monospace); font-size: 12px; }
+  .button:hover, .macro:hover { background: var(--raised); }
+  .mono, textarea.text { font-family: monospace; font-size: 12px; }
   textarea.text { display: block; height: auto; padding: 8px 12px; line-height: 18px; white-space: pre; overflow: auto; resize: none; }
+  textarea[wrap="soft"] { white-space: pre-wrap; }
   #form .text + *, #form p + .text { margin-top: 8px; }
-  .evaluated { margin: 8px 0 0; font-size: 12px; color: var(--color-text-secondary, GrayText); }
+  .evaluated { margin: 8px 0 0; font-size: 12px; color: var(--quiet); }
   .evaluated pre {
     margin: 4px 0 0; padding: 8px 12px; max-height: 160px; overflow: auto; border-radius: 6px;
-    border: 1px solid var(--color-border-primary, GrayText); background: var(--color-background-secondary, ButtonFace);
+    border: 1px solid var(--border); background: var(--raised);
   }
   .choice {
     flex: none; width: auto; min-width: 176px; height: 32px; padding: 0 32px 0 12px; font: inherit; color: inherit; appearance: none; -webkit-appearance: none; outline: none; cursor: pointer;
-    border: 1px solid var(--color-border-primary, GrayText); border-radius: var(--border-radius-md, 8px); background: transparent;
+    border: 1px solid var(--border); border-radius: var(--radius); background: transparent;
   }
-  .choice option { color: var(--color-text-primary, CanvasText); background: var(--color-background-primary, Canvas); }
-  .choice:focus-visible, .plain:focus-visible { box-shadow: 0 0 0 3px var(--color-ring-primary, Highlight); }
+  .choice option { color: var(--text); background: var(--background); }
+  .choice:focus-visible, .plain:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
   .chooser { position: relative; }
   .chooser svg { position: absolute; right: 10px; top: 8px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: .6; }
   .plain {
     height: 32px; padding: 0 12px; font: inherit; color: inherit; outline: none; cursor: pointer;
-    border: 1px solid var(--color-border-primary, GrayText); border-radius: var(--border-radius-md, 8px); background: transparent;
+    border: 1px solid var(--border); border-radius: var(--radius); background: transparent;
   }
-  .macros { margin-top: 8px; border: 1px solid var(--color-border-primary, GrayText); border-radius: 6px; }
+  .macros { margin-top: 8px; border: 1px solid var(--border); border-radius: 6px; }
   .macro { display: flex; gap: 16px; width: 100%; padding: 6px 12px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
   .macro :first-child { flex: none; width: 112px; }
-  .macro :last-child { word-break: break-all; color: var(--color-text-secondary, GrayText); }
+  .macro :last-child { word-break: break-all; color: var(--quiet); }
   .switch {
     flex: none; position: relative; width: 34px; height: 18px; padding: 0; outline: none; cursor: pointer;
-    border: 0; border-radius: 9px; background: var(--color-border-primary, GrayText); transition: background .15s;
+    border: 0; border-radius: 9px; background: var(--border); transition: background .15s;
   }
   .switch::after {
     content: ""; position: absolute; left: 1px; top: 1px; width: 16px; height: 16px; border-radius: 50%;
-    background: var(--color-background-primary, Canvas); transition: transform .15s;
+    background: var(--background); transition: transform .15s;
   }
-  .switch[aria-checked="true"] { background: var(--color-background-info, Highlight); }
+  .switch[aria-checked="true"] { background: var(--accent); }
   .switch[aria-checked="true"]::after { transform: translateX(16px); }
+  .bar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin: 0 -12px 0 -3px; padding: 12px 12px 12px 3px; background: var(--background); }
+  .bar p { margin: 0; color: var(--danger); }
+  .save { height: 32px; padding: 0 16px; font: inherit; font-weight: 500; color: #fff; background: var(--accent); border: 0; border-radius: 16px; outline: none; cursor: pointer; }
+  .save:disabled { opacity: .5; cursor: default; }
+  .save:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
   [hidden] { display: none; }
 </style>
 </head>
@@ -131,6 +146,7 @@
 </div>
 <div class="field"><div class="row"><label for="connectTimeout" data-text="connectTimeout"></label><input class="text number" id="connectTimeout" placeholder="10"></div></div>
 <div class="field" style="margin-bottom:0"><div class="row"><label for="idleTimeout" data-text="idleTimeout"></label><input class="text number" id="idleTimeout" placeholder="0"></div></div>
+<div class="bar"><p id="failed" role="alert"></p><button type="button" class="save" id="save" data-text="save" disabled></button></div>
 <script>
 const TEXTS = /*texts*/{};
 // See ../terminal.js.
@@ -148,14 +164,15 @@ const FIELDS = {
 };
 const isText = (field) => !(typeof FIELDS[field][1] === "object" || FIELDS[field][1] === "switch");
 const $ = (id) => document.getElementById(id);
-const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
-let env = {};
+const env = /*settings*/{};
+/** What the user has changed since it was saved. */
+let changes = {};
 let text = TEXTS.en;
 
 const get = (id) => env[`SSH_REMOTE_MCP_${NAMES[id]}`] || "";
 function change(values) {
   Object.assign(env, values);
-  send({ method: "jan/settings-changed", params: { env: values } });
+  Object.assign(changes, values);
   show();
 }
 const set = (id, value) => change({ [`SSH_REMOTE_MCP_${NAMES[id]}`]: value });
@@ -194,6 +211,7 @@ const omits = () => !/^(false|0|no|off)$/i.test(get("omitCr").trim());
 
 function show() {
   for (const element of document.querySelectorAll("[data-text]")) element.textContent = text[element.dataset.text];
+  $("save").disabled = Object.keys(changes).length === 0;
   const decides = get("modelDecides").trim() === "true";
   $("modelDecides").setAttribute("aria-checked", decides);
   $("omitCr").setAttribute("aria-checked", omits());
@@ -223,16 +241,21 @@ function show() {
   for (const id of ["host", "user", "password", ...NUMBERS]) if ($(id).value !== get(id)) $(id).value = get(id);
 }
 
-function use({ theme, locale, styles, "jan/settings": settings }) {
-  if (theme) document.documentElement.style.colorScheme = theme;
-  if (locale) {
-    document.documentElement.lang = locale;
-    text = TEXTS[locale] || TEXTS[locale.split("-")[0]] || TEXTS[Object.keys(TEXTS).find((key) => key.split("-")[0] === locale.split("-")[0])] || TEXTS.en;
-  }
-  for (const [name, value] of Object.entries((styles && styles.variables) || {})) document.documentElement.style.setProperty(name, value);
-  if (settings) env = { ...settings.env };
+async function save() {
+  const saving = changes;
+  changes = {};
+  $("failed").textContent = "";
   show();
+  try {
+    const answer = await fetch(location.pathname, { method: "POST", body: JSON.stringify(saving) });
+    if (!answer.ok) throw new Error((await answer.text()) || answer.status);
+  } catch (error) {
+    changes = { ...saving, ...changes };
+    $("failed").textContent = error.message;
+    show();
+  }
 }
+$("save").onclick = save;
 
 $("modelDecides").onclick = () => set("modelDecides", String(get("modelDecides").trim() !== "true"));
 $("omitCr").onclick = () => set("omitCr", String(!omits()));
@@ -303,17 +326,14 @@ for (const name in macros()) {
   };
 }
 
-addEventListener("message", ({ source, data }) => {
-  if (source !== parent || !data || data.jsonrpc !== "2.0") return;
-  if (data.id === 1 && data.result) {
-    use(data.result.hostContext);
-    send({ method: "ui/notifications/initialized" });
-    new ResizeObserver(() => send({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } })).observe(document.body);
-  }
-  if (data.method === "ui/notifications/host-context-changed") use(data.params);
-});
+// How the app looks, it says in the address.
+const look = new URLSearchParams(location.search);
+document.documentElement.classList.toggle("dark", look.has("theme") ? look.get("theme") === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+for (const [name, variable] of [["accent", "--accent"], ["fontSize", "--font-size"]]) if (look.get(name)) document.documentElement.style.setProperty(variable, look.get(name));
+const locale = look.get("locale") || navigator.language;
+document.documentElement.lang = locale;
+text = TEXTS[locale] || TEXTS[locale.split("-")[0]] || TEXTS[Object.keys(TEXTS).find((key) => key.split("-")[0] === locale.split("-")[0])] || TEXTS.en;
 show();
-send({ id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "ssh", version: "1.0.0" }, appCapabilities: {} } });
 </script>
 </body>
 </html>

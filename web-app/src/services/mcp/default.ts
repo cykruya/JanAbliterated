@@ -56,6 +56,10 @@ export class DefaultMCPService implements MCPService {
     return { tools: [], settingsPage: null }
   }
 
+  async closeServerSettings(name: string): Promise<void> {
+    void name
+  }
+
   async getServerSummaries(): Promise<ServerSummary[]> {
     return []
   }

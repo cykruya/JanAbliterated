@@ -182,11 +182,11 @@ download the server and everything it needs when it first starts, so they need a
 
 ## Settings of a Server
 
-The gear next to a server opens its settings. A server that is off is started for a moment, so that JanAbliterated can ask it for
-them.
+The gear next to a server opens its settings. A server that is off runs for as long as they are open.
 
-- At the top, there is the server's own settings page, if it brings one. What you change there counts once you click
-  **Save**. A server that is on then starts again.
+- At the top, there is the server's own settings page, if it has one. The page comes from the server itself, and what you do
+  there is between you and it. That of the **ssh** server saves what you change once you click **Save**. It holds at once, and
+  closes the connections there are.
 - Below, under **Prompts**, you can edit what the model is told of each tool and of everything the tool takes. The
   button next to a text takes it back to its default. Texts you do not change always follow the server, also when a new
   version of it says something else.
@@ -262,6 +262,6 @@ More servers are listed at [mcp.so](https://mcp.so) and in the
 
 ## Write Your Own Server
 
-Any MCP server can bring its own settings page, take the files a user attaches to a message, and say how far a call is
+Any MCP server can have its own settings page, take the files a user attaches to a message, and say how far a call is
 when the model wants to know. How, with a complete example, is described in
 [Extensions for MCP Servers](/docs/desktop/integrations/mcp-extensions).

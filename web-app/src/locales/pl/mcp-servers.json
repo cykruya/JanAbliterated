@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Ustawienia serwera {{serverName}}",
     "loading": "Pobieranie ustawień z serwera…",
-    "failed": "Nie udało się uruchomić serwera, aby pobrać jego ustawienia: {{error}}"
+    "failed": "Nie udało się uruchomić serwera, aby pobrać jego ustawienia: {{error}}",
+    "openPage": "Otwórz stronę ustawień w przeglądarce"
   }
 }

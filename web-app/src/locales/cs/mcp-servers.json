@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Nastavení serveru {{serverName}}",
     "loading": "Načítání nastavení ze serveru…",
-    "failed": "Server se nepodařilo spustit, aby sdělil svá nastavení: {{error}}"
+    "failed": "Server se nepodařilo spustit, aby sdělil svá nastavení: {{error}}",
+    "openPage": "Otevřít stránku nastavení v prohlížeči"
   }
 }

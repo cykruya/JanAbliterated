@@ -14,6 +14,5 @@
   "iconLabel": "アイコン",
   "chooseIcon": "画像を選択…",
   "removeIcon": "削除",
-  "invalidIcon": "{{name}} は読み取れる画像ではありません。",
-  "builtInEngine": "内蔵エンジン"
+  "invalidIcon": "{{name}} は読み取れる画像ではありません。"
 }

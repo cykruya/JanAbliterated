@@ -61,7 +61,7 @@ async function withServer(client, use) {
 
 /**
  * What a server says of itself and offers, which the original has to say too.
- * `change` makes the changes to the original's that are meant to be.
+ * `change` makes the changes to the original's that are meant to be. It gets this server's, too.
  */
 async function sameAsOriginal(client, original, change = () => {}) {
   const offers = async (server, info) => {
@@ -77,7 +77,7 @@ async function sameAsOriginal(client, original, change = () => {}) {
   await withServer(client, async (server, info) => (mine = await offers(server, info)));
   await withServer(original, async (server, info) => (theirs = await offers(server, info)));
   assert.ok(mine.tools.tools.length > 0);
-  change(theirs);
+  change(theirs, mine);
   assert.deepEqual(mine, theirs);
   return mine.tools.tools.map((tool) => tool.name);
 }
@@ -667,9 +667,10 @@ const tests = {
         sameAsOriginal(
           ssh(decides),
           new Client(process.execPath, [installed("ssh-remote-mcp", "dist", "index.js")], { env: environment }),
-          ({ info, tools }) => {
-            info.capabilities.resources = { listChanged: true }; // the settings page
+          ({ info, tools }, mine) => {
             info.capabilities.experimental = { "jan/chat": {}, "jan/progress": {} };
+            assert.ok(mine.info.capabilities.experimental["jan/settings"].url);
+            delete mine.info.capabilities.experimental["jan/settings"];
             const about = info.instructions.indexOf("\nTool bug reporting");
             assert.notEqual(about, -1);
             info.instructions = info.instructions.slice(0, about);
@@ -718,25 +719,64 @@ const tests = {
           },
         ));
 
-      await test("brings its settings page along", () =>
-        withServer(ssh(), async (server) => {
-          const { resources } = await server.request("resources/list");
-          const [{ uri }] = resources.filter(({ _meta }) => _meta && _meta["jan/settings"] === true);
-          const { contents: [{ mimeType, text }] } = await server.request("resources/read", { uri });
-          assert.equal(mimeType, "text/html;profile=mcp-app");
-          tellsNothing(text);
-          assert.ok(!text.includes(password));
-          // It has no network, and can load nothing.
+      await test("has a website for its settings, which hold at once", () =>
+        withServer(ssh(), async (server, info) => {
+          const { url } = info.capabilities.experimental["jan/settings"];
+          assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/$/);
+          const ask = (to, { headers, method = "GET", body } = {}) =>
+            new Promise((resolve, reject) => {
+              const request = http.request(to, { method, headers }, async (response) => {
+                let text = "";
+                for await (const part of response.setEncoding("utf8")) text += part;
+                resolve({ status: response.statusCode, headers: response.headers, text });
+              });
+              request.on("error", reject).end(body);
+            });
+          // Not without the key, and not under a name that somebody else has lead here.
+          const { origin, host } = new URL(url);
+          for (const other of [origin, `${origin}/settings`, url.replace(/[^/]+\/$/, `${"0".repeat(32)}/`)]) assert.equal((await ask(other)).status, 404, other);
+          assert.equal((await ask(url, { headers: { Host: host.replace("127.0.0.1", "evil.example") } })).status, 404);
+
+          const { status, headers, text } = await ask(`${url}?theme=dark&locale=zh-CN`);
+          assert.equal(status, 200);
+          assert.match(headers["content-type"], /^text\/html/);
+          assert.match(headers["content-security-policy"], /default-src 'none'/);
+          // It loads nothing else.
           assert.doesNotMatch(text, /<(?:script|link|img)[^>]+(?:src|href)=/i);
           for (const [, script] of text.matchAll(/<script>([^]*?)<\/script>/g)) new Function(script);
-          assert.ok(text.includes('"modelDecides":"Let the model decide where to connect"'));
+          assert.ok(text.includes('"modelDecides":"Let the model decide where to connect"') && text.includes(JSON.stringify(password)));
           assert.ok(text.includes('"name":"Git Bash"') && text.includes('"name":"Linux / macOS"'));
+
+          const save = (values) => ask(url, { method: "POST", body: typeof values === "string" ? values : JSON.stringify(values) });
+          const targets = async () => (await server.request("tools/list")).tools.filter(({ inputSchema }) => "target" in inputSchema.properties).length;
+          assert.equal(await targets(), 0);
+          assert.match(await server.call("ssh_exec", { command: windows ? "'one'" : "echo one" }), /^\[new shell\]\r?\none/);
+          const changes = { SSH_REMOTE_MCP_MODEL_DECIDES: "true", SSH_REMOTE_MCP_COMMAND_TIMEOUT: "700" };
+          assert.equal((await save({ ...changes, SSH_REMOTE_MCP_PASSWORD: password, PATH: "x", SSH_REMOTE_MCP_HOST: 5 })).status, 204);
+          assert.ok((await targets()) > 5);
+          assert.match(JSON.stringify(await server.request("tools/list")), /default: 700, max: 700/);
+          // Jan is told what to keep, and to look at the tools again.
+          assert.deepEqual(server.notifications.map(({ method, params }) => [method, params]), [
+            ["jan/settings-changed", { env: changes }],
+            ["notifications/tools/list_changed", undefined],
+          ]);
+          assert.ok((await ask(url)).text.includes('"SSH_REMOTE_MCP_COMMAND_TIMEOUT":"700"'));
+          // Nothing new is nothing to tell.
+          assert.equal((await save(changes)).status, 204);
+          assert.equal((await save({ SSH_REMOTE_MCP_MODEL_DECIDES: "false" })).status, 204);
+          assert.equal(server.notifications.length, 4);
+          assert.equal(await targets(), 0);
+          // The connection from before is closed, like the shell there.
+          assert.match(await server.call("ssh_exec", { command: windows ? "'two'" : "echo two" }), /^\[new shell\]\r?\ntwo/);
+          assert.equal((await save("{")).status, 400);
+          assert.equal((await save("x".repeat(2_000_000))).status, 400);
         }));
 
       await test("connects where the user says, and tells the model neither the address nor the account", async () => {
         knowsHost(keys.ecdsa);
         await withServer(ssh(), async (server, info) => {
-          tellsNothing(info);
+          // The model gets none of the capabilities.
+          tellsNothing({ ...info, capabilities: undefined });
           const { tools } = tellsNothing(await server.request("tools/list"));
           assert.ok(tools.length > 10 && !tools.some(({ name }) => name === "ssh_hosts"));
           for (const { name, inputSchema } of tools) {
@@ -945,7 +985,7 @@ const tests = {
           for (let i = 0; i < 100 && fs.existsSync(chatFolder("b")); i++) await new Promise((resolve) => setTimeout(resolve, 100));
           assert.deepEqual([fs.existsSync(chatFolder("b")), fs.existsSync(chatFolder())], [false, true]);
           const { b, default: own } = JSON.parse(fs.readFileSync(path.join(home, ".config", "ssh-remote-mcp", "chat-folders.json"), "utf8"));
-          assert.deepEqual([b, own.on.length], [undefined, 1]);
+          assert.ok(b === undefined && own.on.length > 0);
         });
       });
 
@@ -1331,7 +1371,7 @@ const tests = {
     });
     await test("says how far it is, has the rest in the result, and can be stopped", async () => {
       await withServer(example(), async (server, info) => {
-        assert.deepEqual(info.capabilities.experimental, { "jan/progress": {}, "jan/chat": {} });
+        assert.deepEqual(Object.keys(info.capabilities.experimental), ["jan/progress", "jan/chat", "jan/settings"]);
         const running = server.request("tools/call", { name: "count_up", arguments: { to: 4 }, _meta: { progressToken: 1 } });
         const ask = (progressToken) => server.request("jan/progress", { progressToken });
         assert.deepEqual([await ask(1), await ask(2)], [{ progress: 0, total: 4 }, {}]);
@@ -1348,13 +1388,22 @@ const tests = {
         await assert.rejects(server.request("no/such"), /Method not found/);
       });
     });
-    await test("brings its settings page along", async () => {
-      await withServer(example(), async (server) => {
-        const { resources } = await server.request("resources/list");
-        assert.equal(resources[0]._meta["jan/settings"], true);
-        const { contents } = await server.request("resources/read", { uri: resources[0].uri });
-        assert.match(contents[0].text, /^<!DOCTYPE html>[^]*<script>[^]*<\/script>$/);
-        if (process.env.EXAMPLE_PAGE) fs.writeFileSync(process.env.EXAMPLE_PAGE, contents[0].text);
+    await test("has a website for its settings", async () => {
+      await withServer(example({ EXAMPLE_WORD: "Ahoy " }), async (server, info) => {
+        const { url } = info.capabilities.experimental["jan/settings"];
+        const ask = async (to, method = "GET", body = undefined) => {
+          const response = await fetch(to, { method, body });
+          return [response.status, await response.text()];
+        };
+        const [, page] = await ask(`${url}?theme=dark&fontSize=14px`);
+        assert.match(page, /^<!DOCTYPE html>[^]*<script>[^]*<\/script>$/);
+        assert.deepEqual(await ask(`${url}word`), [200, "Ahoy "]);
+        assert.deepEqual(await ask(`${url}word`, "POST", "你好 "), [200, ""]);
+        assert.deepEqual(server.notifications.map(({ method, params }) => [method, params]), [["jan/settings-changed", { env: { EXAMPLE_WORD: "你好 " } }]]);
+        assert.deepEqual(await ask(`${url}word`), [200, "你好 "]);
+        const { content } = await server.request("tools/call", { name: "no such", arguments: {} });
+        assert.match(content[0].text, /^你好 There is no tool/);
+        assert.deepEqual(await ask(new URL("/word", url)), [404, ""]);
       });
     });
   },

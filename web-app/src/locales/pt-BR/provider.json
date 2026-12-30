@@ -5,6 +5,5 @@
   "iconLabel": "Ícone",
   "chooseIcon": "Escolher imagem…",
   "removeIcon": "Remover",
-  "invalidIcon": "{{name}} não é uma imagem que possa ser lida.",
-  "builtInEngine": "Motor integrado"
+  "invalidIcon": "{{name}} não é uma imagem que possa ser lida."
 }

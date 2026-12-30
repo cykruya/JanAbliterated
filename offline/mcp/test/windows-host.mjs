@@ -284,7 +284,7 @@ const inShells = {
   "python.exe": {
     says: "import os, sys\nprint('a \"b\" 中文 é', '%PATH%')\nfor i in 1, 2:\n    print(i)\nsys.stdout.flush()\nprint('错误', file=sys.stderr, flush=True)\nos._exit(7)",
     output: 'a "b" 中文 é %PATH%\n1\n2',
-    keeps: ["jan_test = '一'; os.chdir('C:/Windows')", "print(jan_test, os.getcwd())", "一 C:\\Windows"],
+    keeps: ["import os; jan_test = '一'; os.chdir('C:/Windows')", "print(jan_test, os.getcwd())", "一 C:\\Windows"],
     waits: ["import subprocess; subprocess.run('ping -n 60 127.0.0.1'); print('went on')", "import time; time.sleep(60); print('went on')"],
   },
   [`"${node12}"`]: { says: "console.log('a \"b\" 中文 é', '%PATH%');\nconsole.error('错误');\nprocess.exit(7)", output: 'a "b" 中文 é %PATH%' },

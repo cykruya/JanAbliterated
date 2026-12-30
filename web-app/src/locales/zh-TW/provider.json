@@ -6,6 +6,5 @@
   "iconLabel": "圖示",
   "chooseIcon": "選擇圖片…",
   "removeIcon": "移除",
-  "invalidIcon": "無法讀取圖片 {{name}}。",
-  "builtInEngine": "內建引擎"
+  "invalidIcon": "無法讀取圖片 {{name}}。"
 }

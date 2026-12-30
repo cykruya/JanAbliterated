@@ -5,4 +5,4 @@
 try {
   require("crypto").createPublicKey("not a key");
 } catch {}
-require("ssh-remote-mcp/dist/index.js");
+require("../ssh/main.js");

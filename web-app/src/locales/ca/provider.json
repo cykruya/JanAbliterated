@@ -5,6 +5,5 @@
   "iconLabel": "Icona",
   "chooseIcon": "Tria una imatge…",
   "removeIcon": "Treu",
-  "invalidIcon": "{{name}} no és una imatge que es pugui llegir.",
-  "builtInEngine": "Motor integrat"
+  "invalidIcon": "{{name}} no és una imatge que es pugui llegir."
 }

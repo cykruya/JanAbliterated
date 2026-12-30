@@ -19,6 +19,5 @@
   "iconLabel": "Icon",
   "chooseIcon": "Choose image…",
   "removeIcon": "Remove",
-  "invalidIcon": "{{name}} is not an image that can be read.",
-  "builtInEngine": "Built-in engine"
+  "invalidIcon": "{{name}} is not an image that can be read."
 }

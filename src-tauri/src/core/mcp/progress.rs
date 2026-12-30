@@ -1,15 +1,21 @@
 use rmcp::{
     handler::client::ClientHandler,
-    model::{ClientInfo, ProgressNotificationParam},
+    model::{ClientInfo, CustomNotification, ProgressNotificationParam},
     service::NotificationContext,
     RoleClient,
 };
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Runtime};
 
+use super::details::SETTINGS_CHANGED;
+
 /// Event name the frontend listens on for MCP tool progress.
 pub const MCP_TOOL_PROGRESS_EVENT: &str = "mcp-tool-progress";
+
+/// Event name the frontend listens on for settings an MCP server wants to have kept.
+const MCP_SETTINGS_EVENT: &str = "mcp-settings-changed";
 
 /// A `notifications/progress` update from an MCP server.
 ///
@@ -45,28 +51,28 @@ pub fn tool_progress(server: &str, params: &ProgressNotificationParam) -> ToolPr
     }
 }
 
-/// Emits one progress update. Erases the Tauri runtime parameter, which would
+/// Emits an event. Erases the Tauri runtime parameter, which would
 /// otherwise spread from the handler through the shared MCP server map and
 /// every function that touches it.
-type ProgressSink = Arc<dyn Fn(ToolProgress) + Send + Sync>;
+type Sink = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 /// Client handler for one MCP server connection.
 ///
-/// Exists so progress notifications are observed at all: rmcp routes them to
+/// Exists so notifications are observed at all: rmcp routes them to
 /// the handler, and the previous `()` handler dropped them.
 #[derive(Clone)]
 pub struct JanClientHandler {
     info: ClientInfo,
     server: String,
-    emit: ProgressSink,
+    emit: Sink,
 }
 
 impl JanClientHandler {
     pub fn new<R: Runtime>(info: ClientInfo, server: String, app: AppHandle<R>) -> Self {
         let name = server.clone();
-        let emit: ProgressSink = Arc::new(move |payload| {
-            if let Err(e) = app.emit(MCP_TOOL_PROGRESS_EVENT, &payload) {
-                log::warn!("Failed to emit MCP progress for {name}: {e}");
+        let emit: Sink = Arc::new(move |event, payload| {
+            if let Err(e) = app.emit(event, payload) {
+                log::warn!("Failed to emit {event} for {name}: {e}");
             }
         });
         Self { info, server, emit }
@@ -75,7 +81,7 @@ impl JanClientHandler {
     #[cfg(test)]
     pub(super) fn silent(server: &str) -> Self {
         let info = super::helpers::jan_client_info();
-        Self { info, server: server.to_string(), emit: Arc::new(|_| ()) }
+        Self { info, server: server.to_string(), emit: Arc::new(|_, _| ()) }
     }
 }
 
@@ -90,7 +96,22 @@ impl ClientHandler for JanClientHandler {
         _context: NotificationContext<RoleClient>,
     ) {
         super::calls::reported(&self.server, &params);
-        (self.emit)(tool_progress(&self.server, &params));
+        (self.emit)(MCP_TOOL_PROGRESS_EVENT, json!(tool_progress(&self.server, &params)));
+    }
+
+    async fn on_tool_list_changed(&self, _context: NotificationContext<RoleClient>) {
+        (self.emit)("mcp-update", json!({ "server": self.server }));
+    }
+
+    async fn on_custom_notification(
+        &self,
+        notification: CustomNotification,
+        _context: NotificationContext<RoleClient>,
+    ) {
+        if notification.method == SETTINGS_CHANGED {
+            let changes = notification.params.unwrap_or_default();
+            (self.emit)(MCP_SETTINGS_EVENT, json!({ "server": self.server, "changes": changes }));
+        }
     }
 }
 

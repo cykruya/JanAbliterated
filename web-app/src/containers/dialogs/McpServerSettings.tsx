@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconLoader2 } from '@tabler/icons-react'
-import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -13,8 +12,8 @@ import type { MCPServerConfig } from '@/hooks/useMCPServers'
 import { serverTools } from '@/hooks/usePrompts'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useTranslation } from '@/i18n/react-i18next-compat'
-import type { McpSettings } from '@/lib/mcpSettingsPage'
 import type { MCPServerDetails } from '@/services/mcp/types'
+import { SystemEvent } from '@/types/events'
 import { normalizeAppError } from '@/utils/appError'
 
 type McpServerSettingsProps = {
@@ -22,19 +21,16 @@ type McpServerSettingsProps = {
   serverName: string | null
   config?: MCPServerConfig
   onClose: () => void
-  /** Resolves once the server runs with them, if it runs. */
-  onSave: (config: MCPServerConfig) => Promise<void>
 }
 
 /**
- * The settings of one MCP server: the page it brings along, if it does, and
+ * The settings of one MCP server: the page it has for them, if it does, and
  * what it tells the model of its tools.
  */
 export function McpServerSettings({
   serverName,
   config,
   onClose,
-  onSave,
 }: McpServerSettingsProps) {
   const { t } = useTranslation()
   return (
@@ -46,77 +42,49 @@ export function McpServerSettings({
           </DialogTitle>
         </DialogHeader>
         {serverName && config && (
-          <Settings
-            key={serverName}
-            serverName={serverName}
-            config={config}
-            onSave={onSave}
-          />
+          <Settings key={serverName} serverName={serverName} config={config} />
         )}
       </DialogContent>
     </Dialog>
   )
 }
 
-const settingsOf = (config: MCPServerConfig): McpSettings => ({
-  env: config.env ?? {},
-  headers: config.headers ?? {},
-})
-
 function Settings({
   serverName,
   config,
-  onSave,
 }: {
   serverName: string
   config: MCPServerConfig
-  onSave: McpServerSettingsProps['onSave']
 }) {
   const { t } = useTranslation()
   const serviceHub = useServiceHub()
   const [details, setDetails] = useState<MCPServerDetails>()
   const [error, setError] = useState<string>()
-  const [settings, setSettings] = useState<McpSettings>()
-  const [saving, setSaving] = useState(false)
-
-  const ask = useCallback(
-    (config: MCPServerConfig) => serviceHub.mcp().describeServer(serverName, config),
-    [serviceHub, serverName]
-  )
 
   useEffect(() => {
     let current = true
-    ask(config)
+    const mcp = serviceHub.mcp()
+    const asked = mcp
+      .describeServer(serverName, config)
       .then((details) => current && setDetails(details))
       .catch((e) => current && setError(normalizeAppError(e)))
+    // Its tools may depend on the settings. The page stays as it is.
+    const askAgain = async () => {
+      const { tools } = await mcp.describeServer(serverName, config)
+      if (current) setDetails((details) => details && { ...details, tools })
+    }
+    const listening = asked.then(() =>
+      current ? serviceHub.events().listen(SystemEvent.MCP_UPDATE, () => void askAgain().catch(() => {})) : undefined
+    )
     return () => {
       current = false
+      void listening
+        .then((stop) => stop?.())
+        .finally(() => mcp.closeServerSettings(serverName))
     }
     // Once for each time the dialog opens, not whenever the server is turned on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  const save = async () => {
-    if (!settings) return
-    setSaving(true)
-    const next = { ...config }
-    if (config.type === 'http' || config.type === 'sse') {
-      next.headers = settings.headers
-    } else {
-      next.env = settings.env
-    }
-    try {
-      await onSave(next)
-      setSettings(undefined)
-      // Its tools may depend on them. The page stays as it is.
-      const { tools } = await ask(next)
-      setDetails((details) => details && { ...details, tools })
-    } catch (e) {
-      console.error('Could not read the tools again:', e)
-    } finally {
-      setSaving(false)
-    }
-  }
 
   if (error) {
     return (
@@ -137,19 +105,10 @@ function Settings({
   return (
     <div className="min-w-0 space-y-6 text-sm">
       {details.settingsPage && (
-        <div className="space-y-3">
-          <McpSettingsPage
-            page={details.settingsPage}
-            title={t('mcp-servers:serverSettings.title', { serverName })}
-            settings={settings ?? settingsOf(config)}
-            onChange={setSettings}
-          />
-          <div className="flex justify-end">
-            <Button size="sm" disabled={!settings || saving} onClick={save}>
-              {t('common:save')}
-            </Button>
-          </div>
-        </div>
+        <McpSettingsPage
+          url={details.settingsPage}
+          title={t('mcp-servers:serverSettings.title', { serverName })}
+        />
       )}
       <div>
         <h2 className="font-medium text-base">{t('common:prompts')}</h2>

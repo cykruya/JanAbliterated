@@ -12,8 +12,8 @@ Object.defineProperty(global, 'IS_WEB_APP', { value: false, writable: true })
 
 // Mock dependencies
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to, className }: any) => (
-    <a href={to} className={className}>
+  Link: ({ children, to, params, className }: any) => (
+    <a href={to.replace('$providerName', params?.providerName)} className={className}>
       {children}
     </a>
   ),
@@ -109,9 +109,16 @@ describe('SettingsMenu', () => {
     expect(screen.getByText('common:memories')).toBeInTheDocument()
   })
 
-  it('renders integrations links', () => {
+  it('has the engine in the list of settings, and not among the providers', () => {
     render(<SettingsMenu />)
-    expect(screen.getByText('common:mcp-servers')).toBeInTheDocument()
+    const links = screen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])
+    expect(links.slice(-2)).toEqual([
+      ['common:mcp-servers', '/settings/mcp-servers'],
+      ['Llama.cpp', '/settings/providers/llamacpp'],
+    ])
+    expect(screen.getByTestId('llamacpp-icon')).toHaveClass('text-muted-foreground')
+    expect(screen.queryByTestId('provider-avatar-llama.cpp')).not.toBeInTheDocument()
+    expect(screen.getByText('common:onlineModelProviders')).toBeInTheDocument()
   })
 
   it('shows provider expansion chevron when providers are active', () => {

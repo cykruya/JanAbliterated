@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Configurações de {{serverName}}",
     "loading": "Pedindo as configurações ao servidor…",
-    "failed": "Não foi possível iniciar o servidor para obter as configurações: {{error}}"
+    "failed": "Não foi possível iniciar o servidor para obter as configurações: {{error}}",
+    "openPage": "Abrir a página de configurações no navegador"
   }
 }

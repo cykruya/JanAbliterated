@@ -5,6 +5,5 @@
   "iconLabel": "Ikona",
   "chooseIcon": "Wybierz obraz…",
   "removeIcon": "Usuń",
-  "invalidIcon": "{{name}} nie jest obrazem, który da się odczytać.",
-  "builtInEngine": "Wbudowany silnik"
+  "invalidIcon": "{{name}} nie jest obrazem, który da się odczytać."
 }

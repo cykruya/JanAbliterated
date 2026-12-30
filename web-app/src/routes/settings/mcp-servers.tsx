@@ -292,16 +292,6 @@ function MCPServersDesktop() {
     }
   }
 
-  /** What the server's own settings page has changed. */
-  const handleSaveSettings = async (name: string, config: MCPServerConfig) => {
-    editServer(name, config)
-    await syncServers()
-    if (!config.active) return
-    setLoadingServers((prev) => ({ ...prev, [name]: true }))
-    await serviceHub.mcp().deactivateMCPServer(name).catch(() => {})
-    await toggleServer(name, true)
-  }
-
   const handleEdit = (serverKey: string) => {
     handleOpenDialog(serverKey)
   }
@@ -869,7 +859,6 @@ function MCPServersDesktop() {
         serverName={settingsOf}
         config={settingsOf ? mcpServers[settingsOf] : undefined}
         onClose={() => setSettingsOf(null)}
-        onSave={(config) => handleSaveSettings(settingsOf!, config)}
       />
 
       {/* Delete confirmation dialog */}

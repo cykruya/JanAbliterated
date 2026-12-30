@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Impostazioni di {{serverName}}",
     "loading": "Richiesta delle impostazioni al server…",
-    "failed": "Impossibile avviare il server per chiedere le sue impostazioni: {{error}}"
+    "failed": "Impossibile avviare il server per chiedere le sue impostazioni: {{error}}",
+    "openPage": "Apri la pagina delle impostazioni nel browser"
   }
 }

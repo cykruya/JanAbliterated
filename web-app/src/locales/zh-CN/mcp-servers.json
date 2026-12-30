@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "{{serverName}} 的设置",
     "loading": "正在向服务器读取设置…",
-    "failed": "无法启动该服务器来读取设置：{{error}}"
+    "failed": "无法启动该服务器来读取设置：{{error}}",
+    "openPage": "在浏览器中打开设置页面"
   }
 }

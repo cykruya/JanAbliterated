@@ -82,6 +82,7 @@
   "serverSettings": {
     "title": "Paramètres de {{serverName}}",
     "loading": "Demande des paramètres au serveur…",
-    "failed": "Impossible de démarrer le serveur pour lui demander ses paramètres : {{error}}"
+    "failed": "Impossible de démarrer le serveur pour lui demander ses paramètres : {{error}}",
+    "openPage": "Ouvrir la page des paramètres dans le navigateur"
   }
 }

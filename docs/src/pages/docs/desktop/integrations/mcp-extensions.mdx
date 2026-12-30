@@ -1,7 +1,7 @@
 ---
 title: Extensions for MCP Servers
 description: What an MCP server can do in JanAbliterated beyond the protocol, and how to write one that does
-keywords: [JanAbliterated, MCP, Model Context Protocol, extension, developer, settings page, iframe, file upload, progress, timeout, jan/settings, jan/fileUpload, jan/progress, jan/chat]
+keywords: [JanAbliterated, MCP, Model Context Protocol, extension, developer, settings page, website, file upload, progress, timeout, jan/settings, jan/fileUpload, jan/progress, jan/chat]
 ---
 
 import { Callout } from 'nextra/components'
@@ -14,7 +14,7 @@ This page is for those who write MCP servers. Every server works in JanAbliterat
 | Extension | What it does | Where the server declares it |
 | --- | --- | --- |
 | [`jan/fileUpload`](#file-uploads) | The server takes the files a user attaches to a message | At a tool, in `tools/list` |
-| [`jan/settings`](#settings-page) | The server brings a page of its own to be set up with | At a resource, in `resources/list` |
+| [`jan/settings`](#settings-page) | The server has a web page it is set up on | In its capabilities, in the answer to `initialize` |
 | [`jan/progress`](#calls-that-take-long) | The server says how far a call is whenever it is asked | In its capabilities, in the answer to `initialize` |
 | [`jan/chat`](#something-for-each-chat) | The server knows which chat a call is from, and when the chat is deleted, so that it can keep something for each | In its capabilities, in the answer to `initialize` |
 
@@ -96,92 +96,59 @@ Each chat has its own. If your server restricts which files the model may name, 
 
 ## Settings Page
 
-The server offers an HTML page as a resource. For that, it has to declare the capability `resources`. In the answer to
-`resources/list`, the page gets `jan/settings` in its `_meta`:
+The server is a website as well, on which the user sets it up. In the answer to `initialize`, it says where that is:
 
 ```json
 {
-  "uri": "ui://my-server/settings",
-  "name": "settings",
-  "mimeType": "text/html;profile=mcp-app",
-  "_meta": { "jan/settings": true }
-}
-```
-
-The value has to be `true`. `uri`, `name` and `mimeType` are up to you. `resources/read` returns the page as `text`:
-
-```json
-{
-  "contents": [
-    { "uri": "ui://my-server/settings", "mimeType": "text/html;profile=mcp-app", "text": "<!DOCTYPE html>..." }
-  ]
-}
-```
-
-JanAbliterated asks for it when the user clicks the gear next to the server in **Settings > MCP Servers**. A server that is off is
-started for that and ended again. So a server has to be able to start, and to give its page, without being set up.
-
-### What the page can do
-
-- It is one HTML document with everything in it, shown in a sandboxed `iframe`. Its own inline scripts and styles run,
-  and so do forms.
-- Pictures and sounds can be `data:` or `blob:` addresses, fonts `data:` addresses.
-- It talks to JanAbliterated in [messages](#messages) within the window, and needs no network for that. JanAbliterated tells
-  it the settings, it tells JanAbliterated what the user has changed, and JanAbliterated hands that to the server; see [Saving](#saving).
-- It cannot reach anything else: no network, no storage and no cookies. So a page cannot send a password anywhere. It cannot
-  ask the server anything itself either.
-- This version of JanAbliterated shows it with WebView2 96, so do not use what is newer than Chromium 96.
-
-### Messages
-
-The page and JanAbliterated talk as in [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), version `2026-01-26`: in
-JSON-RPC 2.0 messages, sent with `parent.postMessage(message, '*')` and received with
-`addEventListener('message', ({ data }) => ...)`.
-
-| Message | From | What it is |
-| --- | --- | --- |
-| `ui/initialize` | Page | Request. The page is ready and wants the settings |
-| `ui/notifications/initialized` | Page | Notification. The page has the answer. JanAbliterated does not need it, others may |
-| `ui/notifications/size-changed` | Page | Notification. `params.height` is the height the page needs, in pixels |
-| `jan/settings-changed` | Page | Notification. The user has changed something |
-| `ui/notifications/host-context-changed` | JanAbliterated | Notification. The theme or the language has changed. `params` is as `hostContext` below, without `jan/settings` |
-
-To any other request, the page gets the error `-32601`.
-
-The answer to `ui/initialize`:
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "result": {
-    "protocolVersion": "2026-01-26",
-    "hostInfo": { "name": "JanAbliterated", "version": "0.8.8" },
-    "hostCapabilities": {},
-    "hostContext": {
-      "jan/settings": {
-        "env": { "MY_TOKEN": "abc" },
-        "headers": {}
-      },
-      "theme": "dark",
-      "locale": "en",
-      "platform": "desktop",
-      "styles": { "variables": { "--color-text-primary": "rgb(250, 250, 250)" } }
+  "capabilities": {
+    "tools": {},
+    "experimental": {
+      "jan/settings": { "url": "http://127.0.0.1:49152/5f0c1e9a7b3d4826a1c0d2e4f6b88a90/" }
     }
   }
 }
 ```
 
-| Field of `hostContext` | Meaning |
+When the user clicks the gear next to the server in **Settings > MCP Servers**, JanAbliterated opens this address. That is all it
+does: the page and the server talk to each other as on any website, with `fetch`, forms or WebSockets. So a page can do whatever
+the server can, for example try out a connection. A server that has a website already only has to name its address.
+
+- A page on this computer (`127.0.0.1` or `localhost`) is shown in the settings of JanAbliterated. One on another computer opens in
+  the browser, where the user can log in if need be. A server that is reached over `HTTP` or `SSE` can also give an address
+  relative to its own, such as `/settings`.
+- A server that is off is started when the user clicks the gear, and ended when they close the settings. So it has to be able to
+  start without being set up.
+- The page cannot reach JanAbliterated itself. This version shows it with WebView2 96, so do not use what is newer than Chromium 96.
+
+### Keep others out
+
+Every browser on this computer can open such an address, for every user who is logged in, and any website can send requests to it.
+If there is anything on the page nobody else may see or change:
+
+- Listen on `127.0.0.1` alone, and take a port that is free: port `0`.
+- Put a long random key in the address, new each time the server starts, and answer nothing without it. JanAbliterated opens the
+  address as it is, so the user does not have to log in.
+- Refuse requests whose `Host` is not `127.0.0.1` with your port. Otherwise a website can have its own name lead to your server.
+- Use `http` here, as what goes through `127.0.0.1` does not leave the computer. On another computer, use `https` with a certificate
+  the browser knows, and a login.
+
+### What the page looks like
+
+JanAbliterated adds these to the address, for a page that wants to look like it:
+
+| Parameter | Meaning |
 | --- | --- |
-| `jan/settings` | The settings of the server as they are now. `env` has all its environment variables, for a server that runs on this computer, `headers` its HTTP headers, for one on the network. All values are strings |
 | `theme` | `light` or `dark` |
 | `locale` | The language of JanAbliterated, such as `en`, `de-DE` or `zh-CN` |
-| `styles.variables` | The colors and fonts of JanAbliterated as CSS variables, see [below](#css-variables) |
+| `accent` | The color of buttons and switches, such as `rgb(241, 116, 85)` |
+| `fontSize` | The size of the text, such as `14px` |
+
+If the page leaves its background as it is and sets `color-scheme` to the theme, that of JanAbliterated shows through.
 
 ### Saving
 
-There is no button for that on your page. Whenever the user changes something, report it at once:
+The page needs a button to save, as JanAbliterated has none for it. The server can keep the settings wherever it likes, for example
+in a file. Or it leaves that to JanAbliterated with this notification:
 
 ```json
 {
@@ -191,30 +158,18 @@ There is no button for that on your page. Whenever the user changes something, r
 }
 ```
 
-- `env` and `headers` can both be there. What is not in them stays as it is.
-- A string sets a value, `null` removes it. Anything else is ignored, so write numbers and switches as strings: `"30"`,
-  `"true"`.
-- Once the user clicks **Save**, JanAbliterated writes it to `mcp_config.json` in the
-  [JanAbliterated Data Folder](/docs/desktop/data-folder), and starts the server again if it is on. The server finds the values in
-  its environment, or in the headers of every request. If the user clicks **Cancel**, all is as before.
+- JanAbliterated writes that to `mcp_config.json` in the [JanAbliterated Data Folder](/docs/desktop/data-folder). The next time it starts
+  the server, the values are in its environment. The user can also see and change them with **Edit JSON**, and they are kept
+  separately if they add the same server twice.
+- A string sets a value, `null` removes it. What is not in there stays as it is. Anything else is ignored, so write numbers and
+  switches as strings: `"30"`, `"true"`.
+- A server that is reached over `HTTP` or `SSE` uses `headers` instead of `env`. It finds them in every request.
+- JanAbliterated does not start the server anew for that, so it has to go on with the new settings by itself. If its tools change with
+  them, send `notifications/tools/list_changed` as well, which is a part of the protocol.
 
 <Callout type="warning">
 `mcp_config.json` is plain text. Tell your users so if you ask for a password.
 </Callout>
-
-### CSS variables
-
-| Variable | |
-| --- | --- |
-| `--color-background-primary`, `--color-background-secondary` | Behind everything, and behind fields and buttons that stand out |
-| `--color-background-info`, `--color-background-danger` | Of what is turned on or most important, and of what is dangerous |
-| `--color-text-primary`, `--color-text-secondary`, `--color-text-danger` | Text, explanations, errors |
-| `--color-border-primary`, `--color-border-secondary` | Around fields, and between other things |
-| `--color-ring-primary` | Around the field the user is in |
-| `--font-sans`, `--font-text-sm-size` | The font, and the size of normal text in the settings |
-| `--border-radius-md` | How round the corners of fields are |
-
-They are only values: set them on your page yourself, as the [example](#a-complete-example) does.
 
 ## Calls That Take Long
 
@@ -374,7 +329,9 @@ settings page, you can enter a word it begins its answers with.
 
 ```js
 'use strict'
+const crypto = require('crypto')
 const fs = require('fs')
+const http = require('http')
 const path = require('path')
 const readline = require('readline')
 
@@ -403,59 +360,50 @@ const TOOLS = [
   },
 ]
 
-const PAGE = {
-  uri: 'ui://example/settings',
-  name: 'settings',
-  mimeType: 'text/html;profile=mcp-app',
-  _meta: { 'jan/settings': true },
-}
-
-const PAGE_HTML = `<!DOCTYPE html>
+const PAGE = `<!DOCTYPE html>
 <style>
-  body { margin: 0; color: var(--color-text-primary);
-         font: var(--font-text-sm-size) var(--font-sans); }
-  input { font: inherit; color: inherit; padding: 6px; background: transparent;
-          border: 1px solid var(--color-border-primary);
-          border-radius: var(--border-radius-md); }
+  body { margin: 0; font-family: sans-serif; }
+  input, button { font: inherit; padding: 6px; }
 </style>
-<label>Begin answers with <input id="word"></label>
+<form>
+  <label>Begin answers with <input id="word"></label>
+  <button>Save</button>
+</form>
 <script>
-  const send = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+  const look = new URLSearchParams(location.search)
+  document.documentElement.style.colorScheme = look.get('theme')
+  document.body.style.fontSize = look.get('fontSize')
   const word = document.getElementById('word')
-
-  function use(context) {
-    document.documentElement.style.colorScheme = context.theme
-    for (const [name, value] of Object.entries(context.styles.variables)) {
-      document.documentElement.style.setProperty(name, value)
-    }
-    const settings = context['jan/settings']
-    if (settings) word.value = settings.env.EXAMPLE_WORD || ''
+  fetch('word').then((answer) => answer.text()).then((text) => (word.value = text))
+  document.querySelector('form').onsubmit = (event) => {
+    event.preventDefault()
+    fetch('word', { method: 'POST', body: word.value })
   }
-
-  addEventListener('message', ({ data }) => {
-    if (data.id === 1) {
-      use(data.result.hostContext)
-      send({ method: 'ui/notifications/initialized' })
-      const { height } = document.body.getBoundingClientRect()
-      send({ method: 'ui/notifications/size-changed', params: { height } })
-    } else if (data.method === 'ui/notifications/host-context-changed') {
-      use(data.params)
-    }
-  })
-  word.addEventListener('input', () => {
-    const env = { EXAMPLE_WORD: word.value || null }
-    send({ method: 'jan/settings-changed', params: { env } })
-  })
-  send({
-    id: 1,
-    method: 'ui/initialize',
-    params: {
-      protocolVersion: '2026-01-26',
-      appInfo: { name: 'example', version: '1.0.0' },
-      appCapabilities: {},
-    },
-  })
 </script>`
+
+/** Nobody who does not know it gets an answer. */
+const key = crypto.randomBytes(16).toString('hex')
+
+const website = http.createServer((request, response) => {
+  const { port } = website.address()
+  const [, given, name] = request.url.split('?')[0].split('/')
+  if (given !== key || request.headers.host !== `127.0.0.1:${port}`) {
+    response.writeHead(404).end()
+  } else if (name === 'word' && request.method === 'POST') {
+    let word = ''
+    request.setEncoding('utf8').on('data', (text) => (word += text))
+    request.on('end', () => {
+      process.env.EXAMPLE_WORD = word
+      const env = { EXAMPLE_WORD: word || null }
+      send({ method: 'jan/settings-changed', params: { env } })
+      response.end()
+    })
+  } else {
+    const type = name === 'word' ? 'text/plain' : 'text/html'
+    response.setHeader('Content-Type', `${type}; charset=utf-8`)
+    response.end(name === 'word' ? process.env.EXAMPLE_WORD : PAGE)
+  }
+})
 
 const send = (message) =>
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
@@ -523,8 +471,11 @@ function handle({ id, method, params = {} }) {
         serverInfo: { name: 'example', version: '1.0.0' },
         capabilities: {
           tools: {},
-          resources: {},
-          experimental: { 'jan/progress': {}, 'jan/chat': {} },
+          experimental: {
+            'jan/progress': {},
+            'jan/chat': {},
+            'jan/settings': { url: `http://127.0.0.1:${website.address().port}/${key}/` },
+          },
         },
       }
     case 'ping':
@@ -537,10 +488,6 @@ function handle({ id, method, params = {} }) {
       if (name === 'count_up') return countUp(id, args, meta)
       return answer(`There is no tool ${name}.`, true)
     }
-    case 'resources/list':
-      return { resources: [PAGE] }
-    case 'resources/read':
-      return { contents: [{ uri: PAGE.uri, mimeType: PAGE.mimeType, text: PAGE_HTML }] }
     case 'jan/progress':
       return progress(params)
     case 'jan/chat/closed':
@@ -559,7 +506,7 @@ function handle({ id, method, params = {} }) {
   }
 }
 
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
+function read(line) {
   const message = JSON.parse(line)
   try {
     const result = handle(message)
@@ -568,6 +515,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   } catch (error) {
     send({ id: message.id, result: answer(error.message, true) })
   }
+}
+
+// The website first, as its port is a part of the first answer.
+website.listen(0, '127.0.0.1', () => {
+  const input = readline.createInterface({ input: process.stdin })
+  input.on('line', read).on('close', () => process.exit())
 })
 ```
 

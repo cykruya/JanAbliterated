@@ -10,6 +10,5 @@
   "iconLabel": "Icona",
   "chooseIcon": "Scegli immagine…",
   "removeIcon": "Rimuovi",
-  "invalidIcon": "{{name}} non è un’immagine leggibile.",
-  "builtInEngine": "Motore integrato"
+  "invalidIcon": "{{name}} non è un’immagine leggibile."
 }

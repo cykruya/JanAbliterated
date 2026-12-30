@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { getServiceHub } from '@/hooks/useServiceHub'
+import { withChanges, type McpSettingsChanges } from '@/lib/mcpSettingsPage'
 
 // Define the structure of an MCP server configuration
 export type MCPServerConfig = {
@@ -98,6 +99,8 @@ type MCPServerStoreState = {
   setServers: (servers: MCPServers) => void
   setSettings: (settings: MCPSettings) => void
   updateSettings: (partial: Partial<MCPSettings>) => void
+  /** Keeps what a server says has changed in its settings. */
+  keepSettings: (key: string, changes: McpSettingsChanges) => Promise<void>
   syncServers: () => Promise<void>
   syncServersAndRestart: () => Promise<void>
 }
@@ -188,6 +191,16 @@ export const useMCPServers = create<MCPServerStoreState>()((set, get) => ({
         deletedServerKeys: [...state.deletedServerKeys, key],
       }
     }),
+  keepSettings: async (key, { env, headers }) => {
+    const config = get().mcpServers[key]
+    if (!config) return
+    get().editServer(key, {
+      ...config,
+      env: withChanges(config.env, env),
+      ...(headers ? { headers: withChanges(config.headers, headers) } : {}),
+    })
+    await get().syncServers()
+  },
   syncServers: async () => {
     const { mcpServers, settings } = get()
     await getServiceHub().mcp().updateMCPConfig(

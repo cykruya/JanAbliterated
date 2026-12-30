@@ -307,7 +307,8 @@ const PATCHES = {
   // See src/ssh/windows-processes.js.
   "ssh-remote-mcp/dist/adapters/windows.js": [
     [/^/, () => `import { endTree } from ${sshFile("windows-processes.js")};\nimport { encodingIn } from ${sshFile("encoding.js")};\nimport { limits } from ${sshFile("settings.js")};\n`],
-    ["const SFTP_STAGE_RPC_TIMEOUT_MS = 15_000;", () => "const SFTP_STAGE_RPC_TIMEOUT_MS = limits.fileSeconds(15) * 1000;"],
+    ["const SFTP_STAGE_RPC_TIMEOUT_MS = 15_000;\n", () => ""],
+    [/SFTP_STAGE_RPC_TIMEOUT_MS/g, () => "(limits.fileSeconds(15) * 1000)"],
     ["Math.floor(remainingSeconds(15) * 1_000)", () => "Math.floor(remainingSeconds(limits.fileSeconds(15)) * 1_000)"],
     ["Math.min(20, remainingSeconds(20))", () => "Math.min(limits.fileSeconds(20), remainingSeconds(limits.fileSeconds(20)))"],
     ["wrappedPowerShellScript(body)), { timeoutSeconds: 15 });", (all) => all.replace("15", "limits.whileConnecting(15)")],
@@ -396,8 +397,10 @@ try {
     ["function reqSubsystem(chan, name, cb) {", (all) => `${all}\n  if (chan._client.sftpCommand) return reqExec(chan, chan._client.sftpCommand, {}, cb);`],
   ],
   "ssh-remote-mcp/dist/ops/transfer.js": [
-    ["const DEFAULT_STALL_TIMEOUT_MS = 60_000;", () => `import { limits } from ${sshFile("settings.js")};\nconst DEFAULT_STALL_TIMEOUT_MS = limits.fileSeconds(60) * 1000;`],
-    ["const SFTP_RPC_TIMEOUT_MS = 30_000;", () => "const SFTP_RPC_TIMEOUT_MS = limits.fileSeconds(30) * 1000;"],
+    ["const DEFAULT_STALL_TIMEOUT_MS = 60_000;", () => `import { limits } from ${sshFile("settings.js")};`],
+    [/DEFAULT_STALL_TIMEOUT_MS/g, () => "(limits.fileSeconds(60) * 1000)"],
+    ["const SFTP_RPC_TIMEOUT_MS = 30_000;\n", () => ""],
+    [/\bSFTP_RPC_TIMEOUT_MS/g, () => "(limits.fileSeconds(30) * 1000)"],
     ['import { expandLocalPath, resolveExplicitRemotePath } from "../config/target.js";', () => `import { resolveExplicitRemotePath } from "../config/target.js";\nimport { localPath as localPathOf } from ${sshFile("settings.js")};\n${importRemotePath()}`],
     inChatFolder,
     [/(async function uploadToRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],

@@ -92,6 +92,10 @@ export class TauriMCPService extends DefaultMCPService {
     return invoke('describe_mcp_server', { name, config })
   }
 
+  async closeServerSettings(name: string): Promise<void> {
+    await invoke('close_mcp_server_settings', { name })
+  }
+
   async getServerSummaries(): Promise<ServerSummary[]> {
     return invoke('get_server_summaries')
   }

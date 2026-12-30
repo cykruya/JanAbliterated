@@ -5,6 +5,5 @@
   "iconLabel": "Symbol",
   "chooseIcon": "Bild auswählen…",
   "removeIcon": "Entfernen",
-  "invalidIcon": "{{name}} ist kein lesbares Bild.",
-  "builtInEngine": "Eingebaute Engine"
+  "invalidIcon": "{{name}} ist kein lesbares Bild."
 }

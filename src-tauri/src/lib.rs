@@ -99,6 +99,7 @@ macro_rules! invoke_commands_with_extras {
         core::mcp::commands::activate_mcp_server,
         core::mcp::commands::deactivate_mcp_server,
         core::mcp::details::describe_mcp_server,
+        core::mcp::details::close_mcp_server_settings,
         core::mcp::uploads::upload_to_mcp_server,
         core::mcp::commands::get_mcp_auth_status,
         core::mcp::commands::authorize_mcp_server,
@@ -299,12 +300,7 @@ pub fn run() {
     ]);
 
     let app = app_builder
-        .manage(core::mcp::details::McpPages::default())
-        .register_uri_scheme_protocol(core::mcp::details::PAGE_SCHEME, |ctx, request| {
-            ctx.app_handle()
-                .state::<core::mcp::details::McpPages>()
-                .response(request.uri().path())
-        })
+        .manage(core::mcp::details::OpenSettings::default())
         .manage(AppState {
             app_token: Some(generate_app_token()),
             mcp_servers: Arc::new(Mutex::new(HashMap::new())),

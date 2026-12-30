@@ -3,6 +3,8 @@ import { useModelProvider } from '@/hooks/useModelProvider'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useEffect, useRef } from 'react'
 import { useMCPServers, DEFAULT_MCP_SETTINGS } from '@/hooks/useMCPServers'
+import type { McpSettingsChanges } from '@/lib/mcpSettingsPage'
+import { SystemEvent } from '@/types/events'
 import { useAssistant } from '@/hooks/useAssistant'
 import { useThreads } from '@/hooks/useThreads'
 import { ExtensionManager } from '@/lib/extension'
@@ -208,6 +210,13 @@ export function DataProvider() {
         setServers(data.mcpServers ?? {})
         setSettings(data.mcpSettings ?? DEFAULT_MCP_SETTINGS)
       })
+    void serviceHub
+      .events()
+      .listen<{ server: string; changes: McpSettingsChanges }>(
+        SystemEvent.MCP_SETTINGS_CHANGED,
+        ({ payload: { server, changes } }) =>
+          useMCPServers.getState().keepSettings(server, changes)
+      )
     serviceHub
       .assistants()
       .getAssistants()

@@ -1,165 +1,119 @@
-//! What Settings shows of one MCP server: its tools, and the page it brings
-//! along to be set up with, if it has one.
+//! What Settings shows of one MCP server: its tools, and the page it is set up with, if
+//! it has one.
 //!
-//! A server offers that page as a resource of its own, which `resources/list`
-//! marks with `"_meta": { "jan/settings": true }`. Any server can: nothing here
-//! or in the web app goes by a server's name. The page is shown in an iframe
-//! that comes from the `mcp-ui://` scheme, with neither the network nor the app
-//! within its reach; the web app hands it the server's settings and takes its
-//! changes (`McpSettingsPage.tsx`). The scheme has it from [`McpPages`], because
-//! an `about:srcdoc` frame would be under the app's own policy, which allows no
-//! inline script.
+//! A server that has such a page is a website as well, and says where that is with
+//! `"experimental": { "jan/settings": { "url": "http://127.0.0.1:1234/key/" } }` in its
+//! capabilities. Any server can: nothing here or in the web app goes by a server's name.
+//! The page and its server talk as any website does, without the app. If the server wants
+//! the app to keep what has been changed, it says so with [`SETTINGS_CHANGED`]; see
+//! `McpSettingsPage.tsx` for both.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::Duration;
 
-use rmcp::model::{ReadResourceRequestParams, ResourceContents};
 use rmcp::service::Peer;
 use rmcp::RoleClient;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::http::{header, Response, StatusCode};
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Runtime, State, Url};
+use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 use super::helpers::connect_mcp_server;
 use super::models::ToolWithServer;
-use crate::core::state::AppState;
+use crate::core::state::{AppState, RunningMcpService};
 
-pub const PAGE_SCHEME: &str = "mcp-ui";
+/// The capability of a server that has a page for its settings.
+const SETTINGS: &str = "jan/settings";
 
-/// Marks the settings page among a server's resources.
-const SETTINGS_META: &str = "jan/settings";
+/// What a server says if its settings are to be kept: `env` or `headers`, with the values
+/// that have changed, and `null` for those that are gone.
+pub const SETTINGS_CHANGED: &str = "jan/settings-changed";
 
-/// `sandbox` also when the page is not in the iframe that says the same.
-const PAGE_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
-    style-src 'unsafe-inline'; img-src data: blob:; font-src data:; \
-    media-src data: blob:; form-action 'none'; sandbox allow-scripts allow-forms";
-
-/// The last page of each server, by the id its address has.
+/// Servers that are off, but run for as long as their settings are open.
 #[derive(Default)]
-pub struct McpPages(Mutex<HashMap<String, (String, String)>>);
+pub struct OpenSettings(Mutex<HashMap<String, RunningMcpService>>);
 
-impl McpPages {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, (String, String)>> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// Keeps `html` for `server` and returns the path of its address.
-    fn put(&self, server: &str, html: String) -> String {
-        let id = uuid::Uuid::new_v4().to_string();
-        self.lock().insert(server.to_string(), (id.clone(), html));
-        id
-    }
-
-    pub fn response(&self, path: &str) -> Response<Vec<u8>> {
-        let id = path.trim_start_matches('/');
-        let page = self
-            .lock()
-            .values()
-            .find(|(page, _)| page == id)
-            .map(|(_, html)| html.clone().into_bytes());
-        let status = if page.is_some() { StatusCode::OK } else { StatusCode::NOT_FOUND };
-        Response::builder()
-            .status(status)
-            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .header(header::CONTENT_SECURITY_POLICY, PAGE_CSP)
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(page.unwrap_or_default())
-            .expect("static headers")
-    }
+/// The name such a server has its process under, so that it is not taken for the server
+/// itself if that is turned on meanwhile.
+fn id_of(name: &str) -> String {
+    format!("{name} (settings)")
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerDetails {
     pub tools: Vec<ToolWithServer>,
-    /// The path of the settings page under [`PAGE_SCHEME`].
+    /// The address of the settings page.
     pub settings_page: Option<String>,
 }
 
-/// Asks the server `name` for its tools and settings page. One that is not
-/// running is started for that, as `config` says, and ended again.
+/// Asks the server `name` for its tools and settings page. One that is not running is
+/// started for that, as `config` says, and runs until [`close_mcp_server_settings`].
 #[tauri::command]
 pub async fn describe_mcp_server<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-    pages: State<'_, McpPages>,
+    open: State<'_, OpenSettings>,
     name: String,
     config: Value,
 ) -> Result<McpServerDetails, String> {
     let running = state.mcp_servers.lock().await.get(&name).map(|service| service.peer().clone());
     let limit = state.mcp_settings.lock().await.list_tools_timeout_duration();
-    let (tools, page) = match running {
-        Some(peer) => ask(&peer, limit).await?,
+    let peer = match running {
+        Some(peer) => peer,
         None => {
-            // A name of its own, so that it is not taken for the server itself
-            // if that is turned on meanwhile.
-            let id = format!("{name} (settings)");
-            let service = connect_mcp_server(&app, &id, &name, &config).await?;
-            let answer = ask(service.peer(), limit).await;
-            let _ = service.cancel().await;
-            state.mcp_server_pids.lock().await.remove(&id);
-            answer?
+            let mut open = open.0.lock().await;
+            if !open.contains_key(&name) {
+                let service = connect_mcp_server(&app, &id_of(&name), &name, &config).await?;
+                open.insert(name.clone(), service);
+            }
+            open[&name].peer().clone()
         }
     };
+    let offers = peer.peer_info().map(|info| info.capabilities.clone()).unwrap_or_default();
+    let tools = match offers.tools {
+        Some(_) => list_tools(&peer, limit).await?,
+        None => Vec::new(),
+    };
+    let page = offers.experimental.as_ref().and_then(|all| all.get(SETTINGS)).and_then(|page| {
+        let own = config.get("url").and_then(Value::as_str);
+        settings_page(page.get("url")?.as_str()?, own)
+    });
     Ok(McpServerDetails {
         tools: tools.into_iter().map(|tool| ToolWithServer::new(tool, &name)).collect(),
-        settings_page: page.map(|html| pages.put(&name, html)),
+        settings_page: page.map(String::from),
     })
 }
 
-async fn ask(
-    peer: &Peer<RoleClient>,
-    limit: Duration,
-) -> Result<(Vec<rmcp::model::Tool>, Option<String>), String> {
-    let offers = peer.peer_info().map(|info| info.capabilities.clone()).unwrap_or_default();
-    let tools = match offers.tools {
-        Some(_) => timeout(limit, peer.list_all_tools())
-            .await
-            .map_err(|_| "The server did not list its tools in time".to_string())?
-            .map_err(|e| e.to_string())?,
-        None => Vec::new(),
-    };
-    let page = match offers.resources {
-        Some(_) => timeout(limit, settings_page(peer))
-            .await
-            .unwrap_or_else(|_| Err("no answer in time".to_string()))
-            .unwrap_or_else(|e| {
-                log::warn!("Could not read the settings page of an MCP server: {e}");
-                None
-            }),
-        None => None,
-    };
-    Ok((tools, page))
+/// The settings are closed: ends a server that runs for them alone.
+#[tauri::command]
+pub async fn close_mcp_server_settings(
+    state: State<'_, AppState>,
+    open: State<'_, OpenSettings>,
+    name: String,
+) -> Result<(), String> {
+    let service = open.0.lock().await.remove(&name);
+    if let Some(service) = service {
+        let _ = service.cancel().await;
+        state.mcp_server_pids.lock().await.remove(&id_of(&name));
+    }
+    Ok(())
 }
 
-async fn settings_page(peer: &Peer<RoleClient>) -> Result<Option<String>, String> {
-    let resources = peer.list_all_resources().await.map_err(|e| e.to_string())?;
-    let Some(page) = resources.into_iter().find(is_settings_page) else {
-        return Ok(None);
-    };
-    let read = peer
-        .read_resource(ReadResourceRequestParams::new(page.uri))
+async fn list_tools(peer: &Peer<RoleClient>, limit: Duration) -> Result<Vec<rmcp::model::Tool>, String> {
+    timeout(limit, peer.list_all_tools())
         .await
-        .map_err(|e| e.to_string())?;
-    read.contents
-        .into_iter()
-        .find_map(|content| match content {
-            ResourceContents::TextResourceContents { text, .. } => Some(Some(text)),
-            _ => None,
-        })
-        .ok_or_else(|| "it is not text".to_string())
+        .map_err(|_| "The server did not list its tools in time".to_string())?
+        .map_err(|e| e.to_string())
 }
 
-fn is_settings_page(resource: &rmcp::model::Resource) -> bool {
-    resource
-        .meta
-        .as_ref()
-        .and_then(|meta| meta.get(SETTINGS_META))
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+/// The address of the page. That of a server on the network, whose own address is `own`,
+/// may be relative to it: the server need not know under which name it is reached.
+fn settings_page(url: &str, own: Option<&str>) -> Option<Url> {
+    let own = own.and_then(|own| Url::parse(own).ok());
+    let page = Url::options().base_url(own.as_ref()).parse(url).ok()?;
+    matches!(page.scheme(), "http" | "https").then_some(page)
 }
 
 #[cfg(test)]
@@ -167,35 +121,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_page_is_served_under_its_own_policy_until_there_is_a_newer_one() {
-        let pages = McpPages::default();
-        let first = pages.put("ssh", "<p>1</p>".into());
-        let other = pages.put("other", "<p>2</p>".into());
-        let response = pages.response(&format!("/{first}"));
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.body(), b"<p>1</p>");
-        let policy = response.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
-        // Nothing but the page itself: not the app's IPC, not the network.
-        assert!(policy.starts_with("default-src 'none';"), "{policy}");
-        assert!(!policy.contains("http") && !policy.contains("connect-src"), "{policy}");
-        assert!(policy.contains("sandbox allow-scripts") && !policy.contains("same-origin"));
-
-        let second = pages.put("ssh", "<p>3</p>".into());
-        assert_eq!(pages.response(&format!("/{first}")).status(), StatusCode::NOT_FOUND);
-        assert_eq!(pages.response(&format!("/{second}")).body(), b"<p>3</p>");
-        assert_eq!(pages.response(&format!("/{other}")).body(), b"<p>2</p>");
-        assert_eq!(pages.response("/").status(), StatusCode::NOT_FOUND);
-    }
-
-    #[test]
-    fn only_a_marked_resource_is_the_settings_page() {
-        let resource = |value: Value| serde_json::from_value(value).unwrap();
-        let marked = |mark: Value| {
-            resource(serde_json::json!({ "uri": "ui://x", "name": "x", "_meta": { "jan/settings": mark } }))
-        };
-        assert!(is_settings_page(&marked(true.into())));
-        assert!(!is_settings_page(&marked(false.into())));
-        assert!(!is_settings_page(&marked("true".into())));
-        assert!(!is_settings_page(&resource(serde_json::json!({ "uri": "ui://x", "name": "settings" }))));
+    fn the_page_is_where_the_server_says() {
+        let page = |url, own| settings_page(url, own).map(String::from);
+        let here = "http://127.0.0.1:1234/key/";
+        assert_eq!(page(here, None).as_deref(), Some(here));
+        assert_eq!(page(here, Some("https://nas.lan/mcp")).as_deref(), Some(here));
+        let there = page("/settings?a=b", Some("https://nas.lan:8443/mcp"));
+        assert_eq!(there.as_deref(), Some("https://nas.lan:8443/settings?a=b"));
+        for bad in ["/settings", "", "file:///C:/x.html", "javascript:alert(1)", "data:text/html,x"] {
+            assert_eq!(page(bad, None), None, "{bad}");
+        }
     }
 }
