@@ -254,8 +254,12 @@
       "administrator": "Model spouští příkazy bez kontejneru aplikací a jako správce. Windows žádá o povolení (UAC) před prvním příkazem v každém chatu. Pokud zvolíte Ne, tento příkaz se nespustí a další se zeptá znovu.",
       "trustedinstaller": "Model spouští příkazy bez kontejneru aplikací a jako TrustedInstaller, účet, kterému patří soubory samotných Windows. Určeno pro pokusy se systémem ve virtuálním počítači. Windows žádá o povolení (UAC) před prvním příkazem v každém chatu. Pokud zvolíte Ne, tento příkaz se nespustí a další se zeptá znovu."
     },
-    "network": "Povolit přístup k síti",
-    "networkDesc": "Příkazy se mohou připojovat k internetu, například aby něco stáhly. K místní síti a k serverům na tomto počítači (localhost) systém Windows kontejnery aplikací ani tak nepustí.",
+    "network": "Povolit přístup k internetu",
+    "networkDesc": "Příkazy se mohou připojovat k internetu, například aby něco stáhly.",
+    "localNetwork": "Povolit přístup k místní síti a k tomuto počítači",
+    "localNetworkDesc": "Příkazy se mohou připojovat k zařízením ve vaší síti a k serverům na tomto počítači (localhost), například ke Gitea nebo k serveru API této aplikace. Při zapnutí si systém Windows může vyžádat oprávnění správce.",
+    "localNetworkRefused": "Systém Windows to nepovolil, zůstává to tedy vypnuté.",
+    "localNetworkMissing": "Systém Windows teď příkazům nedovoluje připojit se k tomuto počítači (localhost). Povolíte to vypnutím a opětovným zapnutím.",
     "warnings": {
       "unrestricted": "Příkazy nic neizoluje. Mohou číst, měnit, mazat nebo odesílat všechny soubory, ke kterým má váš účet přístup, včetně dokumentů, uložených hesel a dat prohlížeče, a mohou instalovat programy.",
       "administrator": "Příkazy mohou změnit nebo poškodit celý počítač: soubory všech uživatelů, nainstalované programy, ovladače, registr i nastavení zabezpečení. Jediný chybný příkaz může nenávratně smazat data nebo způsobit, že se Windows nespustí.",
@@ -305,8 +309,10 @@
     "changed": "Změněno",
     "tool": "Nástroj: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, s přístupem k síti",
-      "shellOffline": "AppContainer, bez přístupu k síti",
+      "shellOnline": "AppContainer, s přístupem k internetu",
+      "shellOffline": "AppContainer, bez přístupu k internetu",
+      "shellLocal": "AppContainer, s místní sítí",
+      "shellNotLocal": "AppContainer, bez místní sítě",
       "webSearch": "Vyhledávání na webu",
       "attachedFiles": "Indexované soubory",
       "fileInMessage": "Soubor vložený do zprávy",

@@ -259,8 +259,12 @@
       "administrator": "O modelo executa comandos sem o contêiner de aplicativo e como administrador. O Windows pede permissão (UAC) antes do primeiro comando de cada conversa. Se você escolher Não, esse comando não é executado e o próximo pede de novo.",
       "trustedinstaller": "O modelo executa comandos sem o contêiner de aplicativo e como TrustedInstaller, a conta dona dos arquivos do próprio Windows. Feito para experimentos com o sistema em uma máquina virtual. O Windows pede permissão (UAC) antes do primeiro comando de cada conversa. Se você escolher Não, esse comando não é executado e o próximo pede de novo."
     },
-    "network": "Permitir acesso à rede",
-    "networkDesc": "Os comandos podem se conectar à internet, por exemplo para baixar algo. Mesmo assim, o Windows mantém os contêineres de aplicativo longe da rede local e dos servidores deste computador (localhost).",
+    "network": "Permitir acesso à internet",
+    "networkDesc": "Os comandos podem se conectar à internet, por exemplo para baixar algo.",
+    "localNetwork": "Permitir acesso à rede local e a este computador",
+    "localNetworkDesc": "Os comandos podem se conectar aos dispositivos da sua rede e aos servidores deste computador (localhost), como o Gitea ou o servidor de API deste aplicativo. Ao ativar, o Windows pode pedir direitos de administrador.",
+    "localNetworkRefused": "O Windows não permitiu, então continua desativado.",
+    "localNetworkMissing": "No momento, o Windows não deixa os comandos se conectarem a este computador (localhost). Desative e ative novamente para permitir.",
     "warnings": {
       "unrestricted": "Nada isola os comandos. Eles podem ler, alterar, excluir ou enviar qualquer arquivo a que sua conta tenha acesso, incluindo documentos, senhas salvas e dados do navegador, e podem instalar programas.",
       "administrator": "Os comandos podem alterar ou danificar o computador inteiro: os arquivos de todos os usuários, programas instalados, drivers, o registro e as configurações de segurança. Um único comando errado pode apagar dados para sempre ou impedir o Windows de iniciar.",
@@ -310,8 +314,10 @@
     "changed": "Alterado",
     "tool": "Ferramenta: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, com acesso à rede",
-      "shellOffline": "AppContainer, sem acesso à rede",
+      "shellOnline": "AppContainer, com acesso à internet",
+      "shellOffline": "AppContainer, sem acesso à internet",
+      "shellLocal": "AppContainer, com a rede local",
+      "shellNotLocal": "AppContainer, sem a rede local",
       "webSearch": "Pesquisa na web",
       "attachedFiles": "Arquivos indexados",
       "fileInMessage": "Arquivo incluído na mensagem",

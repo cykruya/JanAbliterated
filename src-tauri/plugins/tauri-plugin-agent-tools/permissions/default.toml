@@ -11,6 +11,8 @@ permissions = [
     "allow-memory-delete",
     "allow-tool-schemas",
     "allow-check-shell",
+    "allow-is-localhost-allowed",
+    "allow-allow-localhost",
     "allow-sandbox-status",
     "allow-copy-to-workspace",
     "allow-execute-tool",

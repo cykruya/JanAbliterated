@@ -222,8 +222,12 @@
       "administrator": "Mô hình chạy lệnh không có vùng chứa ứng dụng và với quyền quản trị viên. Windows hỏi quyền (UAC) trước lệnh đầu tiên trong mỗi cuộc trò chuyện. Nếu bạn chọn Không, lệnh đó sẽ không chạy và lệnh tiếp theo sẽ hỏi lại.",
       "trustedinstaller": "Mô hình chạy lệnh không có vùng chứa ứng dụng và dưới tài khoản TrustedInstaller, tài khoản sở hữu các tệp của chính Windows. Dành cho các thử nghiệm với hệ thống trong máy ảo. Windows hỏi quyền (UAC) trước lệnh đầu tiên trong mỗi cuộc trò chuyện. Nếu bạn chọn Không, lệnh đó sẽ không chạy và lệnh tiếp theo sẽ hỏi lại."
     },
-    "network": "Cho phép truy cập mạng",
-    "networkDesc": "Lệnh có thể kết nối internet, chẳng hạn để tải xuống. Dù vậy, Windows vẫn không cho vùng chứa ứng dụng truy cập mạng cục bộ và các máy chủ trên máy tính này (localhost).",
+    "network": "Cho phép truy cập internet",
+    "networkDesc": "Lệnh có thể kết nối internet, chẳng hạn để tải xuống.",
+    "localNetwork": "Cho phép truy cập mạng cục bộ và máy tính này",
+    "localNetworkDesc": "Lệnh có thể kết nối đến các thiết bị trong mạng của bạn và các máy chủ trên máy tính này (localhost), chẳng hạn Gitea hoặc máy chủ API của ứng dụng này. Khi bật, Windows có thể yêu cầu quyền quản trị viên.",
+    "localNetworkRefused": "Windows không cho phép nên tùy chọn này vẫn tắt.",
+    "localNetworkMissing": "Hiện Windows không cho lệnh kết nối đến máy tính này (localhost). Hãy tắt rồi bật lại để cho phép.",
     "warnings": {
       "unrestricted": "Không có gì cô lập các lệnh. Chúng có thể đọc, thay đổi, xóa hoặc tải lên mọi tệp mà tài khoản của bạn truy cập được, kể cả tài liệu, mật khẩu đã lưu và dữ liệu trình duyệt, và có thể cài đặt chương trình.",
       "administrator": "Các lệnh có thể thay đổi hoặc làm hỏng toàn bộ máy tính: tệp của mọi người dùng, chương trình đã cài, trình điều khiển, registry và thiết lập bảo mật. Chỉ một lệnh sai cũng có thể xóa vĩnh viễn dữ liệu hoặc khiến Windows không khởi động được.",
@@ -273,8 +277,10 @@
     "changed": "Đã thay đổi",
     "tool": "Công cụ: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, có truy cập mạng",
-      "shellOffline": "AppContainer, không có truy cập mạng",
+      "shellOnline": "AppContainer, có truy cập internet",
+      "shellOffline": "AppContainer, không có truy cập internet",
+      "shellLocal": "AppContainer, có mạng cục bộ",
+      "shellNotLocal": "AppContainer, không có mạng cục bộ",
       "webSearch": "Tìm kiếm web",
       "attachedFiles": "Tệp đã lập chỉ mục",
       "fileInMessage": "Tệp đưa vào tin nhắn",

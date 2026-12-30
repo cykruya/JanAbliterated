@@ -118,6 +118,7 @@ describe('useChatShell', () => {
         state: {
           mode: 'administrator',
           allowNetwork: true,
+          allowLocalNetwork: false,
           terminal: DEFAULT_TERMINAL,
           omitCr: false,
           limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },

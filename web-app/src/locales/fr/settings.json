@@ -265,8 +265,12 @@
       "administrator": "Le modèle exécute les commandes sans conteneur d'application et en tant qu'administrateur. Windows demande l'autorisation (UAC) avant la première commande de chaque discussion. Si vous choisissez Non, cette commande n'est pas exécutée et la suivante la redemande.",
       "trustedinstaller": "Le modèle exécute les commandes sans conteneur d'application et en tant que TrustedInstaller, le compte propriétaire des fichiers de Windows. Conçu pour des expériences sur le système dans une machine virtuelle. Windows demande l'autorisation (UAC) avant la première commande de chaque discussion. Si vous choisissez Non, cette commande n'est pas exécutée et la suivante la redemande."
     },
-    "network": "Autoriser l'accès au réseau",
-    "networkDesc": "Les commandes peuvent se connecter à Internet, par exemple pour télécharger quelque chose. Windows tient malgré tout les conteneurs d'application à l'écart du réseau local et des serveurs de cet ordinateur (localhost).",
+    "network": "Autoriser l'accès à Internet",
+    "networkDesc": "Les commandes peuvent se connecter à Internet, par exemple pour télécharger quelque chose.",
+    "localNetwork": "Autoriser l'accès au réseau local et à cet ordinateur",
+    "localNetworkDesc": "Les commandes peuvent se connecter aux appareils de votre réseau et aux serveurs de cet ordinateur (localhost), comme Gitea ou le serveur d'API de cette application. Windows peut demander les droits d'administrateur lorsque vous l'activez.",
+    "localNetworkRefused": "Windows ne l'a pas autorisé, l'option reste donc désactivée.",
+    "localNetworkMissing": "Pour l'instant, Windows ne laisse pas les commandes se connecter à cet ordinateur (localhost). Désactivez puis réactivez cette option pour l'autoriser.",
     "warnings": {
       "unrestricted": "Rien n'isole les commandes. Elles peuvent lire, modifier, supprimer ou envoyer tous les fichiers accessibles à votre compte, y compris vos documents, mots de passe enregistrés et données de navigateur, et elles peuvent installer des programmes.",
       "administrator": "Les commandes peuvent modifier ou endommager tout l'ordinateur : les fichiers de tous les utilisateurs, les programmes installés, les pilotes, le registre et les paramètres de sécurité. Une seule commande erronée peut supprimer définitivement des données ou empêcher Windows de démarrer.",
@@ -316,8 +320,10 @@
     "changed": "Modifié",
     "tool": "Outil : {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, avec accès au réseau",
-      "shellOffline": "AppContainer, sans accès au réseau",
+      "shellOnline": "AppContainer, avec accès à Internet",
+      "shellOffline": "AppContainer, sans accès à Internet",
+      "shellLocal": "AppContainer, avec le réseau local",
+      "shellNotLocal": "AppContainer, sans le réseau local",
       "webSearch": "Recherche web",
       "attachedFiles": "Fichiers indexés",
       "fileInMessage": "Fichier inclus dans le message",

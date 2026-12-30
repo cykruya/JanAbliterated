@@ -1214,7 +1214,7 @@ fn kill_process(pid: u32) {
 /// `%SystemRoot%\System32`, for spawning system tools by absolute path: a
 /// bare name would be looked up in the application's directory first.
 #[cfg(windows)]
-fn system32_dir() -> PathBuf {
+pub(super) fn system32_dir() -> PathBuf {
     std::env::var_os("SystemRoot")
         .filter(|r| !r.is_empty())
         .or_else(|| std::env::var_os("windir"))

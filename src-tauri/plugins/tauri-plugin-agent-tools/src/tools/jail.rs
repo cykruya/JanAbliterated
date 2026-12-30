@@ -73,6 +73,9 @@ pub struct Policy {
     /// masking it would hide the very files the agent works on.
     pub mask_root: Option<PathBuf>,
     pub allow_network: bool,
+    /// Besides the internet, or instead of it: the user's own network and servers on this
+    /// computer. Only AppContainer tells them apart; elsewhere either opens everything.
+    pub allow_local_network: bool,
     /// Expose `$HOME` to the sandboxed shell read-only instead of hiding it.
     /// The CLI turns this on so helpers that read the user's home (`git`/`ssh`
     /// credential helpers, `~/.ssh/config`, `~/.netrc`) work, while writes stay
@@ -108,12 +111,17 @@ impl Policy {
             workspace: workspace.to_path_buf(),
             mask_root: None,
             allow_network,
+            allow_local_network: false,
             home_readonly: false,
             scratch_root: None,
             read_roots: Vec::new(),
             write_roots: Vec::new(),
             hide_root: None,
         }
+    }
+
+    fn any_network(&self) -> bool {
+        self.allow_network || self.allow_local_network
     }
 
     /// Hide `hide_root` from the sandboxed shell. The gate's token scan of the
@@ -276,6 +284,7 @@ pub fn wrap(cfg: &ShellConfig, policy: &Policy) -> Option<ShellConfig> {
                 &policy.workspace,
                 policy.scratch_root.as_deref(),
                 policy.allow_network,
+                policy.allow_local_network,
                 cfg,
             ),
             kind: cfg.kind,
@@ -543,7 +552,7 @@ pub fn bwrap_args(policy: &Policy, cfg: &ShellConfig) -> Vec<String> {
     // Drops the network, pid, ipc, uts and cgroup namespaces along with the
     // user namespace; --share-net selectively restores networking.
     push(&mut args, &["--unshare-all"]);
-    if policy.allow_network {
+    if policy.any_network() {
         push(&mut args, &["--share-net"]);
     }
     // Reap the tree if this process dies, and detach the controlling terminal so
@@ -662,7 +671,7 @@ pub fn seatbelt_policy(policy: &Policy) -> String {
     if hide_last {
         p.push_str(HIDE_RULES);
     }
-    if policy.allow_network {
+    if policy.any_network() {
         p.push_str(
             "(allow network*)\n\
              (allow system-socket)\n\
@@ -750,7 +759,7 @@ pub fn looks_denied(output: &str) -> bool {
 /// Sentence appended to a denied command's output, telling the model the limits
 /// rather than leaving it to infer them from `Permission denied`.
 pub fn denial_hint(policy: &Policy) -> String {
-    let network = match policy.allow_network {
+    let network = match policy.any_network() {
         true => String::new(),
         false => note("sandboxNetwork", &[]),
     };

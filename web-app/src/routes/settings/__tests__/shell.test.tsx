@@ -14,9 +14,19 @@ const hub = vi.hoisted(() => ({
   app: () => ({ getJanDataFolder: async () => '/data' }),
 }))
 vi.mock('@/hooks/useServiceHub', () => ({ useServiceHub: () => hub }))
-const checkShell = vi.hoisted(() => vi.fn())
+const { checkShell, isLocalhostAllowed, allowLocalhost, toastError } = vi.hoisted(
+  () => ({
+    checkShell: vi.fn(),
+    isLocalhostAllowed: vi.fn(),
+    allowLocalhost: vi.fn(),
+    toastError: vi.fn(),
+  })
+)
+vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({
   checkShell,
+  isLocalhostAllowed,
+  allowLocalhost,
   closeShell: vi.fn(),
 }))
 
@@ -48,6 +58,68 @@ describe('shell settings', () => {
     useChatShell.setState(useChatShell.getInitialState(), true)
     checkShell.mockReset()
     checkShell.mockResolvedValue(FOUND)
+    isLocalhostAllowed.mockReset().mockResolvedValue(false)
+    allowLocalhost.mockReset().mockResolvedValue(true)
+    toastError.mockReset()
+  })
+
+  it('has a switch for the internet and one for the local network, in the container only', async () => {
+    renderPage()
+    const internet = screen.getByTestId('shell-network')
+    const local = screen.getByTestId('shell-local-network')
+    expect(internet).toBeChecked()
+    expect(local).not.toBeChecked()
+
+    await userEvent.click(internet)
+    expect(allowLocalhost).not.toHaveBeenCalled()
+    await userEvent.click(local)
+    expect(allowLocalhost).toHaveBeenCalledOnce()
+    await waitFor(() => expect(local).toBeChecked())
+    expect(useChatShell.getState()).toMatchObject({
+      allowNetwork: false,
+      allowLocalNetwork: true,
+    })
+    expect(screen.queryByTestId('shell-localhost-missing')).toBeNull()
+    await userEvent.click(local)
+    expect(local).not.toBeChecked()
+    expect(allowLocalhost).toHaveBeenCalledOnce()
+
+    act(() => useChatShell.getState().setMode('unrestricted'))
+    expect(screen.queryByTestId('shell-network')).toBeNull()
+    expect(screen.queryByTestId('shell-local-network')).toBeNull()
+  })
+
+  it.each([
+    ['says no', () => allowLocalhost.mockResolvedValue(false)],
+    ['cannot be asked', () => allowLocalhost.mockRejectedValue(new Error('x'))],
+  ])('leaves the local network off if Windows %s', async (_, prepare) => {
+    prepare()
+    renderPage()
+    const local = screen.getByTestId('shell-local-network')
+    await userEvent.click(local)
+    await waitFor(() => expect(toastError).toHaveBeenCalledOnce())
+    expect(toastError.mock.calls[0][0]).toBe(
+      'settings:shell.localNetworkRefused'
+    )
+    expect(local).toBeEnabled()
+    expect(local).not.toBeChecked()
+  })
+
+  it('says so if Windows has forgotten that localhost is allowed', async () => {
+    useChatShell.setState({ allowLocalNetwork: true })
+    renderPage()
+    expect(
+      await screen.findByTestId('shell-localhost-missing')
+    ).toHaveTextContent('settings:shell.localNetworkMissing')
+  })
+
+  it('does not ask for anything elsewhere', async () => {
+    vi.stubGlobal('IS_WINDOWS', false)
+    renderPage()
+    await userEvent.click(screen.getByTestId('shell-local-network'))
+    expect(useChatShell.getState().allowLocalNetwork).toBe(true)
+    expect(isLocalhostAllowed).not.toHaveBeenCalled()
+    expect(allowLocalhost).not.toHaveBeenCalled()
   })
 
   it('omits carriage returns unless told otherwise, whatever the preset', async () => {

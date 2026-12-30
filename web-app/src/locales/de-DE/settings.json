@@ -222,8 +222,12 @@
       "administrator": "Das Modell führt Befehle ohne App-Container und mit Administratorrechten aus. Windows fragt vor dem ersten Befehl in jedem Chat um Erlaubnis (UAC). Bei „Nein“ wird dieser Befehl nicht ausgeführt, und beim nächsten wird erneut gefragt.",
       "trustedinstaller": "Das Modell führt Befehle ohne App-Container und als TrustedInstaller aus, dem Konto, dem die Dateien von Windows selbst gehören. Gedacht für Experimente am System in einer virtuellen Maschine. Windows fragt vor dem ersten Befehl in jedem Chat um Erlaubnis (UAC). Bei „Nein“ wird dieser Befehl nicht ausgeführt, und beim nächsten wird erneut gefragt."
     },
-    "network": "Netzwerkzugriff erlauben",
-    "networkDesc": "Befehle dürfen sich mit dem Internet verbinden, zum Beispiel um etwas herunterzuladen. Vom lokalen Netzwerk und von Servern auf diesem Computer (localhost) hält Windows App-Container trotzdem fern.",
+    "network": "Internetzugriff erlauben",
+    "networkDesc": "Befehle dürfen sich mit dem Internet verbinden, zum Beispiel um etwas herunterzuladen.",
+    "localNetwork": "Zugriff auf das lokale Netzwerk und diesen Computer erlauben",
+    "localNetworkDesc": "Befehle dürfen sich mit den Geräten in Ihrem Netzwerk und mit Servern auf diesem Computer (localhost) verbinden, etwa mit Gitea oder dem API-Server dieser App. Beim Einschalten fragt Windows eventuell nach Administratorrechten.",
+    "localNetworkRefused": "Windows hat es nicht erlaubt, daher bleibt es aus.",
+    "localNetworkMissing": "Windows lässt Befehle derzeit nicht auf diesen Computer (localhost) zugreifen. Schalten Sie dies aus und wieder ein, um es zu erlauben.",
     "warnings": {
       "unrestricted": "Nichts isoliert die Befehle. Sie können jede Datei lesen, ändern, löschen oder hochladen, auf die dein Konto Zugriff hat, auch Dokumente, gespeicherte Passwörter und Browserdaten, und sie können Programme installieren.",
       "administrator": "Die Befehle können den ganzen Computer verändern oder beschädigen: die Dateien aller Benutzer, installierte Programme, Treiber, die Registrierung und Sicherheitseinstellungen. Ein einziger falscher Befehl kann Daten endgültig löschen oder dazu führen, dass Windows nicht mehr startet.",
@@ -273,8 +277,10 @@
     "changed": "Geändert",
     "tool": "Werkzeug: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, mit Netzwerkzugriff",
-      "shellOffline": "AppContainer, ohne Netzwerkzugriff",
+      "shellOnline": "AppContainer, mit Internetzugriff",
+      "shellOffline": "AppContainer, ohne Internetzugriff",
+      "shellLocal": "AppContainer, mit lokalem Netzwerk",
+      "shellNotLocal": "AppContainer, ohne lokales Netzwerk",
       "webSearch": "Websuche",
       "attachedFiles": "Indizierte Dateien",
       "fileInMessage": "Datei in der Nachricht",

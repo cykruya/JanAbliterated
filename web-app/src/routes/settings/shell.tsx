@@ -5,6 +5,7 @@ import { route } from '@/constants/routes'
 import HeaderPage from '@/containers/HeaderPage'
 import SettingsMenu from '@/containers/SettingsMenu'
 import { Card, CardItem } from '@/containers/Card'
+import { LocalNetworkSwitch } from '@/containers/LocalNetworkSwitch'
 import { ShellLimitSettings } from '@/containers/ShellLimitSettings'
 import { TerminalSettings } from '@/containers/TerminalSettings'
 import { Button } from '@/components/ui/button'
@@ -110,6 +111,7 @@ function ShellContent() {
                       />
                     }
                   />
+                  <LocalNetworkSwitch />
                 </div>
               )}
               {isUnconfined(mode) && (

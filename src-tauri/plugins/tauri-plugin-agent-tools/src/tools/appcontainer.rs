@@ -11,8 +11,10 @@
 //! - writes: nothing is writable until an ACE names the container, so granting
 //!   one on the thread workspace is the whole write policy. The container also
 //!   gets a private `AC\Temp` that Windows creates and ACLs for it.
-//! - network: denied unless the spawn supplies the `internetClient` capability.
-//!   AppContainer blocks loopback as well, which the Unix backends do not.
+//! - network: denied unless the spawn supplies the `internetClient` capability, or
+//!   `privateNetworkClientServer` for the user's own network. AppContainer blocks
+//!   loopback as well, which the Unix backends do not, and no capability changes that:
+//!   see [`allow_localhost`].
 //!
 //! Unlike bubblewrap and Seatbelt there is no argv to wrap: the confinement is a
 //! token attribute passed to `CreateProcessW`, and `tokio::process::Command`
@@ -40,8 +42,24 @@ use super::proc::ShellConfig;
 /// first argument, so a normal launch never looks at anything after it.
 pub const SANDBOX_EXEC_FLAG: &str = "--internal-sandbox-exec";
 
-const NET_ON: &str = "--net";
-const NET_OFF: &str = "--no-net";
+/// What it may connect to: the internet, and the user's own network with this computer.
+const NETWORKS: [(&str, bool, bool); 4] = [
+    ("--no-net", false, false),
+    ("--internet", true, false),
+    ("--local-net", false, true),
+    ("--any-net", true, true),
+];
+
+/// The container of all commands that may connect to servers on this computer. Windows
+/// keeps a list of the containers for which that goes, and only an administrator can
+/// change it, so that all chats share one there. Their folders stay apart, see
+/// [`moniker`].
+#[cfg_attr(not(windows), allow(dead_code))]
+const LOCAL_CONTAINER: &str = "JanAbliterated.Local";
+/// The SID that always results from this name, for the installer, which takes it off the
+/// list again.
+pub const LOCAL_CONTAINER_SID: &str =
+    "S-1-15-2-2221632750-3267513223-766076291-283103708-3899932937-762568719-1329120827";
 /// What follows is the shell with its arguments, or with the rest of its command line
 /// (see [`ShellConfig::verbatim`]).
 const ARGS: &str = "--";
@@ -72,6 +90,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// Monikers are limited to 64 characters of alphanumerics, `.`, `-` and `_`.
 /// Windows paths are case-insensitive, so the case is folded before hashing to
 /// keep two spellings of one workspace on one container.
+///
+/// In the [`LOCAL_CONTAINER`], it is the name of a capability instead, which the ACE on the
+/// workspace then goes to.
 pub fn moniker(workspace: &Path) -> String {
     let key = workspace.to_string_lossy().to_lowercase();
     format!("Jan.Agent.{:016x}", fnv1a(key.as_bytes()))
@@ -87,11 +108,16 @@ pub fn helper_args(
     workspace: &Path,
     scratch: Option<&Path>,
     allow_network: bool,
+    allow_local_network: bool,
     shell: &ShellConfig,
 ) -> Vec<String> {
+    let network = NETWORKS
+        .iter()
+        .find(|(_, internet, local)| (*internet, *local) == (allow_network, allow_local_network))
+        .map_or(NETWORKS[0].0, |(flag, ..)| flag);
     let mut out = vec![
         SANDBOX_EXEC_FLAG.to_string(),
-        if allow_network { NET_ON } else { NET_OFF }.to_string(),
+        network.to_string(),
         workspace.to_string_lossy().to_string(),
         scratch
             .map(|s| s.to_string_lossy().to_string())
@@ -156,6 +182,7 @@ struct Request {
     workspace: PathBuf,
     scratch: Option<PathBuf>,
     allow_network: bool,
+    allow_local_network: bool,
     program: PathBuf,
     args: Vec<String>,
     verbatim: bool,
@@ -169,11 +196,9 @@ fn parse_request<I: IntoIterator<Item = String>>(argv: I) -> Option<Request> {
     if it.next()? != SANDBOX_EXEC_FLAG {
         return None;
     }
-    let allow_network = match it.next()?.as_str() {
-        NET_ON => true,
-        NET_OFF => false,
-        _ => return None,
-    };
+    let network = it.next()?;
+    let (_, allow_network, allow_local_network) =
+        *NETWORKS.iter().find(|(flag, ..)| *flag == network)?;
     let workspace = PathBuf::from(it.next()?);
     let scratch = match it.next()? {
         s if s.is_empty() => None,
@@ -189,6 +214,7 @@ fn parse_request<I: IntoIterator<Item = String>>(argv: I) -> Option<Request> {
         workspace,
         scratch,
         allow_network,
+        allow_local_network,
         program,
         args: it.collect(),
         verbatim,
@@ -331,6 +357,39 @@ pub fn release(workspace: &Path) {
 #[cfg(not(windows))]
 pub fn release(_workspace: &Path) {}
 
+/// Whether Windows lets commands that may use the local network connect to servers on
+/// this computer.
+pub fn is_localhost_allowed() -> Result<bool, String> {
+    #[cfg(windows)]
+    return win::is_localhost_allowed();
+    #[cfg(not(windows))]
+    Ok(true)
+}
+
+/// Have Windows allow it, for good, if it does not yet. Where that takes an administrator,
+/// it brings up a UAC prompt, and this returns once it is answered. Gives whether it is
+/// allowed now.
+pub fn allow_localhost() -> Result<bool, String> {
+    #[cfg(windows)]
+    if !win::is_localhost_allowed()? {
+        use std::os::windows::process::CommandExt;
+        // Windows' own tool: the prompt names Microsoft, and there is nothing of Jan that
+        // gets these rights.
+        let tool = super::proc::system32_dir().join("CheckNetIsolation.exe");
+        let args = format!("LoopbackExempt -a -p={LOCAL_CONTAINER_SID}");
+        // The documentation says that it takes an administrator, but some versions of
+        // Windows let everybody do it.
+        let _ = std::process::Command::new(&tool)
+            .raw_arg(&args)
+            .creation_flags(super::proc::no_window())
+            .output();
+        if !win::is_localhost_allowed()? {
+            super::elevated::run_and_wait(&tool, &args)?;
+        }
+    }
+    is_localhost_allowed()
+}
+
 /// Run the confined spawn and exit with the child's status, when this process
 /// was re-exec'd as the helper. Returns immediately on a normal launch, so it is
 /// safe (and required) to call first thing in `main`.
@@ -353,7 +412,7 @@ pub fn run_helper_if_requested() {}
 
 #[cfg(windows)]
 mod win {
-    use super::{command_line, moniker, Request};
+    use super::{command_line, moniker, Request, LOCAL_CONTAINER};
     use std::ffi::{c_void, OsStr};
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
@@ -363,6 +422,7 @@ mod win {
         CloseHandle, LocalFree, SetHandleInformation, ERROR_SUCCESS, HANDLE, HANDLE_FLAG_INHERIT,
         INVALID_HANDLE_VALUE, WAIT_FAILED,
     };
+    use windows_sys::Win32::NetworkManagement::WindowsFirewall::NetworkIsolationGetAppContainerConfig;
     use windows_sys::Win32::Security::Authorization::{
         GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
         GRANT_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
@@ -372,14 +432,18 @@ mod win {
         DeriveAppContainerSidFromAppContainerName,
     };
     use windows_sys::Win32::Security::{
-        CreateWellKnownSid, FreeSid, WinCapabilityInternetClientSid, ACL, CONTAINER_INHERIT_ACE,
-        DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID,
-        SECURITY_CAPABILITIES, SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES,
+        CreateWellKnownSid, DeriveCapabilitySidsFromName, EqualSid, FreeSid,
+        WinCapabilityInternetClientSid, WinCapabilityPrivateNetworkClientServerSid, ACL,
+        CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE,
+        PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES, SECURITY_MAX_SID_SIZE,
+        SID_AND_ATTRIBUTES, WELL_KNOWN_SID_TYPE,
     };
     use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
     use windows_sys::Win32::System::Console::{
         GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
     };
+    use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapFree};
+    use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -462,8 +526,9 @@ mod win {
         unsafe { DeleteAppContainerProfile(name.as_ptr()) };
     }
 
-    /// Grant the container full access to `path` and everything created under it.
-    /// This is the entire write policy: without an ACE naming the container, a
+    /// Grant the container, or those in it with a capability, full access to `path` and
+    /// everything created under it.
+    /// This is the entire write policy: without an ACE naming either, a
     /// lowbox token can open nothing it was not given. Called for the workspace
     /// and, when there is one, the session scratch.
     fn grant_path(path: &Path, sid: PSID) -> Result<(), String> {
@@ -539,29 +604,65 @@ mod win {
         Ok(())
     }
 
-    /// The `internetClient` capability, which is what makes outbound network calls
-    /// possible at all for a lowbox token.
-    fn internet_capability(buffer: &mut Vec<u8>) -> Result<SID_AND_ATTRIBUTES, String> {
-        buffer.resize(SECURITY_MAX_SID_SIZE as usize, 0);
-        let mut len = buffer.len() as u32;
-        let ok = unsafe {
-            CreateWellKnownSid(
-                WinCapabilityInternetClientSid,
-                std::ptr::null_mut(),
-                buffer.as_mut_ptr() as PSID,
-                &mut len,
+    /// A capability of the token. Without the attribute, it would have it, but it would not
+    /// count.
+    fn capability(sid: PSID) -> SID_AND_ATTRIBUTES {
+        SID_AND_ATTRIBUTES { Sid: sid, Attributes: SE_GROUP_ENABLED as u32 }
+    }
+
+    /// One of the capabilities that let a lowbox token use the network at all.
+    fn network_capability(kind: WELL_KNOWN_SID_TYPE) -> Result<Vec<u8>, String> {
+        let mut sid = vec![0; SECURITY_MAX_SID_SIZE as usize];
+        let mut len = sid.len() as u32;
+        let made = unsafe {
+            CreateWellKnownSid(kind, std::ptr::null_mut(), sid.as_mut_ptr() as PSID, &mut len)
+        };
+        match made {
+            0 => Err(format!("could not build a network capability: {}", last_error())),
+            _ => Ok(sid),
+        }
+    }
+
+    /// The capability that stands for the folders of one chat, for the container that all
+    /// share. Kept until the process ends.
+    fn folder_capability(name: &str) -> Result<PSID, String> {
+        let name = wide(OsStr::new(name));
+        let (mut groups, mut capabilities) = (std::ptr::null_mut(), std::ptr::null_mut());
+        let (mut group_count, mut count) = (0, 0);
+        let made = unsafe {
+            DeriveCapabilitySidsFromName(
+                name.as_ptr(),
+                &mut groups,
+                &mut group_count,
+                &mut capabilities,
+                &mut count,
             )
         };
-        if ok == 0 {
-            return Err(format!(
-                "could not build the internetClient capability: {}",
-                last_error()
-            ));
+        if made == 0 || count == 0 {
+            return Err(format!("could not derive a capability: {}", last_error()));
         }
-        Ok(SID_AND_ATTRIBUTES {
-            Sid: buffer.as_mut_ptr() as PSID,
-            Attributes: 0,
-        })
+        Ok(unsafe { *capabilities })
+    }
+
+    pub fn is_localhost_allowed() -> Result<bool, String> {
+        let own = derive_sid(LOCAL_CONTAINER)?;
+        let mut count = 0;
+        let mut list: *mut SID_AND_ATTRIBUTES = std::ptr::null_mut();
+        let error = unsafe { NetworkIsolationGetAppContainerConfig(&mut count, &mut list) };
+        if error != ERROR_SUCCESS {
+            let error = std::io::Error::from_raw_os_error(error as i32);
+            return Err(format!("could not read what Windows allows app containers: {error}"));
+        }
+        let mut found = false;
+        for i in 0..count as usize {
+            unsafe {
+                let sid = (*list.add(i)).Sid;
+                found |= EqualSid(sid, own.0) != 0;
+                HeapFree(GetProcessHeap(), 0, sid);
+            }
+        }
+        unsafe { HeapFree(GetProcessHeap(), 0, list as *const c_void) };
+        Ok(found)
     }
 
     /// Mark the std handles inheritable so the confined shell receives the
@@ -629,19 +730,35 @@ mod win {
             }
         }
         reap_children_with_this_process();
-        let sid = ensure_profile(&moniker(&req.workspace))?;
-        grant_path(&req.workspace, sid.0)?;
+        let chat = moniker(&req.workspace);
+        let mut capabilities = Vec::new();
+        let (sid, folders) = match req.allow_local_network {
+            false => {
+                let sid = ensure_profile(&chat)?;
+                let folders = sid.0;
+                (sid, folders)
+            }
+            true => {
+                let folders = folder_capability(&chat)?;
+                capabilities.push(capability(folders));
+                (ensure_profile(LOCAL_CONTAINER)?, folders)
+            }
+        };
+        grant_path(&req.workspace, folders)?;
         // The scratch is the shell's `TEMP`/`TMP`, so without this every
         // temp-file write in the container is denied.
         if let Some(scratch) = &req.scratch {
-            grant_path(scratch, sid.0)?;
+            grant_path(scratch, folders)?;
         }
 
-        let mut capability_sid = Vec::new();
-        let mut capabilities = Vec::new();
+        let mut networks = Vec::new();
         if req.allow_network {
-            capabilities.push(internet_capability(&mut capability_sid)?);
+            networks.push(network_capability(WinCapabilityInternetClientSid)?);
         }
+        if req.allow_local_network {
+            networks.push(network_capability(WinCapabilityPrivateNetworkClientServerSid)?);
+        }
+        capabilities.extend(networks.iter_mut().map(|sid| capability(sid.as_mut_ptr() as PSID)));
         let mut security = SECURITY_CAPABILITIES {
             AppContainerSid: sid.0,
             Capabilities: if capabilities.is_empty() {
@@ -808,7 +925,7 @@ mod tests {
 
     #[test]
     fn helper_args_end_with_the_shell_so_the_command_appends_last() {
-        let args = helper_args(&ws(), None, false, &shell("bash.exe", &["-c"]));
+        let args = helper_args(&ws(), None, false, false, &shell("bash.exe", &["-c"]));
         let sep = args.iter().position(|a| a == "--").expect("separator");
         assert_eq!(
             &args[sep + 1..],
@@ -819,11 +936,12 @@ mod tests {
 
     #[test]
     fn helper_args_carry_the_network_decision() {
-        let denied = helper_args(&ws(), None, false, &shell("bash.exe", &[]));
-        assert!(denied.contains(&NET_OFF.to_string()));
-        assert!(!denied.contains(&NET_ON.to_string()));
-        let allowed = helper_args(&ws(), None, true, &shell("bash.exe", &[]));
-        assert!(allowed.contains(&NET_ON.to_string()));
+        for (flag, internet, local) in NETWORKS {
+            let args = helper_args(&ws(), None, internet, local, &shell("bash.exe", &[]));
+            assert!(args.contains(&flag.to_string()), "{args:?}");
+            let req = parse_request(args).expect("parsed");
+            assert_eq!((req.allow_network, req.allow_local_network), (internet, local));
+        }
     }
 
     #[test]
@@ -832,6 +950,7 @@ mod tests {
             &ws(),
             Some(Path::new(r"C:\Temp\jan-agent-s1")),
             true,
+            false,
             &shell(r"C:\Program Files\Git\bin\bash.exe", &["-c", "echo hi"]),
         );
         let req = parse_request(args).expect("parsed");
@@ -847,7 +966,7 @@ mod tests {
 
         let line = r#"/D /K "chcp" 65001"#;
         let cmd = ShellConfig { verbatim: true, ..shell("cmd.exe", &[line]) };
-        let req = parse_request(helper_args(&ws(), None, false, &cmd)).expect("parsed");
+        let req = parse_request(helper_args(&ws(), None, false, false, &cmd)).expect("parsed");
         assert_eq!(command_line(&req.program, &req.args, req.verbatim), format!("cmd.exe {line}"));
     }
 
@@ -855,7 +974,7 @@ mod tests {
     /// writable can only be granted on the far side of the re-exec.
     #[test]
     fn the_helper_round_trips_an_absent_scratch() {
-        let args = helper_args(&ws(), None, false, &shell("bash.exe", &[]));
+        let args = helper_args(&ws(), None, false, false, &shell("bash.exe", &[]));
         let req = parse_request(args).expect("parsed");
         assert_eq!(req.workspace, ws());
         assert_eq!(req.scratch, None);

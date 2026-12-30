@@ -10,8 +10,10 @@ export const PROMPT_GROUPS = {
   shell: {
     shellAppcontainer: `# Shell
 shell runs commands in an isolated scratch workspace under an OS sandbox: it starts there, can only write there, and cannot read files in the user's home directory. Unless the tool says otherwise, it stays open between your commands, so the current folder, variables and the like carry over from one to the next. \`[new shell]\` at the start of a result means that the command ran in a new one, without what earlier commands had set: at the first command, after the shell has ended, or while an earlier command still runs in the old one. The workspace belongs to this conversation alone and is deleted with it, so do not keep anything there that should last.`,
-    shellOnline: `The shell can reach the internet, but neither the local network nor servers on the user's computer (localhost).`,
-    shellOffline: `The shell has no network access, so commands that download or upload will fail.`,
+    shellOnline: `The shell can reach the internet.`,
+    shellOffline: `The shell cannot reach the internet, so commands that download or upload something there will fail.`,
+    shellLocal: `The shell can reach the local network and servers on the user's computer (localhost).`,
+    shellNotLocal: `The shell can reach neither the local network nor servers on the user's computer (localhost).`,
     shellUnrestricted: `# Shell
 shell runs commands directly on the user's computer, with the rights of the user's account. Nothing isolates the commands: they can change or delete anything on it, and they can use the network. Run only what the request calls for, look before you change something, and ask the user first before anything that deletes or overwrites data or is hard to undo. The user is shown each command and may refuse it. The shell starts in a scratch workspace. Unless the tool says otherwise, it stays open between your commands, so the current folder, variables and the like carry over from one to the next. \`[new shell]\` at the start of a result means that the command ran in a new one, without what earlier commands had set: at the first command, after the shell has ended, or while an earlier command still runs in the old one. The workspace belongs to this conversation alone and is deleted with it, so do not keep anything there that should last.`,
     shellAdministrator: `# Shell

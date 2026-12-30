@@ -106,6 +106,8 @@ describe('prompt settings', () => {
       'prompt-shellAppcontainer',
       'prompt-shellOnline',
       'prompt-shellOffline',
+      'prompt-shellLocal',
+      'prompt-shellNotLocal',
       'prompt-shellAdministrator',
       'note-subagentSaved',
       'tool-web_search',

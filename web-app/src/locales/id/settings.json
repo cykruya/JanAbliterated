@@ -222,8 +222,12 @@
       "administrator": "Model menjalankan perintah tanpa kontainer aplikasi dan sebagai administrator. Windows meminta izin (UAC) sebelum perintah pertama di setiap obrolan. Jika Anda memilih Tidak, perintah itu tidak dijalankan dan perintah berikutnya akan meminta lagi.",
       "trustedinstaller": "Model menjalankan perintah tanpa kontainer aplikasi dan sebagai TrustedInstaller, akun pemilik file Windows itu sendiri. Dibuat untuk eksperimen pada sistem di mesin virtual. Windows meminta izin (UAC) sebelum perintah pertama di setiap obrolan. Jika Anda memilih Tidak, perintah itu tidak dijalankan dan perintah berikutnya akan meminta lagi."
     },
-    "network": "Izinkan akses jaringan",
-    "networkDesc": "Perintah boleh terhubung ke internet, misalnya untuk mengunduh sesuatu. Meski begitu, Windows menjauhkan kontainer aplikasi dari jaringan lokal dan dari server di komputer ini (localhost).",
+    "network": "Izinkan akses internet",
+    "networkDesc": "Perintah boleh terhubung ke internet, misalnya untuk mengunduh sesuatu.",
+    "localNetwork": "Izinkan akses ke jaringan lokal dan komputer ini",
+    "localNetworkDesc": "Perintah boleh terhubung ke perangkat di jaringan Anda sendiri dan ke server di komputer ini (localhost), seperti Gitea atau server API aplikasi ini. Windows mungkin meminta hak administrator saat ini diaktifkan.",
+    "localNetworkRefused": "Windows tidak mengizinkannya, jadi tetap nonaktif.",
+    "localNetworkMissing": "Saat ini Windows tidak mengizinkan perintah terhubung ke komputer ini (localhost). Matikan lalu nyalakan lagi untuk mengizinkannya.",
     "warnings": {
       "unrestricted": "Tidak ada yang mengisolasi perintah. Perintah dapat membaca, mengubah, menghapus, atau mengunggah semua file yang dapat diakses akun Anda, termasuk dokumen, kata sandi tersimpan, dan data peramban, serta dapat memasang program.",
       "administrator": "Perintah dapat mengubah atau merusak seluruh komputer: file semua pengguna, program terpasang, driver, registri, dan pengaturan keamanan. Satu perintah yang salah dapat menghapus data selamanya atau membuat Windows tidak bisa dijalankan.",
@@ -273,8 +277,10 @@
     "changed": "Diubah",
     "tool": "Alat: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, dengan akses jaringan",
-      "shellOffline": "AppContainer, tanpa akses jaringan",
+      "shellOnline": "AppContainer, dengan akses internet",
+      "shellOffline": "AppContainer, tanpa akses internet",
+      "shellLocal": "AppContainer, dengan jaringan lokal",
+      "shellNotLocal": "AppContainer, tanpa jaringan lokal",
       "webSearch": "Pencarian web",
       "attachedFiles": "Berkas terindeks",
       "fileInMessage": "Berkas di dalam pesan",

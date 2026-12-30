@@ -151,6 +151,7 @@ describe('agentTools', () => {
       {
         shellMode: 'appcontainer',
         allowNetwork: true,
+        allowLocalNetwork: false,
         terminal: DEFAULT_TERMINAL,
         omitCr: true,
         limits: LIMITS(),

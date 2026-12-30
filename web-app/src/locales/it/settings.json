@@ -278,8 +278,12 @@
       "administrator": "Il modello esegue i comandi senza il contenitore app e come amministratore. Windows chiede l'autorizzazione (UAC) prima del primo comando di ogni chat. Se scegli No, quel comando non viene eseguito e il successivo la chiede di nuovo.",
       "trustedinstaller": "Il modello esegue i comandi senza il contenitore app e come TrustedInstaller, l'account proprietario dei file di Windows. Pensato per esperimenti sul sistema in una macchina virtuale. Windows chiede l'autorizzazione (UAC) prima del primo comando di ogni chat. Se scegli No, quel comando non viene eseguito e il successivo la chiede di nuovo."
     },
-    "network": "Consenti l'accesso alla rete",
-    "networkDesc": "I comandi possono connettersi a Internet, ad esempio per scaricare qualcosa. Windows tiene comunque i contenitori app lontani dalla rete locale e dai server di questo computer (localhost).",
+    "network": "Consenti l'accesso a Internet",
+    "networkDesc": "I comandi possono connettersi a Internet, ad esempio per scaricare qualcosa.",
+    "localNetwork": "Consenti l'accesso alla rete locale e a questo computer",
+    "localNetworkDesc": "I comandi possono connettersi ai dispositivi della tua rete e ai server di questo computer (localhost), come Gitea o il server API di questa app. All'attivazione Windows potrebbe chiedere i diritti di amministratore.",
+    "localNetworkRefused": "Windows non lo ha consentito, quindi resta disattivato.",
+    "localNetworkMissing": "Al momento Windows non permette ai comandi di connettersi a questo computer (localhost). Disattiva e riattiva l'opzione per consentirlo.",
     "warnings": {
       "unrestricted": "Nulla isola i comandi. Possono leggere, modificare, eliminare o caricare in rete ogni file a cui il tuo account ha accesso, compresi documenti, password salvate e dati del browser, e possono installare programmi.",
       "administrator": "I comandi possono modificare o danneggiare l'intero computer: i file di tutti gli utenti, i programmi installati, i driver, il registro e le impostazioni di sicurezza. Un solo comando sbagliato può cancellare dati per sempre o impedire l'avvio di Windows.",
@@ -329,8 +333,10 @@
     "changed": "Modificato",
     "tool": "Strumento: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, con accesso alla rete",
-      "shellOffline": "AppContainer, senza accesso alla rete",
+      "shellOnline": "AppContainer, con accesso a Internet",
+      "shellOffline": "AppContainer, senza accesso a Internet",
+      "shellLocal": "AppContainer, con la rete locale",
+      "shellNotLocal": "AppContainer, senza la rete locale",
       "webSearch": "Ricerca web",
       "attachedFiles": "File indicizzati",
       "fileInMessage": "File incluso nel messaggio",

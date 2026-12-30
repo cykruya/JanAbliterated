@@ -9,6 +9,8 @@ const COMMANDS: &[&str] = &[
     "memory_delete",
     "tool_schemas",
     "check_shell",
+    "is_localhost_allowed",
+    "allow_localhost",
     "sandbox_status",
     "copy_to_workspace",
     "execute_tool",

@@ -40,6 +40,8 @@ type ChatShellState = {
   mode: ShellMode
   /** Whether commands in the AppContainer may connect to the internet. */
   allowNetwork: boolean
+  /** The same for the user's own network and servers on this computer. */
+  allowLocalNetwork: boolean
   /** The program that runs the commands, and how it is talked to. */
   terminal: Terminal
   /** Whether a carriage return does to the output what it does in a terminal. */
@@ -50,6 +52,7 @@ type ChatShellState = {
   offThreads: Record<string, true>
   setMode: (mode: ShellMode) => void
   setAllowNetwork: (allowNetwork: boolean) => void
+  setAllowLocalNetwork: (allowLocalNetwork: boolean) => void
   setTerminal: (values: Partial<Terminal>) => void
   setOmitCr: (omitCr: boolean) => void
   setLimits: (limits: Partial<ShellLimits>) => void
@@ -70,12 +73,14 @@ export const useChatShell = create<ChatShellState>()(
     (set, get) => ({
       mode: 'appcontainer',
       allowNetwork: true,
+      allowLocalNetwork: false,
       terminal: DEFAULT_TERMINAL,
       omitCr: true,
       limits: DEFAULT_SHELL_LIMITS,
       offThreads: {},
       setMode: (mode) => set({ mode }),
       setAllowNetwork: (allowNetwork) => set({ allowNetwork }),
+      setAllowLocalNetwork: (allowLocalNetwork) => set({ allowLocalNetwork }),
       setTerminal: (values) =>
         set(({ terminal }) => ({ terminal: { ...terminal, ...values } })),
       setOmitCr: (omitCr) => set({ omitCr }),
@@ -148,7 +153,9 @@ export async function endShell(threadId?: string): Promise<void> {
 useChatShell.subscribe((now, before) => {
   if (
     now.mode !== before.mode ||
-    (now.mode === 'appcontainer' && now.allowNetwork !== before.allowNetwork) ||
+    (now.mode === 'appcontainer' &&
+      (now.allowNetwork !== before.allowNetwork ||
+        now.allowLocalNetwork !== before.allowLocalNetwork)) ||
     !isSameTerminal(now.terminal, before.terminal)
   ) {
     void endShell()

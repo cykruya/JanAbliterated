@@ -347,8 +347,12 @@
       "administrator": "The model runs commands without the app container and elevated to administrator. Windows asks for permission (UAC) before the first command in each chat. If you choose No, that command does not run and the next one asks again.",
       "trustedinstaller": "The model runs commands without the app container and as TrustedInstaller, the account that owns Windows' own files. Made for experiments on the system in a virtual machine. Windows asks for permission (UAC) before the first command in each chat. If you choose No, that command does not run and the next one asks again."
     },
-    "network": "Allow network access",
-    "networkDesc": "Commands may connect to the internet, for example to download something. Windows keeps app containers away from the local network and from servers on this computer (localhost) all the same.",
+    "network": "Allow internet access",
+    "networkDesc": "Commands may connect to the internet, for example to download something.",
+    "localNetwork": "Allow access to the local network and this computer",
+    "localNetworkDesc": "Commands may connect to the devices in your own network, and to servers on this computer (localhost), such as Gitea or the API server of this app. Windows may ask for administrator rights when you turn this on.",
+    "localNetworkRefused": "Windows did not allow it, so this stays off.",
+    "localNetworkMissing": "Windows does not let commands connect to this computer (localhost) at the moment. Turn this off and on again to allow it.",
     "warnings": {
       "unrestricted": "Nothing isolates the commands. They can read, change, delete or upload every file your account has access to, including documents, saved passwords and browser data, and they can install programs.",
       "administrator": "The commands can change or damage the whole computer: the files of all users, installed programs, drivers, the registry and security settings. A single wrong command can delete data for good or leave Windows unable to start.",
@@ -398,8 +402,10 @@
     "changed": "Changed",
     "tool": "Tool: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, with network access",
-      "shellOffline": "AppContainer, without network access",
+      "shellOnline": "AppContainer, with internet access",
+      "shellOffline": "AppContainer, without internet access",
+      "shellLocal": "AppContainer, with the local network",
+      "shellNotLocal": "AppContainer, without the local network",
       "webSearch": "Web search",
       "attachedFiles": "Indexed files",
       "fileInMessage": "File included in the message",

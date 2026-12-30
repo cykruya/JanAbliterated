@@ -263,8 +263,12 @@
       "administrator": "模型运行命令时没有应用容器隔离，并提升为管理员权限。每个对话运行第一条命令前，Windows 会弹出 UAC 授权窗口。点“否”则这条命令不会运行，下一条会重新弹出。",
       "trustedinstaller": "模型运行命令时没有应用容器隔离，并使用 TrustedInstaller 的权限，也就是拥有 Windows 系统文件的那个账户。适合在虚拟机里做要改动系统的实验。每个对话运行第一条命令前，Windows 会弹出 UAC 授权窗口。点“否”则这条命令不会运行，下一条会重新弹出。"
     },
-    "network": "允许访问网络",
-    "networkDesc": "命令可以连接互联网，例如下载文件。但 Windows 仍然不允许应用容器访问局域网和本机上的服务器（localhost）。",
+    "network": "允许访问互联网",
+    "networkDesc": "命令可以连接互联网，例如下载文件。",
+    "localNetwork": "允许访问局域网和本机",
+    "localNetworkDesc": "命令可以连接您自己网络中的设备，以及本机上的服务器（localhost），例如 Gitea 或本应用的 API 服务器。打开时，Windows 可能会请求管理员权限。",
+    "localNetworkRefused": "Windows 没有允许，因此保持关闭。",
+    "localNetworkMissing": "目前 Windows 不允许命令连接本机（localhost）。请关闭后重新打开此开关以允许。",
     "warnings": {
       "unrestricted": "命令没有任何隔离。它们可以读取、修改、删除或上传您的账户能访问的所有文件，包括文档、已保存的密码和浏览器数据，还可以安装程序。",
       "administrator": "命令可以改动或损坏整台电脑：所有用户的文件、已安装的程序、驱动、注册表和安全设置。一条错误的命令就可能永久删除数据，或让 Windows 无法启动。",
@@ -314,8 +318,10 @@
     "changed": "已修改",
     "tool": "工具：{{name}}",
     "titles": {
-      "shellOnline": "AppContainer，可访问网络",
-      "shellOffline": "AppContainer，不可访问网络",
+      "shellOnline": "AppContainer，可访问互联网",
+      "shellOffline": "AppContainer，不可访问互联网",
+      "shellLocal": "AppContainer，可访问局域网和本机",
+      "shellNotLocal": "AppContainer，不可访问局域网和本机",
       "webSearch": "网页搜索",
       "attachedFiles": "已索引的文件",
       "fileInMessage": "放进消息里的文件",

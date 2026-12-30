@@ -48,6 +48,8 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             commands::memory_delete,
             commands::tool_schemas,
             commands::check_shell,
+            commands::is_localhost_allowed,
+            commands::allow_localhost,
             commands::sandbox_status,
             commands::copy_to_workspace,
             commands::execute_tool,

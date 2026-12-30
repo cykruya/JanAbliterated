@@ -1846,9 +1846,14 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     if (mode === 'disabled') return ''
     const text = prompt(SHELL_PROMPTS[mode])
     if (mode !== 'appcontainer') return text
-    const { allowNetwork } = useChatShell.getState()
-    const network = prompt(allowNetwork ? 'shellOnline' : 'shellOffline')
-    return [text, network].filter(Boolean).join('\n')
+    const { allowNetwork, allowLocalNetwork } = useChatShell.getState()
+    return [
+      text,
+      prompt(allowNetwork ? 'shellOnline' : 'shellOffline'),
+      prompt(allowLocalNetwork ? 'shellLocal' : 'shellNotLocal'),
+    ]
+      .filter(Boolean)
+      .join('\n')
   }
 
   mapUserInlineAttachments(messages: UIMessage[]): UIMessage[] {

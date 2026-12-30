@@ -204,8 +204,9 @@ export async function sandboxStatus(): Promise<SandboxStatus> {
  * sandbox, which is created on demand.
  *
  * In the mode `appcontainer`, a command runs only under an enforcing OS sandbox; see
- * `sandboxStatus`. `allowNetwork` lets it reach the internet from in there. It
- * defaults to off, so omitting it is the safe choice.
+ * `sandboxStatus`. `allowNetwork` lets it reach the internet from in there, and
+ * `allowLocalNetwork` the user's own network and servers on this computer. They
+ * default to off, so omitting them is the safe choice.
  *
  * `omitCr: false` leaves the carriage returns in the output. Otherwise they overwrite
  * the line, as in a terminal, and are gone.
@@ -218,6 +219,7 @@ export async function executeTool(
   settings: {
     shellMode?: ShellMode
     allowNetwork?: boolean
+    allowLocalNetwork?: boolean
     terminal?: Terminal
     omitCr?: boolean
     limits?: ShellLimits
@@ -230,6 +232,22 @@ export async function executeTool(
     args,
     ...settings,
   })
+}
+
+/**
+ * Whether Windows lets commands with `allowLocalNetwork` connect to servers on this
+ * computer.
+ */
+export async function isLocalhostAllowed(): Promise<boolean> {
+  return await invoke('plugin:agent-tools|is_localhost_allowed')
+}
+
+/**
+ * Have Windows allow it, for good, which brings up a UAC prompt unless it already does.
+ * Returns whether it does now.
+ */
+export async function allowLocalhost(): Promise<boolean> {
+  return await invoke('plugin:agent-tools|allow_localhost')
 }
 
 /**

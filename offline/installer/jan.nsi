@@ -287,6 +287,11 @@ FunctionEnd
 Section "un.$(UninstallApp)" UnApp
   SectionIn RO
   Call un.CloseJan
+  ; What the switch for the local network has allowed (LOCAL_CONTAINER_SID in
+  ; appcontainer.rs). Nothing to do if it was never on.
+  nsExec::ExecToStack '"$WINDIR\sysnative\CheckNetIsolation.exe" LoopbackExempt -d -p=S-1-15-2-2221632750-3267513223-766076291-283103708-3899932937-762568719-1329120827'
+  Pop $0
+  Pop $1
   RMDir /r "$INSTDIR\resources\bin"
   RMDir /r "$INSTDIR\resources\help"
   RMDir /r "$INSTDIR\resources\mcp"

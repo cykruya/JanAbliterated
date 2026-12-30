@@ -88,7 +88,12 @@ Assert (-not (Get-Process JanAbliterated, jan-llama-worker -ErrorAction Silently
 Assert (-not (Test-Path "$dir\$node")) 'no Node.js of its own next to Visual Studio 2019'
 Assert ((Get-Content "$dir\$nodePath") -eq "$vs\node.exe") 'uses that of Visual Studio 2019'
 
+# As the switch for the local network does it.
+$container = 'S-1-15-2-2221632750-3267513223-766076291-283103708-3899932937-762568719-1329120827'
+CheckNetIsolation.exe LoopbackExempt -a "-p=$container" | Out-Null
+Assert ((CheckNetIsolation.exe LoopbackExempt -s | Out-String) -match $container) 'localhost is allowed'
 Invoke-Setup "$dir\uninstall.exe" '/AllUsers', '/S', "_?=$dir"
+Assert ((CheckNetIsolation.exe LoopbackExempt -s | Out-String) -notmatch $container) 'and no longer'
 Assert (-not (Get-ChildItem $dir -Recurse -File | Where-Object Name -ne 'uninstall.exe')) 'removed'
 Assert (-not (Test-Path "HKLM:\$uninstallKey")) 'no longer listed'
 Assert (Test-Path "$env:APPDATA\JanAbliterated") 'chats and settings are kept'

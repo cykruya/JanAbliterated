@@ -79,7 +79,8 @@ pub struct ImageContentPart {
 /// already parse `agent.toml` themselves.
 /// `allow_network` opens the sandboxed shell's network namespace. It defaults to
 /// off and is a field rather than a `new` parameter so existing callers keep the
-/// safe default without being rewritten.
+/// safe default without being rewritten. `allow_local_network` adds the user's own
+/// network and what listens on this computer, which the AppContainer keeps apart.
 /// Not `Copy`: the output sink is an `Arc`. Cloning is cheap either way (every
 /// other field is a borrow or a bool), so callers that relied on implicit copies
 /// clone explicitly.
@@ -106,6 +107,7 @@ pub struct ToolContext<'a> {
     pub cross_project: bool,
     pub enabled_skills: &'a [String],
     pub allow_network: bool,
+    pub allow_local_network: bool,
     /// When set, `write`/`edit` re-canonicalize the target and refuse a path
     /// that escapes `project_root`, closing the check/use race between the
     /// gate's decision-time canonicalization and the handler's raw-path write.
@@ -221,6 +223,7 @@ impl std::fmt::Debug for ToolContext<'_> {
             .field("cross_project", &self.cross_project)
             .field("enabled_skills", &self.enabled_skills)
             .field("allow_network", &self.allow_network)
+            .field("allow_local_network", &self.allow_local_network)
             .field("confine_writes", &self.confine_writes)
             .field("mask_root", &self.mask_root)
             .field("hidden_root", &self.hidden_root)
@@ -397,6 +400,7 @@ impl<'a> ToolContext<'a> {
             cross_project: false,
             enabled_skills,
             allow_network: false,
+            allow_local_network: false,
             confine_writes: false,
             mask_root: None,
             hidden_root: None,
@@ -523,6 +527,11 @@ impl<'a> ToolContext<'a> {
 
     pub fn with_network(mut self, allow: bool) -> Self {
         self.allow_network = allow;
+        self
+    }
+
+    pub fn with_local_network(mut self, allow: bool) -> Self {
+        self.allow_local_network = allow;
         self
     }
 

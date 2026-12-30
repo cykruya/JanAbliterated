@@ -45,10 +45,24 @@ Three settings decide what happens:
 | **Administrator** | Elevated to administrator, without the app container | Once per chat |
 | **TrustedInstaller** | As TrustedInstaller, the account that owns Windows' own files, without the app container | Once per chat |
 
-In the app container, **Allow network access** decides whether commands can connect to the internet, for example to
-download something. It is on unless you turn it off. Even then, Windows keeps app containers away from the local network
-and from servers on this computer (`localhost`), and with them from a proxy that runs here. The other modes have no such
-limits.
+In the app container, two switches decide what commands can connect to:
+
+- **Allow internet access**, for example to download something. It is on unless you turn it off.
+- **Allow access to the local network and this computer**, for example to a Git server of your own. It is off unless you
+  turn it on. It also covers servers on this computer (`localhost`), and with them a proxy that runs here.
+
+The other modes have no such limits.
+
+Some notes on the second switch:
+
+- Windows blocks `localhost` for app containers and has to be told once to allow it. Depending on the version of
+  Windows, it asks for administrator rights for that when you turn the switch on. If you answer **No**, the switch stays
+  off. Uninstalling JanAbliterated takes the permission back.
+- While it is on, commands can connect to everything that listens on this computer, including databases and the
+  [local API server](/docs/desktop/api-server) of JanAbliterated.
+- Whether a computer belongs to the local network or to the internet depends on the network profile in Windows. If it is
+  **Public**, Windows treats other computers in your network as part of the internet: the first switch then decides about
+  them. Set the profile of a network you trust to **Private** in the network settings of Windows.
 
 JanAbliterated itself runs with ordinary rights. If you start it with more, because UAC is off, or as administrator, or
 with NSudo, the shell has them as well, and a mode whose rights are already there works without a prompt.
@@ -61,7 +75,7 @@ current folder, variables and functions that one command sets are there for the 
 The shell ends, together with the command it is running, when you:
 
 - turn the shell off in this chat
-- choose another mode, turn the network access on or off, or change anything about the shell program, which ends it in
+- choose another mode, turn one of the two network switches on or off, or change anything about the shell program, which ends it in
   all chats
 - delete the chat
 - close JanAbliterated
@@ -263,8 +277,8 @@ container run without asking.
 - **"The command was not run, because the shell …"**: the shell did not start, or the Terminator did not appear after its
   start. The message shows what the shell printed. Choose a preset again, or check **Postfix** and **Terminator**.
 - **The button is missing**: check that the mode is not **Disabled** and that **Tools** is turned on for the model.
-- **A download fails in the app container**: turn on **Allow network access**. If the address is in your own network or
-  on this computer, choose another mode.
+- **A download fails in the app container**: turn on **Allow internet access**, and for an address in your own network
+  or on this computer **Allow access to the local network and this computer**.
 - **"Access is denied" in the app container**: the command wants to change something outside the scratch folder.
   This is what the app container prevents. If you want it to happen, choose another mode.
 - **TrustedInstaller does not start**: this mode uses [NSudo](https://github.com/M2TeamArchived/NSudo), which is

@@ -25,6 +25,7 @@ fn main() {
 #[cfg(windows)]
 mod windows {
     use std::path::{Path, PathBuf};
+    use tauri_plugin_agent_tools::tools::appcontainer;
     use tauri_plugin_agent_tools::tools::jail::{self, Backend, Policy};
     use tauri_plugin_agent_tools::tools::proc::{self, ShellConfig, ShellEnv, ShellKind};
 
@@ -118,7 +119,8 @@ mod windows {
         assert!(!ok && !out.contains("it runs"), "Git's bash works in the container: {out}");
         eprintln!("sandbox_spawn: Git's bash does not start: {}", out.trim());
 
-        // The internet is there if the policy says so, and this computer never is.
+        // The internet is there if the policy says so, and this computer with the local
+        // network likewise, once Windows was told to let it.
         let here = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
         let here = here.local_addr().expect("address").port();
         let connect = |host: &str, port: u16| {
@@ -129,7 +131,9 @@ mod windows {
         };
         for (label, shell) in &shells {
             for network in [true, false] {
-                let run = |command: &str| rt.block_on(spawn_with(shell, &ws, command, network)).1;
+                let run = |command: &str| {
+                    rt.block_on(spawn_with(shell, &ws, command, (network, false))).1
+                };
                 let out = run(&connect("github.com", 443));
                 eprintln!("sandbox_spawn: {label}, network {network}: {}", out.trim());
                 assert_eq!(out.contains("connected"), network, "{label}: {out}");
@@ -139,6 +143,40 @@ mod windows {
                 assert!(!out.contains("connected"), "{label}: {out}");
             }
         }
+        assert_eq!(appcontainer::is_localhost_allowed(), Ok(false));
+        let (label, shell) = &shells[1];
+        let local = |ws: &Path, internet: bool, command: &str| {
+            rt.block_on(spawn_with(shell, ws, command, (internet, true))).1
+        };
+        let out = local(&ws, true, &connect("127.0.0.1", here));
+        assert!(!out.contains("connected"), "{label}, not allowed yet: {out}");
+        // The runner has the rights already, so that no prompt comes up.
+        assert_eq!(appcontainer::allow_localhost(), Ok(true));
+        assert_eq!(appcontainer::is_localhost_allowed(), Ok(true));
+        for internet in [true, false] {
+            for host in ["127.0.0.1", "localhost"] {
+                let out = local(&ws, internet, &connect(host, here));
+                eprintln!("sandbox_spawn: {host}, internet {internet}: {}", out.trim());
+                assert!(out.contains("connected"), "{label}, {host}: {out}");
+            }
+            let out = local(&ws, internet, &connect("github.com", 443));
+            assert_eq!(out.contains("connected"), internet, "{label}: {out}");
+        }
+        // Without the switch, it stays as it was.
+        let out = rt.block_on(spawn_with(shell, &ws, &connect("127.0.0.1", here), (true, false))).1;
+        assert!(!out.contains("connected"), "{label}: {out}");
+        // The chats that may do this share a container, but not their folders.
+        let other = ws.with_extension("other");
+        std::fs::create_dir_all(&other).expect("create workspace");
+        let write = "Set-Content local.txt secret; Get-Content local.txt";
+        let out = local(&ws, true, write);
+        assert!(out.contains("secret"), "{label}: {out}");
+        let theirs = ws.join("local.txt");
+        let out = local(&other, true, &format!("{write}-2; Get-Content '{}'", theirs.display()));
+        assert!(out.contains("secret-2"), "{label}: {out}");
+        assert!(!out.replace("secret-2", "").contains("secret"), "{label}: {out}");
+        let _ = std::fs::remove_dir_all(scratch(&other));
+        let _ = std::fs::remove_dir_all(&other);
 
         let _ = std::fs::remove_dir_all(scratch(&ws));
         let _ = std::fs::remove_dir_all(&ws);
@@ -161,18 +199,19 @@ mod windows {
 
     /// [`spawn`] with the exit code itself.
     async fn spawn_code(shell: &ShellConfig, ws: &Path, command: &str) -> (Option<i32>, String) {
-        spawn_with(shell, ws, command, false).await
+        spawn_with(shell, ws, command, (false, false)).await
     }
 
-    /// The same, with or without the network.
+    /// The same, with the internet and the local network or without.
     async fn spawn_with(
         shell: &ShellConfig,
         ws: &Path,
         command: &str,
-        network: bool,
+        (internet, local): (bool, bool),
     ) -> (Option<i32>, String) {
         let scratch = scratch(ws);
-        let policy = Policy::new(ws, network).with_scratch_root(&scratch);
+        let mut policy = Policy::new(ws, internet).with_scratch_root(&scratch);
+        policy.allow_local_network = local;
         let wrapped = jail::wrap(shell, &policy).expect("AppContainer wrapper");
         let child = proc::spawn(&wrapped, command, ws, Some(&scratch), ShellEnv::default(), None)
             .await

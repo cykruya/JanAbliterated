@@ -267,8 +267,12 @@
       "administrator": "El model executa ordres sense el contenidor d'aplicacions i com a administrador. Windows demana permís (UAC) abans de la primera ordre de cada xat. Si tries No, aquesta ordre no s'executa i la següent torna a demanar-lo.",
       "trustedinstaller": "El model executa ordres sense el contenidor d'aplicacions i com a TrustedInstaller, el compte propietari dels fitxers del mateix Windows. Pensat per a experiments amb el sistema en una màquina virtual. Windows demana permís (UAC) abans de la primera ordre de cada xat. Si tries No, aquesta ordre no s'executa i la següent torna a demanar-lo."
     },
-    "network": "Permet l'accés a la xarxa",
-    "networkDesc": "Les ordres es poden connectar a Internet, per exemple per baixar alguna cosa. Tot i així, Windows manté els contenidors d'aplicacions lluny de la xarxa local i dels servidors d'aquest ordinador (localhost).",
+    "network": "Permet l'accés a Internet",
+    "networkDesc": "Les ordres es poden connectar a Internet, per exemple per baixar alguna cosa.",
+    "localNetwork": "Permet l'accés a la xarxa local i a aquest ordinador",
+    "localNetworkDesc": "Les ordres es poden connectar als dispositius de la vostra xarxa i als servidors d'aquest ordinador (localhost), com ara Gitea o el servidor d'API d'aquesta aplicació. En activar-ho, és possible que Windows demani drets d'administrador.",
+    "localNetworkRefused": "Windows no ho ha permès, així que continua desactivat.",
+    "localNetworkMissing": "Ara mateix Windows no permet que les ordres es connectin a aquest ordinador (localhost). Desactiveu-ho i torneu-ho a activar per permetre-ho.",
     "warnings": {
       "unrestricted": "Res no aïlla les ordres. Poden llegir, canviar, suprimir o pujar qualsevol fitxer al qual tingui accés el teu compte, inclosos documents, contrasenyes desades i dades del navegador, i poden instal·lar programes.",
       "administrator": "Les ordres poden canviar o malmetre tot l'ordinador: els fitxers de tots els usuaris, els programes instal·lats, els controladors, el registre i la configuració de seguretat. Una sola ordre equivocada pot esborrar dades per sempre o impedir que Windows arrenqui.",
@@ -318,8 +322,10 @@
     "changed": "Modificat",
     "tool": "Eina: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, amb accés a la xarxa",
-      "shellOffline": "AppContainer, sense accés a la xarxa",
+      "shellOnline": "AppContainer, amb accés a Internet",
+      "shellOffline": "AppContainer, sense accés a Internet",
+      "shellLocal": "AppContainer, amb la xarxa local",
+      "shellNotLocal": "AppContainer, sense la xarxa local",
       "webSearch": "Cerca web",
       "attachedFiles": "Fitxers indexats",
       "fileInMessage": "Fitxer inclòs al missatge",

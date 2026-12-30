@@ -445,8 +445,12 @@
       "administrator": "El modelo ejecuta comandos sin el contenedor de aplicaciones y como administrador. Windows pide permiso (UAC) antes del primer comando de cada chat. Si eliges No, ese comando no se ejecuta y el siguiente vuelve a pedirlo.",
       "trustedinstaller": "El modelo ejecuta comandos sin el contenedor de aplicaciones y como TrustedInstaller, la cuenta propietaria de los archivos de Windows. Pensado para experimentos con el sistema en una máquina virtual. Windows pide permiso (UAC) antes del primer comando de cada chat. Si eliges No, ese comando no se ejecuta y el siguiente vuelve a pedirlo."
     },
-    "network": "Permitir el acceso a la red",
-    "networkDesc": "Los comandos pueden conectarse a Internet, por ejemplo para descargar algo. Aun así, Windows mantiene los contenedores de aplicaciones alejados de la red local y de los servidores de este equipo (localhost).",
+    "network": "Permitir el acceso a Internet",
+    "networkDesc": "Los comandos pueden conectarse a Internet, por ejemplo para descargar algo.",
+    "localNetwork": "Permitir el acceso a la red local y a este equipo",
+    "localNetworkDesc": "Los comandos pueden conectarse a los dispositivos de su red y a los servidores de este equipo (localhost), como Gitea o el servidor de API de esta aplicación. Al activarlo, es posible que Windows pida derechos de administrador.",
+    "localNetworkRefused": "Windows no lo ha permitido, así que sigue desactivado.",
+    "localNetworkMissing": "En este momento Windows no deja que los comandos se conecten a este equipo (localhost). Desactívelo y vuelva a activarlo para permitirlo.",
     "warnings": {
       "unrestricted": "Nada aísla los comandos. Pueden leer, cambiar, eliminar o subir cualquier archivo al que tenga acceso tu cuenta, incluidos documentos, contraseñas guardadas y datos del navegador, y pueden instalar programas.",
       "administrator": "Los comandos pueden cambiar o dañar todo el equipo: los archivos de todos los usuarios, los programas instalados, los controladores, el registro y la configuración de seguridad. Un solo comando equivocado puede borrar datos para siempre o impedir que Windows arranque.",
@@ -496,8 +500,10 @@
     "changed": "Modificado",
     "tool": "Herramienta: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, con acceso a la red",
-      "shellOffline": "AppContainer, sin acceso a la red",
+      "shellOnline": "AppContainer, con acceso a Internet",
+      "shellOffline": "AppContainer, sin acceso a Internet",
+      "shellLocal": "AppContainer, con la red local",
+      "shellNotLocal": "AppContainer, sin la red local",
       "webSearch": "Búsqueda web",
       "attachedFiles": "Archivos indexados",
       "fileInMessage": "Archivo incluido en el mensaje",

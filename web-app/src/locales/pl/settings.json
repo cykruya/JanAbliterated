@@ -222,8 +222,12 @@
       "administrator": "Model uruchamia polecenia bez kontenera aplikacji i jako administrator. Windows prosi o zgodę (UAC) przed pierwszym poleceniem w każdym czacie. Jeśli wybierzesz Nie, to polecenie nie zostanie uruchomione, a przy następnym prośba pojawi się ponownie.",
       "trustedinstaller": "Model uruchamia polecenia bez kontenera aplikacji i jako TrustedInstaller, konto, do którego należą pliki samego systemu Windows. Przeznaczone do eksperymentów na systemie w maszynie wirtualnej. Windows prosi o zgodę (UAC) przed pierwszym poleceniem w każdym czacie. Jeśli wybierzesz Nie, to polecenie nie zostanie uruchomione, a przy następnym prośba pojawi się ponownie."
     },
-    "network": "Zezwalaj na dostęp do sieci",
-    "networkDesc": "Polecenia mogą łączyć się z internetem, na przykład aby coś pobrać. Mimo to Windows nie dopuszcza kontenerów aplikacji do sieci lokalnej ani do serwerów na tym komputerze (localhost).",
+    "network": "Zezwalaj na dostęp do internetu",
+    "networkDesc": "Polecenia mogą łączyć się z internetem, na przykład aby coś pobrać.",
+    "localNetwork": "Zezwalaj na dostęp do sieci lokalnej i tego komputera",
+    "localNetworkDesc": "Polecenia mogą łączyć się z urządzeniami w Twojej sieci i z serwerami na tym komputerze (localhost), na przykład z Gitea lub serwerem API tej aplikacji. Przy włączaniu system Windows może poprosić o uprawnienia administratora.",
+    "localNetworkRefused": "System Windows na to nie zezwolił, więc opcja pozostaje wyłączona.",
+    "localNetworkMissing": "System Windows nie pozwala teraz poleceniom łączyć się z tym komputerem (localhost). Wyłącz tę opcję i włącz ją ponownie, aby na to zezwolić.",
     "warnings": {
       "unrestricted": "Nic nie izoluje poleceń. Mogą odczytywać, zmieniać, usuwać lub wysyłać wszystkie pliki, do których ma dostęp Twoje konto, w tym dokumenty, zapisane hasła i dane przeglądarki, a także instalować programy.",
       "administrator": "Polecenia mogą zmienić lub uszkodzić cały komputer: pliki wszystkich użytkowników, zainstalowane programy, sterowniki, rejestr i ustawienia zabezpieczeń. Jedno błędne polecenie może trwale usunąć dane lub sprawić, że Windows się nie uruchomi.",
@@ -273,8 +277,10 @@
     "changed": "Zmieniono",
     "tool": "Narzędzie: {{name}}",
     "titles": {
-      "shellOnline": "AppContainer, z dostępem do sieci",
-      "shellOffline": "AppContainer, bez dostępu do sieci",
+      "shellOnline": "AppContainer, z dostępem do internetu",
+      "shellOffline": "AppContainer, bez dostępu do internetu",
+      "shellLocal": "AppContainer, z siecią lokalną",
+      "shellNotLocal": "AppContainer, bez sieci lokalnej",
       "webSearch": "Wyszukiwanie w sieci",
       "attachedFiles": "Zindeksowane pliki",
       "fileInMessage": "Plik dołączony do wiadomości",

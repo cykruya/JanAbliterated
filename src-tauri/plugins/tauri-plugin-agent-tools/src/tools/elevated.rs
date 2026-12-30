@@ -345,6 +345,9 @@ pub fn run_helper_if_requested() {
 #[cfg(not(windows))]
 pub fn run_helper_if_requested() {}
 
+#[cfg(windows)]
+pub(super) use win::run_and_wait;
+
 /// The program and the arguments that start the killer, for the user to allow.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn launch(jan: &Path, nsudo: Option<&Path>, call: &Call) -> (PathBuf, String) {
@@ -475,9 +478,12 @@ mod win {
         PeekNamedPipe, SetNamedPipeHandleState, PIPE_NOWAIT, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
         PIPE_TYPE_BYTE, PIPE_WAIT,
     };
-    use windows_sys::Win32::System::Threading::{GetProcessId, TerminateProcess};
+    use windows_sys::Win32::System::Threading::{
+        GetProcessId, TerminateProcess, WaitForSingleObject, INFINITE,
+    };
     use windows_sys::Win32::UI::Shell::{
-        IsUserAnAdmin, ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+        IsUserAnAdmin, ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+        SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindow, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER, SW_HIDE,
@@ -562,7 +568,9 @@ mod win {
         let pipe = create_pipe(&call.pipe)?;
         let jan = std::env::current_exe().map_err(|e| e.to_string())?;
         let (program, args) = launch(&without_verbatim_prefix(&jan), nsudo, &call);
-        run_as_administrator(&program, &args, main_window(std::process::id()))?;
+        if run_as_administrator(&program, &args)?.is_none() {
+            return Err(REFUSED.to_string());
+        }
         let pipe = accept(pipe, &call.token, limit, wanted)?;
         let id = client(&pipe).ok_or("the elevated process is gone")?;
         Ok(Killer { pipe: Mutex::new(pipe), id })
@@ -936,16 +944,22 @@ mod win {
         search.found
     }
 
+    const REFUSED: &str =
+        "the user answered No to the Windows administrator prompt, so this command was not \
+         run. That goes for this command only: the next one brings up the prompt again. Ask \
+         the user before you repeat this one.";
+
     /// Start `program` elevated. This is where the UAC prompt shows, and the
-    /// call returns once the user has answered it.
-    fn run_as_administrator(program: &Path, args: &str, window: HWND) -> Result<(), String> {
+    /// call returns once the user has answered it. Gives the process, or `None` if the
+    /// answer was No.
+    fn run_as_administrator(program: &Path, args: &str) -> Result<Option<OwnedHandle>, String> {
         let verb = wide(OsStr::new("runas"));
         let file = wide(program.as_os_str());
         let parameters = wide(OsStr::new(args));
         let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
         info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-        info.hwnd = window;
+        info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS;
+        info.hwnd = main_window(std::process::id());
         info.lpVerb = verb.as_ptr();
         info.lpFile = file.as_ptr();
         info.lpParameters = parameters.as_ptr();
@@ -955,22 +969,25 @@ mod win {
             ShellExecuteExW(&mut info)
         };
         if started != 0 {
-            return Ok(());
+            return Ok(Some(unsafe { OwnedHandle::from_raw_handle(info.hProcess as _) }));
         }
         let error = unsafe { GetLastError() };
         if error == ERROR_CANCELLED {
-            return Err(
-                "the user answered No to the Windows administrator prompt, so this command was \
-                 not run. That goes for this command only: the next one brings up the prompt \
-                 again. Ask the user before you repeat this one."
-                    .to_string(),
-            );
+            return Ok(None);
         }
         Err(format!(
             "could not start {}: {}",
             program.display(),
             io::Error::from_raw_os_error(error as i32)
         ))
+    }
+
+    /// Run `program` elevated, if the user agrees, until it has ended.
+    pub fn run_and_wait(program: &Path, args: &str) -> Result<(), String> {
+        if let Some(process) = run_as_administrator(program, args)? {
+            unsafe { WaitForSingleObject(process.as_raw_handle() as HANDLE, INFINITE) };
+        }
+        Ok(())
     }
 
     /// How much there is to read, or `None` if the other side is gone.
