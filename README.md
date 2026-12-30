@@ -34,11 +34,12 @@
 - **Provider**：内置的只有 llama.cpp。点加号新增时可以用预设填表：OpenAI、Azure、Anthropic、OpenRouter、Mistral、Groq、xAI、Gemini、MiniMax、Hugging Face、NVIDIA。
 - **网页搜索**：手动填写网址、请求和结果格式。预设：YaCy、SearXNG、DuckDuckGo、Bing、Yandex、Exa、Tavily、You.com。
 - **预设只是填表**：填完照样可以改，后端只有一条自定义代码路径，不知道用的是哪个预设。
-- **Shell**：设置 → Shell 里选全局的运行模式：Disabled、AppContainer（默认）、Unrestricted、Administrator、TrustedInstaller。用哪个 shell、怎么启动、每条命令前后加什么、怎么判断命令结束，都在一张表单里填，可以用 `$(RNG)`、`$(CHATDIR)` 等宏（规则同 Visual Studio 2019），也可以从预设填入；默认是 `powershell.exe`。每个对话有一个常驻的 shell，命令从标准输入传给它，变量和当前目录会保留。程序用回车符（CR）反复重写的进度行，默认只把终端里最后显示的样子交给模型，可以用“省略 CR 以节省 token”关掉。AppContainer 里的命令默认能上网，局域网和本机要另外打开开关。
+- **Shell**：设置 → Shell 里选全局的运行模式：Disabled、AppContainer（默认）、Unrestricted、Administrator、TrustedInstaller。用哪个 shell、怎么启动、每条命令前后加什么、怎么判断命令结束，要不要先把命令写进文件、用什么换行、怎么向模型介绍这个 shell，都在一张表单里填，可以用 `$(RNG)`、`$(CHATDIR)` 等宏，也可以从预设填入；默认是 `powershell.exe`。程序本身不认识任何 shell，对所有 shell 一视同仁。每个对话有一个常驻的 shell，命令从标准输入传给它，变量和当前目录会保留。程序用回车符（CR）反复重写的进度行，默认只把终端里最后显示的样子交给模型，可以用“省略 CR 以节省 token”关掉。AppContainer 里的命令默认能上网，局域网和本机要另外打开开关。
   后三种没有隔离：切换前要确认，每条命令要批准，输入框上方有警告；最后两种在每个对话的第一条命令前还会弹 UAC：点“是”只对这个对话有效，关掉它的 Shell、换模式、删除对话或退出程序就收回；点“否”只影响那一条命令。
   输入框旁的按钮只管当前对话开不开。
 - **SSH**：和本机的 Shell 一样，每个对话在对方电脑上有一个常驻的 shell，设置页里是同一张表单和同样的预设，多一个 Linux / macOS。连接一直保持到模型主动断开、对话被删除或程序退出。
 - **提示词**：程序自己发给模型的话全部能改，在 设置 → Prompts；MCP 工具的说明在各服务器的设置（齿轮）里改。只保存改过的，其余跟随默认值，旁边有还原按钮。
+- **宏**：凡是要由程序填入内容的地方都写 `$(NAME)`，规则同 Visual Studio 2019：提示词、助手指令、工具结果里的附注、网页搜索和 Shell 表单都一样。
 - **附件**：任何文件都能选。是不是文本看内容（UTF-8、UTF-16LE），不看后缀名。除了放进对话和建索引，还能复制到对话的工作目录，或者交给 MCP 服务器处理（内置的 ssh 会把它发到对方电脑上，成功后立刻删掉临时副本）。
 - **MCP 扩展**：任何 MCP 服务器都能自带图形化设置页、声明自己能接收附件、随时报告进度、按对话分别保存状态，写法见帮助里的 Extensions for MCP Servers 一页。自带的服务器用的也是同一套，没有特权。
 - **保留**：本地 API 服务器、本地 MCP 服务器。

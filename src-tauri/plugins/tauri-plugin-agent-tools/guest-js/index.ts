@@ -132,6 +132,15 @@ export type Terminal = {
   parameters: string
   /** What it reads once, when it has started. */
   initialize: string
+  /**
+   * Whether a command is written to the file `$(COMMANDFILE)$(COMMANDEXT)`, instead of
+   * being sent between the next two.
+   */
+  writeToFile: boolean
+  /** `$(COMMANDEXT)`: what the name of that file ends with. */
+  commandExt: string
+  /** How the lines end in all that the shell reads. */
+  lineEnd: LineEnd
   /** What it reads before each command. */
   prefix: string
   /** And after it. */
@@ -140,7 +149,11 @@ export type Terminal = {
   terminator: string
   /** What `$(EMPTYFILE)` contains once a command was stopped with Ctrl+C. */
   interrupt: string
+  /** What the model is told about writing commands for this shell. */
+  instructions: string
 }
+
+export type LineEnd = 'lf' | 'crlf' | 'cr'
 
 /** What the user allows the `shell` tool. With 0, there is no limit. */
 export type ShellLimits = {

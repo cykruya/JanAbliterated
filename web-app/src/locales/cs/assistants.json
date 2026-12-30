@@ -30,6 +30,6 @@
   "createNew": "Vytvořit nového asistenta",
   "personality": "Osobnost",
   "capabilities": "Schopnosti",
-  "instructionsDateHint": "Tip: Použijte {{current_date}} pro vložení dnešního data.",
+  "instructionsDateHint": "Tip: Použijte $(CURRENTDATE) pro vložení dnešního data.",
   "maxToolSteps": "Maximum kroků nástroje"
 }

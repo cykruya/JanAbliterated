@@ -35,7 +35,7 @@ use crate::tools::gate::{self, Decision, PromptKind, SessionGrants};
 use crate::tools::jail;
 use crate::tools::proc;
 use crate::tools::session;
-use crate::tools::terminal::Terminal;
+use crate::tools::terminal::{instructions_for, Terminal};
 use crate::tools::{
     handlers, lookup, schema, ImageContentPart, ShellLimits, ToolContext, RUNNING_CALL_TOOL,
     SHELL_TOOL,
@@ -204,13 +204,10 @@ pub fn tool_schemas(
 ) -> Vec<serde_json::Value> {
     let limits = limits.unwrap_or_default();
     let Some(terminal) = terminal else {
-        let note = crate::tools::proc::shell().syntax_note();
-        return schema::builtin_tool_schemas_with(note.as_deref(), false, limits);
+        let note = instructions_for(&proc::shell().program);
+        return schema::builtin_tool_schemas_with(note, false, limits);
     };
-    // If the program is not there, the call says so.
-    let program = terminal.program(Path::new("")).ok();
-    let note = program.and_then(|program| terminal.note(&program));
-    schema::builtin_tool_schemas_with(note.as_deref(), terminal.stays(), limits)
+    schema::builtin_tool_schemas_with(terminal.note().as_deref(), terminal.stays(), limits)
 }
 
 /// What a shell the user has set turns out to be.
@@ -237,7 +234,7 @@ pub async fn check_shell(
     // The page belongs to no chat.
     let chat = workspace::threads_dir(Path::new(&data_folder)).join("<chat>");
     let program = terminal.program(&chat).ok();
-    let (evaluated, macros) = terminal.evaluated(&chat);
+    let (evaluated, macros) = terminal.evaluated(&chat, &std::env::temp_dir());
     Ok(ShellCheck {
         path: program.as_ref().map(|shell| shell.program.to_string_lossy().into_owned()),
         runs_in_container: program.is_some_and(|shell| proc::runs_in_container(&shell)),
@@ -658,7 +655,14 @@ mod tests {
         assert_eq!((found.path, found.runs_in_container), (None, false));
         assert!(found.evaluated.shell.ends_with("/threads/<chat>/"), "{:?}", found.evaluated);
         let missing = Terminal { shell: "no-such-shell".into(), ..Default::default() };
-        assert_eq!(tool_schemas(Some(missing), None), tool_schemas(None, None));
+        let of = |terminal| tool_schemas(Some(terminal), None);
+        let told = |schemas: &[serde_json::Value], what: &str| {
+            schemas.iter().any(|schema| schema["function"]["description"].to_string().contains(what))
+        };
+        // What the user writes there, and nothing by the name of the program.
+        assert!(!told(&of(missing.clone()), "no-such-shell"));
+        let missing = Terminal { instructions: "Write $(NOTHING)Nu.".into(), ..missing };
+        assert!(told(&of(missing), "Write Nu. The shell is started anew"));
         let _ = std::fs::remove_dir_all(&data);
     }
 

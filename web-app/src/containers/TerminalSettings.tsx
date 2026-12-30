@@ -17,11 +17,12 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n/react-i18next-compat'
-import { isSameTerminal, SHELL_PRESETS } from '@/constants/shell'
+import { isSameTerminal, LINE_ENDS, SHELL_PRESETS } from '@/constants/shell'
 import { useChatShell } from '@/hooks/useChatShell'
 import { useServiceHub } from '@/hooks/useServiceHub'
 
-type Field = keyof Terminal
+/** Those with a text. */
+type Field = Exclude<keyof Terminal, 'writeToFile' | 'lineEnd'>
 type Control = HTMLInputElement | HTMLTextAreaElement
 
 /** The fields as they are called everywhere, in every language. */
@@ -29,11 +30,15 @@ const FIELDS: Record<Field, { label: string; lines?: number }> = {
   shell: { label: 'Shell' },
   parameters: { label: 'Parameters' },
   initialize: { label: 'Initialize', lines: 1 },
+  commandExt: { label: 'Extension' },
   prefix: { label: 'Prefix', lines: 1 },
   postfix: { label: 'Postfix', lines: 3 },
   terminator: { label: 'Terminator' },
   interrupt: { label: 'On Ctrl+C', lines: 1 },
+  instructions: { label: 'Instructions', lines: 3 },
 }
+const WRITE_TO_FILE = 'Write commands to file'
+const LINE_ENDINGS = 'Line endings'
 
 /** How the shell of the chats is started and talked to. */
 export function TerminalSettings() {
@@ -103,7 +108,7 @@ export function TerminalSettings() {
                 ref={(control) => {
                   controls.current[name] = control
                 }}
-                wrap="off"
+                wrap={name === 'instructions' ? 'soft' : 'off'}
                 minRows={rows}
                 maxRows={rows}
                 className={`${props.className} min-h-0 overflow-auto`}
@@ -117,7 +122,7 @@ export function TerminalSettings() {
               />
             )}
             {/* As in the project settings of Visual Studio. */}
-            {evaluated !== checked?.[name] && (
+            {evaluated !== undefined && evaluated !== checked?.[name] && (
               <div className="space-y-1 text-xs">
                 <p>{t('settings:shell.evaluated')}</p>
                 <pre
@@ -149,37 +154,81 @@ export function TerminalSettings() {
     )
   }
 
+  const choice = (
+    testId: string,
+    value: string,
+    options: { key: string; name: string; onSelect: () => void }[]
+  ) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          data-testid={testId}
+          variant="outline"
+          size="sm"
+          className="min-w-44 justify-between"
+        >
+          {value}
+          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground ml-2" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        {options.map(({ key, name, onSelect }) => (
+          <DropdownMenuItem key={key} onSelect={onSelect}>
+            {name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   return (
     <Card title={t('settings:shell.program')}>
       <CardItem
         title={t('settings:shell.presets')}
         description={t('settings:shell.programDesc')}
+        // It writes into the same fields the user edits by hand, and nothing
+        // remembers that it was used.
+        actions={choice(
+          'shell-presets',
+          preset?.name ?? t('settings:shell.custom'),
+          SHELL_PRESETS.map(({ id, name, terminal }) => ({
+            key: id,
+            name,
+            onSelect: () => setTerminal(terminal),
+          }))
+        )}
+      />
+      {(['shell', 'parameters', 'initialize'] as const).map(field)}
+      <CardItem
+        title={WRITE_TO_FILE}
+        description={t('settings:shell.writeToFileDesc')}
         actions={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                data-testid="shell-presets"
-                variant="outline"
-                size="sm"
-                className="min-w-44 justify-between"
-              >
-                {preset?.name ?? t('settings:shell.custom')}
-                <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground ml-2" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              {/* It writes into the same fields the user edits by hand, and nothing
-                  remembers that it was used. */}
-              {SHELL_PRESETS.map(({ id, name, terminal }) => (
-                <DropdownMenuItem key={id} onSelect={() => setTerminal(terminal)}>
-                  {name}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Switch
+            data-testid="shell-writeToFile"
+            aria-label={WRITE_TO_FILE}
+            checked={terminal.writeToFile}
+            onCheckedChange={(writeToFile) => setTerminal({ writeToFile })}
+          />
         }
       />
-      {(Object.keys(FIELDS) as Field[]).map(field)}
+      {terminal.writeToFile && field('commandExt')}
+      <CardItem
+        title={LINE_ENDINGS}
+        description={t('settings:shell.lineEndDesc')}
+        actions={choice(
+          'shell-lineEnd',
+          LINE_ENDS[terminal.lineEnd],
+          Object.entries(LINE_ENDS).map(([lineEnd, name]) => ({
+            key: lineEnd,
+            name,
+            onSelect: () =>
+              setTerminal({ lineEnd: lineEnd as Terminal['lineEnd'] }),
+          }))
+        )}
+      />
+      {(
+        ['prefix', 'postfix', 'terminator', 'interrupt', 'instructions'] as const
+      ).map(field)}
       <CardItem
         title={t('settings:shell.omitCr')}
         description={t('settings:shell.omitCrDesc')}

@@ -30,7 +30,7 @@
   "createNew": "新しいアシスタントを作成",
   "personality": "個性",
   "capabilities": "機能",
-  "instructionsDateHint": "ヒント: {{current_date}} を使用して今日の日付を挿入します。",
+  "instructionsDateHint": "ヒント: $(CURRENTDATE) を使用して今日の日付を挿入します。",
   "maxToolSteps": "最大ツールステップ数",
   "setAsDefault": "デフォルトのアシスタントに設定",
   "isDefault": "デフォルト",

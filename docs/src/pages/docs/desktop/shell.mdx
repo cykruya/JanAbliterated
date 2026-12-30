@@ -137,10 +137,14 @@ shell:
 | **Shell** | The program: its name, if Windows finds it by that, or its full path |
 | **Parameters** | What it is started with |
 | **Initialize** | What JanAbliterated sends to the shell once, when it has started and before the first command |
+| **Write commands to file** | Whether each command is written to a file instead of being sent to the shell, see [below](#commands-in-a-file) |
+| **Extension** | What the name of that file ends with, such as `.cmd` or `.ps1` |
+| **Line endings** | How lines end in everything the shell reads, in what is sent to it as well as in the files. Models only write LF, so anything else is up to this |
 | **Prefix** | What it sends before every command |
 | **Postfix** | What it sends after every command |
 | **Terminator** | The text that ends the output of a command |
 | **On Ctrl+C** | What it writes to `$(EMPTYFILE)` when a command is stopped, for a shell that then asks something |
+| **Instructions** | What the model is told about writing commands for this shell. JanAbliterated knows nothing about the shell itself, so if this is empty, the model has to guess |
 
 For every command, JanAbliterated writes the Prefix, the command and the Postfix to the shell, each on lines of its own.
 Whatever the shell prints from then on, normal output and errors alike, is the output of the command, until the
@@ -155,6 +159,7 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 | **Postfix** | `echo $(RNG)` |
 | **Terminator** | `$(RNG)` |
 | **On Ctrl+C** | |
+| **Instructions** | `Commands are typed into cmd.exe.` |
 
 - The model sees what the shell prints and nothing else. If it is to know the exit code, print that in the Postfix as
   well, as all presets do: `echo Exit code: %errorlevel%`. Only when the shell itself ends does JanAbliterated add its
@@ -166,16 +171,31 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
   command and gets the end of its input after it, and its output ends when the shell does. What Initialize prints is
   then a part of the output.
 
+### Commands in a file
+
+Some shells do not read what is sent to them as they read a file. The **Command Prompt**, for example, takes each line as
+if somebody had typed it. With **Write commands to file**, JanAbliterated writes each command to a file, and sends only the
+Prefix and, right after it, the Postfix. One of the two has to run the file, for example with this Prefix:
+
+```
+call "$(COMMANDFILE)$(COMMANDEXT)"
+```
+
+This works for every shell: `. "$(COMMANDFILE)$(COMMANDEXT)"` with the Extension `.ps1` for PowerShell, or the same with
+`.sh` for bash. The file contains the command as the model has written it, with the **Line endings** you have chosen, and
+is deleted when the command has ended. While the switch is off, there is no such file.
+
 ### Macros
 
-All fields may contain macros. They work as those in the project settings of Visual Studio do: write `$(Name)`, in upper
-or lower case. Below each field you see the **evaluated value**, and **Macros** lists what there is:
+All fields may contain [macros](/docs/desktop/settings#macros). They work as those in the project settings of Visual
+Studio do: write `$(NAME)`, in upper or lower case. Below each field you see the **evaluated value**, and **Macros** lists what there is:
 
 | Macro | Stands for |
 | --- | --- |
 | `$(RNG)` | A random number, so that no output can contain the Terminator by accident. It is the same everywhere in the Prefix, the Postfix and the Terminator of one command, and another one for the next command. Initialize has the one of the Prefix that follows it. In **Shell** and **Parameters**, which are used only when the shell starts, it does not change |
 | `$(CHATDIR)` | The scratch folder of the chat, with a backslash at the end. This is where the shell starts, and the only folder it can change inside the app container. The macro works in all modes |
-| `$(BATCHFILE)` | A batch file with the command in it. If the Prefix or the Postfix contains this macro, the command is not sent to the shell itself |
+| `$(COMMANDFILE)` | The file with the command, without its extension, if **Write commands to file** is on |
+| `$(COMMANDEXT)` | What you have entered as **Extension** |
 | `$(EMPTYFILE)` | An empty file, for programs that would otherwise read the commands to come as their input. When the command is stopped, it gets what **On Ctrl+C** says |
 | `$(PIPE)` | Only for **Parameters**: the number of a handle the shell can read from. If this macro is there, the shell gets everything through that handle, and its standard input is empty |
 | `$(TEMP)`, `$(SystemRoot)`, … | Environment variables |
@@ -189,14 +209,19 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
 
 - They run a command so that it can have any number of lines, that a mistake in it does not end the shell, and that
   what it starts cannot read the commands to come. The simple example above does none of this. `cmd.exe` also cannot
-  read characters outside ASCII that are sent to it, which is why its preset uses `$(BATCHFILE)`.
-- In the PowerShell and Python presets, the first line of the Prefix marks where the command begins. Leave it there, and
-  add what is to run before every command after it. Their Initialize begins with two such lines and ends with one; add
-  what is to run at the start before the last line.
+  read characters outside ASCII that are sent to it, which is another reason why its preset writes commands to a file.
+- PowerShell and Python have no way of their own to read several lines at a time, so the **Parameters** of these presets
+  have a small loop for it. It always reads two parts, the command and what to do with it, with the same line before,
+  between and after them: `=== $(RNG) ===` in the Prefix and the Postfix, and `=== Initialize ===` in Initialize, where
+  the command is empty. Only the shell reads these lines, they have nothing to do with the Terminator. Leave them there. Add what is to run at the start before the last of them.
+- The rest of Initialize in the PowerShell presets turns progress bars off, loads the modules with the basic commands,
+  which PowerShell cannot do by itself in the app container, makes the output UTF-8, goes to the folder of the chat, and
+  takes care of Ctrl+C. Without the lines from `$JanNow` on, no command can run; without those after it, Ctrl+C ends the
+  shell together with the command.
 - In the **Command Prompt**, the command is therefore a batch file: a loop is written with `%%i`, and `setlocal` holds
   until the end of the command. `cd`, `pushd` and `set` hold for the next commands, too. In the app container, Windows
   refuses some of its built-in commands.
-- `chcp 65001` in Initialize of the **Command Prompt** makes it use UTF-8. `(call )` in its Postfix sets the error level
+- `chcp 65001` in Initialize of the **Command Prompt** makes it use UTF-8. `(call )` in its Prefix sets the error level
   to 0 before every command, as commands like `echo` leave it as it is and would seem to have failed after one that did.
 - When the **Command Prompt** is stopped with Ctrl+C, it asks `Terminate batch job (Y/N)?`. Nobody can type an answer,
   so its **On Ctrl+C** has one ready. The preset has the letters for yes of several languages, one on each line, and
@@ -209,7 +234,8 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
 - Windows ends programs such as `ping` a moment before **Git Bash** hears of Ctrl+C. So the `trap … DEBUG` in its
   Initialize looks before each command whether the one before was stopped that way, and then stops the rest as well. After
   `set -x`, you see that in the output, too.
-- The model is told which shell it is, so that it writes commands that fit. What it is told can be edited in
+- What the model is told about each shell is in **Instructions**, such as that Windows PowerShell 5.1 has no `&&`. If you
+  enter another shell, write there what the model has to know. The rest of what it is told about the tool can be edited in
   [**Settings > Prompts**](/docs/desktop/settings#prompts).
 
 ### Save tokens by omitting CR

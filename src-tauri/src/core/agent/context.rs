@@ -313,10 +313,10 @@ fn runtime_environment_block(project_root: &Path, scratch: Option<&Path>) -> Str
     // model writes its commands for whatever is named here.
     let resolved = tauri_plugin_agent_tools::tools::proc::shell();
     let shell = display_path(&resolved.program);
-    let shell_note = resolved
-        .syntax_note()
-        .map(|note| format!("\n{note}"))
-        .unwrap_or_default();
+    let shell_note =
+        tauri_plugin_agent_tools::tools::terminal::instructions_for(&resolved.program)
+            .map(|note| format!("\n{note}"))
+            .unwrap_or_default();
 
     // Where to do temporary work. Named by the one spelling that resolves from
     // both `bash` and the filesystem tools on this platform: `/tmp` where the
@@ -1267,8 +1267,8 @@ mod tests {
             block.contains(&format!("Shell: `{}`", display_path(&resolved.program))),
             "got: {block}"
         );
-        match resolved.syntax_note() {
-            Some(note) => assert!(block.contains(&*note)),
+        match tauri_plugin_agent_tools::tools::terminal::instructions_for(&resolved.program) {
+            Some(note) => assert!(block.contains(note)),
             None => assert!(!block.contains("not bash/POSIX")),
         }
         let _ = std::fs::remove_dir_all(&root);

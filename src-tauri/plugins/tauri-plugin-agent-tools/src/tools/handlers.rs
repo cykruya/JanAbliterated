@@ -903,13 +903,6 @@ fn confine(
         policy = policy.with_write_roots(ctx.write_roots.to_vec());
     }
     let shell = if ctx.sandbox {
-        if jail::backend() == jail::Backend::AppContainer && !proc::may_start_in_container(chosen) {
-            return Err(format!(
-                "ERROR: the command was not run, because {} does not work inside the AppContainer. \
-                 Tell the user to set another shell or another mode in Settings > Shell.",
-                chosen.program.display()
-            ));
-        }
         // No confinement available means no shell: running unsandboxed would give
         // the command the whole machine, which is never what the caller asked for.
         let Some(wrapped) = jail::wrap(chosen, &policy) else {

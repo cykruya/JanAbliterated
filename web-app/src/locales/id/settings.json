@@ -247,6 +247,10 @@
     "postfixDesc": "Dikirim ke shell setelah setiap perintah. Isinya harus mencetak Terminator, dan juga kode keluar jika model perlu melihatnya. $(RNG) berarti angka acak.",
     "terminatorDesc": "Keluaran perintah berakhir di tempat teks ini muncul. Jika kosong, shell dimulai ulang untuk setiap perintah.",
     "interruptDesc": "Ditulis ke $(EMPTYFILE) saat perintah dihentikan dengan Ctrl+C, untuk shell yang lalu menanyakan sesuatu. Command Prompt menanyakan apakah berkas batch harus dihentikan, dan tanpa jawaban ya melanjutkan ke baris berikutnya.",
+    "writeToFileDesc": "Perintah ditulis ke file $(COMMANDFILE)$(COMMANDEXT), bukan dikirim ke shell. Postfix lalu langsung mengikuti Prefix, jadi salah satunya harus menjalankan file itu, misalnya dengan call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "Akhir nama file, misalnya .cmd untuk Command Prompt atau .ps1 untuk PowerShell. $(COMMANDEXT) mewakilinya.",
+    "lineEndDesc": "Cara baris berakhir di semua yang dibaca shell: baik yang dikirim kepadanya maupun di file.",
+    "instructionsDesc": "Apa yang diberitahukan kepada model tentang cara menulis perintah untuk shell ini.",
     "omitCr": "Hemat token dengan menghilangkan CR",
     "omitCrDesc": "Untuk memperbarui progres, program mencetak carriage return (CR) lalu baris itu lagi. Jika aktif, model menerima apa yang akhirnya ditampilkan terminal. Jika tidak, model menerima keluaran apa adanya.",
     "filesNeedShell": "Model hanya dapat membuka berkas di direktori kerja saat shell aktif.",
@@ -296,7 +300,7 @@
       "routerRequest": "Permintaan pemilihan server"
     },
     "notes": "Catatan dalam hasil",
-    "notesDescription": "Yang ditambahkan JanAbliterated ke hasil alat. Catatan ditulis seperti untuk printf di C++: %d berarti angka, %s teks, dan %% tanda persen. Catatan yang dikosongkan tidak ditambahkan."
+    "notesDescription": "Yang ditambahkan JanAbliterated ke hasil alat. Catatan yang dikosongkan tidak ditambahkan."
   },
   "memories": {
     "description": "Yang disimpan tombol “Remember this” di bawah jawaban. Setiap pesan baru di setiap obrolan membawa catatan ini, yang terbaru dahulu, paling banyak 2 KB seluruhnya.",

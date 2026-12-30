@@ -292,6 +292,10 @@
     "postfixDesc": "S’envia a l’intèrpret després de cada ordre. Ha d’imprimir el Terminator, i també el codi de sortida si el model l’ha de veure. $(RNG) representa un nombre aleatori.",
     "terminatorDesc": "La sortida d’una ordre acaba on apareix aquest text. Si és buit, l’intèrpret es torna a iniciar per a cada ordre.",
     "interruptDesc": "S’escriu a $(EMPTYFILE) quan una ordre s’atura amb Ctrl+C, per a un intèrpret que llavors pregunta alguna cosa. El símbol del sistema pregunta si ha d’acabar el fitxer per lots i, sense un sí, continua amb la línia següent.",
+    "writeToFileDesc": "L’ordre s’escriu al fitxer $(COMMANDFILE)$(COMMANDEXT) en lloc d’enviar-se a la shell. Llavors el Postfix segueix directament el Prefix, de manera que un dels dos ha d’executar el fitxer, per exemple amb call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "Com acaba el nom del fitxer, per exemple .cmd per al símbol del sistema o .ps1 per a PowerShell. $(COMMANDEXT) el representa.",
+    "lineEndDesc": "Com acaben les línies en tot el que llegeix la shell: tant en el que se li envia com en els fitxers.",
+    "instructionsDesc": "Què es diu al model sobre com escriure ordres per a aquesta shell.",
     "omitCr": "Estalvia tokens ometent els CR",
     "omitCrDesc": "Per actualitzar el progrés, un programa escriu un retorn de carro (CR) i torna a escriure la línia. Si està activat, el model rep el que un terminal mostra al final. Si no, rep la sortida tal com és.",
     "filesNeedShell": "El model només pot obrir els fitxers del directori de treball si l’intèrpret d’ordres està activat.",
@@ -341,7 +345,7 @@
       "routerRequest": "Petició per triar servidors"
     },
     "notes": "Notes als resultats",
-    "notesDescription": "El que JanAbliterated afegeix als resultats de les eines. Les notes s’escriuen com per a printf en C++: %d representa un nombre, %s un text i %% un signe de percentatge. Una nota buida no s’afegeix."
+    "notesDescription": "El que JanAbliterated afegeix als resultats de les eines. Una nota buida no s’afegeix."
   },
   "memories": {
     "description": "El que ha desat el botó «Remember this» sota una resposta. Cada missatge nou de cada xat porta aquestes notes, primer les més recents, fins a 2 KB en total.",

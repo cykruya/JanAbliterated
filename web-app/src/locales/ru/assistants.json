@@ -30,6 +30,6 @@
   "createNew": "Создать ассистента",
   "personality": "Личность",
   "capabilities": "Возможности",
-  "instructionsDateHint": "Совет: Используйте {{current_date}} для вставки текущей даты.",
+  "instructionsDateHint": "Совет: Используйте $(CURRENTDATE) для вставки текущей даты.",
   "maxToolSteps": "Максимум шагов инструмента"
 }

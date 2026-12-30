@@ -11,7 +11,9 @@ import { HOME_CHAT_ID } from '@/constants/chat'
 import {
   DEFAULT_SHELL_LIMITS,
   DEFAULT_TERMINAL,
+  EMPTY_TERMINAL,
   isSameTerminal,
+  upgradedTerminal,
 } from '@/constants/shell'
 import { backendStorage } from '@/lib/backendStorage'
 
@@ -107,26 +109,30 @@ export const useChatShell = create<ChatShellState>()(
       name: localStorageKey.settingChatShell,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
-      version: 1,
-      // Before, one switch was for all conversations. Off stays off.
-      migrate: (stored) => ({
-        mode:
-          (stored as { shellEnabled?: boolean } | undefined)?.shellEnabled ===
-          false
-            ? 'disabled'
-            : 'appcontainer',
-        offThreads: {},
-      }),
+      version: 2,
+      migrate: (stored, version) => {
+        const saved = (stored ?? {}) as Partial<ChatShellState> & {
+          shellEnabled?: boolean
+        }
+        if (version > 0) {
+          const { terminal, ...rest } = saved
+          return terminal
+            ? { ...rest, terminal: upgradedTerminal(terminal) }
+            : rest
+        }
+        // Before, one switch was for all conversations. Off stays off.
+        const isOff = saved.shellEnabled === false
+        return { mode: isOff ? 'disabled' : 'appcontainer', offThreads: {} }
+      },
       // A field that was not there yet when the form was saved is empty.
       merge: (stored, state) => {
         const saved = (stored ?? {}) as Partial<ChatShellState>
-        const empty = Object.fromEntries(
-          Object.keys(DEFAULT_TERMINAL).map((field) => [field, ''])
-        ) as Terminal
         return {
           ...state,
           ...saved,
-          terminal: saved.terminal ? { ...empty, ...saved.terminal } : state.terminal,
+          terminal: saved.terminal
+            ? { ...EMPTY_TERMINAL, ...saved.terminal }
+            : state.terminal,
           limits: { ...state.limits, ...saved.limits },
         }
       },

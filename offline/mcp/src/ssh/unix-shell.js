@@ -13,18 +13,17 @@ const signalTree = (signal, group, root) =>
 
 const start = (token) => `
 say() { printf '%s %s\\n' ${token} "$*" >&2; }
-JAN_FOLDER="\${TMPDIR:-/tmp}/jan-ssh-${token}"
-export JAN_FOLDER
+jan_folder="\${TMPDIR:-/tmp}/jan-ssh-${token}"
 umask_before=$(umask); umask 077
-mkdir "$JAN_FOLDER" || exit 1
+mkdir "$jan_folder" || exit 1
 umask "$umask_before"
 trap : INT
 group=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')
 [ "$group" = "$$" ] || group=
-say hello "$$ $group $JAN_FOLDER"
+say hello "$$ $group $jan_folder"
 IFS= read -r line && eval "$line"
 code=$?
-rm -rf "$JAN_FOLDER"
+rm -rf "$jan_folder"
 say exit "$code"
 exit "$code"
 `;

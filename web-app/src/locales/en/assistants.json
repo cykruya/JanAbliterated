@@ -30,7 +30,7 @@
   "createNew": "Create New Assistant",
   "personality": "Personality",
   "capabilities": "Capabilities",
-  "instructionsDateHint": "Tip: Use {{current_date}} to insert today’s date.",
+  "instructionsDateHint": "Tip: Use $(CURRENTDATE) to insert today’s date.",
   "maxToolSteps": "Max tool steps",
   "setAsDefault": "Set as default assistant",
   "isDefault": "Default",

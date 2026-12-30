@@ -30,6 +30,6 @@
   "createNew": "Créer un nouvel assistant",
   "personality": "Personnalité",
   "capabilities": "Capacités",
-  "instructionsDateHint": "Conseil : Utilisez {{current_date}} pour insérer la date d'aujourd'hui.",
+  "instructionsDateHint": "Conseil : Utilisez $(CURRENTDATE) pour insérer la date d'aujourd'hui.",
   "maxToolSteps": "Limite d’étapes de l’outil"
 }

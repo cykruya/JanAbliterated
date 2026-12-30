@@ -34,6 +34,7 @@ import { Route } from '../shell'
 import {
   DEFAULT_SHELL_LIMITS,
   DEFAULT_TERMINAL,
+  LINE_ENDS,
   SHELL_PRESETS,
 } from '@/constants/shell'
 import { useChatShell } from '@/hooks/useChatShell'
@@ -219,8 +220,8 @@ describe('shell settings', () => {
     const field = (name: string) => screen.getByTestId(`shell-${name}`)
     const status = () => screen.getByTestId('shell-status')
     const terminal = () => useChatShell.getState().terminal
-    const choose = async (name: string) => {
-      await userEvent.click(screen.getByTestId('shell-presets'))
+    const choose = async (name: string, list = 'presets') => {
+      await userEvent.click(screen.getByTestId(`shell-${list}`))
       await userEvent.click(await screen.findByRole('menuitem', { name }))
     }
     const type = async (name: string, text: string) => {
@@ -242,8 +243,17 @@ describe('shell settings', () => {
       for (const { name, terminal: values } of SHELL_PRESETS) {
         await choose(name)
         expect(terminal()).toEqual(values)
-        for (const [key, value] of Object.entries(values))
+        const { writeToFile, lineEnd, commandExt, ...texts } = values
+        for (const [key, value] of Object.entries(texts))
           expect(field(key)).toHaveValue(value)
+        expect(field('lineEnd')).toHaveTextContent(LINE_ENDS[lineEnd])
+        if (writeToFile) {
+          expect(field('writeToFile')).toBeChecked()
+          expect(field('commandExt')).toHaveValue(commandExt)
+        } else {
+          expect(field('writeToFile')).not.toBeChecked()
+          expect(screen.queryByTestId('shell-commandExt')).not.toBeInTheDocument()
+        }
         expect(field('presets')).toHaveTextContent(name)
       }
       await choose('Command Prompt')
@@ -251,6 +261,20 @@ describe('shell settings', () => {
       expect(terminal()).toEqual({
         ...SHELL_PRESETS.find((p) => p.id === 'cmd')!.terminal,
         postfix: 'echo a\necho $(RNG)',
+      })
+      expect(field('presets')).toHaveTextContent('settings:shell.custom')
+    })
+
+    it('writes the command to a file with any ending, for any shell', async () => {
+      renderPage()
+      await userEvent.click(field('writeToFile'))
+      await type('commandExt', '.ps1')
+      await choose('CR (Mac OS)', 'lineEnd')
+      expect(terminal()).toEqual({
+        ...DEFAULT_TERMINAL,
+        writeToFile: true,
+        commandExt: '.ps1',
+        lineEnd: 'cr',
       })
       expect(field('presets')).toHaveTextContent('settings:shell.custom')
     })

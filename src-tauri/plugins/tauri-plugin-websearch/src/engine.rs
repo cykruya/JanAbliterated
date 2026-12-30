@@ -3,7 +3,9 @@
 use crate::config::{ProxyConfig, SearchConfig, WebAccess};
 use crate::{page, parse, FetchedPage, SearchResult};
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use regex::{Captures, Regex};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE, USER_AGENT};
+use std::sync::LazyLock;
 use std::time::Duration;
 use url::Url;
 
@@ -96,7 +98,16 @@ fn json_escape(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_string()
 }
 
-/// The query goes in last, so that nothing in it is taken for a placeholder.
+/// The macros of a request, written as everywhere in Jan (`tauri-plugin-agent-tools`,
+/// `macros.rs`). `%24(` stands for a `$(` that is not to be one.
+static MACRO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)%24\(|\$\((query|count|apikey)\)").unwrap());
+
+fn uses_key(text: &str) -> bool {
+    let is_key = |found: Captures| found.get(1).is_some_and(|m| m.as_str().eq_ignore_ascii_case("apikey"));
+    MACRO.captures_iter(text).any(is_key)
+}
+
 fn fill(
     template: &str,
     escape: impl Fn(&str) -> String,
@@ -104,10 +115,13 @@ fn fill(
     query: &str,
     count: u32,
 ) -> String {
-    template
-        .replace("{api_key}", &escape(config.api_key.trim()))
-        .replace("{count}", &count.to_string())
-        .replace("{query}", &escape(query))
+    let value = |found: &Captures| match found.get(1).map(|name| name.as_str().to_ascii_lowercase()) {
+        None => "$(".to_string(),
+        Some(name) if name == "query" => escape(query),
+        Some(name) if name == "count" => count.to_string(),
+        Some(_) => escape(config.api_key.trim()),
+    };
+    MACRO.replace_all(template, value).into_owned()
 }
 
 fn build_request(
@@ -130,13 +144,13 @@ fn build_request(
         .map(str::trim)
         .filter(|l| !l.is_empty())
     {
-        if config.api_key.trim().is_empty() && line.contains("{api_key}") {
+        if config.api_key.trim().is_empty() && uses_key(line) {
             continue;
         }
         let (name, value) = line
             .split_once(':')
             .ok_or_else(|| format!("Invalid header line '{line}', expected 'Name: value'."))?;
-        let value = value.trim().replace("{api_key}", config.api_key.trim());
+        let value = fill(value.trim(), str::to_string, config, query, count);
         headers.insert(
             HeaderName::from_bytes(name.trim().as_bytes())
                 .map_err(|_| format!("Invalid header name '{}'.", name.trim()))?,

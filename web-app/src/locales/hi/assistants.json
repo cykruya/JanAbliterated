@@ -30,7 +30,7 @@
   "createNew": "नया सहायक बनाएँ",
   "personality": "व्यक्तित्व",
   "capabilities": "क्षमताएँ",
-  "instructionsDateHint": "सुझाव: आज की तारीख जोड़ने के लिए {{current_date}} का उपयोग करें।",
+  "instructionsDateHint": "सुझाव: आज की तारीख जोड़ने के लिए $(CURRENTDATE) का उपयोग करें।",
   "maxToolSteps": "टूल चरणों की अधिकतम संख्या",
   "setAsDefault": "डिफ़ॉल्ट सहायक के रूप में सेट करें",
   "isDefault": "डिफ़ॉल्ट",

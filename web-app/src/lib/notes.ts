@@ -1,12 +1,13 @@
 import groups from '@janhq/tauri-plugin-agent-tools-api/notes.json'
+import { fillMacros, partsOf } from '@/lib/macros'
 
 /**
  * What Jan adds to the results of tools: that a command still runs, that a text has
  * been cut, and the like. The table belongs to the backend, which writes most of them
  * (`notes.rs`); here are those the web app writes, and what finds them again.
  *
- * They are formats for `printf`, as in C++, that the user can change under Settings.
- * `note()` in `usePrompts` gives them as the user wants them.
+ * The user can change them under Settings. A value stands where its macro does, such as
+ * `$(SECONDS)`. `note()` in `usePrompts` gives them as the user wants them.
  */
 export const NOTE_GROUPS = groups
 
@@ -21,71 +22,54 @@ export const NOTES = Object.assign({}, ...Object.values(groups)) as Record<
   Note
 >
 
-/** `%[n$][flags][width][.precision][length]type`, as in `notes.rs`. */
-const CONVERSION =
-  /%(?:(\d+)\$)?([-+ #0]*)(\d+)?(?:\.(\d*))?(?:hh|h|ll|l|j|z|t|L|I64|I32)?([diuxXocs%])/g
-
-/** No conversion makes more than this of a value that has less. */
-const WIDEST = 1000
-
-/** What does not fit the values stays as it is written. */
-export function printf(format: string, values: (string | number)[]): string {
-  let next = 0
-  return format.replace(
-    CONVERSION,
-    (all, position, flags: string, wide, exact, kind: string) => {
-      if (kind === '%') return '%'
-      const value = values[position ? Number(position) - 1 : next++]
-      const isNumber = typeof value === 'number'
-      if (value === undefined || (!isNumber && kind !== 's')) return all
-      const precision =
-        exact === undefined ? undefined : Math.min(Number(exact), WIDEST)
-      let sign = ''
-      let digits = String(value)
-      if (kind === 's') {
-        if (!isNumber) digits = [...digits].slice(0, precision).join('')
-      } else if (kind === 'c') {
-        digits = String.fromCodePoint(value as number)
-      } else {
-        const radix = { x: 16, X: 16, o: 8 }[kind] ?? 10
-        digits = Math.abs(value as number).toString(radix)
-        if (kind === 'X') digits = digits.toUpperCase()
-        if (kind === 'd' || kind === 'i') {
-          sign = Number(value) < 0 ? '-' : (/[+]/.exec(flags) ?? / /.exec(flags))?.[0] ?? ''
-        } else if (flags.includes('#') && value) {
-          sign = { x: '0x', X: '0X', o: '0' }[kind] ?? ''
-        }
-        digits = digits.padStart(precision ?? 1, '0')
-      }
-      const width = Math.min(Number(wide ?? 0), WIDEST)
-      const missing = Math.max(
-        width - [...sign].length - [...digits].length,
-        0
-      )
-      if (flags.includes('-')) return sign + digits + ' '.repeat(missing)
-      return flags.includes('0') && !'sc'.includes(kind) && precision === undefined
-        ? sign + '0'.repeat(missing) + digits
-        : ' '.repeat(missing) + sign + digits
-    }
-  )
+/** `text` with the values of the note, which are in the order in which it names them. */
+export function fillNote(
+  text: string,
+  names: string[] = [],
+  values: (string | number)[]
+): string {
+  const given = names
+    .slice(0, values.length)
+    .map((name, at) => [name, String(values[at])])
+  return fillMacros(text, Object.fromEntries(given))
 }
 
 /**
- * Finds such a note in a text. `undefined` if there is nothing by which to recognise
- * it: the user may have left nothing of it.
+ * Finds such a note in a text, with the first of its values as the first group.
+ * `undefined` if there is nothing by which to recognise it: the user may have left
+ * nothing of it.
  */
-export function notePattern(format: string): RegExp | undefined {
+export function notePattern(
+  text: string,
+  names: string[] = []
+): RegExp | undefined {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
-  let pattern = ''
-  let end = 0
   let told = ''
-  for (const found of format.matchAll(CONVERSION)) {
-    const between = format.slice(end, found.index)
-    told += between
-    pattern += escape(between) + (found[5] === '%' ? '%' : '(.*?)')
-    end = found.index! + found[0].length
-  }
-  told += format.slice(end)
-  pattern += escape(format.slice(end))
-  return told.trim() ? new RegExp(`\\n*^${pattern}\\s*$`, 'gm') : undefined
+  let hasFirst = false
+  const pattern = partsOf(text).map((part) => {
+    if ('macro' in part && names.includes(part.macro)) {
+      if (part.macro !== names[0] || hasFirst) return '.*?'
+      hasFirst = true
+      return '(.*?)'
+    }
+    const written = 'text' in part ? part.text : part.written
+    told += written
+    return escape(written)
+  })
+  return told.trim()
+    ? new RegExp(`\\n*^${pattern.join('')}\\s*$`, 'gm')
+    : undefined
+}
+
+/** A note that was written for `printf`, as in earlier versions. */
+export function fromPrintf(format: string, names: string[] = []): string {
+  let next = 0
+  return format.replace(
+    /%(?:(\d+)\$)?[-+ #0]*\d*(?:\.\d*)?(?:hh|h|ll|l|j|z|t|L|I64|I32)?([diuxXocs%])/g,
+    (all, position, kind: string) => {
+      if (kind === '%') return '%'
+      const name = names[position ? Number(position) - 1 : next++]
+      return name ? `$(${name})` : all
+    }
+  )
 }

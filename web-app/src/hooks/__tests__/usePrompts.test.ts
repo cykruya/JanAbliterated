@@ -19,7 +19,7 @@ describe('usePrompts', () => {
   beforeEach(() => usePrompts.setState({ texts: {}, tools: {} }))
 
   it('keeps only what differs from the default', () => {
-    setPrompt('title', 'Name it: {{conversation}}')
+    setPrompt('title', 'Name it: $(CONVERSATION)')
     expect(prompt('title', { conversation: 'Hi' })).toBe('Name it: Hi')
     setPrompt('title', PROMPTS.title)
     expect(usePrompts.getState().texts).toEqual({})
@@ -28,6 +28,24 @@ describe('usePrompts', () => {
     setPrompt('title', undefined)
     expect(usePrompts.getState().texts).toEqual({})
     expect(prompt('title', { conversation: 'Hi' })).toContain('Hi')
+  })
+
+  it('converts what an earlier version has saved', async () => {
+    const { migrate } = usePrompts.persist.getOptions()
+    const texts = {
+      title: 'Name it: {{conversation}} {{ x }}',
+      oldProgress: 'vor %d s, 100%%',
+      memory: '',
+    }
+    const tools = { chat: { read: { '': 'Mine {{x}} %d' } } }
+    expect(migrate!({ texts, tools }, 0)).toEqual({
+      texts: {
+        title: 'Name it: $(CONVERSATION) {{ x }}',
+        oldProgress: 'vor $(SECONDS) s, 100%',
+        memory: '',
+      },
+      tools,
+    })
   })
 
   it("follows a tool's own texts except for those the user has changed", () => {

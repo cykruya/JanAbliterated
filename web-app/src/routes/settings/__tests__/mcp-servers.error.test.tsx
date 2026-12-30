@@ -330,7 +330,7 @@ describe('waits and limits of MCP servers', () => {
     await show()
     const row = within(screen.getByTestId('note-oldProgress'))
     fireEvent.click(row.getAllByRole('button')[0])
-    fireEvent.change(row.getByRole('textbox'), { target: { value: '%d s old' } })
+    fireEvent.change(row.getByRole('textbox'), { target: { value: '$(SECONDS) s old' } })
     expect(note('oldProgress', 40)).toBe('40 s old')
     expect(screen.getByTestId('note-stillRunning')).toBeInTheDocument()
   })

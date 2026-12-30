@@ -279,6 +279,10 @@
     "postfixDesc": "Odesílá se do shellu po každém příkazu. Musí vypsat Terminator, a také návratový kód, má-li ho model vidět. $(RNG) znamená náhodné číslo.",
     "terminatorDesc": "Výstup příkazu končí tam, kde se objeví tento text. Je-li pole prázdné, shell se pro každý příkaz spustí znovu.",
     "interruptDesc": "Zapíše se do $(EMPTYFILE), když se příkaz zastaví pomocí Ctrl+C, pro shell, který se pak na něco ptá. Příkazový řádek se ptá, zda má ukončit dávkový soubor, a bez kladné odpovědi pokračuje dalším řádkem.",
+    "writeToFileDesc": "Příkaz se zapíše do souboru $(COMMANDFILE)$(COMMANDEXT) a neposílá se přímo shellu. Po Prefixu pak hned následuje Postfix, takže jeden z nich musí soubor spustit, například pomocí call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "Čím končí název souboru, například .cmd pro Příkazový řádek nebo .ps1 pro PowerShell. Zastupuje ji $(COMMANDEXT).",
+    "lineEndDesc": "Jak končí řádky ve všem, co shell čte: v tom, co se mu posílá, i v souborech.",
+    "instructionsDesc": "Co se modelu řekne o tom, jak psát příkazy pro tento shell.",
     "omitCr": "Šetřit tokeny vynecháním CR",
     "omitCrDesc": "Když program aktualizuje průběh, vypíše návrat vozíku (CR) a řádek znovu. Je-li volba zapnutá, model dostane to, co nakonec ukazuje terminál. Je-li vypnutá, dostane výstup beze změny.",
     "filesNeedShell": "Model může otevírat soubory v pracovním adresáři, jen když je shell zapnutý.",
@@ -328,7 +332,7 @@
       "routerRequest": "Žádost o výběr serverů"
     },
     "notes": "Poznámky ve výsledcích",
-    "notesDescription": "Co JanAbliterated přidává k výsledkům nástrojů. Poznámky se píší jako pro printf v C++: %d znamená číslo, %s text a %% znak procenta. Prázdná poznámka se nepřidá."
+    "notesDescription": "Co JanAbliterated přidává k výsledkům nástrojů. Prázdná poznámka se nepřidá."
   },
   "memories": {
     "description": "Co uložilo tlačítko „Remember this“ pod odpovědí. Každá nová zpráva v každém chatu s sebou nese tyto poznámky, nejnovější první, celkem nejvýše 2 KB.",

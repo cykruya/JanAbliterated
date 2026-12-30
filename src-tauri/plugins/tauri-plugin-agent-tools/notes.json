@@ -1,12 +1,12 @@
 {
   "calls": {
-    "stillRunning": {"text": "[Still running after %d seconds, as call %d. You will get the rest as soon as it has ended, so go on with something else or end your turn. If you cannot go on without it, wait for it with `running_call`, which can also stop it.]", "values": ["%d seconds", "%d call"]},
-    "stillRunningUnreported": {"text": "[Still running after %d seconds, as call %d. Get the rest, or stop it, with `running_call`.]", "values": ["%d seconds", "%d call"]},
-    "stillRunningAgain": {"text": "[Call %d is still running.]", "values": ["%d call", "%d seconds"]},
-    "notStopped": {"text": "[Call %d was asked to stop %d seconds ago, but is still running.]", "values": ["%d call", "%d seconds"]},
-    "callEnded": {"text": "Call %d (%s) has ended after %d seconds. What it has said since the last time:\n%s", "values": ["%d call", "%s command", "%d seconds", "%s output"]},
-    "callFailed": {"text": "Call %d (%s) has failed after %d seconds. What it has said since the last time:\n%s", "values": ["%d call", "%s command", "%d seconds", "%s output"]},
-    "callImages": {"text": "[Its result has %d image(s). Get it with `running_call`.]", "values": ["%d images"]},
+    "stillRunning": {"text": "[Still running after $(SECONDS) seconds, as call $(CALL). You will get the rest as soon as it has ended, so go on with something else or end your turn. If you cannot go on without it, wait for it with `running_call`, which can also stop it.]", "values": ["SECONDS", "CALL"]},
+    "stillRunningUnreported": {"text": "[Still running after $(SECONDS) seconds, as call $(CALL). Get the rest, or stop it, with `running_call`.]", "values": ["SECONDS", "CALL"]},
+    "stillRunningAgain": {"text": "[Call $(CALL) is still running.]", "values": ["CALL", "SECONDS"]},
+    "notStopped": {"text": "[Call $(CALL) was asked to stop $(SECONDS) seconds ago, but is still running.]", "values": ["CALL", "SECONDS"]},
+    "callEnded": {"text": "Call $(CALL) ($(COMMAND)) has ended after $(SECONDS) seconds. What it has said since the last time:\n$(OUTPUT)", "values": ["CALL", "COMMAND", "SECONDS", "OUTPUT"]},
+    "callFailed": {"text": "Call $(CALL) ($(COMMAND)) has failed after $(SECONDS) seconds. What it has said since the last time:\n$(OUTPUT)", "values": ["CALL", "COMMAND", "SECONDS", "OUTPUT"]},
+    "callImages": {"text": "[Its result has $(IMAGES) image(s). Get it with `running_call`.]", "values": ["IMAGES"]},
     "callDenied": {"text": "Tool execution denied by user"},
     "callStopped": {"text": "Stopped before the tool finished."},
     "callNeverRan": {"text": "Tool call cancelled: the chat was closed before it ran."},
@@ -15,44 +15,44 @@
   "shell": {
     "newShell": {"text": "[new shell]"},
     "noOutput": {"text": "[no output]"},
-    "exitCode": {"text": "[exit %d]", "values": ["%d code"]},
+    "exitCode": {"text": "[exit $(CODE)]", "values": ["CODE"]},
     "terminated": {"text": "[terminated by signal]"},
-    "outputTruncated": {"text": "[output truncated at %d of %d bytes]", "values": ["%d kept", "%d total"]},
-    "outputTruncatedSaved": {"text": "[output truncated at %d of %d bytes; full output written to %s. Use the read tool (with offset/limit) on that path to see the rest]", "values": ["%d kept", "%d total", "%s path"]},
-    "sandbox": {"text": "[sandbox: writes are limited to the workspace (%s)%s%s.%s%s]", "values": ["%s workspace", "%s scratch", "%s home", "%s network", "%s attached"]},
-    "sandboxScratch": {"text": " and the scratch dir (%s)", "values": ["%s path"]},
+    "outputTruncated": {"text": "[output truncated at $(KEPT) of $(TOTAL) bytes]", "values": ["KEPT", "TOTAL"]},
+    "outputTruncatedSaved": {"text": "[output truncated at $(KEPT) of $(TOTAL) bytes; full output written to $(PATH). Use the read tool (with offset/limit) on that path to see the rest]", "values": ["KEPT", "TOTAL", "PATH"]},
+    "sandbox": {"text": "[sandbox: writes are limited to the workspace ($(WORKSPACE))$(SCRATCH)$(HOME).$(NETWORK)$(ATTACHED)]", "values": ["WORKSPACE", "SCRATCH", "HOME", "NETWORK", "ATTACHED"]},
+    "sandboxScratch": {"text": " and the scratch dir ($(PATH))", "values": ["PATH"]},
     "sandboxHome": {"text": " and files under your home directory are not readable"},
     "sandboxNetwork": {"text": " Network access is disabled."},
-    "sandboxAttached": {"text": " The attached folder (%s) is readable and writable.", "values": ["%s path"]},
-    "sandboxAttachedReadOnly": {"text": " The attached folder (%s) is readable but not writable.", "values": ["%s path"]},
+    "sandboxAttached": {"text": " The attached folder ($(PATH)) is readable and writable.", "values": ["PATH"]},
+    "sandboxAttachedReadOnly": {"text": " The attached folder ($(PATH)) is readable but not writable.", "values": ["PATH"]},
     "sandboxAttachedHidden": {"text": " The attached folder is reachable by the file tools but not by shell commands on this platform."},
     "escalate": {"text": "[If this command is needed for the task, rerun it with `escalate: true` and a `justification` to ask the user to run it outside the sandbox.]"},
-    "hookConfig": {"text": "[hook config: %s]", "values": ["%s problem"]},
+    "hookConfig": {"text": "[hook config: $(PROBLEM)]", "values": ["PROBLEM"]},
     "shellOff": {"text": "Shell is turned off: the user disabled it, so this command was not run. Do not call the shell again in this chat; use another approach or tell the user it is needed."}
   },
   "mcp": {
-    "progress": {"text": "[Progress: %s]", "values": ["%s progress"]},
-    "progressOfTotal": {"text": "[Progress: %s of %s]", "values": ["%s progress", "%s total"]},
-    "oldProgress": {"name": "Active report unsupported message", "text": "[This report is from %d seconds ago.]", "values": ["%d seconds"]},
+    "progress": {"text": "[Progress: $(PROGRESS)]", "values": ["PROGRESS"]},
+    "progressOfTotal": {"text": "[Progress: $(PROGRESS) of $(TOTAL)]", "values": ["PROGRESS", "TOTAL"]},
+    "oldProgress": {"name": "Active report unsupported message", "text": "[This report is from $(SECONDS) seconds ago.]", "values": ["SECONDS"]},
     "noAnswer": {"text": "[The server was asked for the progress, but did not answer.]"},
     "stopped": {"text": "[The server was told to stop this call. What it has done until then stays done.]"},
-    "resultTruncated": {"text": "[Tool output truncated: %d of %d characters retained. Increase \"Max tool output characters\" in Settings > MCP Servers to retain more.]", "values": ["%d kept", "%d total"]},
-    "imageUnsupported": {"text": "(image omitted: %s is not supported)", "values": ["%s type"]},
+    "resultTruncated": {"text": "[Tool output truncated: $(KEPT) of $(TOTAL) characters retained. Increase \"Max tool output characters\" in Settings > MCP Servers to retain more.]", "values": ["KEPT", "TOTAL"]},
+    "imageUnsupported": {"text": "(image omitted: $(TYPE) is not supported)", "values": ["TYPE"]},
     "imageUnseen": {"text": "(image omitted: the model has no vision)"}
   },
   "webSearch": {
     "contentTruncated": {"text": "[content truncated]"}
   },
   "attachments": {
-    "fileTooLarge": {"text": "[File too large to include: %s]", "values": ["%s name"]}
+    "fileTooLarge": {"text": "[File too large to include: $(NAME)]", "values": ["NAME"]}
   },
   "agent": {
     "readTruncated": {"text": "[truncated: use offset/limit to read more]"},
-    "entriesTruncated": {"text": "[truncated: %d entry limit]", "values": ["%d limit"]},
-    "sizeTruncated": {"text": "[truncated: %dKB limit]", "values": ["%d kilobytes"]},
-    "toolTruncated": {"text": "[output truncated: the tool produced more than %dKB]", "values": ["%d kilobytes"]},
-    "toolNoOutput": {"text": "(plugin tool '%s' produced no output)", "values": ["%s name"]},
-    "subagentSaved": {"text": "[full result saved to %s]", "values": ["%s path"]},
-    "subagentTruncated": {"text": "[result truncated at %d of %d bytes; full result saved to %s. Use the read tool (with offset/limit) on that path to see the rest]", "values": ["%d kept", "%d total", "%s path"]}
+    "entriesTruncated": {"text": "[truncated: $(LIMIT) entry limit]", "values": ["LIMIT"]},
+    "sizeTruncated": {"text": "[truncated: $(KILOBYTES)KB limit]", "values": ["KILOBYTES"]},
+    "toolTruncated": {"text": "[output truncated: the tool produced more than $(KILOBYTES)KB]", "values": ["KILOBYTES"]},
+    "toolNoOutput": {"text": "(plugin tool '$(NAME)' produced no output)", "values": ["NAME"]},
+    "subagentSaved": {"text": "[full result saved to $(PATH)]", "values": ["PATH"]},
+    "subagentTruncated": {"text": "[result truncated at $(KEPT) of $(TOTAL) bytes; full result saved to $(PATH). Use the read tool (with offset/limit) on that path to see the rest]", "values": ["KEPT", "TOTAL", "PATH"]}
   }
 }

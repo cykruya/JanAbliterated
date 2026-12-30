@@ -470,6 +470,10 @@
     "postfixDesc": "각 명령 뒤에 셸로 보내는 내용입니다. Terminator를 반드시 출력해야 하며, 모델이 종료 코드를 보게 하려면 그것도 출력해야 합니다. $(RNG)는 난수를 뜻합니다.",
     "terminatorDesc": "명령의 출력은 이 텍스트가 나타나는 곳에서 끝납니다. 비워 두면 명령마다 셸을 새로 시작합니다.",
     "interruptDesc": "Ctrl+C로 명령을 중지할 때 $(EMPTYFILE)에 쓰는 내용입니다. 그때 질문을 하는 셸을 위한 것입니다. 명령 프롬프트는 배치 파일을 끝낼지 묻고, ‘예’를 읽지 못하면 다음 줄을 계속 실행합니다.",
+    "writeToFileDesc": "명령을 셸로 보내지 않고 파일 $(COMMANDFILE)$(COMMANDEXT)에 씁니다. 이때 Prefix 바로 뒤에 Postfix가 이어지므로 둘 중 하나에서 파일을 실행해야 합니다. 예: call \"$(COMMANDFILE)$(COMMANDEXT)\"",
+    "commandExtDesc": "파일 이름의 끝부분입니다. 명령 프롬프트는 .cmd, PowerShell은 .ps1입니다. $(COMMANDEXT)로 나타냅니다.",
+    "lineEndDesc": "셸이 읽는 모든 내용의 줄 끝입니다. 셸로 보내는 내용과 파일에 똑같이 적용됩니다.",
+    "instructionsDesc": "이 셸에서 쓸 명령을 작성하는 방법에 대해 모델에게 알려 주는 내용입니다.",
     "omitCr": "CR을 생략하여 토큰 절약",
     "omitCrDesc": "프로그램은 진행률을 갱신할 때 캐리지 리턴(CR)을 출력하고 같은 줄을 다시 씁니다. 켜면 터미널에 마지막으로 보이는 내용이 모델에 전달되고, 끄면 출력이 그대로 전달됩니다.",
     "filesNeedShell": "셸이 켜져 있을 때만 모델이 작업 디렉터리의 파일을 열 수 있습니다.",
@@ -519,7 +523,7 @@
       "routerRequest": "서버 선택 요청"
     },
     "notes": "결과에 붙는 안내",
-    "notesDescription": "JanAbliterated가 도구의 결과에 덧붙이는 안내입니다. C++의 printf와 같은 방식으로 씁니다. %d는 숫자, %s는 텍스트, %%는 퍼센트 기호를 뜻합니다. 비워 둔 안내는 덧붙이지 않습니다."
+    "notesDescription": "JanAbliterated가 도구의 결과에 덧붙이는 안내입니다. 비워 둔 안내는 덧붙이지 않습니다."
   },
   "memories": {
     "description": "답변 아래의 ‘Remember this’ 버튼으로 저장한 내용입니다. 모든 채팅의 새 메시지에 최신 메모부터 모두 합해 2KB까지 함께 전달됩니다.",

@@ -30,7 +30,7 @@
   "createNew": "새 어시스턴트 만들기",
   "personality": "페르소나",
   "capabilities": "기능",
-  "instructionsDateHint": "팁: {{current_date}}을(를) 사용하여 오늘 날짜를 삽입하세요.",
+  "instructionsDateHint": "팁: $(CURRENTDATE)을(를) 사용하여 오늘 날짜를 삽입하세요.",
   "maxToolSteps": "최대 도구 단계",
   "setAsDefault": "기본 어시스턴트로 설정",
   "isDefault": "기본값",

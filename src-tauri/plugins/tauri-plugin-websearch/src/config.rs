@@ -21,7 +21,7 @@ pub enum ResponseFormat {
     Regex,
 }
 
-/// Request templates may hold `{query}`, `{count}` and `{api_key}`. Locators may
+/// Request templates may hold `$(QUERY)`, `$(COUNT)` and `$(APIKEY)`. Locators may
 /// list alternatives separated by `||`; the first that yields text wins.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -29,7 +29,7 @@ pub struct SearchConfig {
     pub url: String,
     /// `GET` or `POST`.
     pub method: String,
-    /// One `Name: value` per line. A line using `{api_key}` is dropped while no
+    /// One `Name: value` per line. A line using `$(APIKEY)` is dropped while no
     /// key is set, so one configuration serves with and without.
     pub headers: String,
     pub body: String,

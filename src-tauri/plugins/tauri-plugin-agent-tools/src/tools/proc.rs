@@ -4,7 +4,6 @@
 //! top-level shell. Without this, any command that spawns children (a build, a
 //! `foo &`, a pipeline) leaks orphans when the run is torn down.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::future::Future;
@@ -47,8 +46,9 @@ pub fn is_reserved_env_key(key: &str) -> bool {
 }
 
 /// The command language a resolved shell speaks. It decides what the shell is
-/// started with, how the command is put on its standard input (see
-/// [`ShellConfig::input`]) and what the model is told to write.
+/// started with and how the command is put on its standard input (see
+/// [`ShellConfig::input`]), outside the chats: there, the user says all of it, see
+/// [`super::terminal`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellKind {
     /// `bash`, `sh` and the like.
@@ -62,48 +62,6 @@ pub enum ShellKind {
     /// as it is.
     Other,
 }
-
-impl ShellKind {
-    /// The sentence that tells the model which syntax to write, for every shell
-    /// that is not the POSIX one it assumes by default. Shared by the tool
-    /// description and the system prompt's runtime block so the two agree.
-    pub fn syntax_note(self) -> Option<&'static str> {
-        match self {
-            ShellKind::Posix => None,
-            ShellKind::PowerShell => Some(
-                "Commands run in PowerShell: write PowerShell syntax (e.g. `Get-ChildItem`, \
-                 `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. \
-                 Relative paths work. For a full path, use `Convert-Path` rather than \
-                 `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open.",
-            ),
-            ShellKind::Cmd => Some(
-                "Commands run in cmd.exe, as a batch file: write batch syntax (e.g. `type`, `copy`, \
-                 `set`, `%VAR%`, and `%%i` in `for`), not bash/POSIX or PowerShell. `setlocal` \
-                 holds until the end of the command. In an app \
-                 container, Windows refuses `dir` and `del`: use `for %%i in (*) do @echo %%i` there, \
-                 and `md _del && move FILE _del && rd /s /q _del` to delete.",
-            ),
-            ShellKind::Python => Some(
-                "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To \
-                 start a program, use `subprocess`.",
-            ),
-            ShellKind::Other => Some(
-                "Commands go to the standard input of the program the user has set as the shell: \
-                 write what that program reads there, not bash/POSIX. It is started anew for \
-                 every command, so nothing carries over to the next one.",
-            ),
-        }
-    }
-}
-
-/// [`ShellKind::syntax_note`] for the PowerShell that comes with Windows, which
-/// lacks what a model that knows PowerShell 7 likes to write.
-const WINDOWS_POWERSHELL_NOTE: &str = "Commands run in Windows PowerShell 5.1: write PowerShell \
-     syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not \
-     bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use \
-     `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or \
-     writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` \
-     or `Resolve-Path`, which may show a drive other programs cannot open.";
 
 /// How to invoke the host shell. Nothing here depends on the command, which the
 /// shell reads from its standard input.
@@ -177,31 +135,6 @@ impl ShellConfig {
         }
     }
 
-    /// What to tell the model about writing commands for this shell.
-    pub fn syntax_note(&self) -> Option<Cow<'static, str>> {
-        let program = self.program.display();
-        let note = match self.kind {
-            ShellKind::PowerShell if file_stem(&self.program) == "powershell" => {
-                return Some(WINDOWS_POWERSHELL_NOTE.into());
-            }
-            // Not what a model expects on Windows.
-            ShellKind::Posix if is_in_windows_folder(&self.program) => format!(
-                "Commands run in `{program}`, the bash of the Windows Subsystem for Linux: write \
-                 bash syntax, not PowerShell or cmd. The drive C: is `/mnt/c` there.",
-            ),
-            ShellKind::Posix if cfg!(windows) => format!(
-                "Commands run in `{program}`: write the syntax of that shell, not PowerShell or \
-                 cmd. Windows paths need quotes or forward slashes (`C:/Users`).",
-            ),
-            ShellKind::Other => format!(
-                "Commands go to the standard input of `{program}`: write what that program reads \
-                 there, not bash/POSIX, PowerShell or cmd. It is started anew for every command, so \
-                 nothing carries over to the next one.",
-            ),
-            kind => return kind.syntax_note().map(Cow::from),
-        };
-        Some(note.into())
-    }
 }
 
 /// Whether `program` belongs to Windows itself.
@@ -231,7 +164,7 @@ const POWERSHELL_READER: &str = ". ([ScriptBlock]::Create([IO.StreamReader]::new
 
 /// The name of a program without its folder and `.exe`, in lower case, with
 /// either path separator.
-fn file_stem(program: &Path) -> String {
+pub(super) fn file_stem(program: &Path) -> String {
     let text = program.to_string_lossy();
     let name = text.rsplit(['/', '\\']).next().unwrap_or(&text).to_ascii_lowercase();
     name.strip_suffix(".exe").unwrap_or(&name).to_string()
@@ -313,7 +246,7 @@ const POWERSHELL_CORE_ASSEMBLIES: &str = "'Microsoft.PowerShell.Commands.Managem
 ///   a `JanWs:` drive rooted there, which needs no parent access, so the drive
 ///   is never used where a real path works. Under the drive, `$PWD` and
 ///   `Resolve-Path` read `JanWs:\...`, which a native program cannot open;
-///   [`ShellKind::syntax_note`] tells the model to pass `Convert-Path` output
+///   the model is told to pass `Convert-Path` output
 ///   instead, which is the real path.
 ///
 /// A `return` in the command leaves `jan_cmd` before its status line runs, so
@@ -492,24 +425,14 @@ fn expand_env(text: &str) -> String {
     out
 }
 
-/// Whether anything but the place of `shell` keeps it from starting inside the
-/// AppContainer. The shells of Git, MSYS2 and Cygwin cannot create there what they
-/// share with each other (#9101).
-pub fn may_start_in_container(shell: &ShellConfig) -> bool {
-    !(cfg!(windows) && shell.kind == ShellKind::Posix) || is_in_windows_folder(&shell.program)
-}
-
-/// Whether `shell` can start inside the AppContainer, as far as one can tell
-/// without a try.
+/// Whether `shell` can start inside the AppContainer, as far as its place tells.
 pub fn runs_in_container(shell: &ShellConfig) -> bool {
     let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
         .iter()
         .filter_map(std::env::var_os)
         .map(PathBuf::from)
         .collect();
-    may_start_in_container(shell)
-        && (is_in_windows_folder(&shell.program)
-            || container_can_run(&shell.program, &program_files))
+    is_in_windows_folder(&shell.program) || container_can_run(&shell.program, &program_files)
 }
 
 /// Whether a program at `path` can start inside the AppContainer: only under a
@@ -824,6 +747,26 @@ pub fn without_verbatim_prefix(path: &Path) -> PathBuf {
         let b = rest.as_bytes();
         if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
             return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+/// `path` in ASCII, if Windows has a short name of that kind for it (`C:\4E2D~1`), and
+/// as it is otherwise.
+pub(super) fn ascii_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if !path.to_string_lossy().is_ascii() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let mut short = vec![0u16; 32768];
+        // SAFETY: both are as long as is said, and the first ends with a 0.
+        let length =
+            unsafe { GetShortPathNameW(wide.as_ptr(), short.as_mut_ptr(), short.len() as u32) };
+        let short = std::ffi::OsString::from_wide(&short[..(length as usize).min(short.len())]);
+        if short.to_string_lossy().is_ascii() && !short.is_empty() {
+            return short.into();
         }
     }
     path.to_path_buf()
@@ -1535,26 +1478,6 @@ mod shell_kind_tests {
         assert!(setup.contains("function jan_cmd {"), "runs inside the function");
         assert!(rest.contains("elseif ($LASTEXITCODE) { $LASTEXITCODE }"), "real code after it");
         assert!(rest.contains("$host.SetShouldExit($JanExit)"), "exit without dropping output");
-    }
-
-    /// The syntax note names the language for every non-POSIX shell and is
-    /// absent for POSIX, which the model already assumes.
-    #[test]
-    fn only_non_posix_shells_carry_a_syntax_note() {
-        assert!(ShellKind::Posix.syntax_note().is_none());
-        assert!(ShellKind::PowerShell.syntax_note().unwrap().contains("PowerShell"));
-        assert!(ShellKind::Cmd.syntax_note().unwrap().contains("cmd.exe"));
-        // 5.1 rejects what 7 accepts, so the model is told which it has.
-        let note = |program: &str| ShellConfig::new(PathBuf::from(program)).syntax_note();
-        let inbox = note(r"C:\Windows\System32\WindowsPowerShell\v1.0\PowerShell.EXE").unwrap();
-        assert!(inbox.contains("PowerShell 5.1") && inbox.contains("no `&&`"), "{inbox}");
-        let of_kind = |kind: ShellKind| kind.syntax_note().map(Cow::from);
-        assert_eq!(note(r"C:\Program Files\PowerShell\7\pwsh.exe"), of_kind(ShellKind::PowerShell));
-        assert_eq!(note("cmd.exe"), of_kind(ShellKind::Cmd));
-        // A POSIX shell is what a model expects, except on Windows.
-        assert_eq!(note("/bin/bash").is_some(), cfg!(windows));
-        assert_eq!(note("python.exe"), of_kind(ShellKind::Python));
-        assert!(note("nu.exe").unwrap().contains("standard input of `nu.exe`"));
     }
 
     /// What the user may write in the settings.

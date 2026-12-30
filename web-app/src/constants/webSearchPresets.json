@@ -2,7 +2,7 @@
   {
     "name": "YaCy",
     "config": {
-      "url": "http://localhost:8090/yacysearch.json?query={query}&maximumRecords={count}",
+      "url": "http://localhost:8090/yacysearch.json?query=$(QUERY)&maximumRecords=$(COUNT)",
       "method": "GET",
       "headers": "",
       "body": "",
@@ -18,7 +18,7 @@
   {
     "name": "SearXNG",
     "config": {
-      "url": "http://localhost:8080/search?q={query}&format=json",
+      "url": "http://localhost:8080/search?q=$(QUERY)&format=json",
       "method": "GET",
       "headers": "",
       "body": "",
@@ -37,7 +37,7 @@
       "url": "https://html.duckduckgo.com/html/",
       "method": "POST",
       "headers": "Content-Type: application/x-www-form-urlencoded\nReferer: https://html.duckduckgo.com/",
-      "body": "q={query}",
+      "body": "q=$(QUERY)",
       "format": "html",
       "payload": "",
       "results": ".web-result:not(.result--ad)",
@@ -50,7 +50,7 @@
   {
     "name": "Bing",
     "config": {
-      "url": "https://www.bing.com/search?q={query}&count={count}&format=rss",
+      "url": "https://www.bing.com/search?q=$(QUERY)&count=$(COUNT)&format=rss",
       "method": "GET",
       "headers": "",
       "body": "",
@@ -68,8 +68,8 @@
     "config": {
       "url": "https://searchapi.api.cloud.yandex.net/v2/web/search",
       "method": "POST",
-      "headers": "Content-Type: application/json\nAuthorization: Api-Key {api_key}",
-      "body": "{\n  \"query\": { \"searchType\": \"SEARCH_TYPE_COM\", \"queryText\": \"{query}\" },\n  \"groupSpec\": { \"groupMode\": \"GROUP_MODE_FLAT\", \"groupsOnPage\": \"{count}\", \"docsInGroup\": \"1\" },\n  \"folderId\": \"YOUR_FOLDER_ID\",\n  \"responseFormat\": \"FORMAT_XML\"\n}",
+      "headers": "Content-Type: application/json\nAuthorization: Api-Key $(APIKEY)",
+      "body": "{\n  \"query\": { \"searchType\": \"SEARCH_TYPE_COM\", \"queryText\": \"$(QUERY)\" },\n  \"groupSpec\": { \"groupMode\": \"GROUP_MODE_FLAT\", \"groupsOnPage\": \"$(COUNT)\", \"docsInGroup\": \"1\" },\n  \"folderId\": \"YOUR_FOLDER_ID\",\n  \"responseFormat\": \"FORMAT_XML\"\n}",
       "format": "xml",
       "payload": "rawData",
       "results": "doc",
@@ -84,8 +84,8 @@
     "config": {
       "url": "https://mcp.exa.ai/mcp",
       "method": "POST",
-      "headers": "Content-Type: application/json\nAccept: application/json, text/event-stream\nx-api-key: {api_key}",
-      "body": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"web_search_exa\",\n    \"arguments\": { \"query\": \"{query}\", \"numResults\": {count} }\n  }\n}",
+      "headers": "Content-Type: application/json\nAccept: application/json, text/event-stream\nx-api-key: $(APIKEY)",
+      "body": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"web_search_exa\",\n    \"arguments\": { \"query\": \"$(QUERY)\", \"numResults\": $(COUNT) }\n  }\n}",
       "format": "regex",
       "payload": "result.content.0.text",
       "results": "(?ms)^Title: (?<title>[^\\n]*)\\nURL: (?<url>[^\\n]*)\\nPublished: (?:N/A|(?<date>[^\\n]*))\\n.*?^Highlights:\\n(?<snippet>.*?)(?:\\n---\\n|\\z)",
@@ -100,8 +100,8 @@
     "config": {
       "url": "https://api.tavily.com/search",
       "method": "POST",
-      "headers": "Content-Type: application/json\nAuthorization: Bearer {api_key}",
-      "body": "{ \"query\": \"{query}\", \"max_results\": {count} }",
+      "headers": "Content-Type: application/json\nAuthorization: Bearer $(APIKEY)",
+      "body": "{ \"query\": \"$(QUERY)\", \"max_results\": $(COUNT) }",
       "format": "json",
       "payload": "",
       "results": "results",
@@ -117,7 +117,7 @@
       "url": "https://api.you.com/mcp?profile=free",
       "method": "POST",
       "headers": "Content-Type: application/json\nAccept: application/json, text/event-stream",
-      "body": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"you-search\",\n    \"arguments\": { \"query\": \"{query}\", \"count\": {count} }\n  }\n}",
+      "body": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"you-search\",\n    \"arguments\": { \"query\": \"$(QUERY)\", \"count\": $(COUNT) }\n  }\n}",
       "format": "json",
       "payload": "result.content.0.text",
       "results": "results.web",
@@ -132,8 +132,8 @@
     "config": {
       "url": "https://ydc-index.io/v1/search",
       "method": "POST",
-      "headers": "Content-Type: application/json\nX-API-Key: {api_key}",
-      "body": "{ \"query\": \"{query}\", \"count\": {count} }",
+      "headers": "Content-Type: application/json\nX-API-Key: $(APIKEY)",
+      "body": "{ \"query\": \"$(QUERY)\", \"count\": $(COUNT) }",
       "format": "json",
       "payload": "",
       "results": "results.web",

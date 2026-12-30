@@ -19,6 +19,9 @@ const unixPreset = {
     // Ctrl+C ends the loop the command is in, and not the shell.
     "trap 'JAN_STOPPED=130; break 999' INT",
   ],
+  writeToFile: false,
+  commandExt: "",
+  lineEnd: "lf",
   prefix: ["jan_read <<'$(RNG)'"],
   postfix: [
     "$(RNG)",
@@ -35,6 +38,7 @@ const unixPreset = {
   ],
   terminator: "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
   interrupt: [],
+  instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
 };
 
 /** The fields of the form, each with the variable that holds it. */
@@ -42,10 +46,14 @@ export const FIELDS = {
   shell: "SHELL",
   parameters: "PARAMETERS",
   initialize: "INITIALIZE",
+  writeToFile: "WRITE_TO_FILE",
+  commandExt: "COMMANDEXT",
+  lineEnd: "LINE_END",
   prefix: "PREFIX",
   postfix: "POSTFIX",
   terminator: "TERMINATOR",
   interrupt: "INTERRUPT",
+  instructions: "INSTRUCTIONS",
 };
 
 const joined = ({ id, name, ...fields }) => {
@@ -60,21 +68,22 @@ const presetFor = (id) => presets.find((preset) => preset.id === id).form;
 
 const stem = (program) => program.trim().replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
 
-/** The form as the user has set it. With no more than a shell, as in earlier versions, the rest is that of its preset. */
+/**
+ * The form as the user has set it. Where there is no more than a shell, or what an earlier
+ * version has saved, the rest is that of the preset for the same program.
+ */
 export function ownForm() {
   const value = (field) => process.env[`SSH_REMOTE_MCP_${FIELDS[field]}`];
   const form = {};
   for (const field of Object.keys(FIELDS)) form[field] = value(field) || "";
-  if (Object.keys(FIELDS).some((field) => field !== "shell" && value(field) !== undefined)) return form;
+  if (value("lineEnd") !== undefined) return form;
   const shell = form.shell.trim() || "powershell.exe";
-  const name = stem(shell);
-  const preset = /^(sh|zsh|dash|ash|ksh|mksh)$/.test(name) || (name === "bash" && !onlyOnWindows(shell)) ? "unix" : name;
-  const known = presets.find(({ id }) => id === preset);
+  const known = presets.find((preset) => stem(preset.form.shell) === stem(shell));
   return { ...(known ? known.form : form), shell };
 }
 
 /** Whether a computer without Windows cannot have this program. */
-const onlyOnWindows = (shell) => /\\|\.exe\s*"?$|^\s*(powershell|cmd)\s*$/i.test(shell);
+const onlyOnWindows = (shell) => /\\|\.exe\s*"?$/i.test(shell);
 
 /** The form for a computer with this `platform`. */
 export function formFor(platform) {
@@ -103,7 +112,7 @@ function expand(text, own, environment) {
   return result + plain(text.slice(from));
 }
 
-const OWN = ["RNG", "CHATDIR", "PIPE", "BATCHFILE", "EMPTYFILE"];
+const OWN = ["RNG", "CHATDIR", "PIPE", "COMMANDFILE", "COMMANDEXT", "EMPTYFILE"];
 
 /** The environment variables the form asks for. */
 export const variables = (form) => [...new Set(texts(form).flatMap((text) => [...text.matchAll(MACRO)].map(([, name]) => name)))].filter((name) => !OWN.includes(name.toUpperCase()));
@@ -117,18 +126,23 @@ const number = randomNumber();
 /** In the arguments of the shell, whoever starts it puts the number of the pipe in place of this. */
 export const PIPE = "\u0001PIPE\u0001";
 
+/** For the folder of the files, where only the other computer knows it. */
+export const FOLDER = "\u0001FOLDER\u0001";
+
+const LINE_ENDS = { lf: "\n", crlf: "\r\n", cr: "\r" };
+
 /**
  * A form for one computer. `environment` has the variables there, their names in
- * capitals, and `folder` is the one the shell starts in.
+ * capitals, `folder` is the one the shell starts in, and `files` that for the files.
  */
 export class Terminal {
-  constructor(form, platform, { environment = {}, folder = "" } = {}) {
+  constructor(form, platform, { environment = {}, folder = "", files = FOLDER } = {}) {
     this.form = form;
-    this.isWindows = platform === "windows";
     this.environment = environment;
-    const end = this.isWindows ? "\\" : "/";
+    const end = platform === "windows" ? "\\" : "/";
     this.folder = folder.replace(/[\\/]+$/, "") + end;
-    this.inFile = mentions(form.prefix, "BATCHFILE") || mentions(form.postfix, "BATCHFILE");
+    this.files = files + end;
+    this.inFile = form.writeToFile === "true";
     this.wantsEmptyFile = [form.initialize, form.prefix, form.postfix].some((text) => mentions(text, "EMPTYFILE"));
     /** Whether the shell stays for the next command. */
     this.stays = this.frame("0").terminator !== "";
@@ -144,14 +158,16 @@ export class Terminal {
     return { program: this.expand(this.form.shell, own).trim().replace(/^"(.*)"$/, "$1").trim(), parameters: this.expand(this.form.parameters, own).trim() };
   }
 
-  /** Where the shell finds a file in the folder for temporary files, which it has in a variable. */
-  path(file) {
-    return this.isWindows ? `%JAN_FOLDER%\\${file}` : `$JAN_FOLDER/${file}`;
+  /** `text` with all its lines ending as the user has set, also the last one. */
+  lines(text) {
+    const end = LINE_ENDS[this.form.lineEnd] || "\n";
+    return text && text.replace(/\r\n?/g, "\n").replace(/\n?$/, "\n").replace(/\n/g, end);
   }
 
   /** The form for the command with this number. */
   frame(random) {
-    const own = { RNG: random, BATCHFILE: this.path(`jan-${random}.cmd`), EMPTYFILE: this.path(`jan-${random}.in`) };
+    const file = `${this.files}jan-${random}`;
+    const own = { RNG: random, COMMANDFILE: file, COMMANDEXT: this.form.commandExt, EMPTYFILE: `${file}-empty` };
     const frame = {};
     for (const field of ["initialize", "prefix", "postfix", "terminator", "interrupt"]) frame[field] = this.expand(this.form[field], own);
     return frame;
@@ -165,21 +181,16 @@ export class Terminal {
     const random = randomNumber();
     const frame = this.frame(random);
     const files = [];
-    if (this.inFile) {
-      // Which cmd looks for labels in, and may miss them without these line ends.
-      const lines = (command || "").replace(/\r?\n/g, "\n").replace(/\n$/, "").split("\n");
-      files.push({ name: `jan-${random}.cmd`, text: command ? lines.map((line) => `${line}\r\n`).join("") : "" });
-    }
+    if (this.inFile) files.push({ name: `jan-${random}${this.form.commandExt}`, text: this.lines(command || "") });
     let answer;
     if (this.wantsEmptyFile) {
-      const name = `jan-${random}.in`;
+      const name = `jan-${random}-empty`;
       files.push({ name, text: "" });
-      const end = this.isWindows ? "\r\n" : "\n";
-      if (frame.interrupt) answer = { name, text: frame.interrupt.split(/\r?\n/).map((line) => line + end).join("") };
+      if (frame.interrupt) answer = { name, text: this.lines(frame.interrupt) };
     }
     const parts = [isNew ? frame.initialize : "", frame.prefix, this.inFile || command === undefined ? "" : command, frame.postfix];
     return {
-      lines: parts.filter(Boolean).map((part) => part.replace(/\r\n/g, "\n").replace(/\n?$/, "\n")).join(""),
+      lines: parts.filter(Boolean).map((part) => this.lines(part)).join(""),
       terminator: frame.terminator,
       /** The lines with the terminator in them, unless there is nothing else. */
       shown: `${frame.prefix}\n${frame.postfix}`.split("\n").map((line) => line.trim()).filter((line) => line.includes(frame.terminator) && line !== frame.terminator),
@@ -192,8 +203,6 @@ export class Terminal {
 
 // ------------------------------------------------- what the model is told --
 
-const KINDS = { powershell: "powershell", pwsh: "pwsh", cmd: "cmd", bash: "posix", sh: "posix", zsh: "posix", dash: "posix", ash: "posix", ksh: "posix", mksh: "posix", python: "python", python3: "python", py: "python" };
-
 /** What to call the shell where the model reads of it. */
 export const shellOn = (platform, login) => {
   const { shell } = formFor(platform);
@@ -203,19 +212,8 @@ export const shellOn = (platform, login) => {
 /** What the model is told of it before it writes a command. */
 export function syntax(isJob = false) {
   const form = ownForm();
-  const program = shellOn("windows");
-  const kind = Object.prototype.hasOwnProperty.call(KINDS, stem(form.shell)) ? KINDS[stem(form.shell)] : "other";
-  const isBatch = [form.prefix, form.postfix].some((text) => mentions(text, "BATCHFILE"));
-  const windows = {
-    powershell: "runs in Windows PowerShell 5.1: write PowerShell syntax. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`",
-    pwsh: "runs in PowerShell 7: write PowerShell syntax",
-    cmd: isBatch ? "runs in cmd.exe, as a batch file: write batch syntax, with `%%i` in `for`" : "is typed into cmd.exe: write what one would type at the Command Prompt, with `%i` in `for`",
-    posix: `runs in \`${program}\`: write the syntax of that shell, with forward slashes in paths`,
-    python: "runs in Python: write Python code",
-    other: `goes to the standard input of \`${program}\`: write what that program reads there`,
-  }[kind];
-  const others = onlyOnWindows(form.shell) || /^\$\(SHELL\)$/i.test(form.shell.trim()) ? "On any other computer, it runs in the login shell" : `On any other computer, it runs in \`${program}\``;
-  if (isJob) return `On a Windows computer the command ${windows}. ${others}.`;
-  const stays = form.terminator ? "The shell stays for the next command, with the folder and the variables this one has set" : "Every command gets a shell of its own";
-  return `On a Windows computer the command ${windows}. ${others}. ${stays}.`;
+  const parts = [expand(form.instructions, {}, {}).trim()];
+  if (onlyOnWindows(form.shell)) parts.push("If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then.");
+  if (!isJob) parts.push(form.terminator ? "The shell stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
+  return parts.filter(Boolean).join(" ");
 }

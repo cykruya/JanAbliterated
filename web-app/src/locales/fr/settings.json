@@ -290,6 +290,10 @@
     "postfixDesc": "Envoyé au shell après chaque commande. Il doit afficher le Terminator, ainsi que le code de sortie si le modèle doit le voir. $(RNG) représente un nombre aléatoire.",
     "terminatorDesc": "La sortie d’une commande se termine là où ce texte apparaît. Si ce champ est vide, le shell est relancé pour chaque commande.",
     "interruptDesc": "Écrit dans $(EMPTYFILE) quand une commande est arrêtée avec Ctrl+C, pour un shell qui pose alors une question. L’invite de commandes demande s’il faut terminer le fichier de commandes et, sans oui, continue avec la ligne suivante.",
+    "writeToFileDesc": "La commande est écrite dans le fichier $(COMMANDFILE)$(COMMANDEXT) au lieu d’être envoyée au shell. Le Postfix suit alors directement le Prefix : l’un des deux doit donc exécuter le fichier, par exemple avec call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "La fin du nom du fichier, comme .cmd pour l’invite de commandes ou .ps1 pour PowerShell. $(COMMANDEXT) la représente.",
+    "lineEndDesc": "Comment se terminent les lignes dans tout ce que lit le shell : ce qui lui est envoyé comme les fichiers.",
+    "instructionsDesc": "Ce qui est dit au modèle sur la façon d’écrire des commandes pour ce shell.",
     "omitCr": "Économiser des tokens en omettant les CR",
     "omitCrDesc": "Pour actualiser sa progression, un programme affiche un retour chariot (CR), puis de nouveau la ligne. Si cette option est activée, le modèle reçoit ce qu’un terminal affiche à la fin. Sinon, il reçoit la sortie telle quelle.",
     "filesNeedShell": "Le modèle ne peut ouvrir les fichiers du répertoire de travail que si le shell est activé.",
@@ -339,7 +343,7 @@
       "routerRequest": "Demande du choix des serveurs"
     },
     "notes": "Notes dans les résultats",
-    "notesDescription": "Ce que JanAbliterated ajoute aux résultats des outils. Les notes s’écrivent comme pour printf en C++ : %d représente un nombre, %s un texte et %% un signe pour cent. Une note laissée vide n’est pas ajoutée."
+    "notesDescription": "Ce que JanAbliterated ajoute aux résultats des outils. Une note laissée vide n’est pas ajoutée."
   },
   "memories": {
     "description": "Ce que le bouton « Remember this » sous une réponse a enregistré. Chaque nouveau message de chaque discussion est accompagné de ces notes, les plus récentes d’abord, 2 Ko au plus au total.",

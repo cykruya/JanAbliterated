@@ -176,7 +176,7 @@ function WebSearchContent() {
               header={
                 <div className="flex items-center justify-between">
                   <h1 className="text-foreground font-studio font-medium text-base mb-2">
-                    {t('settings:webSearch.title')}
+                    {t('settings:webSearch.heading')}
                   </h1>
                   <Switch
                     data-testid="web-search-enabled"

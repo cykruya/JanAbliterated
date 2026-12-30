@@ -111,11 +111,11 @@ mod tests {
     fn reads_what_the_web_app_stores() {
         let access = from_settings(|key| {
             Some(match key {
-                SEARCH_SETTING => r#"{"state":{"webSearchEnabled":true,"engine":{"url":"http://localhost:8090/?q={query}","method":"GET","format":"xml","results":"item","link":"link"}},"version":0}"#.into(),
+                SEARCH_SETTING => r#"{"state":{"webSearchEnabled":true,"engine":{"url":"http://localhost:8090/?q=$(QUERY)","method":"GET","format":"xml","results":"item","link":"link"}},"version":0}"#.into(),
                 _ => r#"{"state":{"proxyEnabled":true,"proxyUrl":"http://proxy:3128","proxyIgnoreSSL":true,"noProxy":"localhost, .local","verifyHostSSL":true},"version":0}"#.to_string(),
             })
         });
-        assert_eq!(access.search.url, "http://localhost:8090/?q={query}");
+        assert_eq!(access.search.url, "http://localhost:8090/?q=$(QUERY)");
         assert_eq!(
             access.search.format,
             tauri_plugin_websearch::ResponseFormat::Xml

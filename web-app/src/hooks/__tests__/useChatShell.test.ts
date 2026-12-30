@@ -22,6 +22,8 @@ import { HOME_CHAT_ID } from '@/constants/chat'
 import {
   DEFAULT_SHELL_LIMITS,
   DEFAULT_TERMINAL,
+  EMPTY_TERMINAL,
+  LINE_ENDS,
   SHELL_PRESETS,
 } from '@/constants/shell'
 
@@ -124,7 +126,7 @@ describe('useChatShell', () => {
           limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },
           offThreads: { t1: true },
         },
-        version: 1,
+        version: 2,
       })
     )
     const record = disk.get('setting-chat-shell')!
@@ -176,23 +178,46 @@ describe('useChatShell', () => {
   })
 
   // A preset only fills in the form.
-  it('has seven values from every preset, and nothing else', () => {
+  it('has a value for every field from every preset, and nothing else', () => {
     for (const { terminal } of SHELL_PRESETS) {
       expect(Object.keys(terminal).sort()).toEqual(
-        ['initialize', 'interrupt', 'parameters', 'postfix', 'prefix', 'shell', 'terminator']
+        Object.keys(EMPTY_TERMINAL).sort()
       )
-      expect(Object.values(terminal).every((v) => typeof v === 'string')).toBe(true)
+      expect(Object.keys(LINE_ENDS)).toContain(terminal.lineEnd)
     }
   })
 
-  it('has empty fields where the saved form lacks them', async () => {
-    const saved = { shell: 'cmd', parameters: '/Q', prefix: '', postfix: 'echo x', terminator: 'x' }
-    disk.set(
-      'setting-chat-shell',
-      JSON.stringify({ state: { mode: 'unrestricted', offThreads: {}, terminal: saved }, version: 1 })
-    )
-    await useChatShell.persist.rehydrate()
-    expect(useChatShell.getState().terminal).toEqual({ ...saved, initialize: '', interrupt: '' })
+  // Before, only cmd could have its commands in a file, by a macro that is gone.
+  it('takes the preset for a form that an earlier version has saved', async () => {
+    const restored = async (terminal: object, version = 1) => {
+      disk.set(
+        'setting-chat-shell',
+        JSON.stringify({
+          state: { mode: 'unrestricted', offThreads: {}, terminal },
+          version,
+        })
+      )
+      await useChatShell.persist.rehydrate()
+      expect(useChatShell.getState().mode).toBe('unrestricted')
+      return useChatShell.getState().terminal
+    }
+    const preset = (id: string) =>
+      SHELL_PRESETS.find((preset) => preset.id === id)!.terminal
+    const old = { parameters: '/Q', postfix: 'call "$(BATCHFILE)"' }
+    expect(await restored({ ...old, shell: 'cmd' })).toEqual({
+      ...preset('cmd'),
+      shell: 'cmd',
+    })
+    const shell = '"D:\\Git\\bin\\BASH.exe"'
+    expect(await restored({ ...old, shell })).toEqual({
+      ...preset('bash'),
+      shell,
+    })
+    const mine = { shell: 'nu.exe', prefix: 'a', terminator: 'x' }
+    expect(await restored(mine)).toEqual({ ...EMPTY_TERMINAL, ...mine })
+    // What this version has saved stays as it is.
+    const now = { ...preset('cmd'), postfix: 'mine', instructions: '' }
+    expect(await restored(now, 2)).toEqual(now)
   })
 
   it('has the default shell with settings saved before there was a choice', async () => {

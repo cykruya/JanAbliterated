@@ -4,11 +4,13 @@
 // shell prints does not pass through PowerShell; that is the server's own output.
 import { Remote } from "./remote.js";
 import { limits } from "./settings.js";
-import { PIPE } from "./terminal.js";
+import { FOLDER, PIPE } from "./terminal.js";
 import { endTree } from "./windows-processes.js";
 
 const base64 = (text) => Buffer.from(text).toString("base64");
 const powershell = (script) => `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
+/** Such a mark as PowerShell has it. */
+const marked = (mark) => `(${mark.replace(/\u0001(\w+)\u0001/, "[char]1 + '$1' + [char]1").replace("[char]1 +", "[string][char]1 +")})`;
 const quoted = (text) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
 
 /**
@@ -17,6 +19,16 @@ const quoted = (text) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
  * to write its input to. PSModulePath goes, as another PowerShell has other modules.
  */
 const START = `
+# In ASCII, if Windows has a short name of that kind: not every shell can read all characters.
+function jan_ascii($folder) {
+  if ($folder -match '[^\\x00-\\x7f]') {
+    try {
+      $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($folder).ShortPath
+      if ($short -and $short -notmatch '[^\\x00-\\x7f]') { return $short }
+    } catch { }
+  }
+  $folder
+}
 function jan_start($name, $line, $cwd) {
   $files = if ($name -match '[\\\\/]') { @($name, "$name.exe") } else {
     $exe = ($name -replace '\\.exe$', '') + '.exe'
@@ -25,7 +37,7 @@ function jan_start($name, $line, $cwd) {
   $file = $files | Where-Object { [IO.Path]::IsPathRooted($_) -and [IO.File]::Exists($_) } | Select-Object -First 1
   if (-not $file) { throw "The shell the user has set for SSH, $name, is not on that computer." }
   $pipe = $null
-  $mark = ${quoted(PIPE).replace(/\u0001/g, "' + [char]1 + '")}
+  $mark = ${marked(PIPE)}
   if ($line.Contains($mark)) {
     $pipe = [IO.Pipes.AnonymousPipeServerStream]::new('Out', 'Inheritable')
     $line = $line.Replace($mark, $pipe.GetClientHandleAsString())
@@ -79,12 +91,11 @@ function text($part) { $utf8.GetString([Convert]::FromBase64String($part)) }
 function handle($task) { [IAsyncResult].GetProperty('AsyncWaitHandle').GetValue($task, $null) }
 $folder = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'jan-ssh-${token}')
 $null = [IO.Directory]::CreateDirectory($folder)
-$env:JAN_FOLDER = $folder
 $shell = $to = $writing = $null
 $exited = [Threading.ManualResetEvent]::new($false)
 $input_left = [Collections.Generic.Queue[byte[]]]::new()
 $ends = $kill = $false
-say 'hello'
+say "hello $([Convert]::ToBase64String($utf8.GetBytes((jan_ascii $folder))))"
 $reading = $in.ReadLineAsync()
 while ($true) {
   if ($writing -and $writing.IsCompleted) { $writing = $null }
@@ -151,7 +162,7 @@ class OnWindows extends Remote {
   async open() {
     super.open(powershell(LOADER));
     this.say(base64(bridge(this.token)));
-    await this.heard("hello");
+    this.files = Buffer.from(await this.heard("hello"), "base64").toString();
     return this;
   }
 
@@ -198,9 +209,8 @@ export const openOnWindows = (conn) => new OnWindows(conn).open();
 /** PowerShell that runs the shell of a job with all it is to read, in the folder $cwd, with $folder for its files, and sets $code. */
 export const runOnWindows = ({ program, parameters, lines, files }, expression) => `
 ${START}
-$env:JAN_FOLDER = $folder
 ${files.map(({ name, text }) => `[IO.File]::WriteAllText("$folder\\${name}", ${expression(text)}, $utf8)`).join("\n")}
-$__jan_input = $utf8.GetBytes(${expression(lines)})
+$__jan_input = $utf8.GetBytes((${expression(lines)}).Replace(${marked(FOLDER)}, (jan_ascii $folder)))
 $__jan_shell, $__jan_to = jan_start (${expression(program)}) (${expression(parameters)}) $cwd
 # It may end without having read all of it.
 try { $__jan_to.Write($__jan_input, 0, $__jan_input.Length) } catch {}

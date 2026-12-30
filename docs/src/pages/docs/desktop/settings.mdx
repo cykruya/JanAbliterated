@@ -99,8 +99,8 @@ tool does. **Settings > Prompts** shows all of them and lets you edit them.
 
 - The button next to a text takes it back to its default.
 - JanAbliterated only stores what you have changed. All other texts always follow the defaults, also after an update.
-- Names in double braces, for example `{{conversation}}`, are placeholders. JanAbliterated replaces them; which ones a text can
-  use is shown below it.
+- [Macros](#macros), for example `$(CONVERSATION)`, stand for what JanAbliterated fills in. Which ones a text can use is
+  shown below it.
 
 ### Notes in results
 
@@ -108,16 +108,28 @@ JanAbliterated also adds notes to the results of tools: that a command still run
 cut, that a shell is a new one. They are listed in the same place, and those on MCP servers in
 **Settings > MCP Servers** as well. You can edit every one of them:
 
-- They are written as the formats of `printf` in C++. `%d` stands for a number, `%s` for text and `%%` for a percent
-  sign. Below each note, you see what its values are, in their order.
-- To leave out a value or change the order, give its place: `%2$d` is the second value.
-- Widths and the like work as well: `%5d`, `%05d`, `%.20s`, `%x`.
-- What does not fit the values stays as it is written, so a mistake breaks nothing.
+- Their values are [macros](#macros) as well, for example `$(SECONDS)`. Below each note, you see which ones it has.
 - A note that you leave empty is not added.
 - Messages about errors are not among them.
 
 What an [MCP server](/docs/desktop/integrations/mcp-servers#settings-of-a-server) says of its tools is edited in the
 settings of that server.
+
+### Macros
+
+Wherever JanAbliterated fills something in, you write it in the same way, as in the project settings of Visual Studio:
+`$(NAME)`, in upper or lower case. This holds for:
+
+- The prompts and the notes on this page
+- The instructions of an [assistant](/docs/desktop/assistants#customizing-assistant-instructions)
+- The request of the [web search](/docs/desktop/web-search#macros)
+- The form for the [shell](/docs/desktop/shell#macros), and that of the SSH server
+
+`%24(NAME)` stands for the text `$(NAME)`, without being replaced. What is not one of the names that are possible in a
+place stays as it is written, so that you can use `$(date)` in an example for a shell. Only in the form for the shell,
+where environment variables work as well, a name that does not exist is replaced with nothing.
+
+Texts and settings from earlier versions, which had `{{name}}`, `{query}` or `%d` there, are converted.
 
 ## Appearance
 

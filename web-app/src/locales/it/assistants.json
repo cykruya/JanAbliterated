@@ -30,7 +30,7 @@
   "createNew": "Crea nuovo assistente",
   "personality": "Personalità",
   "capabilities": "Funzionalità",
-  "instructionsDateHint": "Suggerimento: usa {{current_date}} per inserire la data di oggi.",
+  "instructionsDateHint": "Suggerimento: usa $(CURRENTDATE) per inserire la data di oggi.",
   "maxToolSteps": "Numero massimo di passaggi dello strumento",
   "setAsDefault": "Imposta come assistente predefinito",
   "isDefault": "Predefinito",

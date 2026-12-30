@@ -215,8 +215,9 @@ async function start(conn, shells) {
     throw new Error(`Not run: ${shells.all.size} commands are still running on that computer, which is as many as one connection takes. Wait for one of them, or stop it.`);
   }
   const form = formFor(conn.environment.platform);
-  const terminal = new Terminal(form, conn.environment.platform, { environment: await environmentOf(conn, variables(form)), folder: conn.environment.home });
+  const environment = await environmentOf(conn, variables(form));
   const remote = await openShell(conn);
+  const terminal = new Terminal(form, conn.environment.platform, { environment, folder: conn.environment.home, files: remote.files });
   const shell = new Shell(terminal, remote);
   shells.all.add(shell);
   try {

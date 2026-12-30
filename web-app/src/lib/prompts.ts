@@ -1,10 +1,12 @@
+import { fillMacros, macrosOf } from '@/lib/macros'
+
 /**
  * Every text Jan itself puts before a model, apart from the descriptions of the
  * tools. These are the defaults: what the user changes under Settings > Prompts
  * is kept by `usePrompts`, and `prompt()` gives whichever counts.
  *
- * `{{name}}` stands for what Jan fills in. A line is left out if none of the
- * values it asks for is there.
+ * A macro such as `$(NAME)` stands for what Jan fills in. A line is left out if none
+ * of the values it asks for is there.
  */
 export const PROMPT_GROUPS = {
   shell: {
@@ -27,37 +29,37 @@ You can search the web with web_search and read pages with web_fetch. Use them w
   },
   attachments: {
     attachedFiles: `Some user messages contain an [ATTACHED_FILES] block listing files attached to that turn (file_id, name, type, size, chunk count, mode). Use the available retrieval tools with those file_ids when their contents are relevant to the request.`,
-    fileInMessage: `File: {{name}}
-{{content}}`,
-    fileCopied: `The user attached the file {{name}}. A copy is in your work directory: {{path}}`,
-    fileUploaded: `The user attached the file {{name}} and gave it to the MCP server {{server}}. Its tool {{tool}} answered:
-{{result}}`,
-    fileNotUploaded: `The user attached the file {{name}} for the MCP server {{server}}, but its tool {{tool}} did not take it:
-{{error}}
-There still is a copy at {{path}}. If you can remove the cause, call the tool with this path.`,
+    fileInMessage: `File: $(NAME)
+$(CONTENT)`,
+    fileCopied: `The user attached the file $(NAME). A copy is in your work directory: $(PATH)`,
+    fileUploaded: `The user attached the file $(NAME) and gave it to the MCP server $(SERVER). Its tool $(TOOL) answered:
+$(RESULT)`,
+    fileNotUploaded: `The user attached the file $(NAME) for the MCP server $(SERVER), but its tool $(TOOL) did not take it:
+$(ERROR)
+There still is a copy at $(PATH). If you can remove the cause, call the tool with this path.`,
   },
   conversations: {
     memory: `# Background Memory
 Notes the user previously chose to keep, from earlier conversations.
 They may be stale; prefer what this conversation itself establishes.
 
-{{notes}}`,
+$(NOTES)`,
     title: `Summarize the following conversation into a concise title of at most 10 words. Capture the overall topic, not just the latest turn. Output the title only, no quotes, no explanation.
 
 Conversation:
-{{conversation}}`,
+$(CONVERSATION)`,
     compactInstructions: `You are a conversation summarizer. Produce a concise summary that preserves key facts, decisions, code snippets, and action items. Use bullet points. Keep the summary under 500 words.`,
     compactRequest: `Summarize this conversation excerpt:
 
-{{conversation}}`,
+$(CONVERSATION)`,
     compactSummary: `[Previous conversation summary]
-{{summary}}`,
-    routerInstructions: `You choose which MCP servers are relevant to the user's latest message. Output only via the structured schema. Only use server names from the list. Pick at most {{max}} servers. If none apply, return an empty selectedServers array.`,
+$(SUMMARY)`,
+    routerInstructions: `You choose which MCP servers are relevant to the user's latest message. Output only via the structured schema. Only use server names from the list. Pick at most $(MAX) servers. If none apply, return an empty selectedServers array.`,
     routerRequest: `Servers:
-{{servers}}
+$(SERVERS)
 
 User message:
-{{message}}`,
+$(MESSAGE)`,
   },
 } as const
 
@@ -70,23 +72,20 @@ export const PROMPTS = Object.assign(
   ...Object.values(PROMPT_GROUPS)
 ) as Record<PromptId, string>
 
-/** Names of what Jan fills in, in the order in which they appear. */
-export const placeholdersOf = (text: string): string[] => [
-  ...new Set([...text.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1])),
-]
-
+/** The `values` are by their names, which may be in lower case. */
 export function fillPrompt(
   text: string,
   values: Record<string, string | null | undefined>
 ): string {
-  return text
-    .split('\n')
-    .filter((line) => {
-      const asked = placeholdersOf(line).filter((name) => name in values)
-      return !asked.length || asked.some((name) => values[name])
-    })
-    .join('\n')
-    .replace(/\{\{(\w+)\}\}/g, (all, name) =>
-      name in values ? (values[name] ?? '') : all
-    )
+  const given = Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [
+      name.toUpperCase(),
+      value ?? '',
+    ])
+  )
+  const lines = text.split('\n').filter((line) => {
+    const asked = macrosOf(line).filter((name) => name in given)
+    return !asked.length || asked.some((name) => given[name])
+  })
+  return fillMacros(lines.join('\n'), given)
 }

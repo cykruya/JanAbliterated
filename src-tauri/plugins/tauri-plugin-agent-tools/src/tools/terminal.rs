@@ -5,23 +5,22 @@
 //! and then, for every command, [`Terminal::prefix`], the command and
 //! [`Terminal::postfix`]. What the shell prints until it comes to
 //! [`Terminal::terminator`] is the output. The presets in `shell-presets.json` only
-//! fill in the form: none of them is treated in any way of its own.
+//! fill in the form: none of them, and no program, is treated in any way of its own.
 //!
-//! Every field may contain macros, which work as those of Visual Studio 2019 do:
-//! `$(Name)`, in upper or lower case, where environment variables count, too. One
-//! that does not exist is empty. Anything else in brackets, such as `$(cat x)`, is no
-//! macro and stays as it is, and `%24(` stands for a `$(` that is not to be one.
+//! Every field may contain [macros](crate::macros), where environment variables count, too.
+//! One that does not exist is empty.
 
 use std::path::Path;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use super::proc::{self, ShellConfig, ShellKind};
+use super::proc::{self, ShellConfig};
+use crate::macros::{fill, mentions};
 
 /// The form in Settings > Shell.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Terminal {
     /// A program: its name, if Windows finds it by that, or its full path.
     pub shell: String,
@@ -30,6 +29,13 @@ pub struct Terminal {
     /// What the shell reads once, before anything else. This and the next two may have
     /// several lines, and make up lines of their own.
     pub initialize: String,
+    /// Whether a command goes into a file, [`COMMANDFILE`] with [`COMMANDEXT`], instead of
+    /// between the next two.
+    pub write_to_file: bool,
+    /// What the name of that file ends with, such as `.cmd`.
+    pub command_ext: String,
+    /// How the lines end in all that the shell reads, there as well as in the files.
+    pub line_end: LineEnd,
     /// What it reads before and after every command.
     pub prefix: String,
     pub postfix: String,
@@ -39,20 +45,53 @@ pub struct Terminal {
     /// What to write to the [`EMPTYFILE`] when a command is stopped with Ctrl+C, for a
     /// shell that then asks something. May have several lines.
     pub interrupt: String,
+    /// What the model is told about writing commands for this shell.
+    pub instructions: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineEnd {
+    #[default]
+    Lf,
+    CrLf,
+    Cr,
+}
+
+impl LineEnd {
+    /// `text` with all its lines ending in this way, also the last one.
+    pub(super) fn of(self, text: &str) -> String {
+        let end = match self {
+            LineEnd::Lf => "\n",
+            LineEnd::CrLf => "\r\n",
+            LineEnd::Cr => "\r",
+        };
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let lines = text.strip_suffix('\n').unwrap_or(&text);
+        if text.is_empty() {
+            return text;
+        }
+        lines.split('\n').flat_map(|line| [line, end]).collect()
+    }
 }
 
 /// One of the shells the settings suggest.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Preset {
     pub id: String,
     pub name: String,
     shell: String,
     parameters: String,
     initialize: Vec<String>,
+    write_to_file: bool,
+    command_ext: String,
+    line_end: LineEnd,
     prefix: Vec<String>,
     postfix: Vec<String>,
     terminator: String,
     interrupt: Vec<String>,
+    instructions: String,
 }
 
 impl Preset {
@@ -61,10 +100,14 @@ impl Preset {
             shell: self.shell.clone(),
             parameters: self.parameters.clone(),
             initialize: self.initialize.join("\n"),
+            write_to_file: self.write_to_file,
+            command_ext: self.command_ext.clone(),
+            line_end: self.line_end,
             prefix: self.prefix.join("\n"),
             postfix: self.postfix.join("\n"),
             terminator: self.terminator.clone(),
             interrupt: self.interrupt.join("\n"),
+            instructions: self.instructions.clone(),
         }
     }
 }
@@ -91,59 +134,20 @@ pub const CHATDIR: &str = "CHATDIR";
 /// there, and has nothing to read on its standard input. So nothing it starts can take
 /// away the commands to come.
 pub const PIPE: &str = "PIPE";
-/// In `prefix` or `postfix`: a batch file with the command and nothing else, which is
-/// then not written in between.
-pub const BATCHFILE: &str = "BATCHFILE";
+/// The file with the command and nothing else, but for what its name ends with, if
+/// [`Terminal::write_to_file`] says that there is one.
+pub const COMMANDFILE: &str = "COMMANDFILE";
+/// What its name ends with: [`Terminal::command_ext`].
+pub const COMMANDEXT: &str = "COMMANDEXT";
 /// In what the shell reads: an empty file, for what must find nothing to read. `NUL` is
 /// out of reach inside the AppContainer. On Ctrl+C, [`Terminal::interrupt`] is written to it.
 pub const EMPTYFILE: &str = "EMPTYFILE";
 
-/// Holds the folder of the last two for the shell. In their paths, it stands for that
-/// folder: cmd reads what it is told in a code page that may lack its characters.
-pub(super) const FOLDER_VAR: &str = "JAN_FOLDER";
-
-/// What `text` has as `$(name)`, with the place where that begins and ends.
-fn macros(text: &str) -> impl Iterator<Item = (usize, usize, &str)> {
-    let mut from = 0;
-    std::iter::from_fn(move || loop {
-        let start = from + text[from..].find("$(")?;
-        let name = start + 2;
-        let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-        let mut end = name + text[name..].find(|c| !is_name(c)).unwrap_or(text.len() - name);
-        from = name;
-        if end == name || text.as_bytes()[name].is_ascii_digit() {
-            continue;
-        }
-        // The one name with brackets: `ProgramFiles(x86)`.
-        if text[end..].to_ascii_lowercase().starts_with("(x86)") {
-            end += "(x86)".len();
-        }
-        if text[end..].starts_with(')') {
-            from = end + 1;
-            return Some((start, from, &text[name..end]));
-        }
-    })
-}
-
-/// Whether `text` has this macro.
-pub(super) fn mentions(text: &str, name: &str) -> bool {
-    macros(text).any(|(_, _, found)| found.eq_ignore_ascii_case(name))
-}
-
 /// `text` with the macros replaced by what `value` has for them, given in capitals, or
 /// by the environment variable of that name.
 fn expand(text: &str, value: &dyn Fn(&str) -> Option<String>) -> String {
-    let mut out = String::with_capacity(text.len());
-    let plain = |text: &str| text.replace("%24(", "$(");
-    let mut from = 0;
-    for (start, end, name) in macros(text) {
-        out.push_str(&plain(&text[from..start]));
-        let variable = || std::env::var(name).unwrap_or_default();
-        out.push_str(&value(&name.to_ascii_uppercase()).unwrap_or_else(variable));
-        from = end;
-    }
-    out.push_str(&plain(&text[from..]));
-    out
+    let variable = |name: &str| std::env::var(name).unwrap_or_default();
+    fill(text, |name| Some(value(&name.to_ascii_uppercase()).unwrap_or_else(|| variable(name))))
 }
 
 /// Digits only: they go through every shell and code page as they are.
@@ -159,20 +163,19 @@ fn chat_dir(chat: &Path) -> String {
     format!("{}{}", path.trim_end_matches(std::path::MAIN_SEPARATOR), std::path::MAIN_SEPARATOR)
 }
 
-/// Where the shell finds a file that Jan has put into its folder for temporary files.
-fn file_path(file: &str) -> String {
-    match cfg!(windows) {
-        true => format!("%{FOLDER_VAR}%\\{file}"),
-        false => format!("${FOLDER_VAR}/{file}"),
-    }
+/// The names of the files a command may have, in the folder for temporary ones.
+pub(super) fn command_file(number: &str) -> String {
+    format!("jan-{number}")
 }
-
-pub(super) fn batch_file(number: &str) -> String {
-    format!("jan-{number}.cmd")
-}
-
 pub(super) fn empty_file(number: &str) -> String {
-    format!("jan-{number}.in")
+    format!("jan-{number}-empty")
+}
+
+/// Where such a file is. In ASCII if Windows has a name of that kind for the folder, since
+/// not every shell can read all characters.
+fn file_path(folder: &Path, file: &str) -> String {
+    let folder = proc::without_verbatim_prefix(folder);
+    proc::ascii_path(&folder).join(file).to_string_lossy().into_owned()
 }
 
 impl Terminal {
@@ -182,17 +185,12 @@ impl Terminal {
             return preset("powershell").expect("the first one");
         }
         let shell = proc::shell().program.to_string_lossy().into_owned();
-        Terminal { shell, ..preset("bash").expect("there") }
+        Terminal { shell, instructions: String::new(), ..preset("bash").expect("there") }
     }
 
     /// Whether the shell stays for the next command.
     pub fn stays(&self) -> bool {
-        !self.frame(Path::new(""), "0").terminator.is_empty()
-    }
-
-    /// Whether the command is in a file, instead of between `prefix` and `postfix`.
-    pub(super) fn in_file(&self) -> bool {
-        mentions(&self.prefix, BATCHFILE) || mentions(&self.postfix, BATCHFILE)
+        !self.frame(Path::new(""), Path::new(""), "0").terminator.is_empty()
     }
 
     pub(super) fn wants_empty_file(&self) -> bool {
@@ -217,13 +215,14 @@ impl Terminal {
         Ok(shell.with_command_line(expand(&self.parameters, &value).trim()))
     }
 
-    /// The form for the command with this number.
-    pub(super) fn frame(&self, chat: &Path, number: &str) -> Terminal {
+    /// The form for the command with this number, whose files are in `folder`.
+    pub(super) fn frame(&self, chat: &Path, folder: &Path, number: &str) -> Terminal {
         self.expand(&|name| match name {
             RNG => Some(number.to_string()),
             CHATDIR => Some(chat_dir(chat)),
-            BATCHFILE => Some(file_path(&batch_file(number))),
-            EMPTYFILE => Some(file_path(&empty_file(number))),
+            COMMANDFILE => Some(file_path(folder, &command_file(number))),
+            COMMANDEXT => Some(self.command_ext.clone()),
+            EMPTYFILE => Some(file_path(folder, &empty_file(number))),
             _ => None,
         })
     }
@@ -237,20 +236,23 @@ impl Terminal {
             postfix: expand(&self.postfix, value),
             terminator: expand(&self.terminator, value),
             interrupt: expand(&self.interrupt, value),
+            instructions: expand(&self.instructions, value),
+            ..self.clone()
         }
     }
 
     /// The form as it looks with every macro replaced, and those that are Jan's own with
     /// an example of their value. For the settings.
-    pub fn evaluated(&self, chat: &Path) -> (Terminal, Vec<(&'static str, String)>) {
+    pub fn evaluated(&self, chat: &Path, folder: &Path) -> (Terminal, Vec<(&'static str, String)>) {
         // Shorter than the real ones, but of the same kind.
         let number = &random_number()[..20];
         let macros = vec![
             (RNG, number.to_string()),
             (CHATDIR, chat_dir(chat)),
             (PIPE, "1234".to_string()),
-            (BATCHFILE, file_path(&batch_file(number))),
-            (EMPTYFILE, file_path(&empty_file(number))),
+            (COMMANDFILE, file_path(folder, &command_file(number))),
+            (COMMANDEXT, self.command_ext.clone()),
+            (EMPTYFILE, file_path(folder, &empty_file(number))),
         ];
         let value = |name: &str| {
             macros.iter().find(|(own, _)| *own == name).map(|(_, value)| value.clone())
@@ -263,79 +265,52 @@ impl Terminal {
     /// returns.
     pub(super) fn text(&self, new: bool, command: Option<&str>) -> String {
         let initialize = new.then_some(&*self.initialize);
+        let command = command.filter(|_| !self.write_to_file);
         let parts = [initialize, Some(&*self.prefix), command, Some(&*self.postfix)];
-        let mut text = String::new();
-        for part in parts.into_iter().flatten().filter(|part| !part.is_empty()) {
-            text.push_str(&part.replace("\r\n", "\n"));
-            if !text.ends_with('\n') {
-                text.push('\n');
-            }
-        }
-        text
+        parts.into_iter().flatten().map(|part| self.line_end.of(part)).collect()
     }
 
     /// What to tell the model about writing commands for it.
-    pub fn note(&self, program: &ShellConfig) -> Option<String> {
-        let note = match program.kind {
-            // Typed, not in a batch file.
-            ShellKind::Cmd if !self.in_file() => Some(
-                "Commands are typed into cmd.exe: write what one would type at the Command Prompt \
-                 (e.g. `type`, `copy`, `set`, `%VAR%`, and `%i` in `for`), not bash/POSIX or \
-                 PowerShell."
-                    .to_string(),
-            ),
-            ShellKind::Other => Some(format!(
-                "Commands go to the program `{}`, which the user has set as the shell: write what \
-                 that program reads, not bash/POSIX, PowerShell or cmd.",
-                program.program.display()
-            )),
-            _ => program.syntax_note().map(String::from),
-        };
+    pub fn note(&self) -> Option<String> {
+        let instructions = expand(&self.instructions, &|_| None);
         let anew = "The shell is started anew for every command, so nothing carries over to the \
                     next one.";
-        if self.stays() {
-            return note;
-        }
-        Some(note.map_or(anew.to_string(), |note| format!("{note} {anew}")))
+        let parts = [instructions.trim(), if self.stays() { "" } else { anew }];
+        let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+        (!parts.is_empty()).then(|| parts.join(" "))
     }
+}
+
+/// What the preset for `program` says to the model, for those who have no form.
+pub fn instructions_for(program: &Path) -> Option<&'static str> {
+    let name = proc::file_stem(program);
+    let preset = presets().iter().find(|preset| proc::file_stem(Path::new(&preset.shell)) == name)?;
+    Some(&*preset.instructions).filter(|_| cfg!(windows))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::macros::macros;
 
     fn show(text: &str) -> String {
         std::env::set_var("JAN_TEST_MACRO", "from the environment");
         expand(text, &|name| (name == RNG).then(|| "123".to_string()))
     }
 
-    /// As in Visual Studio 2019.
+    /// As in Visual Studio 2019, so also those of the environment.
     #[test]
     fn macros_are_replaced_as_visual_studio_does() {
         assert_eq!(show("echo $(RNG)$(rng) $(Rng)"), "echo 123123 123");
         assert_eq!(show("[$(NoSuchMacro)]"), "[]");
         assert_eq!(show("$(JAN_TEST_MACRO)"), "from the environment");
-        assert_eq!(show("a %24(RNG) b"), "a $(RNG) b");
-        assert_eq!(show("$(RNG"), "$(RNG");
-        assert_eq!(show("$ (RNG) $RNG ( $( ) $() %24"), "$ (RNG) $RNG ( $( ) $() %24");
-    }
-
-    /// Shells use the same brackets.
-    #[test]
-    fn what_is_no_macro_stays() {
-        for text in ["$(cat <<'x'", "$( RNG )", "$((1 + 2))", "$(2)", "$(Get-Date).Year()x$(a b)"] {
-            let expected = text.replace("$(Get-Date)", "");
-            assert_eq!(show(text), expected);
-        }
-        assert_eq!(show("$(cat <<'$(RNG)'\né中$(RNG)"), "$(cat <<'123'\né中123");
         assert_eq!(show("$(ProgramFiles(x86))\\x"), show("$(ProgramFiles(X86))\\x"));
-        assert!(!show("$(ProgramFiles(x86))\\x").contains("x86"));
     }
 
     #[test]
     fn the_command_is_never_expanded() {
         let terminal = Terminal { prefix: "<$(RNG)\r\n".into(), postfix: ">".into(), ..Default::default() };
-        let frame = terminal.frame(Path::new("/chat"), "7");
+        let frame = terminal.frame(Path::new("/chat"), Path::new("/temp"), "7");
         assert_eq!(frame.text(false, Some("$(RNG)\n$(date)")), "<7\n$(RNG)\n$(date)\n>\n");
         assert_eq!(frame.text(false, None), "<7\n>\n");
         assert_eq!(Terminal::default().text(false, Some("x")), "x\n");
@@ -346,9 +321,39 @@ mod tests {
         let text = |text: &str| text.to_string();
         let terminal =
             Terminal { initialize: text("a\nb $(RNG)"), prefix: text("c"), postfix: text("d"), ..Default::default() };
-        let frame = terminal.frame(Path::new("/chat"), "7");
+        let frame = terminal.frame(Path::new("/chat"), Path::new("/temp"), "7");
         assert_eq!(frame.text(true, Some("x")), "a\nb 7\nc\nx\nd\n");
         assert_eq!(frame.text(false, Some("x")), "c\nx\nd\n");
+    }
+
+    #[test]
+    fn all_lines_end_as_the_user_has_set() {
+        let of = |line_end: LineEnd| line_end.of("a\r\nb\rc\n\nd");
+        assert_eq!(of(LineEnd::Lf), "a\nb\nc\n\nd\n");
+        assert_eq!(of(LineEnd::CrLf), "a\r\nb\r\nc\r\n\r\nd\r\n");
+        assert_eq!(of(LineEnd::Cr), "a\rb\rc\r\rd\r");
+        assert_eq!([LineEnd::CrLf.of(""), LineEnd::CrLf.of("a\n")], ["", "a\r\n"]);
+        let terminal = Terminal {
+            line_end: LineEnd::CrLf,
+            initialize: "i".into(),
+            prefix: "a\nb".into(),
+            postfix: "c\n".into(),
+            ..Default::default()
+        };
+        assert_eq!(terminal.text(true, Some("x\ny")), "i\r\na\r\nb\r\nx\r\ny\r\nc\r\n");
+    }
+
+    #[test]
+    fn a_command_in_a_file_is_not_sent() {
+        let terminal = Terminal {
+            write_to_file: true,
+            command_ext: ".sh".into(),
+            prefix: "run $(CommandFile)$(CommandExt)".into(),
+            ..Default::default()
+        };
+        let frame = terminal.frame(Path::new("/chat"), Path::new("/temp"), "7");
+        let file = Path::new("/temp").join("jan-7");
+        assert_eq!(frame.text(false, Some("x")), format!("run {}.sh\n", file.display()));
     }
 
     #[test]
@@ -368,10 +373,12 @@ mod tests {
 
     #[test]
     fn the_settings_show_what_comes_out() {
-        let (values, macros) = preset("cmd").unwrap().evaluated(Path::new("/chats/1"));
+        let (values, macros) = preset("cmd").unwrap().evaluated(Path::new("/chats/1"), Path::new("/temp"));
         let of = |name| &macros.iter().find(|(own, _)| *own == name).unwrap().1;
         assert!(values.terminator.contains(&**of(RNG)), "{values:?}");
-        assert!(values.postfix.contains(&**of(BATCHFILE)) && values.postfix.contains(&**of(EMPTYFILE)));
+        for file in [format!("{}.cmd", of(COMMANDFILE)), of(EMPTYFILE).to_string()] {
+            assert!(values.prefix.contains(&format!("\"{file}\"")), "{values:?}");
+        }
         assert!(!format!("{values:?}").contains("$("), "{values:?}");
     }
 
@@ -388,26 +395,29 @@ mod tests {
             // Nothing to be mistaken for a macro by accident.
             let Terminal { parameters, initialize, prefix, postfix, interrupt, .. } = &terminal;
             assert!(interrupt.is_empty() || terminal.wants_empty_file(), "{}", preset.name);
+            assert_eq!(terminal.write_to_file, mentions(prefix, COMMANDFILE), "{}", preset.name);
+            assert!(terminal.instructions.starts_with("Commands run in "), "{}", preset.name);
             for (_, _, name) in [parameters, initialize, prefix, postfix, interrupt]
                 .into_iter()
                 .flat_map(|text| macros(text))
             {
-                let known = [RNG, CHATDIR, PIPE, BATCHFILE, EMPTYFILE];
+                let known = [RNG, CHATDIR, PIPE, COMMANDFILE, COMMANDEXT, EMPTYFILE];
                 assert!(known.contains(&name), "{}: $({name})", preset.name);
             }
         }
     }
 
     #[test]
-    fn the_model_is_told_what_to_write() {
-        let program = |name: &str| ShellConfig::new(name.into());
-        let cmd = preset("cmd").unwrap();
-        assert!(cmd.note(&program("cmd.exe")).unwrap().contains("`%%i`"));
-        let typed = Terminal { postfix: "echo $(RNG)".into(), ..cmd };
-        assert!(typed.note(&program("cmd.exe")).unwrap().contains("`%i`"));
-        let other = typed.note(&program("nu.exe")).unwrap();
-        assert!(other.contains("`nu.exe`") && !other.contains("anew"), "{other}");
-        let once = Terminal { terminator: String::new(), ..typed };
-        assert!(once.note(&program("nu.exe")).unwrap().ends_with("the next one."));
+    fn the_model_is_told_what_the_user_has_written() {
+        let form = |instructions: &str, terminator: &str| Terminal {
+            shell: "cmd.exe".into(),
+            instructions: instructions.into(),
+            terminator: terminator.into(),
+            ..Default::default()
+        };
+        assert_eq!(form("", "end").note(), None);
+        assert_eq!(form(" Write Nu. ", "end").note().unwrap(), "Write Nu.");
+        let once = form("Write Nu.", "").note().unwrap();
+        assert!(once.starts_with("Write Nu. The shell is started anew"), "{once}");
     }
 }

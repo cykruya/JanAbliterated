@@ -214,7 +214,7 @@
   "backendInstallSuccess": "後端安裝成功",
   "backendInstallError": "後端安裝失敗",
   "webSearch": {
-    "title": "網頁搜尋",
+    "heading": "網頁搜尋",
     "description": "讓模型使用 JanAbliterated 內建的工具搜尋和閱讀網頁。",
     "enable": "啟用網頁搜尋",
     "enableDesc": "向支援工具呼叫的模型提供 web_search 和 web_fetch 工具。需要先在下方填寫搜尋引擎。",
@@ -222,14 +222,14 @@
     "presetDesc": "用已知的搜尋引擎填入下面的欄位。填入後所有內容仍可編輯。",
     "request": "搜尋請求",
     "url": "搜尋網址",
-    "urlDesc": "搜尋頁面或 API 的位址。{query} 代表搜尋詞，{count} 代表結果數量，{api_key} 代表下方的金鑰。",
+    "urlDesc": "搜尋頁面或 API 的位址。$(QUERY) 代表搜尋詞，$(COUNT) 代表結果數量，$(APIKEY) 代表下方的金鑰。",
     "method": "請求方法",
     "headers": "請求標頭",
-    "headersDesc": "每行一個「名稱: 值」。未填寫金鑰時，含有 {api_key} 的行會被忽略。",
+    "headersDesc": "每行一個「名稱: 值」。未填寫金鑰時，含有 $(APIKEY) 的行會被忽略。",
     "body": "請求內文",
-    "bodyDesc": "使用 POST 時傳送的內容。同樣可以使用 {query}、{count} 和 {api_key}，並會依 JSON 或表單格式自動跳脫。",
+    "bodyDesc": "使用 POST 時傳送的內容。同樣可以使用 $(QUERY)、$(COUNT) 和 $(APIKEY)，並會依 JSON 或表單格式自動跳脫。",
     "apiKey": "API 金鑰",
-    "apiKeyDesc": "選填。儲存在系統的認證管理員中，用於取代所有 {api_key}。",
+    "apiKeyDesc": "選填。儲存在系統的認證管理員中，用於取代所有 $(APIKEY)。",
     "response": "搜尋回應",
     "format": "格式",
     "formatDesc": {
@@ -242,6 +242,7 @@
     "payloadDesc": "僅用於把真正的內容包在 JSON 裡的 API：填寫該文字或 Base64 所在的路徑。",
     "results": "結果清單",
     "resultsDesc": "結果清單所在的位置。",
+    "title": "標題",
     "titleDesc": "相對於單筆結果。可用 || 分隔多個候選，使用最先找到的一個。",
     "link": "連結",
     "linkDesc": "相對於單筆結果。如果搜尋引擎使用轉址連結，可加上 ?參數名，從該參數中取出真實位址。",
@@ -288,6 +289,10 @@
     "postfixDesc": "每個命令之後傳送給 Shell 的內容。它必須印出 Terminator；想讓模型看到傳回值，也要在這裡印出。$(RNG) 表示隨機數。",
     "terminatorDesc": "命令的輸出到這段文字出現為止。留空則每個命令都重新啟動一次 Shell。",
     "interruptDesc": "以 Ctrl+C 停止命令時寫入 $(EMPTYFILE) 的內容，供停止時會提問的 shell 讀取。命令提示字元會問是否終止批次工作，讀不到「是」就繼續執行下一行。",
+    "writeToFileDesc": "命令會寫入檔案 $(COMMANDFILE)$(COMMANDEXT)，不再直接傳送給 Shell。這時 Prefix 之後緊接著就是 Postfix，所以要在其中一處執行這個檔案，例如 call \"$(COMMANDFILE)$(COMMANDEXT)\"。",
+    "commandExtDesc": "檔案名稱的結尾，例如命令提示字元用 .cmd，PowerShell 用 .ps1。以 $(COMMANDEXT) 表示。",
+    "lineEndDesc": "Shell 讀到的所有內容使用哪種換行：傳送給它的內容和檔案都一樣。",
+    "instructionsDesc": "告訴模型怎樣為這個 Shell 撰寫命令。",
     "omitCr": "省略 CR 以節省 token",
     "omitCrDesc": "程式更新進度時，會輸出一個歸位字元（CR）再重寫這一行。開啟時，模型看到的是終端機最後顯示的樣子；關閉時，輸出原樣交給模型。",
     "filesNeedShell": "只有開啟 shell，模型才能讀取工作目錄裡的檔案。",
@@ -337,7 +342,7 @@
       "routerRequest": "挑選伺服器的請求"
     },
     "notes": "回傳結果中的提示",
-    "notesDescription": "JanAbliterated 附加在工具回傳結果裡的提示。寫法與 C++ 的 printf 相同：%d 代表數字，%s 代表文字，%% 代表百分號。清空的提示不會附加。"
+    "notesDescription": "JanAbliterated 附加在工具回傳結果裡的提示。清空的提示不會附加。"
   },
   "memories": {
     "description": "回答下方的「Remember this」按鈕儲存的內容。每個對話的每則新訊息都會附上這些筆記，最新的優先，總共不超過 2 KB。",

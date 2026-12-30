@@ -303,6 +303,10 @@
     "postfixDesc": "Inviato alla shell dopo ogni comando. Deve stampare il Terminator, e anche il codice di uscita se il modello deve vederlo. $(RNG) indica un numero casuale.",
     "terminatorDesc": "L’output di un comando finisce dove compare questo testo. Se è vuoto, la shell viene riavviata per ogni comando.",
     "interruptDesc": "Scritto in $(EMPTYFILE) quando un comando viene fermato con Ctrl+C, per una shell che a quel punto chiede qualcosa. Il prompt dei comandi chiede se terminare il file batch e, senza un sì, prosegue con la riga successiva.",
+    "writeToFileDesc": "Il comando viene scritto nel file $(COMMANDFILE)$(COMMANDEXT) invece di essere inviato alla shell. Il Postfix segue allora subito il Prefix, quindi uno dei due deve eseguire il file, ad esempio con call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "Come termina il nome del file, ad esempio .cmd per il Prompt dei comandi o .ps1 per PowerShell. $(COMMANDEXT) lo rappresenta.",
+    "lineEndDesc": "Come terminano le righe in tutto ciò che la shell legge: in quello che le viene inviato e nei file.",
+    "instructionsDesc": "Cosa viene detto al modello su come scrivere comandi per questa shell.",
     "omitCr": "Risparmia token omettendo i CR",
     "omitCrDesc": "Per aggiornare l’avanzamento, un programma stampa un ritorno carrello (CR) e di nuovo la riga. Se è attivo, il modello riceve ciò che un terminale mostra alla fine. Altrimenti riceve l’output così com’è.",
     "filesNeedShell": "Il modello può aprire i file nella cartella di lavoro solo se la shell è attiva.",
@@ -352,7 +356,7 @@
       "routerRequest": "Richiesta per la scelta dei server"
     },
     "notes": "Note nei risultati",
-    "notesDescription": "Ciò che JanAbliterated aggiunge ai risultati degli strumenti. Le note si scrivono come per printf in C++: %d indica un numero, %s un testo e %% un segno di percentuale. Una nota lasciata vuota non viene aggiunta."
+    "notesDescription": "Ciò che JanAbliterated aggiunge ai risultati degli strumenti. Una nota lasciata vuota non viene aggiunta."
   },
   "memories": {
     "description": "Ciò che ha salvato il pulsante “Remember this” sotto una risposta. Ogni nuovo messaggio di ogni chat porta con sé queste note, prima le più recenti, fino a 2 KB in tutto.",

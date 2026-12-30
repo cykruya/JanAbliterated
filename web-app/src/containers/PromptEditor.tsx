@@ -12,7 +12,8 @@ import { usePrompts } from '@/hooks/usePrompts'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { cn } from '@/lib/utils'
 import { NOTE_GROUPS, NOTES, type NoteGroup, type NoteId } from '@/lib/notes'
-import { placeholdersOf, PROMPTS, type PromptId } from '@/lib/prompts'
+import { macrosOf } from '@/lib/macros'
+import { PROMPTS, type PromptId } from '@/lib/prompts'
 import { parametersOf } from '@/lib/toolTexts'
 
 type PromptTextProps = {
@@ -36,8 +37,7 @@ function PromptText({
   onChange,
 }: PromptTextProps) {
   const { t } = useTranslation()
-  const names =
-    values ?? placeholdersOf(original).map((name) => `{{${name}}}`)
+  const names = (values ?? macrosOf(original)).map((name) => `$(${name})`)
   return (
     <div className="space-y-1">
       <div className="flex items-start gap-2">
@@ -197,6 +197,7 @@ export function ToolEditor({ scope, tool, title }: ToolEditorProps) {
         label={title ?? tool.name}
         text={texts?.['']}
         original={tool.description ?? ''}
+        values={[]}
         onChange={(text) => setToolText(scope, tool.name, '', text)}
       />
       {parametersOf(tool.inputSchema).map(({ path, description }) => (
@@ -208,6 +209,7 @@ export function ToolEditor({ scope, tool, title }: ToolEditorProps) {
             label={`${tool.name} ${path}`}
             text={texts?.[path]}
             original={description}
+            values={[]}
             onChange={(text) => setToolText(scope, tool.name, path, text)}
           />
         </div>

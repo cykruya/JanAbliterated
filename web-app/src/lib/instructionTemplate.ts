@@ -1,9 +1,12 @@
+import { fillMacros } from '@/lib/macros'
 import { formatDate } from '@/utils/formatDate'
 
+/** How the date was written in earlier versions, and still is in many assistants. */
+const OLD_DATE = /\{\{\s*current_date\s*\}\}/gi
+
 /**
- * Render assistant instructions by replacing supported placeholders.
- * Supported placeholders:
- * - {{current_date}}: Inserts today’s date (UTC, long month), e.g., August 16, 2025.
+ * Render assistant instructions by replacing the macros there are for them:
+ * - $(CURRENTDATE): Inserts today’s date (UTC, long month), e.g., August 16, 2025.
  */
 export function renderInstructions(instructions: string): string
 export function renderInstructions(
@@ -14,10 +17,7 @@ export function renderInstructions(
 ): string | undefined {
   if (!instructions) return instructions
 
-  const currentDateStr = formatDate(new Date(), { includeTime: false })
-
-  // Replace current_date (allow spaces inside braces).
-  let rendered = instructions
-  rendered = rendered.replace(/\{\{\s*current_date\s*\}\}/gi, currentDateStr)
-  return rendered
+  return fillMacros(instructions.replace(OLD_DATE, '$(CURRENTDATE)'), {
+    CURRENTDATE: formatDate(new Date(), { includeTime: false }),
+  })
 }

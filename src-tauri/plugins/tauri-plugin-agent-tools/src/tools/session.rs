@@ -203,9 +203,8 @@ impl Turn {
         &self,
         wanted: &Wanted,
         limit: Option<Duration>,
-        mut env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+        env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     ) -> Result<Process, String> {
-        env.push((terminal::FOLDER_VAR.into(), wanted.folder.clone().into()));
         let process = match &wanted.elevation {
             Some(elevation) => {
                 let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env, limit };
@@ -257,11 +256,9 @@ impl Text {
     /// For a `new` shell, one that has not read anything yet, with what initializes it.
     fn new(wanted: &Wanted, new: bool, command: Option<&str>) -> std::io::Result<Text> {
         let number = terminal::random_number();
-        let frame = wanted.terminal.frame(&wanted.cwd, &number);
-        let in_file = wanted.terminal.in_file();
-        let line_end = if cfg!(windows) { "\r\n" } else { "\n" };
+        let frame = wanted.terminal.frame(&wanted.cwd, &wanted.folder, &number);
         let mut text = Text {
-            lines: frame.text(new, command.filter(|_| !in_file)),
+            lines: frame.text(new, command),
             shown: [&frame.prefix, &frame.postfix]
                 .into_iter()
                 .flat_map(|text| text.lines().map(str::trim))
@@ -271,12 +268,11 @@ impl Text {
             terminator: frame.terminator,
             files: Vec::new(),
             empty_file: None,
-            interrupt: frame.interrupt.lines().flat_map(|line| [line, line_end]).collect(),
+            interrupt: frame.line_end.of(&frame.interrupt),
         };
-        if in_file {
-            // Which `cmd` looks for labels in, and may miss them without these line ends.
-            let lines = command.unwrap_or_default().lines().flat_map(|line| [line, "\r\n"]);
-            text.add_file(&wanted.folder, terminal::batch_file(&number), &lines.collect::<String>())?;
+        if frame.write_to_file {
+            let name = terminal::command_file(&number) + &frame.command_ext;
+            text.add_file(&wanted.folder, name, &frame.line_end.of(command.unwrap_or_default()))?;
         }
         if wanted.terminal.wants_empty_file() {
             text.add_file(&wanted.folder, terminal::empty_file(&number), "")?;
@@ -732,7 +728,7 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_file_holds_the_command_and_goes_afterwards() {
+    fn a_file_holds_the_command_and_goes_afterwards() {
         let folder = std::env::temp_dir().join(format!("jan-session-{}", terminal::random_number()));
         std::fs::create_dir_all(&folder).unwrap();
         let wanted = wanted(terminal::preset("cmd").unwrap(), &folder);
@@ -742,9 +738,12 @@ mod tests {
         let read = |file: &PathBuf| std::fs::read_to_string(file).unwrap();
         assert_eq!(read(&text.files[0]), "cd 目录\r\nset a=1\r\n");
         assert_eq!(read(&text.files[1]), "");
-        let name = text.files[0].file_name().unwrap().to_str().unwrap();
-        assert!(text.lines.contains(name) && text.lines.is_ascii(), "{}", text.lines);
-        assert!(text.lines.ends_with(&format!("echo {}\n", text.terminator)));
+        for file in &text.files {
+            assert!(text.lines.contains(file.to_str().unwrap()), "{}", text.lines);
+        }
+        assert!(text.files[0].to_str().unwrap().ends_with(".cmd"));
+        assert!(!text.lines.contains("set a=1"), "{}", text.lines);
+        assert!(text.lines.ends_with(&format!("echo {}\r\n", text.terminator)));
         assert_ne!(new(None).terminator, text.terminator);
         drop(text);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);

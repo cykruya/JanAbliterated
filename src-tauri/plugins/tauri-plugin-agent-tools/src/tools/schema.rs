@@ -18,8 +18,8 @@ const ONE_SHELL: &str = "Run a command in a shell that starts in the project roo
 /// And what holds for both.
 const BASH_DESCRIPTION: &str = "Judge success by that exit code, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so 0 means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check.";
 
-/// The `bash` description, after what there is to say about the shell. The model writes
-/// POSIX by default, so a PowerShell or cmd host says so up front rather than letting the
+/// The `bash` description, after what the user has written about the shell. The model writes
+/// POSIX by default, so what differs from that is said up front rather than letting the
 /// first command fail. Fixed until the user sets another shell, so the
 /// tool array stays byte-identical across turns.
 pub fn bash_description(note: Option<&str>, stays: bool, limits: ShellLimits) -> String {
@@ -73,8 +73,8 @@ pub fn offer_escalation(schemas: &mut [Value]) {
 /// OpenAI function schemas for the built-in tools, one per `BUILTIN_TOOLS`
 /// entry.
 pub fn builtin_tool_schemas() -> Vec<Value> {
-    let note = super::proc::shell().syntax_note();
-    builtin_tool_schemas_with(note.as_deref(), false, ShellLimits::default())
+    let note = super::terminal::instructions_for(&super::proc::shell().program);
+    builtin_tool_schemas_with(note, false, ShellLimits::default())
 }
 
 /// For the calls of [`super::calls`]. Also of use to a model that has no shell, but tools
@@ -446,22 +446,16 @@ mod tests {
         assert_eq!(once, twice);
     }
 
-    /// A PowerShell or cmd host says so before the generic text, so the model
-    /// reads it before writing a command; a POSIX host is unchanged.
+    /// What the user has written about the shell comes before the generic text, so the
+    /// model reads it before writing a command.
     #[test]
-    fn the_bash_description_leads_with_the_shells_syntax() {
-        let shell =
-            |program: &str| crate::tools::proc::ShellConfig::new(std::path::PathBuf::from(program));
+    fn the_bash_description_leads_with_the_instructions() {
         let described =
             |note: Option<&str>, stays| bash_description(note, stays, ShellLimits::default());
-        #[cfg(not(windows))]
-        assert!(described(shell("bash").syntax_note().as_deref(), false).starts_with("Run a shell"));
-        for shell in ["powershell.exe", "pwsh.exe", "cmd.exe"].map(shell) {
-            let note = shell.syntax_note().unwrap();
-            for (stays, text) in [(false, ONE_SHELL_EACH), (true, ONE_SHELL)] {
-                let expected = format!("{note} {text} {BASH_DESCRIPTION} It is truncated only ");
-                assert!(described(Some(&note), stays).starts_with(&expected));
-            }
+        for (stays, text) in [(false, ONE_SHELL_EACH), (true, ONE_SHELL)] {
+            let expected = format!("{text} {BASH_DESCRIPTION} It is truncated only ");
+            assert!(described(None, stays).starts_with(&expected));
+            assert!(described(Some("Write Nu."), stays).starts_with(&format!("Write Nu. {expected}")));
         }
     }
 

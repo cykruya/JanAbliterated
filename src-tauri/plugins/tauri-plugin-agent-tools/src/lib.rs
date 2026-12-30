@@ -9,6 +9,7 @@
 //! available in both configurations; only `init()` and the IPC shims in
 //! `commands` are gated.
 
+pub mod macros;
 pub mod memory;
 pub mod notes;
 pub mod permissions;

@@ -214,7 +214,7 @@
   "backendInstallSuccess": "后端安装成功",
   "backendInstallError": "后端安装失败",
   "webSearch": {
-    "title": "网页搜索",
+    "heading": "网页搜索",
     "description": "让模型使用 JanAbliterated 内置的工具搜索和阅读网页。",
     "enable": "启用网页搜索",
     "enableDesc": "向支持工具调用的模型提供 web_search 和 web_fetch 工具。需要先在下方填写搜索引擎。",
@@ -222,14 +222,14 @@
     "presetDesc": "用已知的搜索引擎填充下面的字段。填充后所有内容仍可编辑。",
     "request": "搜索请求",
     "url": "搜索网址",
-    "urlDesc": "搜索页面或 API 的地址。{query} 代表搜索词，{count} 代表结果数量，{api_key} 代表下方的密钥。",
+    "urlDesc": "搜索页面或 API 的地址。$(QUERY) 代表搜索词，$(COUNT) 代表结果数量，$(APIKEY) 代表下方的密钥。",
     "method": "请求方法",
     "headers": "请求头",
-    "headersDesc": "每行一个“名称: 值”。未填写密钥时，含有 {api_key} 的行会被忽略。",
+    "headersDesc": "每行一个“名称: 值”。未填写密钥时，含有 $(APIKEY) 的行会被忽略。",
     "body": "请求正文",
-    "bodyDesc": "使用 POST 时发送的内容。同样可以使用 {query}、{count} 和 {api_key}，并会按 JSON 或表单格式自动转义。",
+    "bodyDesc": "使用 POST 时发送的内容。同样可以使用 $(QUERY)、$(COUNT) 和 $(APIKEY)，并会按 JSON 或表单格式自动转义。",
     "apiKey": "API 密钥",
-    "apiKeyDesc": "可选。保存在系统的凭据管理器中，用于替换所有 {api_key}。",
+    "apiKeyDesc": "可选。保存在系统的凭据管理器中，用于替换所有 $(APIKEY)。",
     "response": "搜索响应",
     "format": "格式",
     "formatDesc": {
@@ -242,6 +242,7 @@
     "payloadDesc": "仅用于把真正的内容包在 JSON 里的 API：填写该文本或 Base64 所在的路径。",
     "results": "结果列表",
     "resultsDesc": "结果列表所在的位置。",
+    "title": "标题",
     "titleDesc": "相对于单条结果。可用 || 分隔多个候选，使用最先找到的一个。",
     "link": "链接",
     "linkDesc": "相对于单条结果。如果搜索引擎使用跳转链接，可加上 ?参数名，从该参数中取出真实地址。",
@@ -288,6 +289,10 @@
     "postfixDesc": "每条命令之后发送给 Shell 的内容。它必须打印出 Terminator；想让模型看到返回值，也要在这里打印。$(RNG) 表示随机数。",
     "terminatorDesc": "命令的输出到这段文字出现为止。留空则每条命令都重新启动一次 Shell。",
     "interruptDesc": "用 Ctrl+C 停止命令时写入 $(EMPTYFILE) 的内容，供停止时会提问的 shell 读取。命令提示符会问是否终止批处理，读不到“是”就继续执行下一行。",
+    "writeToFileDesc": "命令会写入文件 $(COMMANDFILE)$(COMMANDEXT)，不再直接发送给 Shell。这时 Prefix 之后紧接着就是 Postfix，所以要在其中一处运行这个文件，例如 call \"$(COMMANDFILE)$(COMMANDEXT)\"。",
+    "commandExtDesc": "文件名的结尾，例如命令提示符用 .cmd，PowerShell 用 .ps1。用 $(COMMANDEXT) 表示。",
+    "lineEndDesc": "Shell 读到的所有内容使用哪种换行：发送给它的内容和文件都一样。",
+    "instructionsDesc": "告诉模型怎样为这个 Shell 编写命令。",
     "omitCr": "省略 CR 以节省 token",
     "omitCrDesc": "程序刷新进度时，会输出一个回车符（CR）再重写这一行。打开时，模型看到的是终端里最后显示的样子；关闭时，输出原样交给模型。",
     "filesNeedShell": "只有打开 shell，模型才能读取工作目录里的文件。",
@@ -337,7 +342,7 @@
       "routerRequest": "挑选服务器的请求"
     },
     "notes": "返回结果中的提示",
-    "notesDescription": "JanAbliterated 附加在工具返回结果里的提示。写法与 C++ 的 printf 相同：%d 代表数字，%s 代表文本，%% 代表百分号。清空的提示不会附加。"
+    "notesDescription": "JanAbliterated 附加在工具返回结果里的提示。清空的提示不会附加。"
   },
   "memories": {
     "description": "回答下方的“Remember this”按钮保存的内容。每个对话的每条新消息都会带上这些笔记，最新的优先，总共不超过 2 KB。",

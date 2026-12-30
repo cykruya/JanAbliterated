@@ -329,7 +329,7 @@ mod windows {
         assert_eq!(out, "echo [%x%]\n[5]");
 
         // After the line that this preset begins the command with.
-        let there = Terminal { prefix: "$(RNG)\ncd \"$(CHATDIR)\"".into(), ..Terminal::standard() };
+        let there = Terminal { prefix: "=== $(RNG) ===\ncd \"$(CHATDIR)\"".into(), ..Terminal::standard() };
         assert_eq!(run(there.clone(), "cd C:\\"), "[new shell]\n\nExit code: 0");
         let out = run(there, "$PWD.Path; exit 5");
         assert!(out.contains("work space é") && out.ends_with("\n\nExit code: 5"), "{out}");

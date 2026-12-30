@@ -171,7 +171,7 @@
     "hostSslDesc": "Validate the SSL certificates of destination hosts."
   },
   "webSearch": {
-    "title": "Web Search",
+    "heading": "Web Search",
     "description": "Let models search and read the web using JanAbliterated's built-in tools.",
     "enable": "Enable Web Search",
     "enableDesc": "Offer the web_search and web_fetch tools to models that support tool use. They need a search engine, described below.",
@@ -180,13 +180,13 @@
     "presetDesc": "Fill in the fields below for a known search engine. Everything stays editable.",
     "request": "Search request",
     "url": "Search URL",
-    "urlDesc": "Address of the search page or API. {query} stands for the search terms, {count} for the number of results, {api_key} for the key below.",
+    "urlDesc": "Address of the search page or API. $(QUERY) stands for the search terms, $(COUNT) for the number of results, $(APIKEY) for the key below.",
     "method": "Method",
     "headers": "Headers",
-    "headersDesc": "One \"Name: value\" per line. A line with {api_key} is left out while no key is set.",
+    "headersDesc": "One \"Name: value\" per line. A line with $(APIKEY) is left out while no key is set.",
     "body": "Request body",
-    "bodyDesc": "What to send with POST. {query}, {count} and {api_key} work here too, and are escaped for JSON or for a form.",
-    "apiKeyDesc": "Optional. Kept in the system's credential store and used wherever {api_key} appears.",
+    "bodyDesc": "What to send with POST. $(QUERY), $(COUNT) and $(APIKEY) work here too, and are escaped for JSON or for a form.",
+    "apiKeyDesc": "Optional. Kept in the system's credential store and used wherever $(APIKEY) appears.",
     "response": "Search response",
     "format": "Format",
     "formatDesc": {
@@ -199,6 +199,7 @@
     "payloadDesc": "Only for APIs that wrap the real answer in JSON: the path of the text or Base64 that holds it.",
     "results": "Results",
     "resultsDesc": "Where the list of results is.",
+    "title": "Title",
     "titleDesc": "Within a result. Separate alternatives with ||; the first one found is used.",
     "link": "Link",
     "linkDesc": "Within a result. Add ?name if the engine links through a redirect that has the real address in that parameter.",
@@ -372,6 +373,10 @@
     "postfixDesc": "Sent to the shell after every command. It has to print the Terminator, and the exit code if the model is to see that. $(RNG) for random number.",
     "terminatorDesc": "The output of a command ends where this text appears. If this is empty, the shell is started anew for every command.",
     "interruptDesc": "Written to $(EMPTYFILE) when a command is stopped with Ctrl+C, for a shell that then asks something. Command Prompt asks whether to terminate the batch file, and goes on with its next line unless it reads a yes.",
+    "writeToFileDesc": "The command is written to the file $(COMMANDFILE)$(COMMANDEXT) instead of being sent to the shell. The Postfix then follows the Prefix at once, so one of them has to run the file, for example with call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "What the name of the file ends with, such as .cmd for Command Prompt or .ps1 for PowerShell. $(COMMANDEXT) stands for it.",
+    "lineEndDesc": "How lines end in everything the shell reads: in what is sent to it as well as in the files.",
+    "instructionsDesc": "What the model is told about writing commands for this shell.",
     "omitCr": "Save tokens by omitting CR",
     "omitCrDesc": "A program redraws its progress by printing a carriage return (CR) and the line again. When this is on, the model gets what a terminal shows in the end. When it is off, it gets the output exactly as printed.",
     "filesNeedShell": "The model can only open files in the work directory while the shell is on.",
@@ -421,7 +426,7 @@
       "routerRequest": "Request for the choice of servers"
     },
     "notes": "Notes in results",
-    "notesDescription": "What JanAbliterated adds to the results of tools. The notes are written as for printf in C++: %d stands for a number, %s for text and %% for a percent sign. A note that you leave empty is not added."
+    "notesDescription": "What JanAbliterated adds to the results of tools. A note that you leave empty is not added."
   },
   "memories": {
     "description": "What the “Remember this” button below an answer has saved. Every new message in every chat starts with these notes, the newest first, up to 2 KB in all.",

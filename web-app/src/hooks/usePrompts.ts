@@ -2,7 +2,13 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { localStorageKey } from '@/constants/localStorage'
 import { backendStorage } from '@/lib/backendStorage'
-import { notePattern, NOTES, printf, type NoteId } from '@/lib/notes'
+import {
+  fillNote,
+  fromPrintf,
+  notePattern,
+  NOTES,
+  type NoteId,
+} from '@/lib/notes'
 import { fillPrompt, PROMPTS, type PromptId } from '@/lib/prompts'
 import { mapParameters } from '@/lib/toolTexts'
 
@@ -90,7 +96,21 @@ export const usePrompts = create<PromptsState>()(
       name: localStorageKey.settingPrompts,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
-      version: 0,
+      version: 1,
+      // Before, there were `{{name}}` in the prompts and `%d` in the notes.
+      migrate: (stored) => {
+        const state = stored as PromptsState
+        const texts = Object.entries(state.texts ?? {}).map(([id, text]) => [
+          id,
+          id in NOTES
+            ? fromPrintf(text, NOTES[id as NoteId].values)
+            : text.replace(
+                /\{\{(\w+)\}\}/g,
+                (_, name: string) => `$(${name.toUpperCase()})`
+              ),
+        ])
+        return { ...state, texts: Object.fromEntries(texts) }
+      },
     }
   )
 )
@@ -104,7 +124,11 @@ export const prompt = (
 
 /** One of Jan's notes in the results of tools, as the user wants it: maybe `''`. */
 export const note = (id: NoteId, ...values: (string | number)[]): string =>
-  printf(usePrompts.getState().texts[id] ?? NOTES[id].text, values)
+  fillNote(
+    usePrompts.getState().texts[id] ?? NOTES[id].text,
+    NOTES[id].values,
+    values
+  )
 
 /**
  * Takes a note off a text, the last one if there are more: as the user has it now or,
@@ -114,8 +138,9 @@ export function takeNote(
   text: string,
   id: NoteId
 ): { text: string; note?: string; value?: string } {
-  for (const format of [usePrompts.getState().texts[id], NOTES[id].text]) {
-    const pattern = format && notePattern(format)
+  const { text: original, values } = NOTES[id]
+  for (const mine of [usePrompts.getState().texts[id], original]) {
+    const pattern = mine && notePattern(mine, values)
     const found = pattern && [...text.matchAll(pattern)].at(-1)
     if (!found) continue
     const end = found.index! + found[0].length

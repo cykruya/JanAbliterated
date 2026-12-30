@@ -138,8 +138,15 @@ const PRESETS = /*presets*/[];
 const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR",
   commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT" };
 const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "idleTimeout"];
-// The fields as they are called everywhere, in every language, with the lines they have at least.
-const FIELDS = { shell: ["Shell"], parameters: ["Parameters"], initialize: ["Initialize", 1], prefix: ["Prefix", 1], postfix: ["Postfix", 3], terminator: ["Terminator"], interrupt: ["On Ctrl+C", 1] };
+// The fields as they are called everywhere, in every language, with the lines they have at least,
+// if they are for a text of several, or with what there is to choose from.
+const FIELDS = {
+  shell: ["Shell"], parameters: ["Parameters"], initialize: ["Initialize", 1],
+  writeToFile: ["Write commands to file", "switch"], commandExt: ["Extension"],
+  lineEnd: ["Line endings", { lf: "LF (Linux)", crlf: "CRLF (Windows)", cr: "CR (Mac OS)" }],
+  prefix: ["Prefix", 1], postfix: ["Postfix", 3], terminator: ["Terminator"], interrupt: ["On Ctrl+C", 1], instructions: ["Instructions", 3],
+};
+const isText = (field) => !(typeof FIELDS[field][1] === "object" || FIELDS[field][1] === "switch");
 const $ = (id) => document.getElementById(id);
 const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
 let env = {};
@@ -153,17 +160,16 @@ function change(values) {
 }
 const set = (id, value) => change({ [`SSH_REMOTE_MCP_${NAMES[id]}`]: value });
 
-// The form, which is that of Settings > Shell. As long as only the shell is set, as in
-// earlier versions, the rest is what ownForm in ../terminal.js makes of it.
-const variable = (field) => `SSH_REMOTE_MCP_${field.toUpperCase()}`;
+// The form, which is that of Settings > Shell. Without all of its fields, the rest is what
+// ownForm in ../terminal.js makes of it.
+const variable = (field) => `SSH_REMOTE_MCP_${field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase()}`;
+const stem = (program) => program.trim().replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
 function form() {
   const own = {};
   for (const field in FIELDS) own[field] = env[variable(field)] || "";
-  if (Object.keys(FIELDS).some((field) => field !== "shell" && env[variable(field)] !== undefined)) return own;
+  if (env[variable("lineEnd")] !== undefined) return own;
   const shell = own.shell.trim() || "powershell.exe";
-  const name = shell.replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
-  const isUnix = /^(sh|zsh|dash|ash|ksh|mksh)$/.test(name) || (name === "bash" && !/\\|\.exe\s*"?$/i.test(shell));
-  const preset = PRESETS.find(({ id }) => id === (isUnix ? "unix" : name));
+  const preset = PRESETS.find((preset) => stem(preset.form.shell) === stem(shell));
   return { ...own, ...(preset && preset.form), shell };
 }
 /** All of them, since they belong together. */
@@ -177,11 +183,12 @@ const presetNow = () => {
 const MACRO = /\$\(((?!\d)[\w-]+(?:\(x86\))?)\)/gi;
 const RNG = "0".repeat(40).replace(/0/g, () => Math.floor(Math.random() * 10));
 function macros() {
-  const isUnix = /^\s*(\/|\$\(SHELL\))/i.test(form().shell);
-  const file = (name) => (isUnix ? `$JAN_FOLDER/${name}` : `%JAN_FOLDER%\\${name}`);
-  return { RNG, CHATDIR: isUnix ? "~/" : "%USERPROFILE%\\", PIPE: isUnix ? "3" : "1234", BATCHFILE: file(`jan-${RNG}.cmd`), EMPTYFILE: file(`jan-${RNG}.in`) };
+  const { shell, commandExt } = form();
+  const isUnix = /^\s*(\/|\$\(SHELL\))/i.test(shell);
+  const file = isUnix ? `/tmp/jan-ssh-…/jan-${RNG}` : `%TEMP%\\jan-ssh-…\\jan-${RNG}`;
+  return { RNG, CHATDIR: isUnix ? "~/" : "%USERPROFILE%\\", PIPE: isUnix ? "3" : "1234", COMMANDFILE: file, COMMANDEXT: commandExt, EMPTYFILE: `${file}-empty` };
 }
-const evaluated = (value, own) => value.replace(MACRO, (all, name) => own[name.toUpperCase()] || all).split("%24(").join("$(");
+const evaluated = (value, own) => value.replace(MACRO, (all, name) => own[name.toUpperCase()] ?? all).split("%24(").join("$(");
 
 const omits = () => !/^(false|0|no|off)$/i.test(get("omitCr").trim());
 
@@ -195,7 +202,11 @@ function show() {
   $("reveal").setAttribute("aria-label", text.password);
   const own = macros();
   const now = form();
+  $("writeToFile").setAttribute("aria-checked", now.writeToFile);
+  $("lineEnd").value = now.lineEnd || "lf";
+  $("commandExt").parentNode.hidden = now.writeToFile !== "true";
   for (const field in FIELDS) {
+    if (!isText(field)) continue;
     const box = $(field);
     const value = evaluated(now[field], own);
     if (box.value !== now[field]) box.value = now[field];
@@ -245,9 +256,24 @@ function add(parent, tag, properties, attributes = {}) {
 let last = "postfix";
 for (const [field, [label, lines]] of Object.entries(FIELDS)) {
   const box = add($("form"), "div", { className: "field" });
+  if (!isText(field)) {
+    const row = add(box, "div", { className: "row" });
+    add(row, "label", { htmlFor: field, textContent: label });
+    add(box, "p", {}, { "data-text": `${field}Desc` });
+    if (lines === "switch") {
+      add(row, "button", { type: "button", className: "switch", id: field }, { role: "switch" }).onclick = () => fill({ [field]: String(form()[field] !== "true") });
+      continue;
+    }
+    const chooser = add(row, "div", { className: "chooser" });
+    const select = add(chooser, "select", { className: "choice", id: field });
+    chooser.append($("preset").nextSibling.cloneNode(true));
+    for (const [value, name] of Object.entries(lines)) add(select, "option", { value, textContent: name });
+    select.onchange = () => fill({ [field]: select.value });
+    continue;
+  }
   add(box, "label", { htmlFor: field, textContent: label });
   add(box, "p", {}, { "data-text": `${field}Desc`, style: "margin-top:-8px" });
-  const control = add(box, lines ? "textarea" : "input", { id: field, className: "text mono", spellcheck: false }, { autocomplete: "off", autocapitalize: "off", autocorrect: "off", ...(lines ? { wrap: "off" } : {}) });
+  const control = add(box, lines ? "textarea" : "input", { id: field, className: "text mono", spellcheck: false }, { autocomplete: "off", autocapitalize: "off", autocorrect: "off", ...(lines ? { wrap: field === "instructions" ? "soft" : "off" } : {}) });
   control.oninput = () => fill({ [field]: control.value });
   control.onfocus = () => (last = field);
   const value = add(box, "div", { className: "evaluated" });

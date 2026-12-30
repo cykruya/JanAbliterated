@@ -641,6 +641,14 @@ const tests = {
       return value;
     };
 
+    // As the settings page has them.
+    const presets = JSON.parse(fs.readFileSync(path.join(here, "../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json"), "utf8"));
+    /** Settings with a form such as those have it. */
+    const withForm = ({ id, name, ...form }) => Object.fromEntries(Object.entries(form).map(([field, value]) => {
+      const variable = field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase();
+      return [`SSH_REMOTE_MCP_${variable}`, [].concat(value).join("\n")];
+    }));
+
     /** What there is to say of a background job when it is over. */
     const jobOf = async (server, args) => {
       const { jobId } = JSON.parse(await server.call("ssh_bg_start", args));
@@ -666,7 +674,7 @@ const tests = {
             const before = "ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.";
             assert.ok(info.instructions.includes(before));
             info.instructions = info.instructions.replace(before, "ssh_exec runs commands in a shell that stays, starting in the home folder: `cd` holds for the next command. ssh_bg_start requires explicit `cwd` (use '~' for system-wide commands). It aborts if cwd does not exist.");
-            const shell = "in the shell the user has set. On a Windows computer the command runs in Windows PowerShell 5.1: write PowerShell syntax. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. On any other computer, it runs in the login shell. ";
+            const shell = `in the shell the user has set. ${presets[0].instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
               assert.equal("ssh_config" in properties, ["ssh_hosts", "ssh_connect"].includes(name), name);
@@ -818,8 +826,8 @@ const tests = {
 
       await test("runs commands in the shell the user has set", async () => {
         const answers = async (shell, tries) => {
-          await withServer(ssh({ SSH_REMOTE_MCP_SHELL: shell }), async (server) => {
-            for (const [command, expected] of tries) assert.match((await server.call("ssh_exec", { ...run, command })).replace(/\r\n/g, "\n"), expected, shell);
+          await withServer(ssh(typeof shell === "string" ? { SSH_REMOTE_MCP_SHELL: shell } : withForm(shell)), async (server) => {
+            for (const [command, expected] of tries) assert.match((await server.call("ssh_exec", { ...run, command })).replace(/\r\n/g, "\n"), expected, `${JSON.stringify(shell)}: ${command.slice(0, 100)}`);
           });
         };
         const ended = (code) => `\\n+Exit code: ${code}$`;
@@ -852,7 +860,11 @@ const tests = {
         } else {
           await answers("powershell.exe", posix); // the login shell
           await answers("bash", [...posix, ["echo ${BASH_VERSION:+is bash}", /is bash/]]);
-          await answers("/bin/sh", posix);
+          // One that stays, with the command in a file, and one that is started for each.
+          const end = "end $(RNG)";
+          const form = { shell: "/bin/sh", writeToFile: true, commandExt: ".sh", lineEnd: "lf", prefix: 'eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")" </dev/null', postfix: `{ JAN_EXIT=$?; echo; echo "Exit code: $JAN_EXIT"; echo "${end}"; (exit $JAN_EXIT); }`, terminator: end };
+          await answers(form, posix.filter(([command]) => !/not closed/.test(command)));
+          await answers("/bin/sh", [["cat; echo \"$jan_test\"; jan_test=1; exit 3", /^\n\n?\[exit 3\]$/], ["echo \"[$jan_test]\"", /^\[\]\n\n?\[exit 0\]$/]]);
         }
         // Anything that runs what it reads.
         await answers(process.execPath, [["console.log('some é output', 1 + 1); process.exit(4)", /^some é output 2\n\n?\[exit 4\]$/]]);

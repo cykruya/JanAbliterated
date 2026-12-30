@@ -3,7 +3,7 @@
 import { shellQuote } from "ssh-remote-mcp/dist/config/target.js";
 import { environmentOf } from "./remote-shell.js";
 import { ofJob } from "./session.js";
-import { formFor, PIPE, Terminal, variables } from "./terminal.js";
+import { FOLDER, formFor, PIPE, Terminal, variables } from "./terminal.js";
 import { runOnWindows } from "./windows-shell.js";
 
 /** What the shell of a job reads, by its record: once to begin with, and once for the command. */
@@ -25,8 +25,8 @@ export async function jobFor(conn, command, cwd) {
     remember: (record) => {
       if (terminal.stays) texts.set(record, read);
     },
-    filesOnUnix: [{ name: "input", text: lines }, ...files].map(({ name, text }) => `printf %s ${shellQuote(text)} > "$dir/${name}"`).join("\n"),
-    onUnix: `command -v ${shellQuote(program)} >/dev/null || { printf '%s\\n' ${shellQuote(missing)}; exit 127; }; JAN_FOLDER=$dir; export JAN_FOLDER; ${shellQuote(program)} ${parameters.split(PIPE).join("3").replace(/\s*\r?\n\s*/g, " ")} ${from}`,
+    filesOnUnix: [`printf %s ${shellQuote(lines)} | sed "s|${FOLDER}|$dir|g" > "$dir/input"`, ...files.map(({ name, text }) => `printf %s ${shellQuote(text)} > "$dir/"${shellQuote(name)}`)].join("\n"),
+    onUnix: `command -v ${shellQuote(program)} >/dev/null || { printf '%s\\n' ${shellQuote(missing)}; exit 127; }; ${shellQuote(program)} ${parameters.split(PIPE).join("3").replace(/\s*\r?\n\s*/g, " ")} ${from}`,
     onWindows: (expression) => runOnWindows({ program, parameters, lines, files }, expression),
   };
 }

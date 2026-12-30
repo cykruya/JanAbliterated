@@ -10,6 +10,7 @@ export const SHELL_PRESETS = presets.map(({ id, name, ...preset }) => ({
   name,
   terminal: {
     ...preset,
+    lineEnd: preset.lineEnd as Terminal['lineEnd'],
     initialize: preset.initialize.join('\n'),
     prefix: preset.prefix.join('\n'),
     postfix: preset.postfix.join('\n'),
@@ -19,6 +20,28 @@ export const SHELL_PRESETS = presets.map(({ id, name, ...preset }) => ({
 
 /** Windows PowerShell 5.1, which every Windows has. */
 export const DEFAULT_TERMINAL: Terminal = SHELL_PRESETS[0].terminal
+
+/** The form with nothing in it. */
+export const EMPTY_TERMINAL: Terminal = {
+  shell: '',
+  parameters: '',
+  initialize: '',
+  writeToFile: false,
+  commandExt: '',
+  lineEnd: 'lf',
+  prefix: '',
+  postfix: '',
+  terminator: '',
+  interrupt: '',
+  instructions: '',
+}
+
+/** The line ends there are, as the settings call them. */
+export const LINE_ENDS: Record<Terminal['lineEnd'], string> = {
+  lf: 'LF (Linux)',
+  crlf: 'CRLF (Windows)',
+  cr: 'CR (Mac OS)',
+}
 
 /** Those of the backend, for a call that does not say. */
 export const DEFAULT_SHELL_LIMITS: ShellLimits = {
@@ -30,6 +53,31 @@ export const DEFAULT_SHELL_LIMITS: ShellLimits = {
 
 export const isSameTerminal = (a: Terminal, b: Terminal) =>
   a === b ||
-  (Object.keys(DEFAULT_TERMINAL) as (keyof Terminal)[]).every(
+  (Object.keys(EMPTY_TERMINAL) as (keyof Terminal)[]).every(
     (field) => a[field] === b[field]
   )
+
+/** The name of a program without its folder and `.exe`. */
+const programOf = (shell: string) =>
+  shell
+    .trim()
+    .replace(/^"|"$/g, '')
+    .split(/[\\/]/)
+    .pop()!
+    .toLowerCase()
+    .replace(/\.exe$/, '')
+
+/**
+ * A form that an earlier version has saved, when a command in a file was up to
+ * `$(BATCHFILE)` and nobody could say what the model is told. That is now in the preset
+ * for the same program, if there is one.
+ */
+export function upgradedTerminal(old: Partial<Terminal>): Terminal {
+  const shell = old.shell ?? ''
+  const preset = SHELL_PRESETS.find(
+    ({ terminal }) => programOf(terminal.shell) === programOf(shell)
+  )
+  return preset
+    ? { ...preset.terminal, shell }
+    : { ...EMPTY_TERMINAL, ...old }
+}

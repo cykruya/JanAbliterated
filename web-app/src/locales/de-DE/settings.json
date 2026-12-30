@@ -247,6 +247,10 @@
     "postfixDesc": "Wird nach jedem Befehl an die Shell gesendet. Es muss den Terminator ausgeben, und auch den Exitcode, wenn das Modell ihn sehen soll. $(RNG) steht für eine Zufallszahl.",
     "terminatorDesc": "Die Ausgabe eines Befehls endet, wo dieser Text erscheint. Ist das Feld leer, wird die Shell für jeden Befehl neu gestartet.",
     "interruptDesc": "Wird in $(EMPTYFILE) geschrieben, wenn ein Befehl mit Strg+C gestoppt wird, für eine Shell, die dann etwas fragt. Die Eingabeaufforderung fragt, ob die Batchdatei abgebrochen werden soll, und macht ohne ein Ja mit der nächsten Zeile weiter.",
+    "writeToFileDesc": "Der Befehl wird in die Datei $(COMMANDFILE)$(COMMANDEXT) geschrieben und nicht an die Shell gesendet. Auf den Prefix folgt dann sofort der Postfix. Einer von beiden muss die Datei also ausführen, etwa mit call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "Womit der Name der Datei endet, etwa .cmd für die Eingabeaufforderung oder .ps1 für PowerShell. $(COMMANDEXT) steht dafür.",
+    "lineEndDesc": "Wie Zeilen in allem enden, was die Shell liest: im Gesendeten ebenso wie in den Dateien.",
+    "instructionsDesc": "Was dem Modell darüber gesagt wird, wie es Befehle für diese Shell schreibt.",
     "omitCr": "Token sparen durch Weglassen von CR",
     "omitCrDesc": "Um seinen Fortschritt zu zeigen, gibt ein Programm einen Wagenrücklauf (CR) und die Zeile noch einmal aus. Ist dies eingeschaltet, bekommt das Modell, was ein Terminal am Ende zeigt. Sonst bekommt es die Ausgabe unverändert.",
     "filesNeedShell": "Das Modell kann Dateien im Arbeitsverzeichnis nur öffnen, wenn die Shell eingeschaltet ist.",
@@ -296,7 +300,7 @@
       "routerRequest": "Bitte um die Auswahl der Server"
     },
     "notes": "Hinweise in Ergebnissen",
-    "notesDescription": "Was JanAbliterated den Ergebnissen von Tools hinzufügt. Die Hinweise sind wie für printf in C++ geschrieben: %d steht für eine Zahl, %s für Text und %% für ein Prozentzeichen. Ein leerer Hinweis wird weggelassen."
+    "notesDescription": "Was JanAbliterated den Ergebnissen von Tools hinzufügt. Ein leerer Hinweis wird weggelassen."
   },
   "memories": {
     "description": "Was die Schaltfläche „Remember this“ unter einer Antwort gespeichert hat. Jede neue Nachricht in jedem Chat bringt diese Notizen mit, die neuesten zuerst, zusammen höchstens 2 KB.",

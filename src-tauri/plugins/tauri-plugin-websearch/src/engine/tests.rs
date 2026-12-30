@@ -70,7 +70,7 @@ fn every_preset_builds_a_request_with_and_without_a_key() {
             let request = request(&config, "say \"hi\" & 50%\nüber");
             let text = format!("{} {:?}", request.url(), request.headers());
             assert!(
-                !text.contains("{query}") && !text.contains("{api_key}"),
+                !text.contains("$("),
                 "{name}: {text}"
             );
             if request.method() == "POST" && body(&request).starts_with('{') {
@@ -87,16 +87,16 @@ fn every_preset_builds_a_request_with_and_without_a_key() {
 #[test]
 fn query_is_escaped_for_where_it_goes() {
     let config = SearchConfig {
-        url: "https://s.test/find?q={query}&n={count}&k={api_key}".into(),
+        url: "https://s.test/find?q=$(QUERY)&n=$(Count)&k=$(apikey)&x=%24(COUNT)$(OTHER)".into(),
         api_key: "a/b".into(),
         ..Default::default()
     };
-    // A query that looks like a placeholder stays a query.
-    let request = request(&config, "C++ {api_key} 搜索");
+    // A query that looks like a macro stays a query.
+    let request = request(&config, "C++ $(APIKEY) 搜索");
     assert_eq!(request.method(), "GET");
     assert_eq!(
         request.url().as_str(),
-        "https://s.test/find?q=C%2B%2B%20%7Bapi_key%7D%20%E6%90%9C%E7%B4%A2&n=5&k=a%2Fb"
+        "https://s.test/find?q=C%2B%2B%20%24%28APIKEY%29%20%E6%90%9C%E7%B4%A2&n=5&k=a%2Fb&x=$(COUNT)$(OTHER)"
     );
 }
 
@@ -120,7 +120,7 @@ fn bad_settings_are_named() {
     let error = |config: SearchConfig| build_request(&client, &config, "q", 5).unwrap_err();
     let url = "https://s.test/".to_string();
     assert!(error(SearchConfig {
-        url: "s.test/?q={query}".into(),
+        url: "s.test/?q=$(QUERY)".into(),
         ..Default::default()
     })
     .contains("http(s)"));
@@ -319,7 +319,7 @@ async fn searches_over_http() {
         r#"{"results":[{"title":"T","url":"https://a.test/","content":"c"}]}"#,
     ));
     let mut config = preset("SearXNG");
-    config.url = format!("{address}/search?q={{query}}&format=json");
+    config.url = format!("{address}/search?q=$(QUERY)&format=json");
     let found = search_with(&config, None, "two words", 5).await.unwrap();
     assert_eq!(found[0].title, "T");
     assert!(server
@@ -336,7 +336,7 @@ async fn failures_say_why_without_leaking_the_key() {
         "<body>Confirm you are human</body>",
     ));
     let mut config = preset("SearXNG");
-    config.url = format!("{address}/?q={{query}}&key={{api_key}}");
+    config.url = format!("{address}/?q=$(QUERY)&key=$(APIKEY)");
     config.api_key = "s3cret".into();
     let error = search_with(&config, None, "x", 5).await.unwrap_err();
     assert!(
@@ -366,7 +366,7 @@ async fn proxy_is_used_except_for_bypassed_hosts() {
         ..Default::default()
     };
     let mut config = preset("SearXNG");
-    config.url = "http://search.invalid/?q={query}".into();
+    config.url = "http://search.invalid/?q=$(QUERY)".into();
     assert!(search_with(&config, Some(&proxy), "x", 5)
         .await
         .unwrap()

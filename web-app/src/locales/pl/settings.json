@@ -247,6 +247,10 @@
     "postfixDesc": "Wysyłane do powłoki po każdym poleceniu. Musi wypisać Terminator, a także kod wyjścia, jeśli model ma go widzieć. $(RNG) oznacza liczbę losową.",
     "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka jest uruchamiana od nowa dla każdego polecenia.",
     "interruptDesc": "Zapisywane do $(EMPTYFILE), gdy polecenie zostaje zatrzymane przez Ctrl+C, dla powłoki, która wtedy o coś pyta. Wiersz polecenia pyta, czy zakończyć plik wsadowy, i bez odpowiedzi „tak” przechodzi do następnego wiersza.",
+    "writeToFileDesc": "Polecenie jest zapisywane w pliku $(COMMANDFILE)$(COMMANDEXT), a nie wysyłane do powłoki. Po Prefix od razu następuje wtedy Postfix, więc jedno z nich musi uruchomić plik, na przykład przez call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "Czym kończy się nazwa pliku, na przykład .cmd dla wiersza polecenia albo .ps1 dla PowerShell. Oznacza ją $(COMMANDEXT).",
+    "lineEndDesc": "Jak kończą się wiersze we wszystkim, co czyta powłoka: w tym, co jest do niej wysyłane, i w plikach.",
+    "instructionsDesc": "Co model ma wiedzieć o pisaniu poleceń dla tej powłoki.",
     "omitCr": "Oszczędzaj tokeny, pomijając CR",
     "omitCrDesc": "Aby odświeżyć postęp, program wypisuje znak powrotu karetki (CR) i ponownie cały wiersz. Gdy ta opcja jest włączona, model dostaje to, co terminal pokazuje na końcu. Gdy jest wyłączona, dostaje wynik bez zmian.",
     "filesNeedShell": "Model może otwierać pliki w katalogu roboczym tylko przy włączonej powłoce.",
@@ -296,7 +300,7 @@
       "routerRequest": "Prośba o wybór serwerów"
     },
     "notes": "Uwagi w wynikach",
-    "notesDescription": "To, co JanAbliterated dodaje do wyników narzędzi. Uwagi zapisuje się jak dla printf w C++: %d oznacza liczbę, %s tekst, a %% znak procentu. Pusta uwaga nie jest dodawana."
+    "notesDescription": "To, co JanAbliterated dodaje do wyników narzędzi. Pusta uwaga nie jest dodawana."
   },
   "memories": {
     "description": "To, co zapisał przycisk „Remember this” pod odpowiedzią. Każda nowa wiadomość w każdym czacie zawiera te notatki, najnowsze najpierw, łącznie do 2 KB.",

@@ -111,10 +111,8 @@ mod windows {
             assert_eq!(code, Some(6), "{label}: {out}");
             assert!(out.contains("a \"b\" 'c' \\\\ ü中文\r\nin 2"), "{label}: {out:?}");
         }
-        // Git's bash cannot start in there, which the shell tool says up front.
-        // Should it ever, `may_start_in_container` has to go.
+        // Git's bash cannot start in there. Should it ever, the help has to say so.
         let bash = proc::named_shell(r"C:\Program Files\Git\bin\bash").expect("the runner has Git");
-        assert!(!proc::may_start_in_container(&bash));
         let (ok, out) = rt.block_on(spawn(&bash, &ws, "echo it runs"));
         assert!(!ok && !out.contains("it runs"), "Git's bash works in the container: {out}");
         eprintln!("sandbox_spawn: Git's bash does not start: {}", out.trim());
@@ -419,9 +417,10 @@ mod shell_tool {
         };
         let out = run_in(&rt, &ws, &store, &scratch, bash, "bash", "echo hi");
         assert!(
-            out.starts_with("ERROR") && out.contains("does not work inside the AppContainer"),
+            out.starts_with("ERROR: the command was not run, because the shell ") && !out.contains("\nhi"),
             "unexpected: {out}"
         );
+        eprintln!("sandbox_spawn: Git's bash in there: {out}");
 
         let left: Vec<_> = std::fs::read_dir(&scratch).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert!(!left.iter().any(|name| name.to_string_lossy().starts_with("jan-") && name != "jan-bash"), "{left:?}");

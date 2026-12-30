@@ -82,7 +82,8 @@ const page = await until('app window', 60_000, () =>
 page.setDefaultTimeout(30_000)
 const errors = []
 page.on('pageerror', (e) => {
-  errors.push(String(e.stack ?? e))
+  // What is no error, such as a text, has no stack.
+  errors.push(e.stack || `${e.name}: ${e.message}`)
   console.log('      script error:', errors[errors.length - 1])
 })
 const outside = new Set()
@@ -283,8 +284,8 @@ try {
       return ssh.env.SSH_REMOTE_MCP_HOST && ssh
     })
     assert.deepEqual(
-      ['USER', 'PASSWORD', 'SHELL', 'PARAMETERS', 'INITIALIZE', 'PREFIX'].map((name) => saved.env[`SSH_REMOTE_MCP_${name}`]),
-      ['smoke', 'smoke secret ', 'cmd.exe', '/D /Q', 'chcp 65001', '']
+      ['USER', 'PASSWORD', 'SHELL', 'PARAMETERS', 'INITIALIZE', 'WRITE_TO_FILE', 'COMMANDEXT', 'LINE_END'].map((name) => saved.env[`SSH_REMOTE_MCP_${name}`]),
+      ['smoke', 'smoke secret ', 'cmd.exe', '/D /Q', 'chcp 65001', 'true', '.cmd', 'crlf']
     )
     assert.equal(saved.active, false)
     const tool = dialog.getByTestId('tool-ssh_exec')
@@ -388,17 +389,29 @@ try {
     const terminal = async (preset, values = {}) => {
       await field('presets').click()
       await page.getByRole('menuitem', { name: preset }).click()
-      for (const [name, value] of Object.entries(values)) await field(name).fill(value)
-      const names = ['shell', 'parameters', 'initialize', 'prefix', 'postfix', 'terminator', 'interrupt']
-      return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await field(name).inputValue()])))
+      const { writeToFile, ...texts } = values
+      const isOn = () => field('writeToFile').isChecked()
+      if (writeToFile !== undefined && writeToFile !== (await isOn())) await field('writeToFile').click()
+      for (const [name, value] of Object.entries(texts)) await field(name).fill(value)
+      const names = ['shell', 'parameters', 'initialize', 'prefix', 'postfix', 'terminator', 'interrupt', 'instructions']
+      const form = Object.fromEntries(await Promise.all(names.map(async (name) => [name, await field(name).inputValue()])))
+      const inFile = await isOn()
+      return {
+        ...form,
+        writeToFile: inFile,
+        commandExt: inFile ? await field('commandExt').inputValue() : '',
+        lineEnd: (await field('lineEnd').innerText()).split(' ')[0].toLowerCase(),
+      }
     }
     const bash = { shell: String.raw`C:\Program Files\Git\bin\bash` }
-    const simple = { parameters: '', initialize: '', prefix: '', postfix: 'echo $(RNG)', terminator: '$(RNG)', interrupt: '' }
+    const simple = { parameters: '', initialize: '', writeToFile: false, prefix: '', postfix: 'echo $(RNG)', terminator: '$(RNG)', interrupt: '' }
+    const script = { writeToFile: true, commandExt: '.ps1', prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', parameters: '-NoProfile -ExecutionPolicy Bypass -Command -', initialize: '', postfix: '"end $(RNG)"', terminator: 'end $(RNG)' }
     for (const [mode, preset, values, command, expected] of [
       ['appcontainer', 'Command Prompt', {}, 'for %%i in (1 2) do @echo "%%i & %OS%"', /"1 & Windows_NT"\r?\n"2 & Windows_NT"[^]*\nExit code: 0$/],
       ['unrestricted', 'Command Prompt', {}, 'echo ünï 中文\nexit /b 3', /ünï 中文[^]*\nExit code: 3$/],
       ['unrestricted', 'PowerShell 7', {}, '$PSVersionTable.PSEdition && "both"', /Core\r?\nboth[^]*\nExit code: 0$/],
       ['unrestricted', 'Git Bash', bash, 'for i in 1 "2 \'3\'"; do echo "$i"; done; echo ünï 中文; exit 4', /1\n2 '3'\nünï 中文[^]*\[exit 4\]$/],
+      ['unrestricted', 'Windows PowerShell 5.1', script, 'foreach ($i in 1..2)\n{\n\n  "n $i"\n}', /^\[new shell\]\r?\nn 1\r?\nn 2$/],
       ['unrestricted', 'Command Prompt', simple, 'echo one two', /^\[new shell\]\r?\necho one two\r?\none two$/],
     ]) {
       const args = { ...call, args: { command }, shellMode: mode, terminal: await terminal(preset, values) }

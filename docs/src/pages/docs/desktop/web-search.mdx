@@ -51,7 +51,7 @@ Choose one under **Presets**, or enter the details from the documentation of you
 
 | Field | What to enter |
 | --- | --- |
-| **Search URL** | The full address of the search request, with [placeholders](#placeholders) for the parts that change |
+| **Search URL** | The full address of the search request, with [macros](#macros) for the parts that change |
 | **Method** | `GET` or `POST`, as the service requires |
 | **Headers** | Additional request headers, one `Name: value` per line |
 | **Request body** | What to send, for `POST` only |
@@ -70,17 +70,17 @@ news about space travel."
 
 </Steps>
 
-### Placeholders
+### Macros
 
-JanAbliterated replaces these in the URL and the body:
+JanAbliterated replaces these [macros](/docs/desktop/settings#macros) in the URL and the body:
 
-| Placeholder | Replaced with |
+| Macro | Stands for |
 | --- | --- |
-| `{query}` | The search words |
-| `{count}` | The number of results the model asked for: 5 if it does not say, 20 at most |
-| `{api_key}` | The key from **API key** |
+| `$(QUERY)` | The search words |
+| `$(COUNT)` | The number of results the model asked for: 5 if it does not say, 20 at most |
+| `$(APIKEY)` | The key from **API key** |
 
-Special characters are escaped to suit the URL or the body. Headers can contain `{api_key}`; a header line with it
+Special characters are escaped to suit the URL or the body. Headers can contain `$(APIKEY)`; a header line with it
 is left out while the **API key** field is empty.
 
 ### Presets
@@ -140,9 +140,9 @@ is set up like this:
 
 | Field | Value |
 | --- | --- |
-| **Search URL** | `https://search.example.com/api?q={query}&limit={count}` |
+| **Search URL** | `https://search.example.com/api?q=$(QUERY)&limit=$(COUNT)` |
 | **Method** | `GET` |
-| **Headers** | `Authorization: Bearer {api_key}` |
+| **Headers** | `Authorization: Bearer $(APIKEY)` |
 | **Format** | JSON |
 | **Results** | `web.results` |
 | **Title** | `title` |

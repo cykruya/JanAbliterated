@@ -32,6 +32,26 @@ describe('useWebSearchConfig', () => {
     expect(isWebSearchActive()).toBe(false)
   })
 
+  it('converts what an earlier version has saved', () => {
+    const { migrate } = useWebSearchConfig.persist.getOptions()
+    const engine = {
+      url: 'https://a.test/?q={query}&n={count}',
+      headers: 'x-api-key: {api_key}',
+      body: '{"q":"{query}","n":{count}}',
+      results: 'a{1}',
+    }
+    expect(migrate!({ webSearchEnabled: true, engine }, 0)).toEqual({
+      webSearchEnabled: true,
+      engine: {
+        ...EMPTY_SEARCH_ENGINE,
+        url: 'https://a.test/?q=$(QUERY)&n=$(COUNT)',
+        headers: 'x-api-key: $(APIKEY)',
+        body: '{"q":"$(QUERY)","n":$(COUNT)}',
+        results: 'a{1}',
+      },
+    })
+  })
+
   it('never puts the key into the settings file', () => {
     useWebSearchConfig.getState().setApiKey('secret')
     const { partialize } = useWebSearchConfig.persist.getOptions()

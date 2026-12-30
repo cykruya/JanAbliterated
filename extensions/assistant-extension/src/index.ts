@@ -160,7 +160,7 @@ When handling user queries:
 
 You have tools to search for and access real-time, up-to-date data. Use them. Search before stating that you can't or don't know.
 
-Current date: {{current_date}}`
+Current date: $(CURRENTDATE)`
 
     const DEFAULT_PARAMETERS = {
       temperature: 0.7,
@@ -329,7 +329,7 @@ When handling user queries:
 
 You have tools to search for and access real-time, up-to-date data. Use them. Search before stating that you can't or don't know.
 
-Current date: {{current_date}}`,
+Current date: $(CURRENTDATE)`,
     tools: [
       {
         type: 'retrieval',

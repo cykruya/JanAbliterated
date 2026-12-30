@@ -247,6 +247,10 @@
     "postfixDesc": "Được gửi tới shell sau mỗi lệnh. Nội dung này phải in ra Terminator, và cả mã thoát nếu muốn mô hình thấy mã đó. $(RNG) là một số ngẫu nhiên.",
     "terminatorDesc": "Kết quả của lệnh kết thúc tại nơi văn bản này xuất hiện. Nếu để trống, shell sẽ được khởi động lại cho mỗi lệnh.",
     "interruptDesc": "Được ghi vào $(EMPTYFILE) khi lệnh bị dừng bằng Ctrl+C, dành cho shell sẽ hỏi điều gì đó lúc ấy. Command Prompt hỏi có kết thúc tệp batch không, và nếu không đọc được câu trả lời có thì chạy tiếp dòng sau.",
+    "writeToFileDesc": "Lệnh được ghi vào tệp $(COMMANDFILE)$(COMMANDEXT) thay vì gửi tới shell. Khi đó Postfix theo ngay sau Prefix, nên một trong hai phải chạy tệp này, ví dụ bằng call \"$(COMMANDFILE)$(COMMANDEXT)\".",
+    "commandExtDesc": "Phần cuối của tên tệp, ví dụ .cmd cho Command Prompt hoặc .ps1 cho PowerShell. $(COMMANDEXT) đại diện cho nó.",
+    "lineEndDesc": "Cách kết thúc dòng trong mọi thứ shell đọc: cả nội dung gửi tới nó lẫn các tệp.",
+    "instructionsDesc": "Những gì mô hình được cho biết về cách viết lệnh cho shell này.",
     "omitCr": "Tiết kiệm token bằng cách bỏ CR",
     "omitCrDesc": "Khi cập nhật tiến trình, chương trình in ký tự về đầu dòng (CR) rồi in lại dòng đó. Khi bật, mô hình nhận những gì terminal hiển thị cuối cùng. Khi tắt, mô hình nhận nguyên văn kết quả.",
     "filesNeedShell": "Mô hình chỉ có thể mở tệp trong thư mục làm việc khi shell được bật.",
@@ -296,7 +300,7 @@
       "routerRequest": "Yêu cầu chọn máy chủ"
     },
     "notes": "Ghi chú trong kết quả",
-    "notesDescription": "Những gì JanAbliterated thêm vào kết quả của công cụ. Ghi chú được viết như cho printf trong C++: %d là số, %s là văn bản và %% là dấu phần trăm. Ghi chú để trống sẽ không được thêm."
+    "notesDescription": "Những gì JanAbliterated thêm vào kết quả của công cụ. Ghi chú để trống sẽ không được thêm."
   },
   "memories": {
     "description": "Những gì nút “Remember this” bên dưới câu trả lời đã lưu. Mỗi tin nhắn mới trong mọi cuộc trò chuyện đều kèm các ghi chú này, mới nhất trước, tổng cộng tối đa 2 KB.",
