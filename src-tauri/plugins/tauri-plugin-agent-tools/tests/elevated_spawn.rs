@@ -209,6 +209,9 @@ mod windows {
             ("echo [%x%]", "[new shell]\n[]\n\nExit code: 0"),
         ]);
         let cmd = || preset("cmd").unwrap();
+        for command in ["chcp", "sort", "chcp", "echo ü> é.txt\ndir /b", "chcp"] {
+            eprintln!("cmd: {command:?} {:?}", shell.run_with(cmd(), "state", command, 90));
+        }
         let out = shell.run_with(cmd(), "state", "echo a\nif 1==1 (\necho b ) )\necho c", 90);
         eprintln!("a syntax error in cmd: {out}");
         assert!(out.starts_with("a\n") && !out.contains("\nc\n") && out.contains("\nExit code: "), "{out}");

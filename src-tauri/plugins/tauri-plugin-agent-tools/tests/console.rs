@@ -109,9 +109,29 @@ fn output_is_what_the_console_shows() {
         "a", "b", "c", "1", "%", " ", "  ", "é", "я", "█", "─", "ｱ", "进", "度", "완", "，", "か", "\r", "\r",
         "\r", "\r", "\t", "\x08", "\x08\x08", "\x1b[K", "\x1b[0K", "\x1b[1K", "\x1b[2K", "\x1b[32m",
         "\x1b[0m", "\x1b[D", "\x1b[3D", "\x1b[C", "\x1b[2C", "\x1b[G", "\x1b[5G", "\x1b[X", "\x1b[2X",
-        "\x1b]0;title\x07", "\x1b]0;title\x1b\\", "\x1b(B", "\x7f", "\x05",
+        "\x1b]0;title\x07", "\x1b]0;title\x1b\\", "\x1b(B", "\x7f",
     ];
     let console = Console::new();
+
+    // For the record: what the version of Windows makes of the other control characters.
+    // Those that mean nothing took a cell of their own until microsoft/terminal#10786.
+    let controls = (0..0x20u8).chain(0x7f..0xa0).map(char::from);
+    let shown: Vec<_> = controls
+        .filter(|c| !matches!(c, '\x07'..='\r' | '\x1b'))
+        .map(|c| {
+            console.write(&format!("a{c}b"));
+            format!("{c:?} {:?}", console.first_line())
+        })
+        .collect();
+    println!("{}", shown.join(", "));
+    // And some that take two columns only in the fonts of China or Japan.
+    for (codepage, font) in [(936, "NSimSun"), (932, "MS Gothic"), (437, "Consolas")] {
+        unsafe { SetConsoleOutputCP(codepage) };
+        let there = console.font(font);
+        let widths: Vec<_> = "aéяΩא①“█─→ｱ进✅".chars().map(|c| format!("{c} {}", console.width(c))).collect();
+        println!("{font} (there: {there}): {}", widths.join(", "));
+    }
+
     let mut random = 1u64;
     let mut next = |below: usize| {
         random ^= random << 13;
@@ -133,14 +153,7 @@ fn output_is_what_the_console_shows() {
         }
     }
     differ.sort();
+    differ.dedup();
     let shortest: Vec<_> = differ.iter().take(15).map(|(_, text)| text.as_str()).collect();
     assert!(differ.is_empty(), "{} lines differ:\n{}", differ.len(), shortest.join("\n"));
-
-    // For the record: some that take two columns only in the fonts of China or Japan.
-    for (codepage, font) in [(437, "Consolas"), (936, "NSimSun"), (932, "MS Gothic")] {
-        unsafe { SetConsoleOutputCP(codepage) };
-        let there = console.font(font);
-        let widths: Vec<_> = "aéяΩ①“█─→ｱא进✅".chars().map(|c| format!("{c} {}", console.width(c))).collect();
-        println!("{font} (there: {there}): {}", widths.join(", "));
-    }
 }

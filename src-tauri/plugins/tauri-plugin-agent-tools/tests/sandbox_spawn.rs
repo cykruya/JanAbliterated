@@ -268,6 +268,9 @@ mod shell_tool {
             "[new shell]\n\"a b\" \\\\ ü中文!\nin 1\n[x]\n[y]\nü中文\n\
              The system cannot find the path specified.\n\nExit code: 1"
         );
+        for command in ["chcp", "sort", "chcp", "cd nowhere", "chcp", "echo ü> é.txt", "dir /b", "chcp 65001", "chcp"] {
+            run("cmd", command);
+        }
         // Of cmd's own commands, Windows refuses some in there: those that look
         // at the drive, whose root is out of reach. The model is told what to do
         // instead. What the user attaches comes from outside, later than the
