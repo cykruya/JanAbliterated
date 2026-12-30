@@ -21,7 +21,7 @@ const unix = {
   instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
 };
 const unixPresets = [
-  { id: "unix", name: "Linux / macOS", ...unix, writeToFile: false, commandExt: "", prefix: [] },
+  { id: "unix", name: "Linux / macOS", ...unix, instructions: `${unix.instructions} If a command of several lines is stopped, only the line that runs is. The lines after it still run.`, writeToFile: false, commandExt: "", prefix: [] },
   // In a loop, for the shells in which the trap can end nothing but that.
   { id: "unix-file", name: "Linux / macOS with command file", ...unix, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do . "$(COMMANDFILE)$(COMMANDEXT)"; done </dev/null'] },
 ];

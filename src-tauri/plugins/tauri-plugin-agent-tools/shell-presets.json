@@ -23,7 +23,7 @@
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands run in Windows PowerShell 5.1: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines."
+    "instructions": "Commands run in Windows PowerShell 5.1: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "powershell-file",
@@ -84,7 +84,7 @@
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands run in PowerShell 7: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines."
+    "instructions": "Commands run in PowerShell 7: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "pwsh-file",
@@ -139,7 +139,7 @@
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands are typed into cmd.exe, line by line: write what one would type at the Command Prompt (e.g. `type`, `copy`, `set`, `%VAR%`, and `%i` in `for`), not bash/POSIX or PowerShell. Characters outside ASCII in a command are lost."
+    "instructions": "Commands are typed into cmd.exe, line by line: write what one would type at the Command Prompt (e.g. `type`, `copy`, `set`, `%VAR%`, and `%i` in `for`), not bash/POSIX or PowerShell. Characters outside ASCII in a command are lost. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "cmd-file",
@@ -260,7 +260,7 @@
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`. Commands are typed line by line, as at the prompt of Python: a block ends at the first empty line, so there can be none in it, and there has to be one after it."
+    "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`. Commands are typed line by line, as at the prompt of Python: a block ends at the first empty line, so there can be none in it, and there has to be one after it. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "python-file",
