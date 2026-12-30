@@ -76,6 +76,7 @@
     "maxRoutedServersDesc": "Kolik serverů smí směrování vybrat pro jednu zprávu. 0 znamená bez omezení."
   },
   "prompts": {
+    "general": "Obecné pokyny",
     "description": "Co tento server říká modelu o svých nástrojích. Text se řídí serverem, dokud ho zde nezměníte.",
     "none": "Tento server nenabízí žádné nástroje."
   },

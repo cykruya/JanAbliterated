@@ -76,6 +76,7 @@
     "maxRoutedServersDesc": "Cuántos servidores puede elegir el enrutamiento para un mensaje. 0 significa sin límite."
   },
   "prompts": {
+    "general": "Instrucciones generales",
     "description": "Lo que este servidor le dice al modelo sobre sus herramientas. Un texto sigue al servidor hasta que lo cambies aquí.",
     "none": "Este servidor no ofrece herramientas."
   },

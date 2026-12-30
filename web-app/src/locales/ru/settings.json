@@ -329,7 +329,6 @@
       "shellOffline": "AppContainer, без доступа к интернету",
       "shellLocal": "AppContainer, с локальной сетью",
       "shellNotLocal": "AppContainer, без локальной сети",
-      "shellRewound": "После возврата назад в беседе",
       "webSearch": "Поиск в интернете",
       "attachedFiles": "Проиндексированные файлы",
       "fileInMessage": "Файл в тексте сообщения",
@@ -341,6 +340,7 @@
       "compactInstructions": "Сводка длинного чата",
       "compactRequest": "Запрос сводки",
       "compactSummary": "Сводка в чате",
+      "serverInstructions": "Общие указания сервера MCP",
       "routerInstructions": "Выбор серверов MCP",
       "routerRequest": "Запрос на выбор серверов"
     },

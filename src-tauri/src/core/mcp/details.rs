@@ -1,5 +1,5 @@
-//! What Settings shows of one MCP server: its tools, and the page it is set up with, if
-//! it has one.
+//! What MCP servers say of themselves, and what Settings shows of one: that, its tools, and
+//! the page it is set up with, if it has one.
 //!
 //! A server that has such a page is a website as well, and says where that is with
 //! `"experimental": { "jan/settings": { "url": "http://127.0.0.1:1234/key/" } }` in its
@@ -8,7 +8,7 @@
 //! the app to keep what has been changed, it says so with [`SETTINGS_CHANGED`]; see
 //! `McpSettingsPage.tsx` for both.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use rmcp::service::Peer;
@@ -43,6 +43,8 @@ fn id_of(name: &str) -> String {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerDetails {
+    /// What it tells the model in general, or `""`.
+    pub instructions: String,
     pub tools: Vec<ToolWithServer>,
     /// The address of the settings page.
     pub settings_page: Option<String>,
@@ -71,6 +73,7 @@ pub async fn describe_mcp_server<R: Runtime>(
             open[&name].peer().clone()
         }
     };
+    let instructions = instructions_of(&peer);
     let offers = peer.peer_info().map(|info| info.capabilities.clone()).unwrap_or_default();
     let tools = match offers.tools {
         Some(_) => list_tools(&peer, limit).await?,
@@ -81,9 +84,37 @@ pub async fn describe_mcp_server<R: Runtime>(
         settings_page(page.get("url")?.as_str()?, own)
     });
     Ok(McpServerDetails {
+        instructions,
         tools: tools.into_iter().map(|tool| ToolWithServer::new(tool, &name)).collect(),
         settings_page: page.map(String::from),
     })
+}
+
+fn instructions_of(peer: &Peer<RoleClient>) -> String {
+    let said = peer.peer_info().and_then(|info| info.instructions.clone());
+    said.unwrap_or_default().trim().to_string()
+}
+
+/// What the servers have said last. As with their tools, one that has lost its connection
+/// still counts, so that what the model reads stays the same.
+#[derive(Default)]
+pub struct LastInstructions(Mutex<BTreeMap<String, String>>);
+
+/// What each server that is turned on tells the model in general, by its name.
+#[tauri::command]
+pub async fn get_server_instructions(
+    state: State<'_, AppState>,
+    last: State<'_, LastInstructions>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut last = last.0.lock().await;
+    let active = state.mcp_active_servers.lock().await;
+    last.retain(|name, _| active.contains_key(name));
+    for (name, service) in state.mcp_servers.lock().await.iter() {
+        if active.contains_key(name) {
+            last.insert(name.clone(), instructions_of(service.peer()));
+        }
+    }
+    Ok(last.clone())
 }
 
 /// The settings are closed: ends a server that runs for them alone.

@@ -76,6 +76,7 @@
     "maxRoutedServersDesc": "Quantos servidores o roteamento pode escolher para uma mensagem. 0 significa sem limite."
   },
   "prompts": {
+    "general": "Instruções gerais",
     "description": "O que este servidor diz ao modelo sobre suas ferramentas. Um texto segue o servidor até você alterá-lo aqui.",
     "none": "Este servidor não oferece ferramentas."
   },

@@ -352,7 +352,6 @@
       "shellOffline": "AppContainer (インターネット接続なし)",
       "shellLocal": "AppContainer (ローカルネットワークあり)",
       "shellNotLocal": "AppContainer (ローカルネットワークなし)",
-      "shellRewound": "会話を巻き戻した後",
       "webSearch": "ウェブ検索",
       "attachedFiles": "索引付けされたファイル",
       "fileInMessage": "メッセージに含めたファイル",
@@ -364,6 +363,7 @@
       "compactInstructions": "長いチャットの要約",
       "compactRequest": "要約の依頼",
       "compactSummary": "チャット内の要約",
+      "serverInstructions": "MCP サーバー全体の説明",
       "routerInstructions": "MCP サーバーの選択",
       "routerRequest": "サーバー選択の依頼"
     },

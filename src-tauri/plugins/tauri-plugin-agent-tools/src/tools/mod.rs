@@ -13,6 +13,8 @@ pub mod calls;
 /// The output of a command as a terminal shows it.
 pub mod carriage;
 pub mod cmdscan;
+#[cfg(windows)]
+mod console;
 pub mod elevated;
 pub mod gate;
 pub mod handlers;

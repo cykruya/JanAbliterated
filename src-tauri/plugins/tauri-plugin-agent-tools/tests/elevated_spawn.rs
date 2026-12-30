@@ -127,6 +127,7 @@ mod windows {
             check_programs(&shell);
             check_ctrl_c(&shell);
             check_typed(&shell);
+            check_git(&shell);
             if shell.elevation.is_some() {
                 check_killer(&shell);
             }
@@ -275,11 +276,11 @@ mod windows {
             ("pwsh-file", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
             ("cmd-file", "set x=5", "echo(on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
             ("bash-file", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", true),
-            // Busy like this, bash misses one in four.
+            // Busy with a loop of its own.
             ("bash-file", "x=5", "echo on; while :; do :; done; touch no.txt", "echo $x", true),
             ("bash-file", "x=5", "echo on; while :; do :; done; touch no.txt", "echo $x", true),
             ("bash-file", "x=5", "echo on; while :; do :; done; touch no.txt", "echo $x", true),
-            // Windows ends these before bash hears of Ctrl+C.
+            // Programs that are not a part of Git.
             ("bash-file", "x=5", "echo on; ping -n 60 127.0.0.1 >/dev/null; touch no.txt", "echo $x", true),
             ("bash-file", "x=5", "f() { ping -n 60 127.0.0.1 | tail -1; touch no.txt; }; echo on; f; touch no.txt", "echo $x", true),
             ("python-file", "x = 5", "import time\nprint('on')\ntime.sleep(60)\nopen('no.txt', 'w')", "print(x)", true),
@@ -302,8 +303,47 @@ mod windows {
             }
             let _ = std::fs::remove_file(&no);
         }
+        // A program that wants to clean up hears of it once, and is not hurried by a second.
+        let count = "let n = 0\nprocess.on('SIGINT', () => n++)\nconsole.log('on')\n\
+                     setTimeout(() => console.log('heard ' + n), 6000)";
+        std::fs::write(shell.ws().join("count.js"), count).unwrap();
+        for name in ["powershell-file", "pwsh-file", "cmd-file", "bash-file", "bash", "cmd"] {
+            let out = shell.run_with(preset(name).unwrap(), "ctrl-c", "node count.js", 3);
+            assert!(out.contains("on\n\n[Still running after 3 seconds"), "{name}: {out}");
+            let out = shell.stop("ctrl-c");
+            eprintln!("  {name}, node: {out:?}");
+            if !out.contains("heard 1\n") {
+                wrong.push(name);
+            }
+        }
         session::close(Some("ctrl-c"));
         assert!(wrong.is_empty(), "Ctrl+C: {wrong:?}");
+    }
+
+    /// What the description of the tool asks for, so that files go back with the chat.
+    fn check_git(shell: &Shell) {
+        let run = |command: &str| shell.run_in("git", command, 90);
+        let hash = |out: &str| {
+            let hash = |line: &&str| line.len() == 40 && line.chars().all(|c| c.is_ascii_hexdigit());
+            out.lines().rfind(hash).unwrap_or_else(|| panic!("no hash: {out}")).to_string()
+        };
+        run("git init; git config user.name jan; git config user.email jan@localhost");
+        let commit = "git add -A; git commit --allow-empty -m x; git rev-parse HEAD";
+        let first = hash(&run(commit));
+        let seen = hash(&run(&format!("Set-Content a.txt 1; {commit}")));
+        run(&format!("Set-Content a.txt 2; Set-Content b.txt 2; {commit}"));
+        std::fs::write(shell.ws().join("attached.txt"), "new").unwrap();
+        run(&format!("git reset --hard {seen}"));
+        let text = |name: &str| std::fs::read_to_string(shell.ws().join(name)).ok();
+        assert_eq!(text("a.txt").as_deref().map(str::trim), Some("1"));
+        assert_eq!((text("b.txt"), text("attached.txt").as_deref()), (None, Some("new")));
+        run("git checkout ORIG_HEAD -- b.txt");
+        assert_eq!(text("b.txt").as_deref().map(str::trim), Some("2"));
+        assert_eq!(hash(&run("git rev-list --max-parents=0 HEAD")), first);
+        session::close(Some("git"));
+        // Its files are read-only, and go with the chat all the same.
+        std::fs::remove_dir_all(shell.ws().join(".git")).expect("the repository can be deleted");
+        eprintln!("  files go back with Git");
     }
 
     /// The presets that have the command typed, and no file. Ctrl+C is for one line.
@@ -353,10 +393,7 @@ mod windows {
     /// simplest one for cmd.
     fn check_programs(shell: &Shell) {
         let run = |terminal: Terminal, command: &str| shell.run_with(terminal, shell.name, command, 90);
-        let bash = Terminal {
-            shell: r"C:\Program Files\Git\bin\bash".into(),
-            ..preset("bash-file").unwrap()
-        };
+        let bash = Terminal::bash("bash-file", r"C:\Program Files\Git\bin\bash");
         let command = "printf '%s|' 'a \"b\" \\\\ \\\"' \"$((1+1)) \\\\\" '中文' # it's\n\
                        cat; pwd -W; exit 5";
         let out = run(bash, command);

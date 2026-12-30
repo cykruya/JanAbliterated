@@ -21,6 +21,8 @@ This page is for those who write MCP servers. Every server works in JanAbliterat
 - Any server can use them, over `STDIO`, `HTTP` and `SSE` alike. There is no signature, no registration and no list of
   names. The **ssh** server that comes with JanAbliterated uses exactly what is described here.
 - Each works without the others.
+- What a server says in `instructions`, in its answer to `initialize`, is a part of the protocol. JanAbliterated passes it on to the model
+  in the system prompt, and the user can edit it.
 - Other clients ignore what they do not know, so the same server works with them, too.
 - In `initialize`, JanAbliterated gives its name as `clientInfo.name`: `JanAbliterated`.
 

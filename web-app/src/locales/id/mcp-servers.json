@@ -76,6 +76,7 @@
     "maxRoutedServersDesc": "Berapa banyak server yang boleh dipilih perutean untuk satu pesan. 0 berarti tanpa batas."
   },
   "prompts": {
+    "general": "Petunjuk umum",
     "description": "Yang disampaikan server ini kepada model tentang alatnya. Teks mengikuti server sampai Anda mengubahnya di sini.",
     "none": "Server ini tidak menawarkan alat."
   },

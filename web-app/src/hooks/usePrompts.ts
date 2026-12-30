@@ -21,7 +21,7 @@ type PromptsState = {
    * also when a new version of Jan or of an MCP server brings another one.
    */
   texts: Partial<Record<PromptId | NoteId, string>>
-  /** By scope and by the tool's name. */
+  /** By scope and by the tool's name, which is `''` for an MCP server itself. */
   tools: Record<string, Record<string, ToolTexts>>
   /** `undefined`, like the default itself, goes back to the default. */
   setPrompt: (id: PromptId | NoteId, text: string | undefined) => void
@@ -121,6 +121,10 @@ export const prompt = (
   values: Record<string, string | null | undefined> = {}
 ): string =>
   fillPrompt(usePrompts.getState().texts[id] ?? PROMPTS[id], values)
+
+/** What an MCP server tells the model in general, as the user wants it: maybe `''`. */
+export const serverInstructions = (server: string, said = ''): string =>
+  usePrompts.getState().tools[serverTools(server)]?.['']?.[''] ?? said
 
 /** One of Jan's notes in the results of tools, as the user wants it: maybe `''`. */
 export const note = (id: NoteId, ...values: (string | number)[]): string =>

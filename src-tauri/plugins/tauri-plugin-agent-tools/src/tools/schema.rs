@@ -42,6 +42,33 @@ pub fn bash_description(note: Option<&str>, stays: bool, limits: ShellLimits) ->
     parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
+/// Appended to the shell description in a chat. The user can go back in it, but there are no
+/// snapshots of the files, and the model does not see that anything was taken back.
+const GO_BACK_NOTE: &str = "
+
+The user can change or take back earlier messages, also yours. That takes this conversation back, but not the files: they stay as you left them in the part you can no longer see. If Git is installed, take them back as well:
+- Before you first change files in the folder the shell starts in, run `git init` there, set `user.name` and `user.email` for this repository only, and commit what is there (`git add -A`, `git commit --allow-empty`).
+- From then on, commit everything at the end of every reply in the same way, and write the hash that `git rev-parse HEAD` prints on a line of its own at the end of the reply.
+- Before anything else you do for a new message, run `git reset --hard` with the last hash you can see in this conversation, even if it is not the newest commit or not one of yours. Do not add or commit anything before that. If there is a repository but no hash to see, take its first commit (`git rev-list --max-parents=0 HEAD`).
+- If a file the user has attached is gone after that, `git checkout ORIG_HEAD -- FILE` brings it back.
+- Do all this only in that folder, never in a repository of the user.
+Without Git, remember that files this conversation does not explain may be your own work, and the reason why the user went back. Do not take them for the user's work or decision, and ask before you keep them or build on them.";
+
+/// Tell the model in `schemas` how the files can go back together with the chat. Not for
+/// the command line: the shell starts in a project of the user there.
+pub fn go_back_with_chat(schemas: &mut [Value]) {
+    append_to_shell(schemas, GO_BACK_NOTE);
+}
+
+fn append_to_shell(schemas: &mut [Value], note: &str) {
+    let shell = schemas.iter_mut().map(|schema| &mut schema["function"]);
+    for function in shell.filter(|function| function["name"] == super::SHELL_TOOL) {
+        if let Some(description) = function["description"].as_str() {
+            function["description"] = Value::String(format!("{description}{note}"));
+        }
+    }
+}
+
 /// Appended to the shell description when the run offers escalation.
 const ESCALATE_NOTE: &str = " Commands run inside an OS sandbox. If a command that matters to the task fails because of the sandbox (a read-only file system or permission error outside the project, such as a package manager writing its cache, or a blocked download), rerun the same command with `escalate: true` and a one-line `justification`: the user is asked to approve running it outside the sandbox. Never escalate pre-emptively, and never to work around a denial the user gave.";
 
@@ -50,13 +77,11 @@ const ESCALATE_NOTE: &str = " Commands run inside an OS sandbox. If a command th
 /// once per run by the caller, so the array stays byte-identical across turns;
 /// a run without escalation keeps the plain schema.
 pub fn offer_escalation(schemas: &mut [Value]) {
+    append_to_shell(schemas, ESCALATE_NOTE);
     for schema in schemas.iter_mut() {
         let function = &mut schema["function"];
         if function["name"] != super::SHELL_TOOL {
             continue;
-        }
-        if let Some(description) = function["description"].as_str() {
-            function["description"] = Value::String(format!("{description}{ESCALATE_NOTE}"));
         }
         let properties = &mut function["parameters"]["properties"];
         properties[super::gate::ESCALATE_ARG] = json!({
@@ -392,6 +417,21 @@ mod tests {
     /// advertised -- bash covers listing and searching -- so the offered set is
     /// BUILTIN_TOOLS minus that trio. Every other builtin must be advertised, in
     /// the same order, so a new one can't be silently added and never offered.
+    #[test]
+    fn only_a_chat_takes_its_files_back_with_git() {
+        let mut schemas = builtin_tool_schemas();
+        let told = |schemas: &[Value]| -> Vec<String> {
+            let functions = schemas.iter().map(|schema| &schema["function"]);
+            functions
+                .filter(|function| function["description"].as_str().unwrap().contains("git reset"))
+                .map(|function| function["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert!(told(&schemas).is_empty());
+        go_back_with_chat(&mut schemas);
+        assert_eq!(told(&schemas), [super::super::SHELL_TOOL]);
+    }
+
     #[test]
     fn advertised_schemas_are_the_builtins_minus_the_unadvertised() {
         let schemas = builtin_tool_schemas();

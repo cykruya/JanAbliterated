@@ -99,6 +99,25 @@ describe('McpServerSettings', () => {
     })
   })
 
+  it('edits what a server says in general, even if it says nothing', async () => {
+    describeServer.mockResolvedValue({ tools, settingsPage: null, instructions: 'Ask first.' })
+    const { unmount } = renderDialog()
+    const general = async () => within(await screen.findByTestId('tool-'))
+    let row = await general()
+    await userEvent.click(row.getByRole('button', { name: 'mcp-servers:prompts.general' }))
+    expect(row.getByRole('textbox')).toHaveValue('Ask first.')
+    unmount()
+
+    describeServer.mockResolvedValue({ tools, settingsPage: null, instructions: '' })
+    renderDialog()
+    row = await general()
+    await userEvent.click(row.getByRole('button', { name: 'mcp-servers:prompts.general' }))
+    await userEvent.type(row.getByRole('textbox'), 'Be nice.')
+    expect(usePrompts.getState().tools).toEqual({
+      'mcp:some': { '': { '': 'Be nice.' } },
+    })
+  })
+
   it('says why a server could not be asked', async () => {
     describeServer.mockRejectedValue('no such program')
     renderDialog()

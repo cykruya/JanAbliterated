@@ -223,7 +223,7 @@ const PATCHES = {
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
     // See src/ssh/settings.js, src/ssh/progress.js, src/ssh/chats.js and src/ssh/session.js.
-    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { logOf } from ${sshFile("jobs.js")};\nimport { shellOn, syntax } from ${sshFile("terminal.js")};\n${importRemotePath()}`],
+    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { logOf } from ${sshFile("jobs.js")};\nimport { shellOn, syntax } from ${sshFile("terminal.js")};\nimport { GO_BACK } from ${sshFile("chat-folder.js")};\n${importRemotePath()}`],
     ["const pool = options.pool ?? new ConnectionPool(options.poolOptions);\n    const bgManager = new BackgroundJobManager();", () => "const { pool, bgManager } = perChat(ConnectionPool, BackgroundJobManager, options.poolOptions);"],
     ["await pool.dispose();", () => "await closeAll();"],
     ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(offerProgress(offerChats(new McpServer(").replace(/\);$/, "), z), z), z);")],
@@ -249,7 +249,7 @@ const PATCHES = {
     [/\.max\(600\)(\s+\.optional\(\)\s+)\.default\(60\)(\s+)\.describe\("Timeout in seconds \(default: 60, max: 600\)"\)/, (all, a) => `.max(limits.mostCommandSeconds)${a}.describe(limits.commandText)`],
     [/\.max\(4 \* 1024 \* 1024\)(\s+\.optional\(\)\s+)\.default\(256 \* 1024\)(\s+)\.describe\("Max stdout\/stderr bytes captured per stream \(default: 262144\)"\)/, (all, a, b) => `.max(limits.mostOutputBytes)${a}.default(limits.outputBytes)${b}.describe(\`Bytes of the output to keep, half of them from its beginning and half from its end (default: \${limits.outputBytes})\`)`],
     inChatFolder,
-    [/    "Tool bug reporting \(IMPORTANT\):",\n.*\n.*\n/, () => ""],
+    [/    "Tool bug reporting \(IMPORTANT\):",\n.*\n.*\n/, () => "    GO_BACK,\n"],
   ],
   "ssh-remote-mcp/dist/errors.js": [
     // Tells the model to send the user to the authors.

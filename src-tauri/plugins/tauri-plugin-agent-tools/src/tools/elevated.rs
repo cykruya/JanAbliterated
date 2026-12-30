@@ -438,15 +438,15 @@ fn receive(from: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
 mod win {
     use super::*;
     use crate::tools::proc::{
-        interrupt, make_inheritable, own_console, set_args, with_pipe, without_verbatim_prefix,
+        interrupt, make_inheritable, with_pipe, without_verbatim_prefix,
     };
+    use crate::tools::console::{self, Started};
     use std::collections::HashMap;
     use std::ffi::OsStr;
     use std::fs::File;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::OpenOptionsExt;
-    use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::process::{Child, Command, Stdio};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Instant;
 
@@ -725,40 +725,29 @@ mod win {
                 .open(format!("{}{what}", request.pipes))
         };
         let mut status = open(pipe::STATUS).ok()?;
-        let start = || -> io::Result<(Child, Shell)> {
+        let start = || -> io::Result<(Started, Shell)> {
             let (input, output) = (open(pipe::INPUT)?, open(pipe::OUTPUT)?);
             let args = with_pipe(&request.args, || make_inheritable(&input))?;
-            let mut command = Command::new(&request.program);
-            set_args(&mut command, args.as_ref().unwrap_or(&request.args), request.verbatim);
-            command
-                .env_clear()
-                .envs(request.env.iter().map(|(k, v)| (k, v)))
-                .current_dir(&request.dir)
-                .stdout(output.try_clone()?)
-                .stderr(output);
-            own_console(&mut command);
-            // Has to stay until the shell has inherited it.
-            let _commands = if args.is_some() {
-                command.stdin(Stdio::null());
-                Some(input)
-            } else {
-                command.stdin(input);
-                None
-            };
-            let mut child = command.spawn()?;
-            match Shell::new(&child) {
-                Ok(shell) => Ok((child, shell)),
-                Err(e) => {
-                    let _ = child.kill();
-                    Err(e)
-                }
+            let started = console::Start {
+                program: Path::new(&request.program),
+                args: args.as_ref().unwrap_or(&request.args),
+                verbatim: request.verbatim,
+                env: request.env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
+                dir: Path::new(&request.dir),
+                input: args.is_none().then_some(&input as &dyn AsRawHandle),
+                output: &output,
             }
+            .spawn()?;
+            let ends = console::EndsOnDrop(started.process.try_clone()?);
+            let shell = Shell::new(&started.process)?;
+            std::mem::forget(ends);
+            Ok((started, shell))
         };
         match start() {
-            Ok((mut child, shell)) => {
+            Ok((started, shell)) => {
                 std::thread::spawn(move || {
-                    let _ = send(&mut status, tag::STARTED, &child.id().to_le_bytes());
-                    let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(1);
+                    let _ = send(&mut status, tag::STARTED, &started.pid.to_le_bytes());
+                    let code = console::wait(&started.process).unwrap_or(1);
                     let _ = send(&mut status, tag::EXIT, &code.to_le_bytes());
                     let _ = status.sync_all();
                 });
@@ -784,13 +773,13 @@ mod win {
     impl Shell {
         /// The shell has not been told to do anything yet, so whatever it will start
         /// is going to be in the job, too.
-        fn new(child: &Child) -> io::Result<Shell> {
+        fn new(process: &OwnedHandle) -> io::Result<Shell> {
             let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if job.is_null() {
                 return Err(io::Error::last_os_error());
             }
             let job = unsafe { OwnedHandle::from_raw_handle(job as _) };
-            let shell = Shell { process: child.as_handle().try_clone_to_owned()?, job };
+            let shell = Shell { process: process.try_clone()?, job };
             shell.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
             let (job, process) = (shell.job.as_raw_handle(), shell.process.as_raw_handle());
             if unsafe { AssignProcessToJobObject(job as HANDLE, process as HANDLE) } == 0 {

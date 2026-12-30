@@ -286,7 +286,6 @@
       "shellOffline": "AppContainer, không có truy cập internet",
       "shellLocal": "AppContainer, có mạng cục bộ",
       "shellNotLocal": "AppContainer, không có mạng cục bộ",
-      "shellRewound": "Sau khi quay lại trong cuộc trò chuyện",
       "webSearch": "Tìm kiếm web",
       "attachedFiles": "Tệp đã lập chỉ mục",
       "fileInMessage": "Tệp đưa vào tin nhắn",
@@ -298,6 +297,7 @@
       "compactInstructions": "Tóm tắt cuộc trò chuyện dài",
       "compactRequest": "Yêu cầu tóm tắt",
       "compactSummary": "Bản tóm tắt trong cuộc trò chuyện",
+      "serverInstructions": "Hướng dẫn chung của máy chủ MCP",
       "routerInstructions": "Chọn máy chủ MCP",
       "routerRequest": "Yêu cầu chọn máy chủ"
     },

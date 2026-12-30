@@ -102,7 +102,8 @@
     "expiredAgo": "expired {{duration}} ago"
   },
   "prompts": {
-    "description": "What this server tells the model about its tools. A text follows the server until you change it here.",
+    "general": "General instructions",
+    "description": "What this server tells the model about itself and its tools. A text follows the server until you change it here.",
     "none": "This server offers no tools."
   },
   "serverSettings": {

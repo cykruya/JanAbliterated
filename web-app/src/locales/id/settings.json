@@ -286,7 +286,6 @@
       "shellOffline": "AppContainer, tanpa akses internet",
       "shellLocal": "AppContainer, dengan jaringan lokal",
       "shellNotLocal": "AppContainer, tanpa jaringan lokal",
-      "shellRewound": "Setelah kembali ke bagian awal percakapan",
       "webSearch": "Pencarian web",
       "attachedFiles": "Berkas terindeks",
       "fileInMessage": "Berkas di dalam pesan",
@@ -298,6 +297,7 @@
       "compactInstructions": "Meringkas obrolan panjang",
       "compactRequest": "Permintaan ringkasan",
       "compactSummary": "Ringkasan di obrolan",
+      "serverInstructions": "Petunjuk umum server MCP",
       "routerInstructions": "Memilih server MCP",
       "routerRequest": "Permintaan pemilihan server"
     },

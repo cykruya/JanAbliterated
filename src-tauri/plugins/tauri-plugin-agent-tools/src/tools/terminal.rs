@@ -186,7 +186,14 @@ impl Terminal {
             return preset("powershell-file").expect("there");
         }
         let shell = proc::shell().program.to_string_lossy().into_owned();
-        Terminal { shell, instructions: String::new(), ..preset("bash-file").expect("there") }
+        Terminal { instructions: String::new(), ..Terminal::bash("bash-file", &shell) }
+    }
+
+    /// One of the two presets for Git Bash, with a bash at `shell` that is started without
+    /// the help of cmd.
+    pub fn bash(id: &str, shell: &str) -> Terminal {
+        let parameters = "--norc --noprofile --noediting -i".into();
+        Terminal { shell: shell.into(), parameters, ..preset(id).expect("there") }
     }
 
     /// Whether the shell stays for the next command.
@@ -282,13 +289,14 @@ impl Terminal {
     }
 }
 
-/// What the preset for `program` says to the model, for those who have no form: the one of
-/// the two that starts the program itself.
+/// What the preset for `program` says to the model, for those who have no form.
 pub fn instructions_for(program: &Path) -> Option<&'static str> {
     let name = proc::file_stem(program);
-    let preset = presets()
-        .iter()
-        .find(|preset| preset.write_to_file && proc::file_stem(Path::new(&preset.shell)) == name)?;
+    // Git Bash is started with the help of cmd.
+    let started = format!("\\{name}.exe\"");
+    let preset = presets().iter().filter(|preset| preset.write_to_file).find(|preset| {
+        proc::file_stem(Path::new(&preset.shell)) == name || preset.parameters.contains(&started)
+    })?;
     Some(&*preset.instructions).filter(|_| cfg!(windows))
 }
 
@@ -409,7 +417,7 @@ mod tests {
                 .into_iter()
                 .flat_map(|text| macros(text))
             {
-                let known = [RNG, CHATDIR, PIPE, COMMANDFILE, COMMANDEXT, EMPTYFILE];
+                let known = [RNG, CHATDIR, PIPE, COMMANDFILE, COMMANDEXT, EMPTYFILE, "ProgramFiles"];
                 assert!(known.contains(&name), "{}: $({name})", preset.name);
             }
         }

@@ -70,8 +70,9 @@ function Settings({
       .catch((e) => current && setError(normalizeAppError(e)))
     // Its tools may depend on the settings. The page stays as it is.
     const askAgain = async () => {
-      const { tools } = await mcp.describeServer(serverName, config)
-      if (current) setDetails((details) => details && { ...details, tools })
+      const { tools, instructions } = await mcp.describeServer(serverName, config)
+      if (current)
+        setDetails((details) => details && { ...details, tools, instructions })
     }
     const listening = asked.then(() =>
       current ? serviceHub.events().listen(SystemEvent.MCP_UPDATE, () => void askAgain().catch(() => {})) : undefined
@@ -119,6 +120,11 @@ function Settings({
               : 'mcp-servers:prompts.none'
           )}
         </p>
+        <ToolEditor
+          scope={serverTools(serverName)}
+          tool={{ name: '', description: details.instructions, inputSchema: {} }}
+          title={t('mcp-servers:prompts.general')}
+        />
         {details.tools.map((tool) => (
           <ToolEditor
             key={tool.name}

@@ -323,7 +323,6 @@
       "shellOffline": "AppContainer, sem acesso à internet",
       "shellLocal": "AppContainer, com a rede local",
       "shellNotLocal": "AppContainer, sem a rede local",
-      "shellRewound": "Após voltar atrás em uma conversa",
       "webSearch": "Pesquisa na web",
       "attachedFiles": "Arquivos indexados",
       "fileInMessage": "Arquivo incluído na mensagem",
@@ -335,6 +334,7 @@
       "compactInstructions": "Resumir um chat longo",
       "compactRequest": "Pedido do resumo",
       "compactSummary": "Resumo no chat",
+      "serverInstructions": "Instruções gerais de um servidor MCP",
       "routerInstructions": "Escolha de servidores MCP",
       "routerRequest": "Pedido para escolher servidores"
     },

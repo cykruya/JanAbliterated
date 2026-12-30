@@ -203,11 +203,13 @@ pub fn tool_schemas(
     limits: Option<ShellLimits>,
 ) -> Vec<serde_json::Value> {
     let limits = limits.unwrap_or_default();
-    let Some(terminal) = terminal else {
-        let note = instructions_for(&proc::shell().program);
-        return schema::builtin_tool_schemas_with(note, false, limits);
+    let (note, stays) = match &terminal {
+        Some(terminal) => (terminal.note(), terminal.stays()),
+        None => (instructions_for(&proc::shell().program).map(str::to_string), false),
     };
-    schema::builtin_tool_schemas_with(terminal.note().as_deref(), terminal.stays(), limits)
+    let mut schemas = schema::builtin_tool_schemas_with(note.as_deref(), stays, limits);
+    schema::go_back_with_chat(&mut schemas);
+    schemas
 }
 
 /// What a shell the user has set turns out to be.
@@ -603,7 +605,7 @@ mod tests {
                 Some(ShellMode::Unrestricted),
                 None,
                 None,
-                Some(Terminal { shell: "bash".into(), ..preset("bash").unwrap() }),
+                Some(Terminal::bash("bash", "bash")),
                 omit_cr,
                 None,
             )
@@ -623,7 +625,7 @@ mod tests {
         let data = unique_data_folder();
         let run = |shell: &str| {
             let df = data.to_string_lossy().to_string();
-            let terminal = Terminal { shell: shell.into(), ..preset("bash").unwrap() };
+            let terminal = Terminal::bash("bash", shell);
             execute_tool(
                 df,
                 "thread-shell-choice".into(),
@@ -647,7 +649,7 @@ mod tests {
         }
 
         let check = |shell: &str| {
-            let terminal = Terminal { shell: shell.into(), ..preset("bash").unwrap() };
+            let terminal = Terminal::bash("bash", shell);
             check_shell(data.to_string_lossy().to_string(), terminal)
         };
         assert_eq!(check("bash").await.unwrap().path, Some(bash));

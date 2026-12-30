@@ -167,7 +167,7 @@ pub(super) fn quote_arg(arg: &str) -> String {
 
 /// Join a program and its arguments into a `CreateProcessW` command line.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn command_line(program: &Path, args: &[String], verbatim: bool) -> String {
+pub(super) fn command_line(program: &Path, args: &[String], verbatim: bool) -> String {
     let mut line = quote_arg(&program.to_string_lossy());
     for arg in args {
         line.push(' ');
@@ -251,7 +251,7 @@ fn env_wide(s: &OsStr) -> Vec<u16> {
 /// shell ran at all, which is why the old message's advice about where the shell
 /// lives could not explain it.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn environment_block<I>(vars: I) -> Vec<u16>
+pub(super) fn environment_block<I>(vars: I) -> Vec<u16>
 where
     I: IntoIterator<Item = (OsString, OsString)>,
 {
@@ -413,6 +413,7 @@ pub fn run_helper_if_requested() {}
 #[cfg(windows)]
 mod win {
     use super::{command_line, moniker, Request, LOCAL_CONTAINER};
+    use crate::tools::console::own_console;
     use std::ffi::{c_void, OsStr};
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
@@ -452,7 +453,7 @@ mod win {
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess,
         InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject,
-        CREATE_UNICODE_ENVIRONMENT, CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
+        CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
         LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
         PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
     };
@@ -811,6 +812,7 @@ mod win {
         startup.StartupInfo.hStdOutput = stdout;
         startup.StartupInfo.hStdError = stderr;
         startup.lpAttributeList = attributes;
+        let console = own_console(&mut startup.StartupInfo);
 
         let mut line = wide(OsStr::new(&command_line(&req.program, &req.args, req.verbatim)));
         // The moniker and ACEs keep the path as given. The shell's working
@@ -832,10 +834,7 @@ mod win {
                 std::ptr::null(),
                 std::ptr::null(),
                 1,
-                EXTENDED_STARTUPINFO_PRESENT
-                    | CREATE_UNICODE_ENVIRONMENT
-                    // A console of its own, see `proc::interrupt`.
-                    | CREATE_NO_WINDOW,
+                EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | console,
                 env.as_ptr() as *const c_void,
                 cwd.as_ptr(),
                 &startup.StartupInfo,

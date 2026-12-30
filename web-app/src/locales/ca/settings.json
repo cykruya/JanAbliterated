@@ -331,7 +331,6 @@
       "shellOffline": "AppContainer, sense accés a Internet",
       "shellLocal": "AppContainer, amb la xarxa local",
       "shellNotLocal": "AppContainer, sense la xarxa local",
-      "shellRewound": "Després de tornar enrere en una conversa",
       "webSearch": "Cerca web",
       "attachedFiles": "Fitxers indexats",
       "fileInMessage": "Fitxer inclòs al missatge",
@@ -343,6 +342,7 @@
       "compactInstructions": "Resumir un xat llarg",
       "compactRequest": "Petició del resum",
       "compactSummary": "Resum al xat",
+      "serverInstructions": "Instruccions generals d'un servidor MCP",
       "routerInstructions": "Elecció de servidors MCP",
       "routerRequest": "Petició per triar servidors"
     },

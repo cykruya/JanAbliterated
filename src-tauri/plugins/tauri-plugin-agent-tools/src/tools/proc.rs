@@ -12,9 +12,14 @@ use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::process::{Child, Command};
+
+#[cfg(windows)]
+use super::console;
 
 /// User-supplied, plugin-declared credentials, scoped to the project that
 /// registered them. Concurrent projects must never replace each other's keys.
@@ -892,10 +897,13 @@ pub(super) struct Process {
     pub output: Box<dyn AsyncRead + Send + Unpin>,
     /// Waits for its end and gives the exit code, if there is one. The process
     /// ends once this is dropped, but not what it has started.
-    pub exit: Pin<Box<dyn Future<Output = Option<i32>> + Send>>,
+    pub exit: Exit,
     pub kill: Kill,
     pub interrupt: Interrupt,
 }
+
+/// Waits for the end of a process and gives its exit code.
+pub(super) type Exit = Pin<Box<dyn Future<Output = Option<i32>> + Send>>;
 
 /// Ends a process, with everything it has started if `true`.
 pub(super) type Kill = Arc<dyn Fn(bool) + Send + Sync>;
@@ -937,29 +945,71 @@ pub(super) fn open(
     let (commands, input) = std::io::pipe()?;
     let (output, writer) = std::io::pipe()?;
     let args = with_pipe(&cfg.args, || make_inheritable(&commands))?;
-    let (stdin, _until_started) = match args {
-        Some(_) => (Stdio::null(), Some(commands)),
-        None => (Stdio::from(Owned::from(commands)), None),
-    };
-    let cfg = ShellConfig { args: args.unwrap_or_else(|| cfg.args.clone()), ..cfg.clone() };
-    let mut cmd = prepare(&cfg, cwd, env);
-    cmd.stdin(stdin).stdout(writer.try_clone()?).stderr(writer);
-    #[cfg(windows)]
-    own_console(cmd.as_std_mut());
-    let mut child = cmd.spawn()?;
-    // It holds this side's copies of the other ends.
-    drop(cmd);
-    let pid = child.id().unwrap_or_default();
     let input = std::process::ChildStdin::from(Owned::from(input));
     let output = std::process::ChildStdout::from(Owned::from(output));
+    let (pid, exit) = start(cfg, args, cwd, env, commands, writer)?;
     Ok(Process {
         pid,
         input: Box::new(tokio::process::ChildStdin::from_std(input)?),
         output: Box::new(tokio::process::ChildStdout::from_std(output)?),
-        exit: Box::pin(async move { child.wait().await.ok()?.code() }),
+        exit,
         kill: Arc::new(move |tree| if tree { kill_tree(pid) } else { kill_process(pid) }),
         interrupt: Arc::new(move || interrupt(pid)),
     })
+}
+
+/// Start the shell of `cfg` for [`open`], and give its number and what waits for its end.
+/// It reads `commands` as its standard input, unless `args` are there: those replace the
+/// ones of `cfg`, and name the handle.
+#[cfg(unix)]
+fn start(
+    cfg: &ShellConfig,
+    args: Option<Vec<String>>,
+    cwd: &Path,
+    env: Vec<(OsString, OsString)>,
+    commands: std::io::PipeReader,
+    writer: std::io::PipeWriter,
+) -> std::io::Result<(u32, Exit)> {
+    use std::os::fd::OwnedFd;
+    let (stdin, _until_started) = match args {
+        Some(_) => (Stdio::null(), Some(commands)),
+        None => (Stdio::from(OwnedFd::from(commands)), None),
+    };
+    let cfg = ShellConfig { args: args.unwrap_or_else(|| cfg.args.clone()), ..cfg.clone() };
+    let mut cmd = prepare(&cfg, cwd, env);
+    cmd.stdin(stdin).stdout(writer.try_clone()?).stderr(writer);
+    let mut child = cmd.spawn()?;
+    let pid = child.id().unwrap_or_default();
+    Ok((pid, Box::pin(async move { child.wait().await.ok()?.code() })))
+}
+
+#[cfg(windows)]
+fn start(
+    cfg: &ShellConfig,
+    args: Option<Vec<String>>,
+    cwd: &Path,
+    env: Vec<(OsString, OsString)>,
+    commands: std::io::PipeReader,
+    writer: std::io::PipeWriter,
+) -> std::io::Result<(u32, Exit)> {
+    let started = console::Start {
+        program: &cfg.program,
+        args: args.as_ref().unwrap_or(&cfg.args),
+        verbatim: cfg.verbatim,
+        env,
+        dir: cwd,
+        input: args.is_none().then_some(&commands as &dyn AsRawHandle),
+        output: &writer,
+    }
+    .spawn()?;
+    let ends = console::EndsOnDrop(started.process.try_clone()?);
+    let (tell, told) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || tell.send(console::wait(&started.process)));
+    let exit = async move {
+        let _ends = ends;
+        told.await.ok().flatten()
+    };
+    Ok((started.pid, Box::pin(exit)))
 }
 
 /// Press Ctrl+C for the process `pid`, which [`open`] has started, and what that has.
@@ -969,7 +1019,7 @@ fn interrupt(pid: u32) {
     let _ = killpg(nix::unistd::Pid::from_raw(pid as i32), Signal::SIGINT);
 }
 
-/// Press Ctrl+C for the process `pid`, which has its [`own_console`], and what that has
+/// Press Ctrl+C for the process `pid`, which has a [console](super::console) of its own, and what that has
 /// started. Only a process that is at the same console can do that, and Jan is at
 /// another one or at none. So this very binary is started to do it.
 #[cfg(windows)]
@@ -1007,18 +1057,14 @@ pub fn run_helper_if_requested() {}
 
 #[cfg(windows)]
 fn press_ctrl_c(pid: u32) -> bool {
-    use windows_sys::Win32::System::Console::{
-        AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler, CTRL_C_EVENT,
-    };
+    use windows_sys::Win32::System::Console::{AttachConsole, FreeConsole};
     // In the AppContainer, `pid` is only the one that waits for the shell.
     let shell = started_by_helper(pid).unwrap_or(pid);
-    unsafe {
+    let attached = unsafe {
         FreeConsole();
-        // Then this one is at the console, too, but does not care.
         AttachConsole(shell) != 0
-            && SetConsoleCtrlHandler(None, 1) != 0
-            && GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0
-    }
+    };
+    attached && console::press_ctrl_c()
 }
 
 /// The process that `pid` has started, if that is a helper of the AppContainer, which is
@@ -1057,23 +1103,9 @@ fn started_by_helper(pid: u32) -> Option<u32> {
         .map(|(id, _, _)| *id)
 }
 
-/// Give the process that `cmd` starts a console of its own, without a window, so that
-/// [`interrupt`] reaches it and all that it starts, and nobody else.
-#[cfg(windows)]
-pub(super) fn own_console(cmd: &mut std::process::Command) {
-    use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-    // Whoever has started Jan may have it ignore Ctrl+C, and it would pass that on.
-    unsafe { SetConsoleCtrlHandler(None, 0) };
-    cmd.creation_flags(CREATE_NO_WINDOW);
-}
-
 /// Let the next process inherit `pipe`, and say under which number.
 #[cfg(windows)]
-pub(super) fn make_inheritable(
-    pipe: &impl std::os::windows::io::AsRawHandle,
-) -> std::io::Result<String> {
+pub(super) fn make_inheritable(pipe: &(impl AsRawHandle + ?Sized)) -> std::io::Result<String> {
     use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
     let handle = pipe.as_raw_handle();
     if unsafe { SetHandleInformation(handle as _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {

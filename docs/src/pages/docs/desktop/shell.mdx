@@ -90,11 +90,25 @@ The next command then starts a new shell, and the model sees `[new shell]` in fr
 
 ### Going back in a chat
 
-If you edit an earlier message, have the model answer again or switch between the versions of an answer, only the chat
-changes. There is no snapshot: the files in the scratch folder, everything else the commands have changed and the shell
-itself stay as they are. The model does not see that something was taken back, so it could take its own earlier work for
-yours. It is told about this and asked to check with you before it keeps such files or builds on them. You can edit that text in
-[**Settings > Prompts**](/docs/desktop/settings#prompts). The same goes for computers it reaches over SSH.
+If you edit an earlier message, have the model answer again or switch between the versions of an answer, only the chat goes
+back. JanAbliterated makes no snapshots, and the model does not see that something was taken back. Without further measures, it takes
+the files it has made itself for yours.
+
+So the model is asked to keep the scratch folder in a [Git](https://git-scm.com) repository, if Git is installed on your
+computer. It does not come with JanAbliterated.
+
+- At the end of each reply, the model commits everything, and writes the hash of the commit on the last line.
+- Before it does anything for your next message, it runs `git reset --hard` with the last hash that is left in the chat. So the
+  files are always those that belong to what you see.
+- If you change files in the scratch folder yourself, commit that, and then edit the last reply: replace the hash on
+  its last line with that of your commit. Otherwise, the model discards your changes.
+- What it does elsewhere does not go back, and neither does the shell with its variables.
+- Without Git, the model is only told that files it cannot explain may be its own work, and to ask you about them.
+
+This is a part of the description of the tool **shell**. To change it or to do without it, edit that text in
+[**Settings > Prompts**](/docs/desktop/settings#prompts). For computers that are reached over SSH, the model is
+asked to do the same with the [folder of the chat](/docs/desktop/integrations/mcp-servers#set-up-the-shell) on that computer.
+That text is in the **General instructions** of the **ssh** server, see its settings under **Settings > MCP Servers**.
 
 ## When Windows asks
 
@@ -220,7 +234,7 @@ There are two for each shell. The plain one sends the command to the shell line 
 | | Plain | With command file |
 | --- | --- | --- |
 | Files | None | One for each command, deleted afterwards |
-| Ctrl+C | Stops the line that runs. The lines after it still run, except in **Git Bash** | Stops the whole command |
+| Ctrl+C | Stops the line that runs. The lines after it still run | Stops the whole command |
 | A bracket or quote is missing | The shell waits for the rest. The model has to stop the command, or gets a new shell | An error at once |
 | Empty lines | PowerShell loses those within a here-string, and in Python one ends a block | Stay as they are |
 | Characters outside ASCII | Lost in the **Command Prompt** | Work in all shells |
@@ -242,13 +256,11 @@ There are two for each shell. The plain one sends the command to the shell line 
   answer, so **On Ctrl+C** has one ready: the letters for yes of several languages, one on each line, of which the prompt
   takes the first it knows. If you empty the field, only the program that runs is stopped, and the batch file goes on with
   its next line.
-- **Git Bash** does not notice Ctrl+C, as it has no terminal here. So its Initialize opens one, `/dev/ptmx`, and `jan_watch`
-  watches `$(EMPTYFILE)` while a command runs. When **On Ctrl+C** is written there, it types Ctrl+C into that terminal,
-  whatever the text is. While bash is busy with a loop of its own, it misses about one in four of these, so `jan_watch` tells
-  it again every 0.3 seconds until the command is over. The programs bash has started are told only once. The terminal is not one anybody can type into: programs that ask for a password there fail at once.
-- Windows ends programs such as `ping` a moment before **Git Bash** hears of Ctrl+C. So the `trap … DEBUG` in its
-  Initialize looks before each command whether the one before was stopped that way, and then stops the rest as well. After
-  `set -x`, you see that in the output, too.
+- **Git Bash** only notices Ctrl+C if it knows of a terminal, and here its input and output are pipes. So the presets start
+  it through `cmd.exe`, which connects its error messages to the console with `2<CON`: this is how it finds the terminal.
+  `exec 2>&1` in its Initialize then brings the error messages back to where the model reads them, and `read … </dev/tty`
+  before each command has it listen to the keyboard. Nobody can type anything there: a program that asks for a
+  password at the terminal waits until the command is stopped.
 - **Python** reads its commands from `$(PIPE)`, so that neither it nor what it starts can take them for input. With a command
   file, only what the code prints is shown.
 - What the model is told about each shell is in **Instructions**, such as that Windows PowerShell 5.1 has no `&&`. If you

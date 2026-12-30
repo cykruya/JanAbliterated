@@ -76,6 +76,7 @@
     "maxRoutedServersDesc": "Quanti server il routing può scegliere per un messaggio. 0 significa nessun limite."
   },
   "prompts": {
+    "general": "Istruzioni generali",
     "description": "Ciò che questo server dice al modello sui suoi strumenti. Un testo segue il server finché non lo modifichi qui.",
     "none": "Questo server non offre strumenti."
   },

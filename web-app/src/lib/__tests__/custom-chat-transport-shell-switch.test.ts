@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   sandbox: true,
   schemas: vi.fn(),
   mcpTools: [] as object[],
+  instructions: async (): Promise<Record<string, string>> => ({}),
 }))
 
 vi.mock('@/lib/agentTools', () => ({
@@ -19,7 +20,10 @@ vi.mock('@/hooks/useServiceHub', () => ({
   useServiceStore: {
     getState: () => ({
       serviceHub: {
-        mcp: () => ({ getTools: async () => h.mcpTools }),
+        mcp: () => ({
+          getTools: async () => h.mcpTools,
+          getServerInstructions: () => h.instructions(),
+        }),
         rag: () => ({ getTools: async () => [] }),
       },
     }),
@@ -68,6 +72,7 @@ vi.mock('../model-factory', () => ({
 }))
 
 import { CustomChatTransport } from '../custom-chat-transport'
+import { usePrompts } from '@/hooks/usePrompts'
 import { useChatShell } from '@/hooks/useChatShell'
 
 const switchOff = (threadId = 'thread-1') =>
@@ -116,22 +121,6 @@ describe('chat shell switch (#9222)', () => {
     setAllowLocalNetwork(false)
   })
 
-  it('tells the model in every mode that files do not go back with the chat', () => {
-    const { mode, setMode } = useChatShell.getState()
-    for (const each of [
-      'appcontainer',
-      'unrestricted',
-      'administrator',
-      'trustedinstaller',
-    ] as const) {
-      setMode(each)
-      expect(transport.buildAgentToolsSystemInstruction()).toContain(
-        "Never treat them as the user's work or decision."
-      )
-    }
-    setMode(mode)
-  })
-
   it('withholds the shell and its prompt text once the switch is off', async () => {
     switchOff()
     await transport.refreshTools()
@@ -166,6 +155,35 @@ describe('chat shell switch (#9222)', () => {
       { name: 'look', description: 'x', inputSchema: {}, server: 'eye' },
     ]
     expect(await offered()).toEqual(['look', 'running_call'])
+  })
+
+  it('tells the model what the servers say in general, as the user has it', async () => {
+    const tool = { name: 'look', description: 'x', inputSchema: {} }
+    h.mcpTools = [
+      { ...tool, server: 'nose' },
+      { ...tool, name: 'see', server: 'eye' },
+      { ...tool, name: 'hear', server: 'ear' },
+    ]
+    // Not those whose tools the model does not get.
+    h.instructions = async () => ({ eye: 'Look first.', nose: ' ', off: 'No.' })
+    const said = () => transport.buildMcpSystemInstruction()
+    await transport.refreshTools()
+    expect(said()).toBe('# MCP Server eye\nLook first.')
+    const { setToolText, setPrompt } = usePrompts.getState()
+    setToolText('mcp:ear', '', '', 'Listen: $(SERVER).')
+    setToolText('mcp:eye', '', '', '')
+    setPrompt('serverInstructions', '[$(SERVER)] $(INSTRUCTIONS)')
+    expect(said()).toBe('[ear] Listen: $(SERVER).')
+    usePrompts.setState({ texts: {}, tools: {} })
+
+    // They are no reason to do without the tools.
+    h.instructions = () => Promise.reject(new Error('gone'))
+    await transport.refreshTools()
+    expect(Object.keys(transport.getTools())).toContain('look')
+    expect(said()).toBe('')
+    h.mcpTools = []
+    await transport.refreshTools()
+    expect(said()).toBe('')
   })
 
   it("is not affected by another conversation's switch", async () => {

@@ -60,6 +60,8 @@ export type MCPUpload = {
 }
 
 export type MCPServerDetails = {
+  /** What it tells the model in general, or `''`. */
+  instructions: string
   tools: MCPTool[]
   /** The address of its settings page, if it has one. */
   settingsPage: string | null
@@ -77,6 +79,8 @@ export interface MCPService {
   /** Starts the server if it is not running, until `closeServerSettings`. */
   describeServer(name: string, config: MCPServerConfig): Promise<MCPServerDetails>
   closeServerSettings(name: string): Promise<void>
+  /** What each server that is turned on tells the model in general, by name. */
+  getServerInstructions(): Promise<Record<string, string>>
   /** Return name/capabilities/description for all connected servers. */
   getServerSummaries(): Promise<ServerSummary[]>
   getConnectedServers(): Promise<string[]>

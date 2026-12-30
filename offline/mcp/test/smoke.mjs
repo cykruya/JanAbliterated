@@ -673,7 +673,9 @@ const tests = {
             delete mine.info.capabilities.experimental["jan/settings"];
             const about = info.instructions.indexOf("\nTool bug reporting");
             assert.notEqual(about, -1);
-            info.instructions = info.instructions.slice(0, about);
+            const goBack = mine.info.instructions.indexOf("\nGoing back:");
+            assert.match(mine.info.instructions.slice(goBack), /git reset --hard/);
+            info.instructions = info.instructions.slice(0, about) + mine.info.instructions.slice(goBack);
             const before = "ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.";
             assert.ok(info.instructions.includes(before));
             info.instructions = info.instructions
@@ -710,7 +712,7 @@ const tests = {
                 properties.max_output_bytes.description = "Bytes of the output to keep, half of them from its beginning and half from its end (default: 262144)";
                 delete properties.cwd;
                 tool.inputSchema.required = tool.inputSchema.required.filter((key) => key !== "cwd");
-                tool.description = `Run a command on the remote computer, in the shell the user has set, and get what it prints. ${shell.split("set. ")[1]}The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set. The user can take back a part of this conversation, but what you did on that computer in it stays. So what you find there and this conversation does not explain may be your own doing, not the user's work or decision: say what you found, and ask before you keep it or build on it.`;
+                tool.description = `Run a command on the remote computer, in the shell the user has set, and get what it prints. ${shell.split("set. ")[1]}The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set.`;
               }
               if (name === "ssh_connect") properties.password = { type: "string", description: "Password of the account. Needed once for each target, unless an SSH key logs in there" };
               tool.description = tool.description

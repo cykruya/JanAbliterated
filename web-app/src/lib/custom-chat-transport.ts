@@ -40,6 +40,7 @@ import {
   describeTool,
   note,
   prompt,
+  serverInstructions,
   serverTools,
 } from '@/hooks/usePrompts'
 import type { PromptId } from '@/lib/prompts'
@@ -113,6 +114,8 @@ export type ServiceHub = {
     getTools(): Promise<MCPTool[]>
     /** TauriMCPService only */
     getToolsForServers?(serverNames: string[]): Promise<MCPTool[]>
+    /** TauriMCPService only */
+    getServerInstructions?(): Promise<Record<string, string>>
     /** TauriMCPService only */
     getServerSummaries?(): Promise<
       Array<{ name: string; capabilities: string[]; description: string }>
@@ -884,6 +887,8 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
   private routerModel: LanguageModel | null = null
   private routerModelKey = ''
   protected tools: Record<string, Tool> = {}
+  /** The MCP servers some of them are from, with what those say in general. */
+  private mcpServers: { name: string; instructions?: string }[] = []
   // Smart tool routing selects tools from the latest user message, which would
   // change the tool set (and thus the cached prompt prefix) every turn. Freeze
   // the routed set for the thread's lifetime so the prefix stays stable;
@@ -1010,6 +1015,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         this.buildFilesSystemInstruction(messages),
         this.buildWebSearchSystemInstruction(),
         this.buildAgentToolsSystemInstruction(),
+        this.buildMcpSystemInstruction(),
       ]
         .filter((s) => typeof s === 'string' && s.trim().length > 0)
         .join('\n\n') || undefined
@@ -1040,6 +1046,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     }
 
     const toolsRecord: Record<string, Tool> = {}
+    const servers: typeof this.mcpServers = []
 
     // Tool availability is global (shared across all chats).
     const disabledToolKeys = useToolAvailable.getState().getDisabledTools()
@@ -1114,6 +1121,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       // relevant servers are queried instead of all of them.
       try {
         const mcpService = this.serviceHub.mcp()
+        const said = mcpService.getServerInstructions?.().catch(() => undefined)
         let mcpTools: MCPTool[]
         const mcpSettings = useMCPServers.getState().settings
         const routingEnabled = mcpSettings.enableSmartToolRouting
@@ -1178,6 +1186,9 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
               tool.inputSchema
             )
           })
+          const instructions = (await said) ?? {}
+          for (const name of [...new Set(seenBy.values())].sort())
+            servers.push({ name, instructions: instructions[name] })
         }
       } catch (error) {
         console.warn('Failed to load MCP tools:', error)
@@ -1220,6 +1231,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     }
 
     this.tools = toolsRecord
+    this.mcpServers = servers
   }
 
   private async resolveRouterModel(settings: {
@@ -1832,6 +1844,19 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     return prompt('memory', { notes: digest })
   }
 
+  /** What the MCP servers whose tools are offered tell the model in general. */
+  buildMcpSystemInstruction(): string {
+    return this.mcpServers
+      .map(({ name, instructions: said }) => {
+        const instructions = serverInstructions(name, said).trim()
+        return instructions
+          ? prompt('serverInstructions', { server: name, instructions })
+          : ''
+      })
+      .filter(Boolean)
+      .join('\n\n')
+  }
+
   /**
    * Static instruction for the one built-in tool chat offers: the shell. Empty
    * when the user has turned it off or when it needs a sandbox and no backend
@@ -1845,15 +1870,13 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     if (mode === 'appcontainer' && !sandboxEnforces()) return ''
     if (mode === 'disabled') return ''
     const text = prompt(SHELL_PROMPTS[mode])
+    if (mode !== 'appcontainer') return text
     const { allowNetwork, allowLocalNetwork } = useChatShell.getState()
-    const network =
-      mode === 'appcontainer'
-        ? [
-            prompt(allowNetwork ? 'shellOnline' : 'shellOffline'),
-            prompt(allowLocalNetwork ? 'shellLocal' : 'shellNotLocal'),
-          ]
-        : []
-    return [text, ...network, prompt('shellRewound')]
+    return [
+      text,
+      prompt(allowNetwork ? 'shellOnline' : 'shellOffline'),
+      prompt(allowLocalNetwork ? 'shellLocal' : 'shellNotLocal'),
+    ]
       .filter(Boolean)
       .join('\n')
   }

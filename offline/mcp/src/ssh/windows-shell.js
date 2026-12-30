@@ -1,7 +1,8 @@
 // The shell on a computer with Windows. PowerShell, which every one of them has, starts it
 // there and stays beside it: the SSH server has no way to press Ctrl+C, and the shell gets
 // an input that is not the server's, of which more than one process would read. What the
-// shell prints does not pass through PowerShell; that is the server's own output.
+// shell prints does not pass through PowerShell; that is the server's own output. Both are
+// at the same console, which has a hidden window.
 import { Remote } from "./remote.js";
 import { limits } from "./settings.js";
 import { FOLDER, PIPE } from "./terminal.js";
@@ -28,11 +29,12 @@ function jan_ascii($folder) {
 
 /**
  * Finds the program `$name` where Windows looks for it, first where it comes with Windows,
- * and starts it with the arguments `$line` in the folder `$cwd`. Gives the process and what
- * to write its input to. PSModulePath goes, as another PowerShell has other modules.
+ * and starts it with the arguments `$line` in the folder `$cwd`, at the console this is at
+ * or, unless `$here`, at one of its own. Gives the process and what to write its input to.
+ * PSModulePath goes, as another PowerShell has other modules.
  */
 const START = `${ASCII}
-function jan_start($name, $line, $cwd) {
+function jan_start($name, $line, $cwd, $here) {
   $files = if ($name -match '[\\\\/]') { @($name, "$name.exe") } else {
     $exe = ($name -replace '\\.exe$', '') + '.exe'
     @("$([Environment]::SystemDirectory)\\WindowsPowerShell\\v1.0", [Environment]::SystemDirectory) + $env:PATH.Split(';') + "$env:ProgramFiles\\PowerShell\\7" | Where-Object { $_ } | ForEach-Object { $_.Trim('"').TrimEnd('\\') + '\\' + $exe }
@@ -48,7 +50,7 @@ function jan_start($name, $line, $cwd) {
   $start = [Diagnostics.ProcessStartInfo]::new($file, $line)
   $start.WorkingDirectory = $cwd
   $start.UseShellExecute = $false
-  $start.CreateNoWindow = $true
+  $start.CreateNoWindow = -not $here
   $start.RedirectStandardInput = $true
   $start.EnvironmentVariables.Remove('PSModulePath')
   # Otherwise, .NET begins the input with a byte order mark if the console has UTF-8.
@@ -58,6 +60,29 @@ function jan_start($name, $line, $cwd) {
   else { [IO.FileStream]::new($shell.StandardInput.BaseStream.SafeFileHandle, [IO.FileAccess]::Write, 1) }
   $shell
   $to
+}
+`;
+
+/**
+ * Gives this a console with a hidden window. Git Bash takes only one with a window for a
+ * terminal, and does not notice Ctrl+C without that. `jan_press` presses it there. What that
+ * does depends on the console, as with a real keyboard: as a rule, Windows tells all programs
+ * there. A program that wants to deal with the keys itself, as Git Bash does, turns that off,
+ * and gets the key instead.
+ */
+const CONSOLE = `
+$null = $windows::FreeConsole()
+$null = $windows::AllocConsole()
+$null = $windows::ShowWindow($windows::GetConsoleWindow(), 0)
+$keyboard = $windows::CreateFile('CONIN$', 0xC0000000L, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+function jan_press {
+  $mode = 0
+  $null = $windows::GetConsoleMode($keyboard, [ref]$mode)
+  if ($mode -band 1) { $null = $windows::GenerateConsoleCtrlEvent(0, 0); return }
+  # Down and up: the kind of event, whether it is down, how often, C with its place on the keyboard, the character, and Ctrl.
+  $keys = foreach ($down in 1, 0) { 1, 0, 0, 0; $down, 0, 0, 0; 1, 0; 0x43, 0; 0x2E, 0; 3, 0; 8, 0, 0, 0 }
+  $written = 0
+  $null = $windows::WriteConsoleInput($keyboard, [byte[]]$keys, 2, [ref]$written)
 }
 `;
 
@@ -76,9 +101,12 @@ $in = [IO.StreamReader]::new($in)
 const bridge = (token) => `$ErrorActionPreference = 'Stop'
 $utf8 = [Text.UTF8Encoding]::new($false)
 $module = [AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]::new('JanSsh'), 'Run').DefineDynamicModule('JanSsh').DefineType('JanSsh', 'Public')
+$number = [int].MakeByRefType()
 foreach ($function in @('GetStdHandle', [IntPtr], @([int])), @('SetStdHandle', [bool], @([int], [IntPtr])), @('SetHandleInformation', [bool], @([IntPtr], [int], [int])),
-  @('SetConsoleCtrlHandler', [bool], @([IntPtr], [bool])), @('FreeConsole', [bool], @()), @('AttachConsole', [bool], @([int])), @('GenerateConsoleCtrlEvent', [bool], @([int], [int]))) {
-  $module.DefinePInvokeMethod($function[0], 'kernel32.dll', 'Public,Static,PinvokeImpl', 'Standard', $function[1], [Type[]]$function[2], 'Winapi', 'Auto').SetImplementationFlags('PreserveSig')
+  @('SetConsoleCtrlHandler', [bool], @([IntPtr], [bool])), @('GenerateConsoleCtrlEvent', [bool], @([int], [int])), @('FreeConsole', [bool], @()), @('AllocConsole', [bool], @()),
+  @('GetConsoleWindow', [IntPtr], @()), @('ShowWindow', [bool], @([IntPtr], [int]), 'user32.dll'), @('CreateFile', [IntPtr], @([string], [uint32], [int], [IntPtr], [int], [int], [IntPtr])),
+  @('GetConsoleMode', [bool], @([IntPtr], $number)), @('WriteConsoleInput', [bool], @([IntPtr], [byte[]], [int], $number))) {
+  $module.DefinePInvokeMethod($function[0], "$(if ($function[3]) { $function[3] } else { 'kernel32.dll' })", 'Public,Static,PinvokeImpl', 'Standard', $function[1], [Type[]]$function[2], 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig')
 }
 $windows = $module.CreateType()
 $tell = [IO.StreamWriter]::new([Console]::OpenStandardError(), $utf8)
@@ -86,7 +114,9 @@ $tell.AutoFlush = $true
 function say($text) { $tell.Write("${token} $text\`n") }
 # The shell prints errors to its output, and gets nothing of what this reads and says.
 $null = foreach ($which in -10, -12) { $windows::SetHandleInformation($windows::GetStdHandle($which), 1, 0) }
-$null = $windows::SetStdHandle(-12, $windows::GetStdHandle(-11))
+$output = $windows::GetStdHandle(-11)
+${CONSOLE}
+$null = foreach ($which in -11, -12) { $windows::SetStdHandle($which, $output) }
 # Whatever starts this may ignore Ctrl+C, and that is inherited.
 $null = $windows::SetConsoleCtrlHandler([IntPtr]::Zero, $false)
 ${START}
@@ -119,7 +149,9 @@ while ($true) {
     switch -CaseSensitive ($what) {
       's' {
         try {
-          $shell, $to = jan_start (text $first) (text $second) (text $third)
+          $shell, $to = jan_start (text $first) (text $second) (text $third) $true
+          # Ctrl+C is not for this. What has been started meanwhile does not inherit that.
+          $null = $windows::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
           $exited.SafeWaitHandle = [Microsoft.Win32.SafeHandles.SafeWaitHandle]::new($shell.Handle, $false)
           say 'ready'
         } catch { say "ready $($_.Exception.GetBaseException().Message -replace '\\s+', ' ')" }
@@ -135,11 +167,7 @@ while ($true) {
           $file.Write($bytes, 0, $bytes.Length)
           $file.Dispose()
         }
-        $null = $windows::FreeConsole()
-        if ($windows::AttachConsole($shell.Id)) {
-          $null = $windows::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
-          $null = $windows::GenerateConsoleCtrlEvent(0, 0)
-        }
+        jan_press
       }
       'k' { $kill = $true }
     }

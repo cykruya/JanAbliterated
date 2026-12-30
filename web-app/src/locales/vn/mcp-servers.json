@@ -76,6 +76,7 @@
     "maxRoutedServersDesc": "Định tuyến được chọn bao nhiêu máy chủ cho một tin nhắn. 0 nghĩa là không giới hạn."
   },
   "prompts": {
+    "general": "Hướng dẫn chung",
     "description": "Điều máy chủ này nói với mô hình về các công cụ của nó. Văn bản theo máy chủ cho đến khi bạn thay đổi ở đây.",
     "none": "Máy chủ này không cung cấp công cụ nào."
   },

@@ -16,7 +16,6 @@ shell runs commands in an isolated scratch workspace under an OS sandbox: it sta
     shellOffline: `The shell cannot reach the internet, so commands that download or upload something there will fail.`,
     shellLocal: `The shell can reach the local network and servers on the user's computer (localhost).`,
     shellNotLocal: `The shell can reach neither the local network nor servers on the user's computer (localhost).`,
-    shellRewound: `The user can change an earlier message, also one of yours, have you answer again, or switch between the versions of an answer. That takes this conversation back, but not the files or the shell: they stay as you left them in the part you can no longer see. So if there are files, changes or settings that this conversation does not explain, assume that you made them there, not the user, and that the user may have gone back because of them. Never treat them as the user's work or decision. Say what you found, and ask before you keep it or build on it.`,
     shellUnrestricted: `# Shell
 shell runs commands directly on the user's computer, with the rights of the user's account. Nothing isolates the commands: they can change or delete anything on it, and they can use the network. Run only what the request calls for, look before you change something, and ask the user first before anything that deletes or overwrites data or is hard to undo. The user is shown each command and may refuse it. The shell starts in a scratch workspace. Unless the tool says otherwise, it stays open between your commands, so the current folder, variables and the like carry over from one to the next. \`[new shell]\` at the start of a result means that the command ran in a new one, without what earlier commands had set: at the first command, after the shell has ended, or while an earlier command still runs in the old one. The workspace belongs to this conversation alone and is deleted with it, so do not keep anything there that should last.`,
     shellAdministrator: `# Shell
@@ -55,6 +54,8 @@ $(CONVERSATION)`,
 $(CONVERSATION)`,
     compactSummary: `[Previous conversation summary]
 $(SUMMARY)`,
+    serverInstructions: `# MCP Server $(SERVER)
+$(INSTRUCTIONS)`,
     routerInstructions: `You choose which MCP servers are relevant to the user's latest message. Output only via the structured schema. Only use server names from the list. Pick at most $(MAX) servers. If none apply, return an empty selectedServers array.`,
     routerRequest: `Servers:
 $(SERVERS)

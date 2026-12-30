@@ -11,6 +11,16 @@ import { here } from "./chats.js";
 import { limits } from "./settings.js";
 import { ASCII, powershell } from "./windows-shell.js";
 
+/** The user can go back in a conversation, but there are no snapshots of its folder, and the model does not see that anything was taken back. */
+export const GO_BACK = `Going back:
+The user can change or take back earlier messages, also yours. That takes this conversation back, but not the files on the remote computer: they stay as you left them in the part you can no longer see. If Git is installed there, take back the folder of this conversation as well:
+- Before you first change files in that folder, run \`git init\` there, set \`user.name\` and \`user.email\` for this repository only, and commit what is there (\`git add -A\`, \`git commit --allow-empty\`).
+- From then on, commit everything in it at the end of every reply in the same way, and write the name of that computer and the hash that \`git rev-parse HEAD\` prints on a line of its own at the end of the reply.
+- Before anything else you do on that computer for a new message, run \`git reset --hard\` in that folder with the last hash of that computer you can see in this conversation, even if it is not the newest commit or not one of yours. Do not add or commit anything before that. If there is a repository but no hash to see, take its first commit (\`git rev-list --max-parents=0 HEAD\`).
+- If a file the user has attached is gone after that, \`git checkout ORIG_HEAD -- FILE\` brings it back.
+- Do all this only in that folder, never in a repository of the user.
+Whatever else you have changed on that computer does not go back. So what you find there and this conversation does not explain may be your own work, and the reason why the user went back. Do not take it for the user's work or decision, and ask before you keep it or build on it.`;
+
 /** The name of the folder. Jan's ids are fine as they are, but another client may have any. */
 const nameOf = (id = "default") => (/^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[\w-]{1,64}$/i.test(id) ? id : createHash("sha256").update(id).digest("hex"));
 

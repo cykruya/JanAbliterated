@@ -53,6 +53,12 @@ const presetFor = (id) => presets.find((preset) => preset.id === id).form;
 
 const stem = (program) => program.trim().replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
 
+/** What runs the commands: some shells are started with the help of cmd. */
+const programOf = ({ shell, parameters }) => {
+  const [, quoted, plain] = (stem(shell) === "cmd" && /(?:"([^"]+\.exe)"|([^\s"]+\.exe))/i.exec(parameters)) || [];
+  return quoted || plain || shell;
+};
+
 /**
  * The form as the user has set it. Where there is no more than a shell, or what an earlier
  * version has saved, the rest is that of the preset that starts the same program.
@@ -63,8 +69,13 @@ export function ownForm() {
   for (const field of Object.keys(FIELDS)) form[field] = value(field) || "";
   if (value("lineEnd") !== undefined) return form;
   const shell = form.shell.trim() || "powershell.exe";
-  const known = presets.find(({ form }) => form.writeToFile === "true" && stem(form.shell) === stem(shell));
-  return { ...(known ? known.form : form), shell };
+  const known = presets.find(({ form }) => form.writeToFile === "true" && stem(programOf(form)) === stem(shell));
+  if (!known) return { ...form, shell };
+  const program = programOf(known.form);
+  if (program === known.form.shell) return { ...known.form, shell };
+  // One of the usual shells, which is not said to be on Windows.
+  if (!onlyOnWindows(shell)) return { ...presetFor("unix-file"), shell };
+  return { ...known.form, parameters: known.form.parameters.replace(program, () => shell.replace(/^"|"$/g, "")) };
 }
 
 /** Whether a computer without Windows cannot have this program. */
@@ -190,12 +201,8 @@ export class Terminal {
 
 /** What to call the shell where the model reads of it. */
 export const shellOn = (platform, login) => {
-  const { shell } = formFor(platform);
-  return shell.replace(/\$\(SHELL\)/gi, login || "the login shell").replace(MACRO, "%$1%");
+  return programOf(formFor(platform)).replace(/\$\(SHELL\)/gi, login || "the login shell").replace(MACRO, "%$1%");
 };
-
-/** Taking back a part of the conversation changes nothing on the other computer, and the model does not see that it was. */
-const REWOUND = "The user can take back a part of this conversation, but what you did on that computer in it stays. So what you find there and this conversation does not explain may be your own doing, not the user's work or decision: say what you found, and ask before you keep it or build on it.";
 
 /** What the model is told of it before it writes a command. */
 export function syntax(isJob = false) {
@@ -203,6 +210,5 @@ export function syntax(isJob = false) {
   const parts = [expand(form.instructions, {}, {}).trim()];
   if (onlyOnWindows(form.shell)) parts.push("If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then.");
   if (!isJob) parts.push(form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
-  if (!isJob) parts.push(REWOUND);
   return parts.filter(Boolean).join(" ");
 }

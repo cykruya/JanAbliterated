@@ -776,7 +776,10 @@ mod tests {
             fn new(preset: &str) -> Option<Chat> {
                 let mut terminal = terminal::preset(preset).unwrap();
                 terminal.shell = match preset.trim_end_matches("-file") {
-                    "bash" => "bash".to_string(),
+                    "bash" => {
+                        terminal = Terminal::bash(preset, "bash");
+                        terminal.shell
+                    }
                     "pwsh" => {
                         // The code page is up to Windows.
                         let (_, rest) = terminal.parameters.split_once(" -NoLogo").unwrap_or(("", &terminal.parameters));
@@ -863,7 +866,7 @@ mod tests {
             ])
             .await;
             let traced = chat.run("set -x; true").await;
-            assert!(traced.contains("\n++ true\n") && traced.ends_with("\nExit code: 0"), "{traced}");
+            assert!(traced.contains("++ true\n") && traced.ends_with("\nExit code: 0"), "{traced}");
             let traced = chat.run("set +x").await;
             assert!(traced.ends_with("\nExit code: 0"), "{traced}");
             let syntax = chat.run("if (").await;

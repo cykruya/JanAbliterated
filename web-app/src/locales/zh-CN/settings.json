@@ -328,7 +328,6 @@
       "shellOffline": "AppContainer，不可访问互联网",
       "shellLocal": "AppContainer，可访问局域网和本机",
       "shellNotLocal": "AppContainer，不可访问局域网和本机",
-      "shellRewound": "对话回滚之后",
       "webSearch": "网页搜索",
       "attachedFiles": "已索引的文件",
       "fileInMessage": "放进消息里的文件",
@@ -340,6 +339,7 @@
       "compactInstructions": "总结过长的对话",
       "compactRequest": "总结请求",
       "compactSummary": "对话里的总结",
+      "serverInstructions": "MCP 服务器的总说明",
       "routerInstructions": "挑选 MCP 服务器",
       "routerRequest": "挑选服务器的请求"
     },

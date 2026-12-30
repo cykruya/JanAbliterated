@@ -63,14 +63,23 @@ export const isSameTerminal = (a: Terminal, b: Terminal) =>
   )
 
 /** The name of a program without its folder and `.exe`. */
-const programOf = (shell: string) =>
-  shell
+const nameOf = (program: string) =>
+  program
     .trim()
     .replace(/^"|"$/g, '')
     .split(/[\\/]/)
     .pop()!
     .toLowerCase()
     .replace(/\.exe$/, '')
+
+/** What runs the commands: some shells are started with the help of cmd. */
+const programOf = ({ shell, parameters }: Terminal) =>
+  (nameOf(shell) === 'cmd' &&
+    /(?:"([^"]+\.exe)"|([^\s"]+\.exe))/i
+      .exec(parameters)
+      ?.slice(1)
+      .find(Boolean)) ||
+  shell
 
 /**
  * A form that an earlier version has saved, when a command in a file was up to
@@ -81,9 +90,15 @@ export function upgradedTerminal(old: Partial<Terminal>): Terminal {
   const shell = old.shell ?? ''
   const preset = SHELL_PRESETS.find(
     ({ terminal }) =>
-      terminal.writeToFile && programOf(terminal.shell) === programOf(shell)
+      terminal.writeToFile && nameOf(programOf(terminal)) === nameOf(shell)
   )
-  return preset
-    ? { ...preset.terminal, shell }
-    : { ...EMPTY_TERMINAL, ...old }
+  if (!preset) return { ...EMPTY_TERMINAL, ...old }
+  const { terminal } = preset
+  const program = programOf(terminal)
+  if (program === terminal.shell) return { ...terminal, shell }
+  const own = shell.trim().replace(/^"|"$/g, '')
+  return {
+    ...terminal,
+    parameters: terminal.parameters.replace(program, () => own),
+  }
 }

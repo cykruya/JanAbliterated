@@ -209,9 +209,15 @@ describe('useChatShell', () => {
       shell: 'cmd',
     })
     const shell = '"D:\\Git\\bin\\BASH.exe"'
+    // This one is started by cmd.
+    const bash = preset('bash-file')
+    expect(bash.parameters).toContain('""$(ProgramFiles)\\Git\\bin\\bash.exe" ')
     expect(await restored({ ...old, shell })).toEqual({
-      ...preset('bash-file'),
-      shell,
+      ...bash,
+      parameters: bash.parameters.replace(
+        '$(ProgramFiles)\\Git\\bin\\bash.exe',
+        'D:\\Git\\bin\\BASH.exe'
+      ),
     })
     const mine = { shell: 'nu.exe', prefix: 'a', terminator: 'x' }
     expect(await restored(mine)).toEqual({ ...EMPTY_TERMINAL, ...mine })

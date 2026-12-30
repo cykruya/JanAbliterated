@@ -150,7 +150,10 @@
     "writeToFile": true,
     "commandExt": ".cmd",
     "lineEnd": "crlf",
-    "prefix": ["@(call )& call \"$(COMMANDFILE)$(COMMANDEXT)\" <\"$(EMPTYFILE)\" & echo off"],
+    "prefix": [
+      "(call )",
+      "call \"$(COMMANDFILE)$(COMMANDEXT)\" <\"$(EMPTYFILE)\""
+    ],
     "postfix": [
       "@echo off",
       "echo.",
@@ -164,79 +167,58 @@
   {
     "id": "bash",
     "name": "Git Bash",
-    "shell": "$(ProgramFiles)\\Git\\bin\\bash.exe",
-    "parameters": "--norc --noprofile --noediting -i",
+    "shell": "cmd.exe",
+    "parameters": "/D /C \"\"$(ProgramFiles)\\Git\\bin\\bash.exe\" --norc --noprofile --noediting -i 2<CON\"",
     "initialize": [
       "PS1= PS2= HISTFILE=",
-      "set +Hm",
-      "exec 8<>/dev/ptmx",
-      "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
-      "stty -icanon min 0 time 0 <&9",
-      "set -T",
-      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || kill -INT 0;; esac' DEBUG",
-      "jan_watch() { ( {",
-      "  until [ -s \"$JAN_FILE\" ]; do [ -e \"$JAN_FILE\" ] || exit; read -t 0.2 <&8; done",
-      "  printf '\\3' >&8",
-      "  while read -t 0.3 <&8; [ -e \"$JAN_FILE\" ]; do kill -INT $$; done",
-      "} & ) </dev/null >/dev/null 2>&1; }"
+      "set +H",
+      "exec 2>&1"
     ],
     "writeToFile": false,
     "commandExt": "",
     "lineEnd": "lf",
-    "prefix": ["JAN_FILE=\"$(EMPTYFILE)\"; jan_watch"],
+    "prefix": [
+      "read -t 0.01 2>/dev/null </dev/tty"
+    ],
     "postfix": [
       "JAN_EXIT=$?",
-      "trap '' INT",
       "{",
       "  echo",
       "  echo \"Exit code: $JAN_EXIT\"",
       "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-      "} 2>/dev/null",
-      "trap - INT"
+      "} 2>/dev/null"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-    "interrupt": ["^C"],
-    "instructions": "Commands run in Git Bash: write bash syntax, not PowerShell or cmd. Windows paths need quotes or forward slashes (`C:/Users`)."
+    "interrupt": [],
+    "instructions": "Commands run in Git Bash: write bash syntax, not PowerShell or cmd. Windows paths need quotes or forward slashes (`C:/Users`). If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "bash-file",
     "name": "Git Bash with command file",
-    "shell": "$(ProgramFiles)\\Git\\bin\\bash.exe",
-    "parameters": "--norc --noprofile --noediting -i",
+    "shell": "cmd.exe",
+    "parameters": "/D /C \"\"$(ProgramFiles)\\Git\\bin\\bash.exe\" --norc --noprofile --noediting -i 2<CON\"",
     "initialize": [
       "PS1= PS2= HISTFILE=",
-      "set +Hm",
-      "exec 8<>/dev/ptmx",
-      "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
-      "stty -icanon min 0 time 0 <&9",
-      "set -T",
-      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || kill -INT 0;; esac' DEBUG",
-      "jan_watch() { ( {",
-      "  until [ -s \"$JAN_FILE\" ]; do [ -e \"$JAN_FILE\" ] || exit; read -t 0.2 <&8; done",
-      "  printf '\\3' >&8",
-      "  while read -t 0.3 <&8; [ -e \"$JAN_FILE\" ]; do kill -INT $$; done",
-      "} & ) </dev/null >/dev/null 2>&1; }"
+      "set +H",
+      "exec 2>&1"
     ],
     "writeToFile": true,
     "commandExt": ".sh",
     "lineEnd": "lf",
     "prefix": [
-      "JAN_FILE=\"$(EMPTYFILE)\"",
-      "jan_watch",
+      "read -t 0.01 2>/dev/null </dev/tty",
       ". \"$(COMMANDFILE)$(COMMANDEXT)\" </dev/null"
     ],
     "postfix": [
       "JAN_EXIT=$?",
-      "trap '' INT",
       "{",
       "  echo",
       "  echo \"Exit code: $JAN_EXIT\"",
       "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-      "} 2>/dev/null",
-      "trap - INT"
+      "} 2>/dev/null"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-    "interrupt": ["^C"],
+    "interrupt": [],
     "instructions": "Commands run in Git Bash: write bash syntax, not PowerShell or cmd. Windows paths need quotes or forward slashes (`C:/Users`)."
   },
   {

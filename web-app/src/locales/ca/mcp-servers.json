@@ -76,6 +76,7 @@
     "maxRoutedServersDesc": "Quants servidors pot triar l’encaminament per a un missatge. 0 vol dir sense límit."
   },
   "prompts": {
+    "general": "Instruccions generals",
     "description": "El que aquest servidor diu al model sobre les seves eines. Un text segueix el servidor fins que el canviïs aquí.",
     "none": "Aquest servidor no ofereix eines."
   },

@@ -76,7 +76,8 @@
     "maxRoutedServersDesc": "路由最多可以为一条消息选择多少个服务器。设为 0 则不限制。"
   },
   "prompts": {
-    "description": "这个服务器告诉模型的工具说明。没有在这里改过的文字始终跟随服务器。",
+    "general": "总说明",
+    "description": "这个服务器告诉模型的总说明和工具说明。没有在这里改过的文字始终跟随服务器。",
     "none": "这个服务器没有提供工具。"
   },
   "serverSettings": {

@@ -89,6 +89,7 @@ macro_rules! invoke_commands_with_extras {
         core::mcp::commands::get_tools,
         core::mcp::commands::get_tools_for_servers,
         core::mcp::commands::get_server_summaries,
+        core::mcp::details::get_server_instructions,
         core::mcp::commands::call_tool,
         core::mcp::commands::close_mcp_chat,
         core::mcp::commands::cancel_tool_call,
@@ -301,6 +302,7 @@ pub fn run() {
 
     let app = app_builder
         .manage(core::mcp::details::OpenSettings::default())
+        .manage(core::mcp::details::LastInstructions::default())
         .manage(AppState {
             app_token: Some(generate_app_token()),
             mcp_servers: Arc::new(Mutex::new(HashMap::new())),

@@ -286,7 +286,6 @@
       "shellOffline": "AppContainer, bez dostępu do internetu",
       "shellLocal": "AppContainer, z siecią lokalną",
       "shellNotLocal": "AppContainer, bez sieci lokalnej",
-      "shellRewound": "Po cofnięciu rozmowy",
       "webSearch": "Wyszukiwanie w sieci",
       "attachedFiles": "Zindeksowane pliki",
       "fileInMessage": "Plik dołączony do wiadomości",
@@ -298,6 +297,7 @@
       "compactInstructions": "Streszczanie długiego czatu",
       "compactRequest": "Prośba o streszczenie",
       "compactSummary": "Streszczenie w czacie",
+      "serverInstructions": "Instrukcje ogólne serwera MCP",
       "routerInstructions": "Wybór serwerów MCP",
       "routerRequest": "Prośba o wybór serwerów"
     },
