@@ -260,33 +260,40 @@ mod windows {
         session::close(Some("state"));
     }
 
-    /// The model presses Ctrl+C, which ends the command, but not every shell.
+    /// The model presses Ctrl+C, which ends the command, but not every shell. (`echo on`
+    /// is a command of its own for cmd.)
     fn check_ctrl_c(shell: &Shell) {
         let no = shell.ws().join("no.txt");
+        let mut wrong = Vec::new();
         for (name, set, command, get, stays) in [
             ("powershell", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
             ("powershell", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x", true),
             ("pwsh", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
             ("pwsh", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
-            ("cmd", "set x=5", "echo on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
+            ("cmd", "set x=5", "echo(on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
             ("bash", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", false),
             ("python", "x = 5", "import time\nprint('on')\ntime.sleep(60)\nopen('no.txt', 'w')", "print(x)", true),
         ] {
             let run = |command, timeout| shell.run_with(preset(name).unwrap(), "ctrl-c", command, timeout);
             run(set, 90);
             let out = run(command, 3);
-            assert!(out.starts_with("on\n\n[Still running after 3 seconds, as call "), "{name}: {out}");
+            let started = out.starts_with("on\n\n[Still running after 3 seconds, as call ");
+            eprintln!("  {name}: {out:?}");
             let out = shell.stop("ctrl-c");
             let next = run(get, 90);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
-            assert!(!out.contains("still running") && !no.exists(), "{name}: {out}");
-            assert!(!out.ends_with("Exit code: 0"), "{name}: {out}");
-            match stays {
-                true => assert_eq!(next, "5\n\nExit code: 0", "{name}"),
-                false => assert!(next.ends_with("\n\nExit code: 0"), "{name}: {next}"),
+            let stopped = !out.contains("still running") && !out.ends_with("Exit code: 0") && !no.exists();
+            let goes_on = match stays {
+                true => next == "5\n\nExit code: 0",
+                false => next.ends_with("\n\nExit code: 0"),
+            };
+            if !(started && stopped && goes_on) {
+                wrong.push(command);
             }
+            let _ = std::fs::remove_file(&no);
         }
         session::close(Some("ctrl-c"));
+        assert!(wrong.is_empty(), "Ctrl+C: {wrong:?}");
     }
 
     /// Other settings: a path without `.exe`, one that takes a single command, and the

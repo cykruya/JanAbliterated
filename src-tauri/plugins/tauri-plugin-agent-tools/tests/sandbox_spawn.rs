@@ -248,11 +248,13 @@ mod shell_tool {
             assert!(!Path::new("C:\\Users\\Public\\jan.txt").exists(), "{name}: {out}");
             session::close(Some(name));
         }
-        // The model presses Ctrl+C for what runs in there, and the shell stays.
+        // The model presses Ctrl+C for what runs in there, and the shell stays. (`ping`
+        // ends at once in there, and `echo on` is a command of its own for cmd.)
+        let mut wrong = Vec::new();
         for (name, set, command, get) in [
-            ("powershell", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x"),
+            ("powershell", "$x = 5", "'on'; cmd /c 'powershell -Command Start-Sleep 60'; Set-Content no.txt x", "$x"),
             ("pwsh", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x"),
-            ("cmd", "set x=5", "echo on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%"),
+            ("cmd", "set x=5", "echo(on\npowershell -Command Start-Sleep 60\necho x> no.txt", "echo %x%"),
         ] {
             let ctx = ToolContext::new(&ws, &store, &[])
                 .with_scratch_root(&scratch)
@@ -261,16 +263,20 @@ mod shell_tool {
             assert_eq!(run(name, set), "[new shell]\n\nExit code: 0", "{name}");
             let args = json!({ "command": command, "timeout": 3 });
             let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
-            assert!(out.contains("[Still running after 3 seconds"), "{name}: {out}");
+            let started = out.starts_with("on\n\n[Still running after 3 seconds");
+            eprintln!("  {name}: {out:?}");
             let out = running_call(json!({ "action": "stop", "timeout": 40 }), &ctx);
             let next = run(name, get);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
-            assert!(!out.contains("still running") && !ws.join("no.txt").exists(), "{name}: {out}");
-            if name != "cmd" {
-                assert_eq!(next, "5\n\nExit code: 0", "{name}");
+            let stopped = !out.contains("still running") && !ws.join("no.txt").exists();
+            let stays = name == "cmd" || next == "5\n\nExit code: 0";
+            if !(started && stopped && stays) {
+                wrong.push(name);
             }
             session::close(Some(name));
+            let _ = std::fs::remove_file(ws.join("no.txt"));
         }
+        assert!(wrong.is_empty(), "Ctrl+C: {wrong:?}");
         for folder in ["sub", "sub2", "sub3"] {
             assert!(ws.join(folder).join("here.txt").is_file(), "{folder}");
         }
