@@ -269,8 +269,11 @@
     "networkDesc": "命令可以連線到網際網路，例如下載檔案。",
     "localNetwork": "允許存取區域網路和本機",
     "localNetworkDesc": "命令可以連線到您自己網路中的裝置，以及本機上的伺服器（localhost），例如 Gitea 或本應用程式的 API 伺服器。開啟時，Windows 可能會要求系統管理員權限。",
-    "localNetworkRefused": "Windows 沒有允許，因此保持關閉。",
+    "refused": "Windows 沒有允許，因此保持關閉。",
     "localNetworkMissing": "目前 Windows 不允許命令連線到本機（localhost）。請關閉後重新開啟此開關以允許。",
+    "git": "允許使用 Git",
+    "gitDesc": "Git 等程式離不開 Windows 的兩個裝置：NUL 和掛接點管理員，而沙箱預設碰不到它們。開啟後，只有本應用程式的 Shell 能用。開啟時 Windows 可能會要求系統管理員權限。",
+    "gitMissing": "Windows 目前不允許命令使用 Git。請關閉後重新開啟此項。",
     "warnings": {
       "unrestricted": "命令沒有任何隔離。它們可以讀取、修改、刪除或上傳您的帳戶能存取的所有檔案，包括文件、已儲存的密碼和瀏覽器資料，還可以安裝程式。",
       "administrator": "命令可以更動或損壞整台電腦：所有使用者的檔案、已安裝的程式、驅動程式、登錄檔和安全性設定。一個錯誤的命令就可能永久刪除資料，或讓 Windows 無法啟動。",

@@ -259,8 +259,11 @@
     "networkDesc": "Příkazy se mohou připojovat k internetu, například aby něco stáhly.",
     "localNetwork": "Povolit přístup k místní síti a k tomuto počítači",
     "localNetworkDesc": "Příkazy se mohou připojovat k zařízením ve vaší síti a k serverům na tomto počítači (localhost), například ke Gitea nebo k serveru API této aplikace. Při zapnutí si systém Windows může vyžádat oprávnění správce.",
-    "localNetworkRefused": "Systém Windows to nepovolil, zůstává to tedy vypnuté.",
+    "refused": "Systém Windows to nepovolil, zůstává to tedy vypnuté.",
     "localNetworkMissing": "Systém Windows teď příkazům nedovoluje připojit se k tomuto počítači (localhost). Povolíte to vypnutím a opětovným zapnutím.",
+    "git": "Povolit Git",
+    "gitDesc": "Git a další programy potřebují dvě zařízení systému Windows, NUL a správce přípojných bodů, která kontejner aplikace nedostane. Po zapnutí je má jen shell této aplikace. Při zapnutí si může Windows vyžádat oprávnění správce.",
+    "gitMissing": "Windows teď příkazům nedovolí používat Git. Vypněte to a znovu zapněte, aby to bylo povoleno.",
     "warnings": {
       "unrestricted": "Příkazy nic neizoluje. Mohou číst, měnit, mazat nebo odesílat všechny soubory, ke kterým má váš účet přístup, včetně dokumentů, uložených hesel a dat prohlížeče, a mohou instalovat programy.",
       "administrator": "Příkazy mohou změnit nebo poškodit celý počítač: soubory všech uživatelů, nainstalované programy, ovladače, registr i nastavení zabezpečení. Jediný chybný příkaz může nenávratně smazat data nebo způsobit, že se Windows nespustí.",

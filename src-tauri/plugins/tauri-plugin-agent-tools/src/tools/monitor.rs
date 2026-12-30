@@ -62,6 +62,7 @@ pub struct MonitorCtx {
     pub write_roots: Vec<PathBuf>,
     pub allow_network: bool,
     pub allow_local_network: bool,
+    pub allow_git: bool,
     pub home_readonly: bool,
     pub sandbox: bool,
 }
@@ -77,6 +78,7 @@ impl MonitorCtx {
             write_roots: ctx.write_roots.to_vec(),
             allow_network: ctx.allow_network,
             allow_local_network: ctx.allow_local_network,
+            allow_git: ctx.allow_git,
             home_readonly: ctx.home_readonly,
             sandbox: ctx.sandbox,
         }
@@ -89,6 +91,7 @@ impl MonitorCtx {
         let mut ctx = ToolContext::new(&self.project_root, &self.project_root, &[])
             .with_network(self.allow_network)
             .with_local_network(self.allow_local_network)
+            .with_git(self.allow_git)
             .with_home_readonly(self.home_readonly)
             .with_sandbox(self.sandbox)
             .with_read_roots(&self.read_roots)
@@ -590,6 +593,7 @@ mod tests {
             write_roots: Vec::new(),
             allow_network: false,
             allow_local_network: false,
+            allow_git: false,
             home_readonly: false,
             // Bare shell: these tests exercise the monitor loop, not the jail.
             sandbox: false,

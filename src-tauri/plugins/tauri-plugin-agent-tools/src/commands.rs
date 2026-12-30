@@ -339,6 +339,21 @@ pub async fn allow_localhost() -> Result<bool, AgentToolsError> {
         .map_err(AgentToolsError::from)
 }
 
+/// See [`crate::tools::appcontainer::is_git_allowed`].
+#[tauri::command]
+pub async fn is_git_allowed() -> Result<bool, AgentToolsError> {
+    Ok(crate::tools::appcontainer::is_git_allowed()?)
+}
+
+/// See [`crate::tools::appcontainer::allow_git`]. Waits for the user, too.
+#[tauri::command]
+pub async fn allow_git() -> Result<bool, AgentToolsError> {
+    tokio::task::spawn_blocking(crate::tools::appcontainer::allow_git)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(AgentToolsError::from)
+}
+
 /// End the shell of a chat, or those of all chats, with the command it is at. The
 /// next command starts another one, which brings up the UAC prompt again if the
 /// shell is to have more rights than Jan.
@@ -355,8 +370,8 @@ const CHAT_TOOLS: [&str; 2] = [SHELL_TOOL, RUNNING_CALL_TOOL];
 ///
 /// The gate decides, not the caller. A command runs only under an enforcing sandbox,
 /// unless the user chose a mode without one (see the module docs). `allow_network`
-/// lets it reach the internet from in there, and `allow_local_network` the user's own
-/// network and what listens on this computer.
+/// lets it reach the internet from in there, `allow_local_network` the user's own
+/// network and what listens on this computer, and `allow_git` lets Git work there.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_tool(
@@ -367,6 +382,7 @@ pub async fn execute_tool(
     shell_mode: Option<ShellMode>,
     allow_network: Option<bool>,
     allow_local_network: Option<bool>,
+    allow_git: Option<bool>,
     terminal: Option<Terminal>,
     omit_cr: Option<bool>,
     limits: Option<ShellLimits>,
@@ -443,6 +459,7 @@ pub async fn execute_tool(
         .with_hooks(&hooks, false, None)
         .with_network(allow_network.unwrap_or(false))
         .with_local_network(allow_local_network.unwrap_or(false))
+        .with_git(allow_git.unwrap_or(false))
         .with_confined_writes(true)
         .with_mask_root(Path::new(&data_folder))
         .with_scratch_root(&scratch)
@@ -492,7 +509,7 @@ mod tests {
         mode: Option<ShellMode>,
     ) -> Result<ToolResult, AgentToolsError> {
         let data = data.to_string_lossy().to_string();
-        execute_tool(data, thread.into(), name.into(), args, mode, None, None, None, None, None).await
+        execute_tool(data, thread.into(), name.into(), args, mode, None, None, None, None, None, None).await
     }
 
     const T1: &str = "thread-one";
@@ -605,6 +622,7 @@ mod tests {
                 Some(ShellMode::Unrestricted),
                 None,
                 None,
+                None,
                 Some(Terminal::bash("bash", "bash")),
                 omit_cr,
                 None,
@@ -632,6 +650,7 @@ mod tests {
                 "shell".into(),
                 json!({ "command": "echo \"$0\"; exit" }),
                 Some(ShellMode::Unrestricted),
+                None,
                 None,
                 None,
                 Some(terminal),

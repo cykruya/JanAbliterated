@@ -235,7 +235,9 @@ mod shell_tool {
     use serde_json::json;
     use std::path::Path;
     use tauri_plugin_agent_tools::tools::terminal::{self, Terminal};
-    use tauri_plugin_agent_tools::tools::{handlers, jail, lookup, session, ToolContext};
+    use tauri_plugin_agent_tools::tools::{
+        appcontainer, handlers, jail, lookup, session, ToolContext,
+    };
 
     pub fn run() {
         let base = std::env::temp_dir().join(format!("jan_shell_tool_{}", std::process::id()));
@@ -415,16 +417,51 @@ mod shell_tool {
         let out = run_in(&rt, &ws, &store, &scratch, there, "simple", "echo x> chatdir.txt");
         assert!(ws.join("chatdir.txt").is_file(), "{out}");
 
-        // How the model finds out whether files can go back with the chat.
+        // Windows does not let it have the NUL device in there, which Git opens at once, unless
+        // it was told to. This is how the model finds out whether files can go back with the
+        // chat.
         let git = |command: &str| {
             let shell = terminal::preset("powershell-file").unwrap();
             run_in(&rt, &ws, &store, &scratch, shell, "git", command)
         };
-        // Windows does not let it have the NUL device in there, which it opens at once. Should
-        // it ever, the help has to say so.
         let out = git("git --version");
         assert!(out.contains("/dev/null") && !out.contains("git version"), "Git works in there: {out}");
         session::close(None);
+        assert_eq!(appcontainer::is_git_allowed(), Ok(false));
+        assert_eq!(appcontainer::allow_git(), Ok(true));
+        let out = git("git --version");
+        assert!(!out.contains("git version"), "without being asked for: {out}");
+        session::close(None);
+        let git = |command: &str| {
+            let ctx = ToolContext::new(&ws, &store, &[])
+                .with_scratch_root(&scratch)
+                .with_thread_id(Some("git"))
+                .with_git(true)
+                .with_network(true)
+                .with_terminal(terminal::preset("powershell-file"));
+            let args = json!({ "command": command, "timeout": 90 });
+            let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
+            eprintln!("  {command}: {out:?}");
+            out
+        };
+        let commit = "git add -A; git commit --allow-empty -m x; git rev-parse HEAD";
+        let out = git(&format!(
+            "git init; git config user.name jan; git config user.email jan@localhost; Set-Content a.txt 1; {commit}"
+        ));
+        let hash = |line: &&str| line.len() == 40 && line.chars().all(|c| c.is_ascii_hexdigit());
+        let hash = out.lines().rfind(hash).unwrap_or_else(|| panic!("Git in there: {out}"));
+        git(&format!("Set-Content a.txt 2; Set-Content b.txt 2; {commit}"));
+        std::fs::write(ws.join("attached.txt"), "new").unwrap();
+        git(&format!("git reset --hard {hash}"));
+        assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap().trim(), "1");
+        assert!(!ws.join("b.txt").exists() && ws.join("attached.txt").exists());
+        git("git clone -q --depth 1 https://github.com/octocat/Hello-World.git cloned");
+        assert!(ws.join("cloned").join("README").is_file());
+        // What is above stays closed, but for its name.
+        let above = git("Get-ChildItem .. -Name; Get-ChildItem $env:USERPROFILE -Name; Get-ChildItem C:\\Users -Name");
+        assert!(!above.contains("scratch") && !above.contains("AppData") && !above.contains("Public"), "{above}");
+        session::close(None);
+        std::fs::remove_dir_all(ws.join(".git")).expect("the repository can be deleted");
 
         // What is said if the shell cannot start in there.
         let bash = terminal::preset("bash-file").unwrap();

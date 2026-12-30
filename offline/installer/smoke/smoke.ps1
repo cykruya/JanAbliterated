@@ -45,6 +45,14 @@ Assert ((Get-WebView2) -like '96.*') "WebView2 Runtime $(Get-WebView2)"
 Assert (Test-Path "$dir\$node") 'Node.js installed, as there is no Visual Studio 2019'
 Assert ((& "$dir\$node" --version) -eq 'v12.20.1') 'it is 12.20.1'
 
+# What lets Git work in the app container, also after a restart.
+$task = 'JanAbliterated Sandbox Devices'
+$capability = 'S-1-15-3-1024-80283204-3346201061-216644240-1076885087-2604837438-2274645579-2394827406-1945964077'
+$users = { (Get-Acl C:\Users).Sddl -match $capability }
+Assert ((Get-ScheduledTaskInfo -TaskName $task).LastTaskResult -eq 0) 'the task for the devices of the sandbox has run'
+Assert ((Get-ScheduledTask -TaskName $task).Triggers[0].CimClass.CimClassName -eq 'MSFT_TaskBootTrigger') 'and does whenever Windows starts'
+Assert (& $users) 'Git may see the folder with the profiles'
+
 # Whom the app and its web view talk to, all along.
 $sampler = Start-Job -ArgumentList $dir -ScriptBlock {
   param($dir)
@@ -94,6 +102,8 @@ CheckNetIsolation.exe LoopbackExempt -a "-p=$container" | Out-Null
 Assert ((CheckNetIsolation.exe LoopbackExempt -s | Out-String) -match $container) 'localhost is allowed'
 Invoke-Setup "$dir\uninstall.exe" '/AllUsers', '/S', "_?=$dir"
 Assert ((CheckNetIsolation.exe LoopbackExempt -s | Out-String) -notmatch $container) 'and no longer'
+Assert (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) 'the task is gone'
+Assert (-not (& $users)) 'and what Git may see'
 Assert (-not (Get-ChildItem $dir -Recurse -File | Where-Object Name -ne 'uninstall.exe')) 'removed'
 Assert (-not (Test-Path "HKLM:\$uninstallKey")) 'no longer listed'
 Assert (Test-Path "$env:APPDATA\JanAbliterated") 'chats and settings are kept'
@@ -105,5 +115,6 @@ $dir = "$env:LOCALAPPDATA\Programs\JanAbliterated"
 Assert (Test-Path "$dir\JanAbliterated.exe") "installed to $dir"
 Assert (Test-Path "HKCU:\$uninstallKey") 'listed for this user'
 Assert (-not (Test-Path "HKLM:\$uninstallKey")) 'and for nobody else'
+Assert (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) 'without a task for the whole computer'
 Invoke-Setup "$dir\uninstall.exe" '/CurrentUser', '/S', "_?=$dir"
 Remove-Item -Recurse -Force $dir, (Split-Path (Split-Path (Split-Path (Split-Path $vs))))

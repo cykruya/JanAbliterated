@@ -227,8 +227,11 @@
     "networkDesc": "Polecenia mogą łączyć się z internetem, na przykład aby coś pobrać.",
     "localNetwork": "Zezwalaj na dostęp do sieci lokalnej i tego komputera",
     "localNetworkDesc": "Polecenia mogą łączyć się z urządzeniami w Twojej sieci i z serwerami na tym komputerze (localhost), na przykład z Gitea lub serwerem API tej aplikacji. Przy włączaniu system Windows może poprosić o uprawnienia administratora.",
-    "localNetworkRefused": "System Windows na to nie zezwolił, więc opcja pozostaje wyłączona.",
+    "refused": "System Windows na to nie zezwolił, więc opcja pozostaje wyłączona.",
     "localNetworkMissing": "System Windows nie pozwala teraz poleceniom łączyć się z tym komputerem (localhost). Wyłącz tę opcję i włącz ją ponownie, aby na to zezwolić.",
+    "git": "Zezwól na Git",
+    "gitDesc": "Git i inne programy potrzebują dwóch urządzeń systemu Windows, NUL i menedżera punktów instalacji, których kontener aplikacji nie dostaje. Po włączeniu ma je tylko powłoka tej aplikacji. Przy włączaniu Windows może poprosić o uprawnienia administratora.",
+    "gitMissing": "Windows nie pozwala obecnie poleceniom używać Gita. Wyłącz to i włącz ponownie, aby na to zezwolić.",
     "warnings": {
       "unrestricted": "Nic nie izoluje poleceń. Mogą odczytywać, zmieniać, usuwać lub wysyłać wszystkie pliki, do których ma dostęp Twoje konto, w tym dokumenty, zapisane hasła i dane przeglądarki, a także instalować programy.",
       "administrator": "Polecenia mogą zmienić lub uszkodzić cały komputer: pliki wszystkich użytkowników, zainstalowane programy, sterowniki, rejestr i ustawienia zabezpieczeń. Jedno błędne polecenie może trwale usunąć dane lub sprawić, że Windows się nie uruchomi.",

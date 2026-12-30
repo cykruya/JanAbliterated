@@ -272,8 +272,11 @@
     "networkDesc": "Les ordres es poden connectar a Internet, per exemple per baixar alguna cosa.",
     "localNetwork": "Permet l'accés a la xarxa local i a aquest ordinador",
     "localNetworkDesc": "Les ordres es poden connectar als dispositius de la vostra xarxa i als servidors d'aquest ordinador (localhost), com ara Gitea o el servidor d'API d'aquesta aplicació. En activar-ho, és possible que Windows demani drets d'administrador.",
-    "localNetworkRefused": "Windows no ho ha permès, així que continua desactivat.",
+    "refused": "Windows no ho ha permès, així que continua desactivat.",
     "localNetworkMissing": "Ara mateix Windows no permet que les ordres es connectin a aquest ordinador (localhost). Desactiveu-ho i torneu-ho a activar per permetre-ho.",
+    "git": "Permet el Git",
+    "gitDesc": "El Git i altres programes necessiten dos dispositius del Windows, NUL i el gestor de punts de muntatge, que aquest no dona al contenidor d'aplicacions. Amb això, només els rep l'intèrpret d'ordres d'aquesta aplicació. El Windows pot demanar drets d'administrador quan ho activeu.",
+    "gitMissing": "Ara mateix el Windows no deixa que les ordres facin servir el Git. Desactiveu-ho i torneu-ho a activar per permetre-ho.",
     "warnings": {
       "unrestricted": "Res no aïlla les ordres. Poden llegir, canviar, suprimir o pujar qualsevol fitxer al qual tingui accés el teu compte, inclosos documents, contrasenyes desades i dades del navegador, i poden instal·lar programes.",
       "administrator": "Les ordres poden canviar o malmetre tot l'ordinador: els fitxers de tots els usuaris, els programes instal·lats, els controladors, el registre i la configuració de seguretat. Una sola ordre equivocada pot esborrar dades per sempre o impedir que Windows arrenqui.",

@@ -45,11 +45,12 @@ Three settings decide what happens:
 | **Administrator** | Elevated to administrator, without the app container | Once per chat |
 | **TrustedInstaller** | As TrustedInstaller, the account that owns Windows' own files, without the app container | Once per chat |
 
-In the app container, two switches decide what commands can connect to:
+In the app container, three switches decide what else commands can do:
 
 - **Allow internet access**, for example to download something. It is on unless you turn it off.
 - **Allow access to the local network and this computer**, for example to a Git server of your own. It is off unless you
   turn it on. It also covers servers on this computer (`localhost`), and with them a proxy that runs here.
+- **Allow Git**. It is on unless you turn it off. See [below](#git-in-the-app-container).
 
 The other modes have no such limits.
 
@@ -64,6 +65,21 @@ Some notes on the second switch:
   **Public**, Windows treats other computers in your network as part of the internet: the first switch then decides about
   them. Set the profile of a network you trust to **Private** in the network settings of Windows.
 
+### Git in the app container
+
+Git and many other programs need two devices of Windows, which it does not let any app container use: `NUL`, where they
+send what nobody wants to see, and the mount point manager, which knows the drive letters. JanAbliterated gives them to its own
+shell, and to no other app container. Git also has to know that the folders above the scratch folder are there. It still
+cannot see what is in them.
+
+- Who may use a device is decided anew whenever Windows starts. So the installer adds a task to the Task
+  Scheduler, **JanAbliterated Sandbox Devices**, which runs for a second at every start. Uninstalling removes it.
+- If JanAbliterated is installed for you alone, there is no such task, and the settings say so. Turn **Allow Git** off and on
+  again: Windows asks for administrator rights once, and then the task is there.
+- Git itself does not come with JanAbliterated.
+- What Git does with the help of its own Bash does not work in the app container: hooks, and cloning from another folder
+  on this computer. Cloning from the internet does.
+
 JanAbliterated itself runs with ordinary rights. If you start it with more, because UAC is off, or as administrator, or
 with NSudo, the shell has them as well, and a mode whose rights are already there works without a prompt.
 
@@ -75,7 +91,7 @@ current folder, variables and functions that one command sets are there for the 
 The shell ends, together with the command it is running, when you:
 
 - turn the shell off in this chat
-- choose another mode, turn one of the two network switches on or off, or change anything about the shell program, which ends it in
+- choose another mode, turn one of the three switches on or off, or change anything about the shell program, which ends it in
   all chats
 - delete the chat
 - close JanAbliterated
@@ -95,8 +111,8 @@ back. JanAbliterated makes no snapshots, and the model does not see that somethi
 the files it has made itself for yours.
 
 So the model is asked to keep the scratch folder in a [Git](https://git-scm.com) repository, if Git works in the shell. It does
-not come with JanAbliterated, so you have to install it. In the mode **App container**, it does not work: Windows does not
-let programs there use the device `NUL`, and Git ends at once without it. Choose another mode if you want this.
+not come with JanAbliterated, so you have to install it. In the app container, it works as long as
+[**Allow Git**](#git-in-the-app-container) is on.
 
 - At the end of each reply, the model commits everything, and writes the hash of the commit on the last line.
 - Before it does anything for your next message, it runs `git reset --hard` with the last hash that is left in the chat. So the
@@ -342,6 +358,7 @@ container run without asking.
   or on this computer **Allow access to the local network and this computer**.
 - **"Access is denied" in the app container**: the command wants to change something outside the scratch folder.
   This is what the app container prevents. If you want it to happen, choose another mode.
+- **"could not open '/dev/null'" from Git**: turn on **Allow Git**. If it is on, turn it off and on again.
 - **TrustedInstaller does not start**: this mode uses [NSudo](https://github.com/M2TeamArchived/NSudo), which is
   installed with JanAbliterated in `resources\nsudo`. Some antivirus programs remove it, because it can give any program
   these rights. Restore the file or make an exception for it.

@@ -269,8 +269,11 @@
     "networkDesc": "命令可以连接互联网，例如下载文件。",
     "localNetwork": "允许访问局域网和本机",
     "localNetworkDesc": "命令可以连接您自己网络中的设备，以及本机上的服务器（localhost），例如 Gitea 或本应用的 API 服务器。打开时，Windows 可能会请求管理员权限。",
-    "localNetworkRefused": "Windows 没有允许，因此保持关闭。",
+    "refused": "Windows 没有允许，因此保持关闭。",
     "localNetworkMissing": "目前 Windows 不允许命令连接本机（localhost）。请关闭后重新打开此开关以允许。",
+    "git": "允许使用 Git",
+    "gitDesc": "Git 等程序离不开 Windows 的两个设备：NUL 和装入点管理器，而沙箱默认碰不到它们。打开后，只有本应用的 Shell 能用。打开时 Windows 可能会要求管理员权限。",
+    "gitMissing": "Windows 目前不允许命令使用 Git。请关闭后重新打开此项。",
     "warnings": {
       "unrestricted": "命令没有任何隔离。它们可以读取、修改、删除或上传您的账户能访问的所有文件，包括文档、已保存的密码和浏览器数据，还可以安装程序。",
       "administrator": "命令可以改动或损坏整台电脑：所有用户的文件、已安装的程序、驱动、注册表和安全设置。一条错误的命令就可能永久删除数据，或让 Windows 无法启动。",

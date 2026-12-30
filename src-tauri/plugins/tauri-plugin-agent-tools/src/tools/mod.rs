@@ -111,6 +111,7 @@ pub struct ToolContext<'a> {
     pub enabled_skills: &'a [String],
     pub allow_network: bool,
     pub allow_local_network: bool,
+    pub allow_git: bool,
     /// When set, `write`/`edit` re-canonicalize the target and refuse a path
     /// that escapes `project_root`, closing the check/use race between the
     /// gate's decision-time canonicalization and the handler's raw-path write.
@@ -227,6 +228,7 @@ impl std::fmt::Debug for ToolContext<'_> {
             .field("enabled_skills", &self.enabled_skills)
             .field("allow_network", &self.allow_network)
             .field("allow_local_network", &self.allow_local_network)
+            .field("allow_git", &self.allow_git)
             .field("confine_writes", &self.confine_writes)
             .field("mask_root", &self.mask_root)
             .field("hidden_root", &self.hidden_root)
@@ -404,6 +406,7 @@ impl<'a> ToolContext<'a> {
             enabled_skills,
             allow_network: false,
             allow_local_network: false,
+            allow_git: false,
             confine_writes: false,
             mask_root: None,
             hidden_root: None,
@@ -535,6 +538,13 @@ impl<'a> ToolContext<'a> {
 
     pub fn with_local_network(mut self, allow: bool) -> Self {
         self.allow_local_network = allow;
+        self
+    }
+
+    /// Let the shell in the app container use what Git needs. See
+    /// [`appcontainer::is_git_allowed`].
+    pub fn with_git(mut self, allow: bool) -> Self {
+        self.allow_git = allow;
         self
     }
 

@@ -44,6 +44,8 @@ type ChatShellState = {
   allowNetwork: boolean
   /** The same for the user's own network and servers on this computer. */
   allowLocalNetwork: boolean
+  /** Whether they may use the devices of Windows that Git needs. */
+  allowGit: boolean
   /** The program that runs the commands, and how it is talked to. */
   terminal: Terminal
   /** Whether a carriage return does to the output what it does in a terminal. */
@@ -55,6 +57,7 @@ type ChatShellState = {
   setMode: (mode: ShellMode) => void
   setAllowNetwork: (allowNetwork: boolean) => void
   setAllowLocalNetwork: (allowLocalNetwork: boolean) => void
+  setAllowGit: (allowGit: boolean) => void
   setTerminal: (values: Partial<Terminal>) => void
   setOmitCr: (omitCr: boolean) => void
   setLimits: (limits: Partial<ShellLimits>) => void
@@ -76,6 +79,7 @@ export const useChatShell = create<ChatShellState>()(
       mode: 'appcontainer',
       allowNetwork: true,
       allowLocalNetwork: false,
+      allowGit: true,
       terminal: DEFAULT_TERMINAL,
       omitCr: true,
       limits: DEFAULT_SHELL_LIMITS,
@@ -83,6 +87,7 @@ export const useChatShell = create<ChatShellState>()(
       setMode: (mode) => set({ mode }),
       setAllowNetwork: (allowNetwork) => set({ allowNetwork }),
       setAllowLocalNetwork: (allowLocalNetwork) => set({ allowLocalNetwork }),
+      setAllowGit: (allowGit) => set({ allowGit }),
       setTerminal: (values) =>
         set(({ terminal }) => ({ terminal: { ...terminal, ...values } })),
       setOmitCr: (omitCr) => set({ omitCr }),
@@ -161,7 +166,8 @@ useChatShell.subscribe((now, before) => {
     now.mode !== before.mode ||
     (now.mode === 'appcontainer' &&
       (now.allowNetwork !== before.allowNetwork ||
-        now.allowLocalNetwork !== before.allowLocalNetwork)) ||
+        now.allowLocalNetwork !== before.allowLocalNetwork ||
+        now.allowGit !== before.allowGit)) ||
     !isSameTerminal(now.terminal, before.terminal)
   ) {
     void endShell()

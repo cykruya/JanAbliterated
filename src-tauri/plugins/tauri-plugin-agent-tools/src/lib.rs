@@ -51,6 +51,8 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             commands::check_shell,
             commands::is_localhost_allowed,
             commands::allow_localhost,
+            commands::is_git_allowed,
+            commands::allow_git,
             commands::sandbox_status,
             commands::copy_to_workspace,
             commands::execute_tool,

@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "check_shell",
     "is_localhost_allowed",
     "allow_localhost",
+    "is_git_allowed",
+    "allow_git",
     "sandbox_status",
     "copy_to_workspace",
     "execute_tool",

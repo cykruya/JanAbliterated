@@ -227,8 +227,11 @@
     "networkDesc": "Perintah boleh terhubung ke internet, misalnya untuk mengunduh sesuatu.",
     "localNetwork": "Izinkan akses ke jaringan lokal dan komputer ini",
     "localNetworkDesc": "Perintah boleh terhubung ke perangkat di jaringan Anda sendiri dan ke server di komputer ini (localhost), seperti Gitea atau server API aplikasi ini. Windows mungkin meminta hak administrator saat ini diaktifkan.",
-    "localNetworkRefused": "Windows tidak mengizinkannya, jadi tetap nonaktif.",
+    "refused": "Windows tidak mengizinkannya, jadi tetap nonaktif.",
     "localNetworkMissing": "Saat ini Windows tidak mengizinkan perintah terhubung ke komputer ini (localhost). Matikan lalu nyalakan lagi untuk mengizinkannya.",
+    "git": "Izinkan Git",
+    "gitDesc": "Git dan program lain memerlukan dua perangkat Windows, NUL dan pengelola titik pemasangan, yang tidak diberikan kepada kontainer aplikasi. Dengan ini, hanya shell aplikasi ini yang mendapatkannya. Windows mungkin meminta hak administrator saat Anda mengaktifkannya.",
+    "gitMissing": "Saat ini Windows tidak mengizinkan perintah memakai Git. Nonaktifkan lalu aktifkan lagi untuk mengizinkannya.",
     "warnings": {
       "unrestricted": "Tidak ada yang mengisolasi perintah. Perintah dapat membaca, mengubah, menghapus, atau mengunggah semua file yang dapat diakses akun Anda, termasuk dokumen, kata sandi tersimpan, dan data peramban, serta dapat memasang program.",
       "administrator": "Perintah dapat mengubah atau merusak seluruh komputer: file semua pengguna, program terpasang, driver, registri, dan pengaturan keamanan. Satu perintah yang salah dapat menghapus data selamanya atau membuat Windows tidak bisa dijalankan.",

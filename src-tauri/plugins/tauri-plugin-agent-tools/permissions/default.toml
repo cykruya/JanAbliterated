@@ -13,6 +13,8 @@ permissions = [
     "allow-check-shell",
     "allow-is-localhost-allowed",
     "allow-allow-localhost",
+    "allow-is-git-allowed",
+    "allow-allow-git",
     "allow-sandbox-status",
     "allow-copy-to-workspace",
     "allow-execute-tool",

@@ -887,6 +887,7 @@ fn confine(
     let mut policy =
         jail::Policy::new(root, ctx.allow_network).with_home_readonly(ctx.home_readonly);
     policy.allow_local_network = ctx.allow_local_network;
+    policy.allow_git = ctx.allow_git;
     if let Some(mask) = ctx.mask_root {
         policy = policy.with_mask_root(mask);
     }

@@ -76,6 +76,9 @@ pub struct Policy {
     /// Besides the internet, or instead of it: the user's own network and servers on this
     /// computer. Only AppContainer tells them apart; elsewhere either opens everything.
     pub allow_local_network: bool,
+    /// Give it the two devices Git needs. Only AppContainer keeps them back; see
+    /// [`appcontainer::is_git_allowed`].
+    pub allow_git: bool,
     /// Expose `$HOME` to the sandboxed shell read-only instead of hiding it.
     /// The CLI turns this on so helpers that read the user's home (`git`/`ssh`
     /// credential helpers, `~/.ssh/config`, `~/.netrc`) work, while writes stay
@@ -112,6 +115,7 @@ impl Policy {
             mask_root: None,
             allow_network,
             allow_local_network: false,
+            allow_git: false,
             home_readonly: false,
             scratch_root: None,
             read_roots: Vec::new(),
@@ -285,6 +289,7 @@ pub fn wrap(cfg: &ShellConfig, policy: &Policy) -> Option<ShellConfig> {
                 policy.scratch_root.as_deref(),
                 policy.allow_network,
                 policy.allow_local_network,
+                policy.allow_git,
                 cfg,
             ),
             kind: cfg.kind,

@@ -22,6 +22,7 @@ SetCompressorDictSize 64
 !define KEY "Software\JanAbliterated"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
 !define WEBVIEW2 "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define PLUGIN "..\..\src-tauri\plugins\tauri-plugin-agent-tools\src\tools"
 !define POWERSHELL "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
 
 ; Asks for administrator rights where the account has them, and installs for all
@@ -99,6 +100,7 @@ VIAddVersionKey LegalCopyright "Apache-2.0"
 !insertmacro Text WebViewFound "WebView2 Runtime found:" "已有 WebView2 运行时："
 !insertmacro Text WebViewInstall "Installing WebView2 Runtime 96, this takes a minute..." "正在安装 WebView2 运行时 96，需要一两分钟……"
 !insertmacro Text WebViewFailed "WebView2 Runtime could not be installed (code $0). JanAbliterated cannot start without it." "WebView2 运行时安装失败（代码 $0）。没有它，JanAbliterated 无法启动。"
+!insertmacro Text SandboxDevices "Letting Git work in the app container..." "正在让 Git 能在沙箱里使用……"
 !insertmacro Text UninstallApp "JanAbliterated" "JanAbliterated"
 !insertmacro Text UninstallData "User data" "用户数据"
 !insertmacro Text UninstallAppText "The program." "程序本身。"
@@ -109,8 +111,11 @@ VIAddVersionKey LegalCopyright "Apache-2.0"
 ; Runs one of the scripts next to this file, which take their arguments from the
 ; environment. $0 is its exit code, or "error" if PowerShell cannot be run.
 !macro RunScript name
+  !insertmacro RunScriptFrom "." "${name}"
+!macroend
+!macro RunScriptFrom folder name
   InitPluginsDir
-  File "/oname=$PLUGINSDIR\${name}" "${name}"
+  File "/oname=$PLUGINSDIR\${name}" "${folder}\${name}"
   nsExec::ExecToStack '"${POWERSHELL}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\${name}"'
   Pop $0
   Pop $1
@@ -233,6 +238,14 @@ Section "-Jan"
     SetOutPath "$INSTDIR"
   ${EndIf}
 
+  ; So that Git works in the app container. For one user alone, it takes the switch in
+  ; Settings > Shell. The program does without, so that it is no reason to stop.
+  ${If} $MultiUser.InstallMode == "AllUsers"
+    DetailPrint "$(SandboxDevices)"
+    ${SetEnv} JAN_REMOVE ""
+    !insertmacro RunScriptFrom "${PLUGIN}" sandbox-devices.ps1
+  ${EndIf}
+
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr SHCTX "${KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr SHCTX "${KEY}" "InstallMode" "$MultiUser.InstallMode"
@@ -292,6 +305,12 @@ Section "un.$(UninstallApp)" UnApp
   nsExec::ExecToStack '"$WINDIR\sysnative\CheckNetIsolation.exe" LoopbackExempt -d -p=S-1-15-2-2221632750-3267513223-766076291-283103708-3899932937-762568719-1329120827'
   Pop $0
   Pop $1
+  ; And the task that lets Git work in the app container. It is out of sight, and stays, for
+  ; those who are no administrator.
+  ${If} ${FileExists} "$WINDIR\sysnative\Tasks\JanAbliterated Sandbox Devices"
+    ${SetEnv} JAN_REMOVE "1"
+    !insertmacro RunScriptFrom "${PLUGIN}" sandbox-devices.ps1
+  ${EndIf}
   RMDir /r "$INSTDIR\resources\bin"
   RMDir /r "$INSTDIR\resources\help"
   RMDir /r "$INSTDIR\resources\mcp"

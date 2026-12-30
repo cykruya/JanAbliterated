@@ -42917,6 +42917,7 @@ mod tests {
             write_roots: Vec::new(),
             allow_network: false,
             allow_local_network: false,
+            allow_git: false,
             home_readonly: false,
             // Bare shell: these exercise the TUI wiring, not the jail.
             sandbox: false,

@@ -60,8 +60,19 @@ const LOCAL_CONTAINER: &str = "JanAbliterated.Local";
 /// list again.
 pub const LOCAL_CONTAINER_SID: &str =
     "S-1-15-2-2221632750-3267513223-766076291-283103708-3899932937-762568719-1329120827";
+/// The capability of the containers that may use the devices Git needs. Windows keeps them
+/// from every container, and `sandbox-devices.ps1` puts this one on the lists of who may use
+/// them. No other program has it.
+#[cfg_attr(not(windows), allow(dead_code))]
+const GIT_CAPABILITY: &str = "JanAbliterated.Devices";
+/// The devices, with what [`GIT_CAPABILITY`] has to be allowed there: to read and write, and
+/// to read.
+#[cfg(windows)]
+const GIT_DEVICES: [(&str, u32); 2] = [(r"\\.\NUL", 0x12019f), (r"\\.\MountPointManager", 0x1200a9)];
 /// What follows is the shell with its arguments, or with the rest of its command line
 /// (see [`ShellConfig::verbatim`]).
+const GIT: &str = "--git";
+const NO_GIT: &str = "--no-git";
 const ARGS: &str = "--";
 const LINE: &str = "--line";
 
@@ -109,6 +120,7 @@ pub fn helper_args(
     scratch: Option<&Path>,
     allow_network: bool,
     allow_local_network: bool,
+    allow_git: bool,
     shell: &ShellConfig,
 ) -> Vec<String> {
     let network = NETWORKS
@@ -118,6 +130,7 @@ pub fn helper_args(
     let mut out = vec![
         SANDBOX_EXEC_FLAG.to_string(),
         network.to_string(),
+        if allow_git { GIT } else { NO_GIT }.to_string(),
         workspace.to_string_lossy().to_string(),
         scratch
             .map(|s| s.to_string_lossy().to_string())
@@ -183,6 +196,7 @@ struct Request {
     scratch: Option<PathBuf>,
     allow_network: bool,
     allow_local_network: bool,
+    allow_git: bool,
     program: PathBuf,
     args: Vec<String>,
     verbatim: bool,
@@ -199,6 +213,11 @@ fn parse_request<I: IntoIterator<Item = String>>(argv: I) -> Option<Request> {
     let network = it.next()?;
     let (_, allow_network, allow_local_network) =
         *NETWORKS.iter().find(|(flag, ..)| *flag == network)?;
+    let allow_git = match it.next()?.as_str() {
+        GIT => true,
+        NO_GIT => false,
+        _ => return None,
+    };
     let workspace = PathBuf::from(it.next()?);
     let scratch = match it.next()? {
         s if s.is_empty() => None,
@@ -215,6 +234,7 @@ fn parse_request<I: IntoIterator<Item = String>>(argv: I) -> Option<Request> {
         scratch,
         allow_network,
         allow_local_network,
+        allow_git,
         program,
         args: it.collect(),
         verbatim,
@@ -390,6 +410,30 @@ pub fn allow_localhost() -> Result<bool, String> {
     is_localhost_allowed()
 }
 
+/// Whether Windows lets containers with [`GIT_CAPABILITY`] use what Git needs. It forgets that
+/// at every start, and a task reminds it.
+pub fn is_git_allowed() -> Result<bool, String> {
+    #[cfg(windows)]
+    return win::is_git_allowed();
+    #[cfg(not(windows))]
+    Ok(true)
+}
+
+/// Have Windows allow it, now and at every start, if it does not yet. The installer does the
+/// same. Here, it brings up a UAC prompt, and this returns once it is answered. Gives whether
+/// it is allowed now.
+pub fn allow_git() -> Result<bool, String> {
+    #[cfg(windows)]
+    if !win::is_git_allowed()? {
+        // Nothing of Jan gets the rights of an administrator, only a program of Windows.
+        let powershell = super::proc::system32_dir().join(r"WindowsPowerShell\v1.0\powershell.exe");
+        let script = quote_arg(include_str!("sandbox-devices.ps1"));
+        let args = format!("-NoProfile -NonInteractive -WindowStyle Hidden -Command {script}");
+        super::elevated::run_and_wait(&powershell, &args)?;
+    }
+    is_git_allowed()
+}
+
 /// Run the confined spawn and exit with the child's status, when this process
 /// was re-exec'd as the helper. Returns immediately on a normal launch, so it is
 /// safe (and required) to call first thing in `main`.
@@ -412,10 +456,14 @@ pub fn run_helper_if_requested() {}
 
 #[cfg(windows)]
 mod win {
-    use super::{command_line, moniker, Request, LOCAL_CONTAINER};
+    use super::{command_line, moniker, Request, GIT_CAPABILITY, GIT_DEVICES, LOCAL_CONTAINER};
     use crate::tools::console::own_console;
     use std::ffi::{c_void, OsStr};
+    use std::fs::File;
+    use std::io;
     use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
     use std::path::Path;
 
     use windows_sys::core::{HRESULT, PWSTR};
@@ -425,26 +473,35 @@ mod win {
     };
     use windows_sys::Win32::NetworkManagement::WindowsFirewall::NetworkIsolationGetAppContainerConfig;
     use windows_sys::Win32::Security::Authorization::{
-        GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
-        GRANT_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
+        GetNamedSecurityInfoW, GetSecurityInfo, SetEntriesInAclW, SetNamedSecurityInfoW,
+        EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT, SE_KERNEL_OBJECT, TRUSTEE_IS_SID,
+        TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
     };
     use windows_sys::Win32::Security::Isolation::{
         CreateAppContainerProfile, DeleteAppContainerProfile,
         DeriveAppContainerSidFromAppContainerName,
     };
     use windows_sys::Win32::Security::{
-        CreateWellKnownSid, DeriveCapabilitySidsFromName, EqualSid, FreeSid,
-        WinCapabilityInternetClientSid, WinCapabilityPrivateNetworkClientServerSid, ACL,
-        CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE,
-        PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES, SECURITY_MAX_SID_SIZE,
-        SID_AND_ATTRIBUTES, WELL_KNOWN_SID_TYPE,
+        CreateWellKnownSid, DeriveCapabilitySidsFromName, EqualSid, FreeSid, GetAce,
+        GetSecurityDescriptorControl, InitializeSecurityDescriptor, SetKernelObjectSecurity,
+        SetSecurityDescriptorControl, SetSecurityDescriptorDacl, WinCapabilityInternetClientSid,
+        WinCapabilityPrivateNetworkClientServerSid, ACCESS_ALLOWED_ACE, ACL,
+        CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, NO_INHERITANCE, OBJECT_INHERIT_ACE,
+        PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES, SECURITY_DESCRIPTOR,
+        SECURITY_MAX_SID_SIZE, SE_DACL_AUTO_INHERITED, SE_DACL_AUTO_INHERIT_REQ,
+        SE_DACL_PROTECTED, SID_AND_ATTRIBUTES, WELL_KNOWN_SID_TYPE,
     };
-    use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ALL_ACCESS, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, READ_CONTROL,
+        SYNCHRONIZE, WRITE_DAC,
+    };
     use windows_sys::Win32::System::Console::{
         GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
     };
     use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapFree};
-    use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
+    use windows_sys::Win32::System::SystemServices::{
+        ACCESS_ALLOWED_ACE_TYPE, SECURITY_DESCRIPTOR_REVISION, SE_GROUP_ENABLED,
+    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -624,9 +681,8 @@ mod win {
         }
     }
 
-    /// The capability that stands for the folders of one chat, for the container that all
-    /// share. Kept until the process ends.
-    fn folder_capability(name: &str) -> Result<PSID, String> {
+    /// The capability with this name. Kept until the process ends.
+    fn named_capability(name: &str) -> Result<PSID, String> {
         let name = wide(OsStr::new(name));
         let (mut groups, mut capabilities) = (std::ptr::null_mut(), std::ptr::null_mut());
         let (mut group_count, mut count) = (0, 0);
@@ -664,6 +720,134 @@ mod win {
         }
         unsafe { HeapFree(GetProcessHeap(), 0, list as *const c_void) };
         Ok(found)
+    }
+
+    /// The list of who may do what with a device or a folder.
+    struct AccessList {
+        acl: *mut ACL,
+        descriptor: PSECURITY_DESCRIPTOR,
+    }
+
+    impl Drop for AccessList {
+        fn drop(&mut self) {
+            unsafe { LocalFree(self.descriptor) };
+        }
+    }
+
+    impl AccessList {
+        fn of(object: &File) -> io::Result<Self> {
+            let (mut acl, mut descriptor) = (std::ptr::null_mut(), std::ptr::null_mut());
+            let error = unsafe {
+                GetSecurityInfo(
+                    object.as_raw_handle(),
+                    SE_KERNEL_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    &mut acl,
+                    std::ptr::null_mut(),
+                    &mut descriptor,
+                )
+            };
+            match error {
+                ERROR_SUCCESS => Ok(AccessList { acl, descriptor }),
+                _ => Err(io::Error::from_raw_os_error(error as i32)),
+            }
+        }
+
+        /// Whether `sid` itself is on it, with all of `access`.
+        fn allows(&self, sid: PSID, access: u32) -> bool {
+            if self.acl.is_null() {
+                return true; // without a list, everybody may do everything
+            }
+            (0..unsafe { (*self.acl).AceCount }.into()).any(|i| {
+                let mut entry = std::ptr::null_mut();
+                if unsafe { GetAce(self.acl, i, &mut entry) } == 0 {
+                    return false;
+                }
+                let entry = entry as *mut ACCESS_ALLOWED_ACE;
+                unsafe {
+                    u32::from((*entry).Header.AceType) == ACCESS_ALLOWED_ACE_TYPE
+                        && (*entry).Mask & access == access
+                        && EqualSid(&raw mut (*entry).SidStart as PSID, sid) != 0
+                }
+            })
+        }
+    }
+
+    pub fn is_git_allowed() -> Result<bool, String> {
+        let git = named_capability(GIT_CAPABILITY)?;
+        for (device, access) in GIT_DEVICES {
+            let list = File::options()
+                .access_mode(READ_CONTROL)
+                .open(device)
+                .and_then(|device| AccessList::of(&device))
+                .map_err(|e| format!("could not read who may use {device}: {e}"))?;
+            if !list.allows(git, access) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Let those with the capability `sid` see what each folder above `path` is itself, so
+    /// that it is there, but not what is in it: Git looks at all of them. Where the folder is
+    /// not the user's, this does nothing. The one with the profiles is up to
+    /// `sandbox-devices.ps1`.
+    fn show_folders_above(path: &Path, sid: PSID) {
+        let long = crate::tools::appcontainer::working_dir(path, path.canonicalize().ok());
+        for folder in long.ancestors().skip(1).filter(|folder| folder.parent().is_some()) {
+            let _ = show_folder(folder, sid);
+        }
+    }
+
+    fn show_folder(folder: &Path, sid: PSID) -> io::Result<()> {
+        const SEE: u32 = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+        let open = |access| {
+            let mut options = File::options();
+            options.access_mode(access).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(folder)
+        };
+        if AccessList::of(&open(READ_CONTROL)?)?.allows(sid, SEE) {
+            return Ok(());
+        }
+        let object = open(READ_CONTROL | WRITE_DAC)?;
+        let list = AccessList::of(&object)?;
+        let access = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: SEE,
+            grfAccessMode: GRANT_ACCESS,
+            grfInheritance: NO_INHERITANCE,
+            Trustee: TRUSTEE_W {
+                pMultipleTrustee: std::ptr::null_mut(),
+                MultipleTrusteeOperation: 0,
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP,
+                ptstrName: sid as PWSTR,
+            },
+        };
+        let mut merged: *mut ACL = std::ptr::null_mut();
+        let error = unsafe { SetEntriesInAclW(1, &access, list.acl, &mut merged) };
+        if error != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(error as i32));
+        }
+        // Unlike `SetNamedSecurityInfoW`, this does not go through all that is in the folder,
+        // which may be all the user has. So it has to be told what the list inherits itself.
+        let done = unsafe {
+            let (mut control, mut revision) = (0, 0);
+            GetSecurityDescriptorControl(list.descriptor, &mut control, &mut revision);
+            let mut kept = control & SE_DACL_PROTECTED;
+            if control & SE_DACL_AUTO_INHERITED != 0 {
+                kept |= SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ;
+            }
+            let mut new: SECURITY_DESCRIPTOR = std::mem::zeroed();
+            let new = &raw mut new as PSECURITY_DESCRIPTOR;
+            InitializeSecurityDescriptor(new, SECURITY_DESCRIPTOR_REVISION) != 0
+                && SetSecurityDescriptorDacl(new, 1, merged, 0) != 0
+                && SetSecurityDescriptorControl(new, kept, kept) != 0
+                && SetKernelObjectSecurity(object.as_raw_handle(), DACL_SECURITY_INFORMATION, new) != 0
+        };
+        let error = io::Error::last_os_error();
+        unsafe { LocalFree(merged as *mut c_void) };
+        if done { Ok(()) } else { Err(error) }
     }
 
     /// Mark the std handles inheritable so the confined shell receives the
@@ -740,7 +924,8 @@ mod win {
                 (sid, folders)
             }
             true => {
-                let folders = folder_capability(&chat)?;
+                // It stands for the folders of this chat in the container that all share.
+                let folders = named_capability(&chat)?;
                 capabilities.push(capability(folders));
                 (ensure_profile(LOCAL_CONTAINER)?, folders)
             }
@@ -752,6 +937,13 @@ mod win {
             grant_path(scratch, folders)?;
         }
 
+        if req.allow_git {
+            let git = named_capability(GIT_CAPABILITY)?;
+            capabilities.push(capability(git));
+            for folder in std::iter::once(&req.workspace).chain(&req.scratch) {
+                show_folders_above(folder, git);
+            }
+        }
         let mut networks = Vec::new();
         if req.allow_network {
             networks.push(network_capability(WinCapabilityInternetClientSid)?);
@@ -924,7 +1116,7 @@ mod tests {
 
     #[test]
     fn helper_args_end_with_the_shell_so_the_command_appends_last() {
-        let args = helper_args(&ws(), None, false, false, &shell("bash.exe", &["-c"]));
+        let args = helper_args(&ws(), None, false, false, false, &shell("bash.exe", &["-c"]));
         let sep = args.iter().position(|a| a == "--").expect("separator");
         assert_eq!(
             &args[sep + 1..],
@@ -934,12 +1126,15 @@ mod tests {
     }
 
     #[test]
-    fn helper_args_carry_the_network_decision() {
+    fn helper_args_carry_the_decisions() {
         for (flag, internet, local) in NETWORKS {
-            let args = helper_args(&ws(), None, internet, local, &shell("bash.exe", &[]));
-            assert!(args.contains(&flag.to_string()), "{args:?}");
-            let req = parse_request(args).expect("parsed");
-            assert_eq!((req.allow_network, req.allow_local_network), (internet, local));
+            for git in [false, true] {
+                let args = helper_args(&ws(), None, internet, local, git, &shell("bash.exe", &[]));
+                assert!(args.contains(&flag.to_string()), "{args:?}");
+                let req = parse_request(args).expect("parsed");
+                let decided = (req.allow_network, req.allow_local_network, req.allow_git);
+                assert_eq!(decided, (internet, local, git));
+            }
         }
     }
 
@@ -949,6 +1144,7 @@ mod tests {
             &ws(),
             Some(Path::new(r"C:\Temp\jan-agent-s1")),
             true,
+            false,
             false,
             &shell(r"C:\Program Files\Git\bin\bash.exe", &["-c", "echo hi"]),
         );
@@ -965,7 +1161,7 @@ mod tests {
 
         let line = r#"/D /K "chcp" 65001"#;
         let cmd = ShellConfig { verbatim: true, ..shell("cmd.exe", &[line]) };
-        let req = parse_request(helper_args(&ws(), None, false, false, &cmd)).expect("parsed");
+        let req = parse_request(helper_args(&ws(), None, false, false, false, &cmd)).expect("parsed");
         assert_eq!(command_line(&req.program, &req.args, req.verbatim), format!("cmd.exe {line}"));
     }
 
@@ -973,7 +1169,7 @@ mod tests {
     /// writable can only be granted on the far side of the re-exec.
     #[test]
     fn the_helper_round_trips_an_absent_scratch() {
-        let args = helper_args(&ws(), None, false, false, &shell("bash.exe", &[]));
+        let args = helper_args(&ws(), None, false, false, false, &shell("bash.exe", &[]));
         let req = parse_request(args).expect("parsed");
         assert_eq!(req.workspace, ws());
         assert_eq!(req.scratch, None);

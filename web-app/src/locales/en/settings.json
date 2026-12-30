@@ -353,8 +353,11 @@
     "networkDesc": "Commands may connect to the internet, for example to download something.",
     "localNetwork": "Allow access to the local network and this computer",
     "localNetworkDesc": "Commands may connect to the devices in your own network, and to servers on this computer (localhost), such as Gitea or the API server of this app. Windows may ask for administrator rights when you turn this on.",
-    "localNetworkRefused": "Windows did not allow it, so this stays off.",
+    "refused": "Windows did not allow it, so this stays off.",
     "localNetworkMissing": "Windows does not let commands connect to this computer (localhost) at the moment. Turn this off and on again to allow it.",
+    "git": "Allow Git",
+    "gitDesc": "Git and other programs need two devices of Windows, NUL and the mount point manager, which it keeps from the app container. With this, only the shell of this app gets them. Windows may ask for administrator rights when you turn this on.",
+    "gitMissing": "Windows does not let commands use Git at the moment. Turn this off and on again to allow it.",
     "warnings": {
       "unrestricted": "Nothing isolates the commands. They can read, change, delete or upload every file your account has access to, including documents, saved passwords and browser data, and they can install programs.",
       "administrator": "The commands can change or damage the whole computer: the files of all users, installed programs, drivers, the registry and security settings. A single wrong command can delete data for good or leave Windows unable to start.",

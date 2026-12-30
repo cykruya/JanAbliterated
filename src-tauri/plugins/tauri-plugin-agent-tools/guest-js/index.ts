@@ -218,8 +218,9 @@ export async function sandboxStatus(): Promise<SandboxStatus> {
  *
  * In the mode `appcontainer`, a command runs only under an enforcing OS sandbox; see
  * `sandboxStatus`. `allowNetwork` lets it reach the internet from in there, and
- * `allowLocalNetwork` the user's own network and servers on this computer. They
- * default to off, so omitting them is the safe choice.
+ * `allowLocalNetwork` the user's own network and servers on this computer.
+ * `allowGit` lets Git work there. They default to off, so omitting them is the safe
+ * choice.
  *
  * `omitCr: false` leaves the carriage returns in the output. Otherwise they overwrite
  * the line, as in a terminal, and are gone.
@@ -233,6 +234,7 @@ export async function executeTool(
     shellMode?: ShellMode
     allowNetwork?: boolean
     allowLocalNetwork?: boolean
+    allowGit?: boolean
     terminal?: Terminal
     omitCr?: boolean
     limits?: ShellLimits
@@ -261,6 +263,16 @@ export async function isLocalhostAllowed(): Promise<boolean> {
  */
 export async function allowLocalhost(): Promise<boolean> {
   return await invoke('plugin:agent-tools|allow_localhost')
+}
+
+/** Whether Windows lets commands with `allowGit` use what Git needs. */
+export async function isGitAllowed(): Promise<boolean> {
+  return await invoke('plugin:agent-tools|is_git_allowed')
+}
+
+/** Have Windows allow it, now and at every start. As `allowLocalhost`. */
+export async function allowGit(): Promise<boolean> {
+  return await invoke('plugin:agent-tools|allow_git')
 }
 
 /**

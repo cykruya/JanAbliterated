@@ -227,8 +227,11 @@
     "networkDesc": "Befehle dürfen sich mit dem Internet verbinden, zum Beispiel um etwas herunterzuladen.",
     "localNetwork": "Zugriff auf das lokale Netzwerk und diesen Computer erlauben",
     "localNetworkDesc": "Befehle dürfen sich mit den Geräten in Ihrem Netzwerk und mit Servern auf diesem Computer (localhost) verbinden, etwa mit Gitea oder dem API-Server dieser App. Beim Einschalten fragt Windows eventuell nach Administratorrechten.",
-    "localNetworkRefused": "Windows hat es nicht erlaubt, daher bleibt es aus.",
+    "refused": "Windows hat es nicht erlaubt, daher bleibt es aus.",
     "localNetworkMissing": "Windows lässt Befehle derzeit nicht auf diesen Computer (localhost) zugreifen. Schalten Sie dies aus und wieder ein, um es zu erlauben.",
+    "git": "Git erlauben",
+    "gitDesc": "Git und andere Programme brauchen zwei Geräte von Windows, NUL und den Bereitstellungspunkt-Manager, die es dem App-Container vorenthält. Hiermit bekommt sie nur die Shell dieser App. Beim Einschalten fragt Windows eventuell nach Administratorrechten.",
+    "gitMissing": "Windows lässt Befehle Git derzeit nicht benutzen. Schalten Sie dies aus und wieder ein, um es zu erlauben.",
     "warnings": {
       "unrestricted": "Nichts isoliert die Befehle. Sie können jede Datei lesen, ändern, löschen oder hochladen, auf die dein Konto Zugriff hat, auch Dokumente, gespeicherte Passwörter und Browserdaten, und sie können Programme installieren.",
       "administrator": "Die Befehle können den ganzen Computer verändern oder beschädigen: die Dateien aller Benutzer, installierte Programme, Treiber, die Registrierung und Sicherheitseinstellungen. Ein einziger falscher Befehl kann Daten endgültig löschen oder dazu führen, dass Windows nicht mehr startet.",

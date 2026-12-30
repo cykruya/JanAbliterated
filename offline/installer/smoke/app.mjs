@@ -335,6 +335,12 @@ try {
     // The runner has PowerShell 7 too.
     const version = '"PowerShell $($PSVersionTable.PSVersion)"'
     assert.match(await shell('appcontainer', version), /PowerShell 5\.1/)
+    // The installer has seen to it.
+    assert.equal(await page.getByTestId('shell-git').getAttribute('aria-checked'), 'true')
+    assert.equal(await page.getByTestId('shell-git-missing').count(), 0)
+    assert.doesNotMatch(await shell('appcontainer', 'git --version'), /git version/)
+    const allowed = { ...call, args: { command: 'git --version; git init -q; git status --short; cmd /c "echo x>nul && echo nul works"' }, shellMode: 'appcontainer', allowGit: true }
+    assert.match((await invoke('plugin:agent-tools|execute_tool', allowed)).content, /git version \d[^]*nul works[^]*\nExit code: 0$/)
     let last
     const confined = await shell('appcontainer', write(mine))
     assert.match(confined, /\nExit code: 1(\n|$)/)
@@ -404,7 +410,7 @@ try {
         lineEnd: (await field('lineEnd').innerText()).split(' ')[0].toLowerCase(),
       }
     }
-    const bash = { shell: String.raw`C:\Program Files\Git\bin\bash` }
+    const bash = { shell: String.raw`C:\Program Files\Git\bin\bash`, parameters: '--norc --noprofile --noediting -i' }
     const simple = { parameters: '', initialize: '', writeToFile: false, prefix: '', postfix: 'echo $(RNG)', terminator: '$(RNG)', interrupt: '' }
     const script = { writeToFile: true, commandExt: '.ps1', prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', parameters: '-NoProfile -ExecutionPolicy Bypass -Command -', initialize: '', postfix: '"end $(RNG)"', terminator: 'end $(RNG)' }
     for (const [mode, preset, values, command, expected] of [
@@ -413,6 +419,7 @@ try {
       ['appcontainer', 'Windows PowerShell 5.1', {}, '$x = "ünï 中文"\n$x; cmd /c exit 3', /ünï 中文[^]*\nExit code: 3$/],
       ['unrestricted', 'Command Prompt', {}, 'for %i in (1 2) do @echo %i %OS%', /1 Windows_NT\r?\n2 Windows_NT[^]*\nExit code: 0$/],
       ['unrestricted', 'PowerShell 7 with command file', {}, '$PSVersionTable.PSEdition && "both"', /Core\r?\nboth[^]*\nExit code: 0$/],
+      ['unrestricted', 'Git Bash with command file', {}, 'tty; (exit 4)', /\/dev\/cons\d+[^]*\nExit code: 4$/],
       ['unrestricted', 'Git Bash with command file', bash, 'for i in 1 "2 \'3\'"; do echo "$i"; done; echo ünï 中文; exit 4', /1\n2 '3'\nünï 中文[^]*\[exit 4\]$/],
       ['unrestricted', 'Windows PowerShell 5.1', script, 'foreach ($i in 1..2)\n{\n\n  "n $i"\n}', /^\[new shell\]\r?\nn 1\r?\nn 2$/],
       ['unrestricted', 'Command Prompt', simple, 'echo one two', /^\[new shell\]\r?\necho one two\r?\none two$/],

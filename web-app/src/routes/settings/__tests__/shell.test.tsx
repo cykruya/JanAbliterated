@@ -14,19 +14,28 @@ const hub = vi.hoisted(() => ({
   app: () => ({ getJanDataFolder: async () => '/data' }),
 }))
 vi.mock('@/hooks/useServiceHub', () => ({ useServiceHub: () => hub }))
-const { checkShell, isLocalhostAllowed, allowLocalhost, toastError } = vi.hoisted(
-  () => ({
-    checkShell: vi.fn(),
-    isLocalhostAllowed: vi.fn(),
-    allowLocalhost: vi.fn(),
-    toastError: vi.fn(),
-  })
-)
+const {
+  checkShell,
+  isLocalhostAllowed,
+  allowLocalhost,
+  isGitAllowed,
+  allowGit,
+  toastError,
+} = vi.hoisted(() => ({
+  checkShell: vi.fn(),
+  isLocalhostAllowed: vi.fn(),
+  allowLocalhost: vi.fn(),
+  isGitAllowed: vi.fn(),
+  allowGit: vi.fn(),
+  toastError: vi.fn(),
+}))
 vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({
   checkShell,
   isLocalhostAllowed,
   allowLocalhost,
+  isGitAllowed,
+  allowGit,
   closeShell: vi.fn(),
 }))
 
@@ -61,6 +70,8 @@ describe('shell settings', () => {
     checkShell.mockResolvedValue(FOUND)
     isLocalhostAllowed.mockReset().mockResolvedValue(false)
     allowLocalhost.mockReset().mockResolvedValue(true)
+    isGitAllowed.mockReset().mockResolvedValue(true)
+    allowGit.mockReset().mockResolvedValue(true)
     toastError.mockReset()
   })
 
@@ -80,7 +91,7 @@ describe('shell settings', () => {
       allowNetwork: false,
       allowLocalNetwork: true,
     })
-    expect(screen.queryByTestId('shell-localhost-missing')).toBeNull()
+    expect(screen.queryByTestId('shell-local-network-missing')).toBeNull()
     await userEvent.click(local)
     expect(local).not.toBeChecked()
     expect(allowLocalhost).toHaveBeenCalledOnce()
@@ -100,7 +111,7 @@ describe('shell settings', () => {
     await userEvent.click(local)
     await waitFor(() => expect(toastError).toHaveBeenCalledOnce())
     expect(toastError.mock.calls[0][0]).toBe(
-      'settings:shell.localNetworkRefused'
+      'settings:shell.refused'
     )
     expect(local).toBeEnabled()
     expect(local).not.toBeChecked()
@@ -110,8 +121,30 @@ describe('shell settings', () => {
     useChatShell.setState({ allowLocalNetwork: true })
     renderPage()
     expect(
-      await screen.findByTestId('shell-localhost-missing')
+      await screen.findByTestId('shell-local-network-missing')
     ).toHaveTextContent('settings:shell.localNetworkMissing')
+  })
+
+  it('lets Git work, and asks Windows again where it does not', async () => {
+    const { unmount } = renderPage()
+    expect(screen.getByTestId('shell-git')).toBeChecked()
+    await waitFor(() => expect(isGitAllowed).toHaveBeenCalledOnce())
+    expect(screen.queryByTestId('shell-git-missing')).toBeNull()
+    unmount()
+
+    isGitAllowed.mockResolvedValue(false)
+    renderPage()
+    expect(await screen.findByTestId('shell-git-missing')).toHaveTextContent(
+      'settings:shell.gitMissing'
+    )
+    const git = screen.getByTestId('shell-git')
+    await userEvent.click(git)
+    expect(useChatShell.getState().allowGit).toBe(false)
+    expect(allowGit).not.toHaveBeenCalled()
+    await userEvent.click(git)
+    expect(allowGit).toHaveBeenCalledOnce()
+    await waitFor(() => expect(git).toBeChecked())
+    expect(screen.queryByTestId('shell-git-missing')).toBeNull()
   })
 
   it('does not ask for anything elsewhere', async () => {

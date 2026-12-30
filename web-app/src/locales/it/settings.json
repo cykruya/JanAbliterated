@@ -283,8 +283,11 @@
     "networkDesc": "I comandi possono connettersi a Internet, ad esempio per scaricare qualcosa.",
     "localNetwork": "Consenti l'accesso alla rete locale e a questo computer",
     "localNetworkDesc": "I comandi possono connettersi ai dispositivi della tua rete e ai server di questo computer (localhost), come Gitea o il server API di questa app. All'attivazione Windows potrebbe chiedere i diritti di amministratore.",
-    "localNetworkRefused": "Windows non lo ha consentito, quindi resta disattivato.",
+    "refused": "Windows non lo ha consentito, quindi resta disattivato.",
     "localNetworkMissing": "Al momento Windows non permette ai comandi di connettersi a questo computer (localhost). Disattiva e riattiva l'opzione per consentirlo.",
+    "git": "Consenti Git",
+    "gitDesc": "Git e altri programmi hanno bisogno di due dispositivi di Windows, NUL e la gestione dei punti di montaggio, che questo nega al contenitore di app. Con questa opzione li riceve solo la shell di questa app. Windows può chiedere i diritti di amministratore quando la attivi.",
+    "gitMissing": "Al momento Windows non permette ai comandi di usare Git. Disattiva e riattiva questa opzione per consentirlo.",
     "warnings": {
       "unrestricted": "Nulla isola i comandi. Possono leggere, modificare, eliminare o caricare in rete ogni file a cui il tuo account ha accesso, compresi documenti, password salvate e dati del browser, e possono installare programmi.",
       "administrator": "I comandi possono modificare o danneggiare l'intero computer: i file di tutti gli utenti, i programmi installati, i driver, il registro e le impostazioni di sicurezza. Un solo comando sbagliato può cancellare dati per sempre o impedire l'avvio di Windows.",

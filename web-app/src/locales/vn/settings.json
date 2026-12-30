@@ -227,8 +227,11 @@
     "networkDesc": "Lệnh có thể kết nối internet, chẳng hạn để tải xuống.",
     "localNetwork": "Cho phép truy cập mạng cục bộ và máy tính này",
     "localNetworkDesc": "Lệnh có thể kết nối đến các thiết bị trong mạng của bạn và các máy chủ trên máy tính này (localhost), chẳng hạn Gitea hoặc máy chủ API của ứng dụng này. Khi bật, Windows có thể yêu cầu quyền quản trị viên.",
-    "localNetworkRefused": "Windows không cho phép nên tùy chọn này vẫn tắt.",
+    "refused": "Windows không cho phép nên tùy chọn này vẫn tắt.",
     "localNetworkMissing": "Hiện Windows không cho lệnh kết nối đến máy tính này (localhost). Hãy tắt rồi bật lại để cho phép.",
+    "git": "Cho phép Git",
+    "gitDesc": "Git và các chương trình khác cần hai thiết bị của Windows là NUL và trình quản lý điểm gắn, vốn bị chặn trong app container. Khi bật, chỉ shell của ứng dụng này dùng được chúng. Windows có thể yêu cầu quyền quản trị khi bạn bật mục này.",
+    "gitMissing": "Hiện Windows không cho phép các lệnh dùng Git. Hãy tắt rồi bật lại mục này để cho phép.",
     "warnings": {
       "unrestricted": "Không có gì cô lập các lệnh. Chúng có thể đọc, thay đổi, xóa hoặc tải lên mọi tệp mà tài khoản của bạn truy cập được, kể cả tài liệu, mật khẩu đã lưu và dữ liệu trình duyệt, và có thể cài đặt chương trình.",
       "administrator": "Các lệnh có thể thay đổi hoặc làm hỏng toàn bộ máy tính: tệp của mọi người dùng, chương trình đã cài, trình điều khiển, registry và thiết lập bảo mật. Chỉ một lệnh sai cũng có thể xóa vĩnh viễn dữ liệu hoặc khiến Windows không khởi động được.",
