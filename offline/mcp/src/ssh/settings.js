@@ -9,6 +9,8 @@ import path from "path";
 import { expandLocalPath, parseSshTarget } from "ssh-remote-mcp/dist/config/target.js";
 import page from "./settings-page/page.html";
 import texts from "./settings-page/texts.json";
+import { presets } from "./terminal.js";
+import { here } from "./chats.js";
 import { asShown } from "./text.js";
 
 const setting = (name) => (process.env[`SSH_REMOTE_MCP_${name}`] || "").trim();
@@ -41,7 +43,7 @@ const outputBytes = Math.ceil(limit("OUTPUT_KILOBYTES", 256, Number.MAX_SAFE_INT
 export const limits = {
   commandSeconds,
   mostCommandSeconds,
-  commandText: `End the command after this many seconds (default: ${inWords(commandSeconds)}, max: ${inWords(mostCommandSeconds)})`,
+  commandText: `Stop the command after this many seconds (default: ${inWords(commandSeconds)}, max: ${inWords(mostCommandSeconds)})`,
   outputBytes,
   mostOutputBytes: Math.max(outputBytes, 4 * 1024 * 1024),
   /** SSH_REMOTE_MCP_FILE_TIMEOUT: for what is done with files, instead of the `usual` seconds. */
@@ -49,8 +51,8 @@ export const limits = {
   connectSeconds,
   /** For what belongs to connecting and is quick otherwise. */
   whileConnecting: (usual) => Math.max(usual, connectSeconds),
-  /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when a connection nobody uses is closed. */
-  idleSeconds: limit("IDLE_TIMEOUT", 900, FOREVER),
+  /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when a connection nobody uses is closed, together with its shell. */
+  idleSeconds: limit("IDLE_TIMEOUT", 0, FOREVER),
 };
 
 /** The one computer and account of the settings, or undefined. */
@@ -90,12 +92,8 @@ export function secretsFor({ alias, username, host, port }) {
 const names = new Set();
 const users = new Set();
 
-/** The target used last. */
-let last;
-
 /** To be called with what every connection resolves to. */
 export function noteIdentity({ alias, username, host }) {
-  last = alias;
   for (const name of [host, parseSshTarget(alias).host]) names.add(name);
   users.add(username);
 }
@@ -149,7 +147,7 @@ export function explained(category, message) {
 /** What is said of those that would otherwise ask for the target. */
 const DESCRIPTIONS = {
   ssh_connect: "Connect to the other computer, or check the connection to it. The user has set which computer that is. Returns its platform (windows or unix) and the shell. The other tools connect by themselves.",
-  ssh_disconnect: "Close the connection to the other computer.",
+  ssh_disconnect: "Close the connection to the other computer, together with the shell there and what runs in it.",
   ssh_bg_status: "Check live running status, exit code, and tail/incremental logs of a background job by job_id. Omit job_id to list all tracked background jobs.",
 };
 
@@ -161,17 +159,25 @@ const UPLOADS = "jan/fileUpload";
 
 const PAGE = { mimeType: "text/html;profile=mcp-app", _meta: { "jan/settings": true } };
 // A text must not end the script it is in.
-const html = page.replace("/*texts*/{}", () => JSON.stringify(texts).replace(/</g, "\\u003c"));
+const inPage = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
+const html = page.replace("/*texts*/{}", () => inPage(texts)).replace("/*presets*/[]", () => inPage(presets));
 
 /** Lets `server` offer its tools as the settings want them, and the page for those. `z` is its zod. */
 export function adapt(server, z) {
   server.registerResource("settings", "ui://ssh/settings", { title: "Settings", ...PAGE }, ({ href }) => ({ contents: [{ uri: href, text: html, ...PAGE }] }));
   const add = server.registerTool.bind(server);
   // Where the files of the conversation are, each call says.
-  const register = (name, config, handle) => add(name, config, (args, extra) => folders.run((extra._meta || {})[UPLOADS] || {}, () => handle(args, extra)));
+  const register = (name, config, handle) =>
+    add(name, config, async (args, extra) => {
+      const result = await folders.run((extra._meta || {})[UPLOADS] || {}, () => handle(args, extra));
+      if (args.target && !result.isError) here().last = args.target;
+      return result;
+    });
   server.registerTool = (name, { inputSchema, ...config }, handle) => {
     // Which shell there is on the other computer, the settings say.
     const { shell, ...asked } = inputSchema;
+    // The shell stays, and so does the folder it is in.
+    if (name === "ssh_exec") delete asked.cwd;
     if (name === "ssh_upload") {
       asked.remote_path = asked.remote_path.optional().describe(`${asked.remote_path.description} Default: the name of the file, in the home folder`);
       config._meta = { [UPLOADS]: { accept: ["*.*"], pathArgument: "local_path" } };
@@ -182,7 +188,7 @@ export function adapt(server, z) {
         // Jan does not know which computer the model is on.
         asked.target = asked.target.optional().describe(`${asked.target.description} Default: the target used last`);
         return register(name, { ...config, inputSchema: asked }, (args, extra) => {
-          const target = args.target || last;
+          const target = args.target || here().last;
           return target ? handle({ ...args, target }, extra) : { isError: true, content: [{ type: "text", text: NO_TARGET_YET }] };
         });
       }

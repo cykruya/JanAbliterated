@@ -1,10 +1,11 @@
 // Starts every bundle in dist with a given Node.js and uses it as an MCP
 // client would.
 //
-//   node test/smoke.mjs [--node <node.exe to test>] [server ...]
+//   node test/smoke.mjs [--node <node.exe to test>] [--only <text>] [server ...]
 //
 // --node  the Node.js that runs the bundles, 12.20.1 in the app (default: the
 //         one that runs this file, which has to be 20.19 or later)
+// --only  a part of the name of the tests to run (default: all)
 //
 // The bundles run from a directory of their own, where no node_modules is in
 // reach. The servers they were made from run next to them, from node_modules
@@ -26,7 +27,7 @@ import { Client } from "./client.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values: options, positionals } = parseArgs({
-  options: { node: { type: "string", default: process.execPath } },
+  options: { node: { type: "string", default: process.execPath }, only: { type: "string", default: "" } },
   allowPositionals: true,
 });
 const node = path.resolve(options.node);
@@ -589,7 +590,7 @@ const tests = {
           const channel = acceptExec();
           const run = windows
             ? spawn("cmd.exe", ["/d", "/s", "/c", `"${command}"`], { windowsVerbatimArguments: true, windowsHide: true, cwd: there })
-            : spawn("sh", ["-c", command], { detached: true, cwd: there, env: { ...process.env, HOME: there } });
+            : spawn("sh", ["-c", command], { detached: true, cwd: there, env: { ...process.env, HOME: there, TMPDIR: temp } });
           channel.pipe(run.stdin).on("error", () => {});
           run.stdout.pipe(channel, { end: false });
           run.stderr.pipe(channel.stderr, { end: false });
@@ -631,13 +632,24 @@ const tests = {
     /** The server with the settings of a user, but for `more`. */
     const ssh = (more = {}) => start("ssh", [], { env: { ...environment, SSH_REMOTE_MCP_PASSWORD: password, ...more } });
     const decides = { SSH_REMOTE_MCP_MODEL_DECIDES: "true" };
-    const run = { cwd: there, command: "echo hello" };
-    const saysHello = (client) => withServer(client, async (server) => assert.match(await server.call("ssh_exec", run), /ExitCode: 0\n[^]*hello/));
+    const run = { command: "echo hello" };
+    const saysHello = (client) => withServer(client, async (server) => assert.match(await server.call("ssh_exec", run), /hello\r?\n\s*Exit code: 0$/));
     /** Nothing in it says where the other computer is, or who logs in there. */
     const tellsNothing = (value) => {
       const text = JSON.stringify(value);
       assert.doesNotMatch(text, new RegExp(`127\\.0\\.0\\.1|tester|localhost|\\b${port}\\b`), text);
       return value;
+    };
+
+    /** What there is to say of a background job when it is over. */
+    const jobOf = async (server, args) => {
+      const { jobId } = JSON.parse(await server.call("ssh_bg_start", args));
+      for (let i = 0; i < 60; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const state = JSON.parse(await server.call("ssh_bg_status", { job_id: jobId }));
+        if (!state.running) return state;
+      }
+      throw new Error("The job does not end");
     };
 
     try {
@@ -647,10 +659,13 @@ const tests = {
           new Client(process.execPath, [installed("ssh-remote-mcp", "dist", "index.js")], { env: environment }),
           ({ info, tools }) => {
             info.capabilities.resources = { listChanged: true }; // the settings page
-            info.capabilities.experimental = { "jan/progress": {} };
+            info.capabilities.experimental = { "jan/chat": {}, "jan/progress": {} };
             const about = info.instructions.indexOf("\nTool bug reporting");
             assert.notEqual(about, -1);
             info.instructions = info.instructions.slice(0, about);
+            const before = "ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.";
+            assert.ok(info.instructions.includes(before));
+            info.instructions = info.instructions.replace(before, "ssh_exec runs commands in a shell that stays, starting in the home folder: `cd` holds for the next command. ssh_bg_start requires explicit `cwd` (use '~' for system-wide commands). It aborts if cwd does not exist.");
             const shell = "in the shell the user has set. On a Windows computer the command runs in Windows PowerShell 5.1: write PowerShell syntax. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. On any other computer, it runs in the login shell. ";
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
@@ -671,11 +686,14 @@ const tests = {
               }
               if (name === "ssh_exec") {
                 delete properties.timeout_seconds.default;
-                Object.assign(properties.timeout_seconds, { maximum: 2000000, description: "End the command after this many seconds (default: no limit, max: no limit)" });
+                Object.assign(properties.timeout_seconds, { maximum: 2000000, description: "Stop the command after this many seconds (default: no limit, max: no limit)" });
+                properties.max_output_bytes.description = "Bytes of the output to keep, half of them from its beginning and half from its end (default: 262144)";
+                delete properties.cwd;
+                tool.inputSchema.required = tool.inputSchema.required.filter((key) => key !== "cwd");
+                tool.description = `Run a command on the remote computer, in the shell the user has set, and get what it prints. ${shell.split("set. ")[1]}The shell stays for the next command, with the folder and the variables this one has set.`;
               }
               if (name === "ssh_connect") properties.password = { type: "string", description: "Password of the account. Needed once for each target, unless an SSH key logs in there" };
               tool.description = tool.description
-                .replace("on a remote Unix (bash/zsh/sh) or Windows (pwsh/powershell) host. ", `on the remote computer, ${shell}`)
                 .replace("on a remote Unix or Windows server. ", `on the remote computer, ${shell}`);
             }
           },
@@ -693,6 +711,7 @@ const tests = {
           assert.doesNotMatch(text, /<(?:script|link|img)[^>]+(?:src|href)=/i);
           for (const [, script] of text.matchAll(/<script>([^]*?)<\/script>/g)) new Function(script);
           assert.ok(text.includes('"modelDecides":"Let the model decide where to connect"'));
+          assert.ok(text.includes('"name":"Git Bash"') && text.includes('"name":"Linux / macOS"'));
         }));
 
       await test("connects where the user says, and tells the model neither the address nor the account", async () => {
@@ -708,7 +727,7 @@ const tests = {
           assert.deepEqual([platform, shell], windows ? ["windows", "powershell.exe"] : ["unix", shell]);
           // Whatever else the model asks for.
           tellsNothing(await server.call("ssh_exec", { ...run, target: "root@192.0.2.1" }));
-          tellsNothing(await server.call("ssh_bg_start", run));
+          tellsNothing(await server.call("ssh_bg_start", { ...run, cwd: there }));
           tellsNothing(await server.call("ssh_bg_status", {}));
           tellsNothing(await server.call("ssh_disconnect", {}));
         });
@@ -748,7 +767,7 @@ const tests = {
           const wrong = await server.callError("ssh_connect", { target, password: "wrong one" });
           assert.ok(/AUTH_OR_HOSTKEY_ERROR/.test(wrong) && !wrong.includes("wrong one"), wrong);
           assert.equal(JSON.parse(await server.call("ssh_connect", { target, password })).target, target);
-          assert.match(await server.call("ssh_exec", { ...run, target }), new RegExp(`Target: ${target}\n[^]*hello`));
+          assert.match(await server.call("ssh_exec", { ...run, target }), /hello/);
           logins.length = 0;
           assert.match(await server.callError("ssh_exec", { ...run, target: `root@127.0.0.1:${port}` }), /AUTH_OR_HOSTKEY_ERROR/);
           assert.deepEqual(logins, []);
@@ -803,29 +822,92 @@ const tests = {
             for (const [command, expected] of tries) assert.match((await server.call("ssh_exec", { ...run, command })).replace(/\r\n/g, "\n"), expected, shell);
           });
         };
+        const ended = (code) => `\\n+Exit code: ${code}$`;
         const posix = [
-          ["echo 'some é output'; echo some error >&2; exit 3", /ExitCode: 3\n--- STDOUT ---\nsome é output\s+--- STDERR ---\nsome error/],
-          ["cat; for i in 1 2; do\n  echo \"$i '%PATH%'\"\ndone\nfalse", /ExitCode: 1\n--- STDOUT ---\n1 '%PATH%'\n2 '%PATH%'\n*$/],
+          ["echo 'some é output'; echo some error >&2; (exit 3)", new RegExp(`some é output\nsome error${ended(3)}`)],
+          ["cat; for i in 1 2; do\n  echo \"$i '%PATH%'\"\ndone\nfalse", new RegExp(`1 '%PATH%'\n2 '%PATH%'${ended(1)}`)],
           [`echo ${"x".repeat(60_000)} | wc -c`, /60001/],
+          ["cd ..; jan_test='a b'; pwd", /ssh|smoke|tmp|temp/i],
+          ["echo \"$? $jan_test\"; ls -d 'remote ü'", /^0 a b\nremote ü\n/],
+          ["echo 'not closed", /unexpected|unterminated|EOF|quote/i],
+          ["exit 5", /\[exit 5\]$/],
+          ["echo \"[$jan_test]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
         ];
         if (windows) {
           await answers("powershell.exe", [
-            ["'some é output'; cmd /c 'echo some error 1>&2 & exit 3'", /ExitCode: 3\n--- STDOUT ---\nsome é output\s+--- STDERR ---\nsome error/],
-            [`'${"x".repeat(60_000)}'.Length; $input | Measure-Object | % Count`, /STDOUT ---\n60000\n0/],
+            ["'some é output'; cmd /c 'echo some error 1>&2 & exit 3'", new RegExp(`some é output\nsome error *${ended(3)}`)],
+            [`'${"x".repeat(60_000)}'.Length; $input | Measure-Object | % Count`, /60000\n0/],
+            ["cd ..; $JanTest = 'a b'", new RegExp(ended(0))],
+            ["$JanTest; Test-Path 'remote ü'", /^a b\nTrue\n/],
+            ["exit 5", /\[exit 5\]$/],
+            ["\"[$JanTest]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
           ]);
-          await answers("cmd.exe", [["@echo some é output\n@for %%i in (1 2) do @echo %%i ^& '%~nx0\n@echo some error 1>&2\n@exit /b 3", /ExitCode: 3\n--- STDOUT ---\nsome é output\n1 & 'jan-\d+\.cmd\n2 [^]*--- STDERR ---\nsome error/]]);
-          await answers("%ProgramFiles%\\Git\\bin\\bash", posix);
+          await answers("cmd.exe", [
+            ["@echo some é output\n@for %%i in (1 2) do @echo %%i ^& '%~nx0\n@echo some error 1>&2\n@exit /b 3", new RegExp(`some é output\n1 & 'jan-\\d+\\.cmd\n2 [^]*some error *${ended(3)}`)],
+            ["@set JanTest=a b& cd ..", new RegExp(ended(0))],
+            ["@echo %JanTest%& if exist \"remote ü\" echo there", /a b\nthere\n/],
+          ]);
+          await answers("%ProgramFiles%\\Git\\bin\\bash.exe", posix);
         } else {
           await answers("powershell.exe", posix); // the login shell
           await answers("bash", [...posix, ["echo ${BASH_VERSION:+is bash}", /is bash/]]);
           await answers("/bin/sh", posix);
         }
         // Anything that runs what it reads.
-        await answers(process.execPath, [["console.log('some é output', 1 + 1); process.exit(4)", /ExitCode: 4\n--- STDOUT ---\nsome é output 2/]]);
-        await answers("no-such-shell", [[run.command, /ExitCode: (1|127)\n--- STDERR ---\nThe shell the user has set for SSH, no-such-shell, is not on that computer/]]);
-        await withServer(ssh(), async (server) => {
-          assert.match(JSON.stringify(await server.exchange("tools/call", { name: "ssh_exec", arguments: { ...run, command: windows ? "Start-Sleep 30" : "sleep 30", timeout_seconds: 2 } })), /timed? ?out/i);
+        await answers(process.execPath, [["console.log('some é output', 1 + 1); process.exit(4)", /^some é output 2\n\n?\[exit 4\]$/]]);
+        await withServer(ssh({ SSH_REMOTE_MCP_SHELL: "no-such-shell" }), async (server) => {
+          const missing = /The shell the user has set for SSH, no-such-shell, is not on that computer/;
+          assert.match(await server.callError("ssh_exec", run), missing);
+          const job = await jobOf(server, { ...run, cwd: there });
+          assert.match(job.output, missing);
         });
+      });
+
+      await test("stops a command that takes too long with Ctrl+C, and keeps the shell", async () => {
+        const wait = windows ? "$JanTest = 7; 'begun'; Start-Sleep 30; 'no'" : "jan_test=7; echo begun; sleep 30; echo no";
+        const tell = { command: windows ? "\"is $JanTest\"" : 'echo "is $jan_test"' };
+        await withServer(ssh(), async (server) => {
+          const text = await server.callError("ssh_exec", { command: wait, timeout_seconds: 2 });
+          assert.match(text, /timed out after 2s, and was stopped with Ctrl\+C[^]*\[new shell\]\r?\nbegun\r?\n/);
+          assert.doesNotMatch(text, /\bno\b/);
+          assert.match(await server.call("ssh_exec", tell), /^is 7\r?\n/);
+          // So does the model, or the user.
+          const requestId = server.nextId++;
+          server.send({ id: requestId, method: "tools/call", params: { name: "ssh_exec", arguments: { command: wait.replace("7", "8") } } });
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          server.send({ method: "notifications/cancelled", params: { requestId } });
+          assert.match(await server.call("ssh_exec", tell), /^is 8\r?\n/);
+        });
+      });
+
+      await test("gives every chat connections and shells of its own, until it is over", async () => {
+        const set = (value) => ({ command: windows ? `$JanTest = '${value}'` : `jan_test='${value}'` });
+        const tell = { command: windows ? "\"[$JanTest]\"" : 'echo "[$jan_test]"' };
+        await withServer(ssh(), async (server) => {
+          const inChat = async (id, args) => (await server.request("tools/call", { name: "ssh_exec", arguments: args, _meta: { "jan/chat": { id } } })).content[0].text;
+          await Promise.all([inChat("a", set("of a")), inChat("b", set("of b"))].map((text) => text.then((is) => assert.match(is, /^\[new shell\]/))));
+          assert.equal(sessions.size, 2);
+          assert.match(await inChat("a", tell), /^\[of a\]/);
+          assert.match(await inChat("b", tell), /^\[of b\]/);
+          server.send({ method: "jan/chat/closed", params: { id: "a" } });
+          for (let i = 0; i < 50 && sessions.size > 1; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.equal(sessions.size, 1);
+          assert.match(await inChat("b", tell), /^\[of b\]/);
+          assert.match(await inChat("a", tell), /^\[new shell\]\r?\n\[\]/);
+          // While a command runs that the model no longer waits for, the next one gets another shell.
+          const long = server.request("tools/call", { name: "ssh_exec", arguments: { command: windows ? "Start-Sleep 5; $JanTest = 'late'" : "sleep 5; jan_test=late" }, _meta: { "jan/chat": { id: "b" }, progressToken: "long" } });
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const next = inChat("b", tell);
+          await server.request("jan/progress", { progressToken: "long" });
+          assert.match(await next, /^\[new shell\]\r?\n\[\]/);
+          await long;
+          // The model can end it all, too.
+          await server.request("tools/call", { name: "ssh_disconnect", arguments: {}, _meta: { "jan/chat": { id: "b" } } });
+          assert.match(await inChat("b", tell), /^\[new shell\]\r?\n\[\]/);
+        });
+        for (let i = 0; i < 50 && sessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.equal(sessions.size, 0);
+        if (!windows) assert.deepEqual(fs.readdirSync(temp).filter((name) => name.startsWith("jan-ssh-")), []);
       });
 
       await test("keeps to the limits the user sets", async () => {
@@ -840,14 +922,14 @@ const tests = {
           assert.deepEqual(await limitsOf(server), ["2", "600", 600, 1024, 4194304]);
           assert.match(await server.callError("ssh_exec", sleep(30)), /timed out after 2s/);
           const begun = windows ? "'begun'; Start-Sleep 30" : "echo begun; sleep 30";
-          assert.match(await server.callError("ssh_exec", { ...run, command: begun }), /timed out after 2s[^]*\n--- STDOUT ---\nbegun\r?\n/);
-          assert.match(await server.call("ssh_exec", says(1500)), /STDOUT \(TRUNCATED\) ---\n.{1024}$/);
-          assert.match(await server.call("ssh_exec", { ...says(1500), max_output_bytes: 2000 }), /STDOUT ---\n.{1500}$/);
+          assert.match(await server.callError("ssh_exec", { ...run, command: begun }), /timed out after 2s[^]*\nbegun\r?\n/);
+          assert.match(await server.call("ssh_exec", says(1500)), /^(\[new shell\]\r?\n)?[0x]+\n\[\d+ bytes left out\]\n[0x]+\s+Exit code: 0$/);
+          assert.match(await server.call("ssh_exec", { ...says(1500), max_output_bytes: 2000 }), /^[0x]{1500}\s+Exit code: 0$/);
           assert.match(await server.callError("ssh_ls", { path: home }), /timeout|timed out|aborted/i);
         });
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "0", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "0", SSH_REMOTE_MCP_FILE_TIMEOUT: "0" }), async (server) => {
           assert.deepEqual(await limitsOf(server), ["no limit", "no limit", 2000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]);
-          assert.match(await server.call("ssh_exec", says(300000)), /STDOUT ---\n.{300000}$/);
+          assert.match(await server.call("ssh_exec", says(300000)), /\n[0x]{300000}\s+Exit code: 0$/);
           assert.match(await server.call("ssh_ls", { path: home }), /\.ssh/);
         });
         // What is no number does not count.
@@ -863,7 +945,7 @@ const tests = {
           const step = (n) => { while (!fs.existsSync(${JSON.stringify(steps)} + n)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); };
           const euro = Buffer.from("€");
           fs.writeSync(1, "one\\n10%\\r20%"); step(1);
-          fs.writeSync(1, Buffer.concat([Buffer.from("\\r30%\\n"), euro.slice(0, 2)])); fs.writeSync(2, "oops\\n"); step(2);
+          fs.writeSync(1, "\\r30%\\n"); fs.writeSync(2, "oops\\n"); fs.writeSync(1, euro.slice(0, 2)); step(2);
           fs.writeSync(1, Buffer.concat([euro.slice(2), Buffer.from("x".repeat(2000))])); step(3);
           fs.writeSync(1, "end\\n"); process.exit(3);`;
         const goOn = (n) => fs.writeFileSync(steps + n, "");
@@ -882,23 +964,23 @@ const tests = {
           };
           const call = (progressToken, args, name = "ssh_exec") => server.request("tools/call", { name, arguments: args, _meta: { progressToken } });
           const running = call("one", { ...run, command, max_output_bytes: 1024 });
-          await says("--- STDOUT ---\none\n20%");
+          await says("one\n20%");
           assert.deepEqual(await ask("one"), {});
           assert.deepEqual(await ask("two"), {});
           goOn(1);
-          await says("--- STDOUT ---\n30%\n--- STDERR ---\noops\n");
+          await says("30%\noops\n");
           goOn(2);
-          await says(`--- STDOUT (TRUNCATED) ---\n€${"x".repeat(1023)}`);
+          await says(`€${"x".repeat(511)}\n[977 bytes left out]\n${"x".repeat(512)}`);
           assert.deepEqual(server.notifications, []);
           goOn(3);
           const { content } = await running;
-          assert.match(content[0].text, /ExitCode: 3\n--- STDOUT ---\nend\n$/);
-          const ended = { progressToken: "one", progress: 1, total: 1, message: "ExitCode: 3" };
+          assert.match(content[0].text, /^end\n\n?\[exit 3\]$/);
+          const ended = { progressToken: "one", progress: 1, total: 1 };
           assert.deepEqual(server.notifications.splice(0).map(({ method, params }) => [method, params]), [["notifications/progress", ended]]);
           assert.deepEqual(await ask("one"), {});
 
           // One that nobody asks about has it all in its result.
-          assert.match((await call(2, { ...run, command })).content[0].text, /one\n30%\n€x+end\n\n--- STDERR ---\noops/);
+          assert.match((await call(2, { ...run, command })).content[0].text, /one\n30%\noops\n€x+end\n\n?\[exit 3\]$/);
           assert.equal(server.notifications.splice(0).length, 1);
         });
         // A transfer says how much has gone through.
@@ -955,20 +1037,14 @@ const tests = {
         ];
         const prints = (text) => ({ ...run, command: `process.stdout.write(Buffer.from("${Buffer.from(text).toString("base64")}", "base64"))` });
         const node = { SSH_REMOTE_MCP_SHELL: process.execPath };
-        const stdout = async (server, text) => (await server.call("ssh_exec", prints(text))).split("--- STDOUT ---\n")[1];
+        const stdout = async (server, text) => (await server.call("ssh_exec", prints(text))).match(/^([^]*?)\n\[exit 0\]$/)[1];
         await withServer(ssh(node), async (server) => {
           for (const [text, expected] of shown) assert.equal(await stdout(server, text), expected, JSON.stringify(text));
         });
         await withServer(ssh({ ...node, SSH_REMOTE_MCP_OMIT_CR: "false" }), async (server) => {
           for (const [text] of shown) assert.equal(await stdout(server, text), text, JSON.stringify(text));
           // Also what a job has printed.
-          const job = JSON.parse(await server.call("ssh_bg_start", prints("Hello\r3\r\nend\r\n")));
-          let last = {};
-          for (let i = 0; i < 40 && last.running !== false; i++) {
-            await new Promise((resolve) => setTimeout(resolve, 250));
-            last = JSON.parse(await server.call("ssh_bg_status", { job_id: job.jobId }));
-          }
-          assert.match(last.output, /^Hello\r3\r\nend\r/);
+          assert.match((await jobOf(server, { ...prints("Hello\r3\r\nend\r\n"), cwd: there })).output, /^Hello\r3\r\nend\r/);
         });
       });
 
@@ -1159,8 +1235,8 @@ const tests = {
 
       await test("runs a job that outlives the connection", async () => {
         await withServer(ssh(), async (server) => {
-          const command = windows ? "'begun'; Start-Sleep 4; 'ended'; cmd /c 'exit 5'" : "echo begun; sleep 4; echo ended; exit 5";
-          const { jobId: job_id } = JSON.parse(await server.call("ssh_bg_start", { ...run, command }));
+          const command = windows ? "'begun'; Start-Sleep 4; 'ended'; cmd /c 'exit 5'" : "echo begun; sleep 4; echo ended; (exit 5)";
+          const { jobId: job_id } = JSON.parse(await server.call("ssh_bg_start", { command, cwd: there }));
           const status = async () => JSON.parse(await server.call("ssh_bg_status", { job_id }));
           assert.equal((await status()).running, true);
           await server.call("ssh_disconnect", {});
@@ -1169,8 +1245,9 @@ const tests = {
             await new Promise((resolve) => setTimeout(resolve, 500));
             last = await status();
           }
-          assert.equal(last.exitCode, 5);
-          assert.match(last.output, /^begun\r?\nended/);
+          assert.match(last.output, /^begun\r?\nended\s+Exit code: 5\s+$/);
+          // That of the shell, which says nothing of the command.
+          assert.ok(!("exitCode" in last));
         });
       });
     } finally {
@@ -1250,6 +1327,7 @@ for (const name of wanted) {
   if (!tests[name]) throw new Error(`No such server: ${name}`);
   console.log(name);
   await tests[name](async (what, run) => {
+    if (!what.includes(options.only)) return;
     const begun = Date.now();
     try {
       await run();

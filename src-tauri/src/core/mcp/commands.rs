@@ -516,6 +516,12 @@ pub async fn call_tool<R: Runtime>(
     Err(format!("Tool {tool_name} not found"))
 }
 
+/// Tells the MCP servers that keep something for a chat that it has been deleted.
+#[tauri::command]
+pub async fn close_mcp_chat(thread_id: String) {
+    calls::close_chat(&thread_id).await;
+}
+
 /// Cancels a running tool call by its cancellation token
 ///
 /// # Arguments

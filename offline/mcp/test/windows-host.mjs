@@ -65,15 +65,25 @@ async function test(what, run) {
   }
 }
 
-/** The parts of ssh_exec's answer. */
-async function exec(server, command, more = {}) {
-  const text = await server.call("ssh_exec", { cwd: "~", command, ...more });
-  const part = (name) => (new RegExp(`--- ${name}[^\\n]* ---\\n([^]*?)(?=\\n--- STDERR|$)`).exec(text) || ["", ""])[1].replaceAll("\r\n", "\n").trim();
-  return { code: /^ExitCode: (.*)$/m.exec(text)[1], out: part("STDOUT"), err: part("STDERR"), text };
+/** The parts of what a shell has printed: whether it is a new one, the exit code of the command or of the shell, and the rest. */
+function parts(printed) {
+  const text = printed.replaceAll("\r\n", "\n");
+  const [, isNew, out, code, ended] = /^(\[new shell\]\n)?([^]*?)\n*(?:Exit code: (-?\d+)|\[exit (-?\d+)\])?\s*$/.exec(text);
+  return { isNew: Boolean(isNew), out: out.trim(), code: code || ended, hasEnded: Boolean(ended), text };
 }
+const exec = async (server, command, more = {}) => parts(await server.call("ssh_exec", { command, ...more }));
 
 /** Every ping that runs, by its id. (WMI is not for users who come by network.) */
 const pings = async (server) => (await exec(server, "(Get-Process ping -ErrorAction SilentlyContinue).Id")).out.split("\n").filter(Boolean);
+
+/** Has a command stopped after some seconds. */
+async function stops(server, command) {
+  const before = await pings(server);
+  const begun = Date.now();
+  assert.match(await server.callError("ssh_exec", { command, timeout_seconds: 3 }), /timed out after 3s, and was stopped with Ctrl\+C/);
+  assert.ok(Date.now() - begun < 7_000, `took ${Date.now() - begun} ms`);
+  assert.deepEqual((await pings(server)).filter((id) => !before.includes(id)), []);
+}
 
 async function useHost(server, account) {
   // In the user's profile: C:\Users\Public is not for those who come by network.
@@ -81,7 +91,7 @@ async function useHost(server, account) {
   const remote = `${home}\\ssh test 目录`;
   const at = (name) => `${remote}\\${name}`;
   const here = (name) => path.join(local, `${account} ${name}`);
-  await server.call("ssh_exec", { cwd: "~", command: `Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '${remote}'; [void](mkdir '${remote}'); exit 0` });
+  await exec(server, `Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '${remote}'; [void](mkdir '${remote}')`);
 
   await test("knows that it is Windows", async () => {
     const text = await server.call("ssh_connect", {});
@@ -91,16 +101,37 @@ async function useHost(server, account) {
     assert.doesNotMatch(text, /127\.0\.0\.1|ssh.user|ssh.admin|by-key/i);
   });
   await test("runs a command in a folder, and reports its output, errors and exit code", async () => {
-    const { code, out } = await exec(server, "(Get-Location).Path; 'a \"b\" 中文 é'; \"it's $(1 + 1)\"", { cwd: "C:\\Program Files" });
+    const { code, out } = await exec(server, "Set-Location 'C:\\Program Files'; (Get-Location).Path; 'a \"b\" 中文 é'; \"it's $(1 + 1)\"");
     assert.equal(out, "C:\\Program Files\na \"b\" 中文 é\nit's 2");
     assert.equal(code, "0");
     const native = await exec(server, "cmd /c 'echo 输出 && echo 错误 1>&2 && exit 7'");
-    assert.deepEqual([native.code, native.out, native.err], ["7", "输出", "错误"]);
+    assert.deepEqual([native.code, native.out], ["7", "输出 \n错误"]);
     const failing = await exec(server, "Get-Item C:\\nowhere");
-    assert.deepEqual([failing.code, /nowhere/.test(failing.err), /CLIXML/.test(failing.text)], ["1", true, false], failing.text);
-    const nowhere = await exec(server, "'ran'", { cwd: "C:\\No Such" });
-    assert.deepEqual([nowhere.code, nowhere.out], ["1", ""]);
-    assert.match(nowhere.err, /does not exist[^]*No Such/);
+    assert.deepEqual([failing.code, /nowhere/.test(failing.out), /CLIXML/.test(failing.text)], ["1", true, false], failing.text);
+  });
+  await test("keeps the shell, until it ends itself or the connection is closed", async () => {
+    assert.deepEqual(await exec(server, "$JanTest = '一'; $env:JAN_TEST = 'é'; Set-Location $HOME").then(({ isNew, code }) => [isNew, code]), [false, "0"]);
+    const tell = "\"[$JanTest$env:JAN_TEST] $(Get-Location)\"";
+    assert.equal((await exec(server, tell)).out, `[一é] ${home}`);
+    const ended = await exec(server, "exit 5");
+    assert.deepEqual([ended.code, ended.hasEnded], ["5", true]);
+    const next = await exec(server, tell);
+    assert.deepEqual([next.isNew, next.out], [true, `[] ${home}`]);
+    await exec(server, "$JanTest = 1");
+    await server.call("ssh_disconnect", {});
+    assert.equal((await exec(server, tell)).out, `[] ${home}`);
+  });
+  await test("gives every chat its own, also at the same time", async () => {
+    const inChat = async (id, command) => parts((await server.request("tools/call", { name: "ssh_exec", arguments: { command }, _meta: { "jan/chat": { id } } })).content[0].text).out;
+    await Promise.all(["a", "b"].map((id) => inChat(id, `$JanTest = '${id}'; $PID`)));
+    assert.deepEqual(await Promise.all(["b", "a"].map((id) => inChat(id, "$JanTest"))), ["b", "a"]);
+    const id = await inChat("a", "$PID");
+    const isThere = async () => (await exec(server, `[bool](Get-Process -Id ${id} -ErrorAction SilentlyContinue)`)).out;
+    assert.equal(await isThere(), "True");
+    server.send({ method: "jan/chat/closed", params: { id: "a" } });
+    await sleep(3000);
+    assert.equal(await isThere(), "False");
+    server.send({ method: "jan/chat/closed", params: { id: "b" } });
   });
   await test("runs a long command", async () => {
     // Longer than Windows lets a command line be, and nothing to compress.
@@ -112,29 +143,25 @@ async function useHost(server, account) {
     server.notifications.length = 0;
     const ask = async () => ((await server.request("jan/progress", { progressToken: "long" })).message || "").replaceAll("\r\n", "\n");
     const command = "'begun 中'; [Console]::Error.WriteLine('错误'); Start-Sleep 6; 'end'; exit 4";
-    const running = server.request("tools/call", { name: "ssh_exec", arguments: { cwd: "~", command }, _meta: { progressToken: "long" } });
+    const running = server.request("tools/call", { name: "ssh_exec", arguments: { command }, _meta: { progressToken: "long" } });
     let said = "";
     for (let i = 0; i < 60 && !/begun[^]*错误|错误[^]*begun/.test(said); i++) {
       await sleep(100);
       said += await ask();
     }
-    assert.match(said, /--- STDOUT ---\nbegun 中\n/);
-    assert.match(said, /--- STDERR ---\n错误\n/);
+    assert.match(said, /begun 中\n错误\n/);
     assert.equal(await ask(), "");
     assert.deepEqual(server.notifications, []);
     const { text } = (await running).content[0];
-    assert.match(text.replaceAll("\r\n", "\n"), /ExitCode: 4\n--- STDOUT ---\nend\n*$/);
-    assert.deepEqual(server.notifications.splice(0).map(({ params }) => params), [{ progressToken: "long", progress: 1, total: 1, message: "ExitCode: 4" }]);
+    assert.match(text.replaceAll("\r\n", "\n"), /^end\n+\[exit 4\]$/);
+    assert.deepEqual(server.notifications.splice(0).map(({ params }) => params), [{ progressToken: "long", progress: 1, total: 1 }]);
     assert.equal(await ask(), "");
   });
-  await test("ends a command that takes too long, with what it started", async () => {
-    const before = await pings(server);
-    const begun = Date.now();
-    const answer = await server.exchange("tools/call", { name: "ssh_exec", arguments: { cwd: "~", command: "cmd /c 'ping -n 60 127.0.0.1 & rem'", timeout_seconds: 4 } });
-    assert.match(JSON.stringify(answer), /time(d )?-?out/i);
-    assert.ok(Date.now() - begun < 20_000, `took ${Date.now() - begun} ms`);
-    await sleep(1500);
-    assert.deepEqual((await pings(server)).filter((id) => !before.includes(id)), []);
+  await test("stops a command that takes too long, with what it started, and keeps the shell", async () => {
+    await exec(server, "$JanTest = 1");
+    await stops(server, "cmd /c 'ping -n 60 127.0.0.1 & rem'");
+    await stops(server, "$JanTest = 2; Start-Sleep 60");
+    assert.deepEqual(await exec(server, "$JanTest").then(({ isNew, out }) => [isNew, out]), [false, "2"]);
   });
   await test("writes, reads, edits, lists and searches files", async () => {
     const file = at("子 文件夹\\配置 1.txt");
@@ -185,9 +212,9 @@ async function useHost(server, account) {
     assert.equal(early.running, true, JSON.stringify(early));
     await server.call("ssh_disconnect", {});
     await sleep(16_000);
-    const { running, exitCode, output } = JSON.parse(await server.call("ssh_bg_status", { job_id: job.jobId }));
-    assert.deepEqual([running, exitCode], [false, 5], output);
-    assert.match(output, /^开始[^]*line 12[^]*结束/);
+    const { running, output } = JSON.parse(await server.call("ssh_bg_status", { job_id: job.jobId }));
+    assert.equal(running, false);
+    assert.match(output, /^开始[^]*line 12[^]*结束\s+Exit code: 5\s+$/);
   });
   await test("ends a job with what it started", async () => {
     const before = await pings(server);
@@ -223,7 +250,7 @@ await test("connects with the password the model gives", async () => {
   const server = start({ MODEL_DECIDES: "true" });
   await server.initialize();
   const target = `ssh admin@${address}`;
-  assert.match(await server.callError("ssh_exec", { target, cwd: "~", command: "'ran'" }), /ssh_connect/);
+  assert.match(await server.callError("ssh_exec", { target, command: "'ran'" }), /ssh_connect/);
   assert.equal(JSON.parse(await server.call("ssh_connect", { target, password })).target, target);
   assert.equal((await exec(server, "$env:USERNAME", { target })).out, "ssh admin");
   await server.close();
@@ -235,36 +262,82 @@ const inShells = {
   "cmd.exe": {
     says: "@echo off\necho a \"b\" 中文 é ^& %%PATH%%\nfor %%i in (1 2) do echo %%i\necho 错误 1>&2\nexit /b 7",
     output: 'a "b" 中文 é & %PATH%\n1\n2',
+    keeps: ["@set JAN_TEST=一& cd /d C:\\Windows", "@echo %JAN_TEST% %CD%", "一 C:\\Windows"],
+    waits: ["@ping -n 60 127.0.0.1\n@echo went on", "@for /l %%i in (0,0,1) do @rem"],
   },
-  "C:\\Program Files\\Git\\bin\\bash": { says: "cat; echo 'a \"b\" 中文 é' '%PATH%'\nfor i in 1 2; do\n  echo $i\ndone\necho 错误 >&2\nexit 7", output: 'a "b" 中文 é %PATH%\n1\n2' },
-  "pwsh.exe": { says: "'a \"b\" 中文 é %PATH%'\nforeach ($i in 1..2) {\n  $i\n}\n[Console]::Error.WriteLine('错误')\n$PSVersionTable.PSVersion.Major -gt 5 && $(exit 7)", output: 'a "b" 中文 é %PATH%\n1\n2\nTrue' },
+  "C:\\Program Files\\Git\\bin\\bash.exe": {
+    says: "cat; echo 'a \"b\" 中文 é' '%PATH%'\nfor i in 1 2; do\n  echo $i\ndone\necho 错误 >&2\nexit 7",
+    output: 'a "b" 中文 é %PATH%\n1\n2',
+    keeps: ["jan_test=一; cd /c/Windows", "echo $jan_test $PWD", "一 /c/Windows"],
+    waits: ["ping -n 60 127.0.0.1; echo went on", "sleep 60; echo went on", "while :; do :; done"],
+  },
+  "pwsh.exe": {
+    says: "'a \"b\" 中文 é %PATH%'\nforeach ($i in 1..2) {\n  $i\n}\n[Console]::Error.WriteLine('错误')\n$PSVersionTable.PSVersion.Major -gt 5 && $(exit 7)",
+    output: 'a "b" 中文 é %PATH%\n1\n2\nTrue',
+    keeps: ["$JanTest = '一'; cd C:\\Windows", "\"$JanTest $PWD\"", "一 C:\\Windows"],
+    waits: ["ping -n 60 127.0.0.1; 'went on'", "Start-Sleep 60; 'went on'"],
+  },
+  "python.exe": {
+    says: "import os, sys\nprint('a \"b\" 中文 é', '%PATH%')\nfor i in 1, 2:\n    print(i)\nsys.stdout.flush()\nprint('错误', file=sys.stderr, flush=True)\nos._exit(7)",
+    output: 'a "b" 中文 é %PATH%\n1\n2',
+    keeps: ["jan_test = '一'; os.chdir('C:/Windows')", "print(jan_test, os.getcwd())", "一 C:\\Windows"],
+    waits: ["import subprocess; subprocess.run('ping -n 60 127.0.0.1'); print('went on')", "import time; time.sleep(60); print('went on')"],
+  },
   [`"${node12}"`]: { says: "console.log('a \"b\" 中文 é', '%PATH%');\nconsole.error('错误');\nprocess.exit(7)", output: 'a "b" 中文 é %PATH%' },
 };
-for (const [shell, { says, output }] of Object.entries(inShells)) {
+for (const [shell, { says, output, keeps, waits = [] }] of Object.entries(inShells)) {
+  const server = start({ ...accounts["ssh admin by password"], SHELL: shell });
+  await server.initialize();
   await test(`runs commands and jobs in ${shell}`, async () => {
-    const server = start({ ...accounts["ssh admin by password"], SHELL: shell });
-    try {
-      await server.initialize();
-      const { code, out, err, text } = await exec(server, says);
-      assert.deepEqual([code, out, err], ["7", output, "错误"], text);
-      const { jobId: job_id } = JSON.parse(await server.call("ssh_bg_start", { cwd: "~", command: says }));
-      let job;
-      for (let i = 0; i < 40 && (!job || job.running); i++) {
-        await sleep(500);
-        job = JSON.parse(await server.call("ssh_bg_status", { job_id }));
-      }
-      const lines = job.output.replaceAll("\r\n", "\n").trim().split("\n");
-      assert.deepEqual([job.exitCode, lines.filter((line) => line !== "错误").join("\n"), lines.length], [7, output, output.split("\n").length + 1], JSON.stringify(job));
-    } finally {
-      await server.kill();
+    const isRight = ({ code, out, text }) => {
+      const lines = out.split("\n");
+      assert.deepEqual([code, lines.filter((line) => line.trim() !== "错误").join("\n"), lines.length], ["7", output, output.split("\n").length + 1], text);
+    };
+    isRight(await exec(server, says));
+    const { jobId: job_id } = JSON.parse(await server.call("ssh_bg_start", { cwd: "~", command: says }));
+    let job;
+    for (let i = 0; i < 40 && (!job || job.running); i++) {
+      await sleep(500);
+      job = JSON.parse(await server.call("ssh_bg_status", { job_id }));
     }
+    isRight({ ...parts(job.output), ...(job.exitCode === undefined ? {} : { code: String(job.exitCode) }), text: JSON.stringify(job) });
   });
+  if (keeps) {
+    await test(`keeps ${shell}, and stops commands there with Ctrl+C`, async () => {
+      const [set, tell, told] = keeps;
+      const long = `${"x".repeat(100)}\n`.repeat(3000);
+      await exec(server, set);
+      assert.equal((await exec(server, tell)).out, told);
+      if (/bash/.test(shell)) assert.equal((await exec(server, `cat <<'END' | wc -c\n${long}END`)).out, String(long.length));
+      for (const command of waits) {
+        const text = await server.callError("ssh_exec", { command, timeout_seconds: 2 });
+        assert.match(text, /timed out after 2s, and was stopped with Ctrl\+C/, command);
+        assert.doesNotMatch(text, /went on\r?$/m);
+        assert.equal((await exec(server, tell)).out, told, command);
+      }
+      const left = execFileSync("tasklist", ["/fi", "imagename eq ping.exe", "/nh"], { encoding: "utf8" });
+      assert.doesNotMatch(left, /ping/i);
+    });
+  }
+  await server.kill();
 }
 await test("says that a shell is not there", async () => {
   const server = start({ ...accounts["ssh-user by password"], SHELL: "C:\\no\\shell" });
   await server.initialize();
-  assert.match((await exec(server, "'ran'")).err, /The shell the user has set for SSH, C:\\no\\shell, is not on that computer/);
+  assert.match(await server.callError("ssh_exec", { command: "'ran'" }), /The shell the user has set for SSH, C:\\no\\shell, is not on that computer/);
   await server.close();
+});
+await test("leaves nothing behind when it is killed", async () => {
+  const shells = () => execFileSync("tasklist", ["/v", "/fo", "csv", "/nh"], { encoding: "latin1", maxBuffer: 1e8 }).split("\n").filter((line) => /ssh-user/.test(line) && /^"(powershell|ping|cmd)/i.test(line));
+  const server = start(accounts["ssh-user by password"]);
+  await server.initialize();
+  assert.equal((await exec(server, "1")).out, "1");
+  server.request("tools/call", { name: "ssh_exec", arguments: { command: "ping -n 60 127.0.0.1" } }).catch(() => {});
+  await sleep(1500);
+  assert.notDeepEqual(shells(), []);
+  await server.kill();
+  for (let i = 0; i < 20 && shells().length > 0; i++) await sleep(1000);
+  assert.deepEqual(shells(), []);
 });
 
 /** What the SSH server starts for a command. */

@@ -36,7 +36,31 @@
     border: 0; border-radius: 6px; background: none; color: var(--color-text-secondary, GrayText); cursor: pointer;
   }
   .button svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .button:hover, .option:hover, .option.at { background: var(--color-background-secondary, ButtonFace); }
+  .button:hover, .macro:hover { background: var(--color-background-secondary, ButtonFace); }
+  .mono, textarea.text { font-family: var(--font-mono, monospace); font-size: 12px; }
+  textarea.text { display: block; height: auto; padding: 8px 12px; line-height: 18px; white-space: pre; overflow: auto; resize: none; }
+  #form .text + *, #form p + .text { margin-top: 8px; }
+  .evaluated { margin: 8px 0 0; font-size: 12px; color: var(--color-text-secondary, GrayText); }
+  .evaluated pre {
+    margin: 4px 0 0; padding: 8px 12px; max-height: 160px; overflow: auto; border-radius: 6px;
+    border: 1px solid var(--color-border-primary, GrayText); background: var(--color-background-secondary, ButtonFace);
+  }
+  .choice {
+    flex: none; width: auto; min-width: 176px; height: 32px; padding: 0 32px 0 12px; font: inherit; color: inherit; appearance: none; -webkit-appearance: none; outline: none; cursor: pointer;
+    border: 1px solid var(--color-border-primary, GrayText); border-radius: var(--border-radius-md, 8px); background: transparent;
+  }
+  .choice option { color: var(--color-text-primary, CanvasText); background: var(--color-background-primary, Canvas); }
+  .choice:focus-visible, .plain:focus-visible { box-shadow: 0 0 0 3px var(--color-ring-primary, Highlight); }
+  .chooser { position: relative; }
+  .chooser svg { position: absolute; right: 10px; top: 8px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: .6; }
+  .plain {
+    height: 32px; padding: 0 12px; font: inherit; color: inherit; outline: none; cursor: pointer;
+    border: 1px solid var(--color-border-primary, GrayText); border-radius: var(--border-radius-md, 8px); background: transparent;
+  }
+  .macros { margin-top: 8px; border: 1px solid var(--color-border-primary, GrayText); border-radius: 6px; }
+  .macro { display: flex; gap: 16px; width: 100%; padding: 6px 12px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+  .macro :first-child { flex: none; width: 112px; }
+  .macro :last-child { word-break: break-all; color: var(--color-text-secondary, GrayText); }
   .switch {
     flex: none; position: relative; width: 34px; height: 18px; padding: 0; outline: none; cursor: pointer;
     border: 0; border-radius: 9px; background: var(--color-border-primary, GrayText); transition: background .15s;
@@ -47,11 +71,6 @@
   }
   .switch[aria-checked="true"] { background: var(--color-background-info, Highlight); }
   .switch[aria-checked="true"]::after { transform: translateX(16px); }
-  .options {
-    margin: 4px 0 0; padding: 4px; list-style: none;
-    border: 1px solid var(--color-border-primary, GrayText); border-radius: var(--border-radius-md, 8px);
-  }
-  .option { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
   [hidden] { display: none; }
 </style>
 </head>
@@ -73,17 +92,26 @@
   </div>
 </div>
 <div class="field">
-  <label for="shell" data-text="shell"></label>
-  <div class="box">
-    <input class="text with-button" id="shell" placeholder="powershell.exe" role="combobox" aria-controls="shells" aria-expanded="false">
-    <button type="button" class="button" id="presets" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"/></svg></button>
-  </div>
-  <ul class="options" id="shells" role="listbox" hidden></ul>
-  <p data-text="shellDesc"></p>
+  <h2 data-text="program"></h2>
 </div>
+<div class="field">
+  <div class="row">
+    <label for="preset" data-text="presets"></label>
+    <div class="chooser"><select class="choice" id="preset"></select><svg viewBox="0 0 24 24"><path d="M7 15l5 5l5 -5M7 9l5 -5l5 5"/></svg></div>
+  </div>
+  <p data-text="programDesc"></p>
+</div>
+<div id="form"></div>
 <div class="field">
   <div class="row"><label for="omitCr" data-text="omitCr"></label><button type="button" class="switch" role="switch" id="omitCr"></button></div>
   <p data-text="omitCrDesc"></p>
+</div>
+<div class="field">
+  <button type="button" class="plain" id="macros" aria-expanded="false"></button>
+  <div id="listed" hidden>
+    <p data-text="macrosDesc"></p>
+    <div class="macros" id="list"></div>
+  </div>
 </div>
 <div class="field">
   <h2 data-text="limits"></h2>
@@ -102,25 +130,58 @@
   <p data-text="fileTimeoutDesc"></p>
 </div>
 <div class="field"><div class="row"><label for="connectTimeout" data-text="connectTimeout"></label><input class="text number" id="connectTimeout" placeholder="10"></div></div>
-<div class="field" style="margin-bottom:0"><div class="row"><label for="idleTimeout" data-text="idleTimeout"></label><input class="text number" id="idleTimeout" placeholder="900"></div></div>
+<div class="field" style="margin-bottom:0"><div class="row"><label for="idleTimeout" data-text="idleTimeout"></label><input class="text number" id="idleTimeout" placeholder="0"></div></div>
 <script>
 const TEXTS = /*texts*/{};
-const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", shell: "SHELL", omitCr: "OMIT_CR",
+// See ../terminal.js.
+const PRESETS = /*presets*/[];
+const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR",
   commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT" };
 const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "idleTimeout"];
-const SHELLS = ["powershell.exe", "pwsh.exe", "cmd.exe"];
+// The fields as they are called everywhere, in every language, with the lines they have at least.
+const FIELDS = { shell: ["Shell"], parameters: ["Parameters"], initialize: ["Initialize", 1], prefix: ["Prefix", 1], postfix: ["Postfix", 3], terminator: ["Terminator"], interrupt: ["On Ctrl+C", 1] };
 const $ = (id) => document.getElementById(id);
 const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
 let env = {};
 let text = TEXTS.en;
 
 const get = (id) => env[`SSH_REMOTE_MCP_${NAMES[id]}`] || "";
-function set(id, value) {
-  const name = `SSH_REMOTE_MCP_${NAMES[id]}`;
-  env[name] = value;
-  send({ method: "jan/settings-changed", params: { env: { [name]: value } } });
+function change(values) {
+  Object.assign(env, values);
+  send({ method: "jan/settings-changed", params: { env: values } });
   show();
 }
+const set = (id, value) => change({ [`SSH_REMOTE_MCP_${NAMES[id]}`]: value });
+
+// The form, which is that of Settings > Shell. As long as only the shell is set, as in
+// earlier versions, the rest is what ownForm in ../terminal.js makes of it.
+const variable = (field) => `SSH_REMOTE_MCP_${field.toUpperCase()}`;
+function form() {
+  const own = {};
+  for (const field in FIELDS) own[field] = env[variable(field)] || "";
+  if (Object.keys(FIELDS).some((field) => field !== "shell" && env[variable(field)] !== undefined)) return own;
+  const shell = own.shell.trim() || "powershell.exe";
+  const name = shell.replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
+  const isUnix = /^(sh|zsh|dash|ash|ksh|mksh)$/.test(name) || (name === "bash" && !/\\|\.exe\s*"?$/i.test(shell));
+  const preset = PRESETS.find(({ id }) => id === (isUnix ? "unix" : name));
+  return { ...own, ...(preset && preset.form), shell };
+}
+/** All of them, since they belong together. */
+const fill = (fields) => change(Object.fromEntries(Object.entries({ ...form(), ...fields }).map(([field, value]) => [variable(field), value])));
+const presetNow = () => {
+  const now = form();
+  return PRESETS.find((preset) => Object.keys(FIELDS).every((field) => preset.form[field].trim() === now[field].trim()));
+};
+
+// What the macros come to. Those of the environment only the other computer knows.
+const MACRO = /\$\(((?!\d)[\w-]+(?:\(x86\))?)\)/gi;
+const RNG = "0".repeat(40).replace(/0/g, () => Math.floor(Math.random() * 10));
+function macros() {
+  const isUnix = /^\s*(\/|\$\(SHELL\))/i.test(form().shell);
+  const file = (name) => (isUnix ? `$JAN_FOLDER/${name}` : `%JAN_FOLDER%\\${name}`);
+  return { RNG, CHATDIR: isUnix ? "~/" : "%USERPROFILE%\\", PIPE: isUnix ? "3" : "1234", BATCHFILE: file(`jan-${RNG}.cmd`), EMPTYFILE: file(`jan-${RNG}.in`) };
+}
+const evaluated = (value, own) => value.replace(MACRO, (all, name) => own[name.toUpperCase()] || all).split("%24(").join("$(");
 
 const omits = () => !/^(false|0|no|off)$/i.test(get("omitCr").trim());
 
@@ -132,10 +193,23 @@ function show() {
   $("decided").textContent = decides ? text.modelDecidesOn : text.modelDecidesOff;
   $("own").hidden = decides;
   $("reveal").setAttribute("aria-label", text.password);
-  $("presets").setAttribute("aria-label", text.presets);
-  $("shells").setAttribute("aria-label", text.presets);
+  const own = macros();
+  const now = form();
+  for (const field in FIELDS) {
+    const box = $(field);
+    const value = evaluated(now[field], own);
+    if (box.value !== now[field]) box.value = now[field];
+    if (FIELDS[field][1]) box.rows = Math.min(Math.max(now[field].split("\n").length, FIELDS[field][1]) + 1, 12);
+    box.nextSibling.hidden = value === now[field];
+    box.nextSibling.lastChild.textContent = value;
+  }
+  $("custom").textContent = text.custom;
+  $("preset").value = (presetNow() || { id: "" }).id;
+  $("macros").textContent = `${text.macros} ${$("listed").hidden ? ">>" : "<<"}`;
+  $("macros").setAttribute("aria-expanded", !$("listed").hidden);
+  for (const row of $("list").children) row.lastChild.textContent = own[row.firstChild.textContent];
   // Not while it is typed in: the cursor would jump.
-  for (const id of ["host", "user", "password", "shell", ...NUMBERS]) if ($(id).value !== get(id)) $(id).value = get(id);
+  for (const id of ["host", "user", "password", ...NUMBERS]) if ($(id).value !== get(id)) $(id).value = get(id);
 }
 
 function use({ theme, locale, styles, "jan/settings": settings }) {
@@ -151,7 +225,7 @@ function use({ theme, locale, styles, "jan/settings": settings }) {
 
 $("modelDecides").onclick = () => set("modelDecides", String(get("modelDecides").trim() !== "true"));
 $("omitCr").onclick = () => set("omitCr", String(!omits()));
-for (const id of ["host", "user", "password", "shell"]) {
+for (const id of ["host", "user", "password"]) {
   Object.assign($(id), { autocomplete: id === "password" ? "new-password" : "off", spellcheck: false, autocapitalize: "off" });
   $(id).oninput = () => set(id, $(id).value);
 }
@@ -161,49 +235,47 @@ for (const id of NUMBERS) {
 }
 $("reveal").onclick = () => ($("password").type = $("password").type === "password" ? "text" : "password");
 
-// The shells offered, below the field they fill in. Any other can be typed.
-let at = -1;
-function open(is) {
-  at = -1;
-  $("shells").hidden = !is;
-  $("shell").setAttribute("aria-expanded", is);
-  mark();
+function add(parent, tag, properties, attributes = {}) {
+  const element = Object.assign(document.createElement(tag), properties);
+  for (const name in attributes) element.setAttribute(name, attributes[name]);
+  parent.append(element);
+  return element;
 }
-function mark() {
-  [...$("shells").children].forEach((option, index) => {
-    option.classList.toggle("at", index === at);
-    option.setAttribute("aria-selected", index === at);
-  });
-  if (at < 0) $("shell").removeAttribute("aria-activedescendant");
-  else $("shell").setAttribute("aria-activedescendant", `shell-${at}`);
+
+let last = "postfix";
+for (const [field, [label, lines]] of Object.entries(FIELDS)) {
+  const box = add($("form"), "div", { className: "field" });
+  add(box, "label", { htmlFor: field, textContent: label });
+  add(box, "p", {}, { "data-text": `${field}Desc`, style: "margin-top:-8px" });
+  const control = add(box, lines ? "textarea" : "input", { id: field, className: "text mono", spellcheck: false }, { autocomplete: "off", autocapitalize: "off", autocorrect: "off", ...(lines ? { wrap: "off" } : {}) });
+  control.oninput = () => fill({ [field]: control.value });
+  control.onfocus = () => (last = field);
+  const value = add(box, "div", { className: "evaluated" });
+  add(value, "div", {}, { "data-text": "evaluated" });
+  add(value, "pre", { className: "mono" });
 }
-function pick(shell) {
-  set("shell", shell);
-  open(false);
-  $("shell").focus();
-}
-SHELLS.forEach((shell, index) => {
-  const option = document.createElement("li");
-  Object.assign(option, { className: "option", id: `shell-${index}`, textContent: shell });
-  option.setAttribute("role", "option");
-  option.onmousedown = (event) => event.preventDefault();
-  option.onclick = () => pick(shell);
-  $("shells").append(option);
-});
-$("presets").onmousedown = (event) => event.preventDefault();
-$("presets").onclick = () => { open($("shells").hidden); $("shell").focus(); };
-$("shell").onblur = () => open(false);
-$("shell").onkeydown = (event) => {
-  const isOpen = !$("shells").hidden;
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    if (!isOpen) open(true);
-    at = (at + (event.key === "ArrowDown" ? 1 : at < 0 ? 0 : -1) + SHELLS.length) % SHELLS.length;
-    mark();
-  } else if (isOpen && event.key === "Enter" && at >= 0) pick(SHELLS[at]);
-  else if (isOpen && event.key === "Escape") open(false);
-  else return;
-  event.preventDefault();
+
+// A preset writes into the same fields the user edits by hand, and nothing remembers that it was used.
+add($("preset"), "option", { id: "custom", value: "", hidden: true });
+for (const { id, name } of PRESETS) add($("preset"), "option", { value: id, textContent: name });
+$("preset").onchange = () => fill(PRESETS.find(({ id }) => id === $("preset").value).form);
+
+$("macros").onclick = () => {
+  $("listed").hidden = !$("listed").hidden;
+  show();
 };
+for (const name in macros()) {
+  const row = add($("list"), "button", { type: "button", className: "macro mono" });
+  add(row, "span", { textContent: name });
+  add(row, "span");
+  // At the cursor, or where it was, in the field used last.
+  row.onclick = () => {
+    const control = $(last);
+    control.focus();
+    control.setRangeText(`$(${name})`, control.selectionStart, control.selectionEnd, "end");
+    fill({ [last]: control.value });
+  };
+}
 
 addEventListener("message", ({ source, data }) => {
   if (source !== parent || !data || data.jsonrpc !== "2.0") return;

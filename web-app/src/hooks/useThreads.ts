@@ -8,7 +8,7 @@ import { ExtensionManager } from '@/lib/extension'
 import { ExtensionTypeEnum, VectorDBExtension } from '@janhq/core'
 import { useChatSessions } from '@/stores/chat-session-store'
 import { useAppState } from '@/hooks/useAppState'
-import { cleanupThreadWorkspace } from '@/lib/agentTools'
+import { cleanupThreadWorkspace, closeMcpChat } from '@/lib/agentTools'
 
 type ThreadState = {
   threads: Record<string, Thread>
@@ -87,7 +87,7 @@ const cleanupThreadCache = async (threadId: string) => {
 const cleanupThreadArtifacts = (threadId: string) => {
   cleanupVectorDB(threadId)
   cleanupThreadCache(threadId)
-  cleanupThreadWorkspace(threadId)
+  cleanupThreadWorkspace(threadId).then(() => closeMcpChat(threadId))
   useChatShell.getState().removeThread(threadId)
 }
 

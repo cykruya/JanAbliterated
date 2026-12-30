@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use rmcp::model::{
     CallToolRequest, CallToolRequestParams, CallToolResult, CancelledNotificationParam,
-    ClientRequest, ContentBlock, CustomRequest, CustomResult, ProgressToken, ServerResult, Tool,
+    ClientNotification, ClientRequest, ContentBlock, CustomNotification, CustomRequest,
+    CustomResult, ProgressToken, ServerResult, Tool,
 };
 use rmcp::service::{Peer, PeerRequestOptions, RoleClient, ServiceError};
 use serde::Deserialize;
@@ -25,6 +26,34 @@ use super::truncate::truncate_tool_result;
 /// `experimental` capabilities can be asked with a request of this name for what a call
 /// has to say so far. See "Extensions for MCP Servers" in the help.
 const PROGRESS: &str = "jan/progress";
+
+/// Another one: a server that declares this is told with each call, in its `_meta`, which
+/// conversation it is from, and by [`CHAT_CLOSED`] when that is over, so that it can keep
+/// something for each.
+const CHAT: &str = "jan/chat";
+const CHAT_CLOSED: &str = "jan/chat/closed";
+
+/// The servers that have been told of a conversation, by its id and their names.
+static TOLD: Mutex<BTreeMap<String, HashMap<String, Peer<RoleClient>>>> =
+    Mutex::new(BTreeMap::new());
+
+fn can(peer: &Peer<RoleClient>, extension: &str) -> bool {
+    let info = peer.peer_info();
+    let extensions = info.as_ref().and_then(|info| info.capabilities.experimental.as_ref());
+    extensions.is_some_and(|extensions| extensions.contains_key(extension))
+}
+
+/// Tells the servers that have had calls from a conversation that it is over.
+pub(crate) async fn close_chat(id: &str) {
+    let told = TOLD.lock().unwrap().remove(id);
+    for (server, peer) in told.into_iter().flatten() {
+        let closed = CustomNotification::new(CHAT_CLOSED, Some(json!({ "id": id })));
+        let closed = ClientNotification::CustomNotification(closed);
+        if let Err(e) = peer.send_notification(closed).await {
+            log::debug!("MCP server {server} was not told of the end of a chat: {e}");
+        }
+    }
+}
 
 /// What is known of a server that is at a call.
 #[derive(Default)]
@@ -303,6 +332,10 @@ impl Conversation {
 impl Drop for Conversation {
     fn drop(&mut self) {
         running::close(Some(&self.0), None);
+        let id = std::mem::take(&mut self.0);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { close_chat(&id).await });
+        }
     }
 }
 
@@ -311,13 +344,18 @@ impl Drop for Conversation {
 pub(crate) async fn call_tool(
     server: &str,
     peer: &Peer<RoleClient>,
-    params: CallToolRequestParams,
+    mut params: CallToolRequestParams,
     limits: &Limits,
     caller: Caller<'_>,
     failed: impl FnOnce(&str) + Send + 'static,
 ) -> Result<CallToolResult, String> {
     let at_it = Call::of(server);
     let what = params.name.to_string();
+    if let Some(id) = caller.thread.filter(|_| can(peer, CHAT)) {
+        params.meta.get_or_insert_default().insert(CHAT.to_string(), json!({ "id": id }));
+        let mut told = TOLD.lock().unwrap();
+        told.entry(id.to_string()).or_default().insert(server.to_string(), peer.clone());
+    }
     let request = ClientRequest::CallToolRequest(CallToolRequest::new(params));
     let sent = peer.send_cancellable_request(request, PeerRequestOptions::no_options()).await;
     let sent = match sent {
@@ -328,12 +366,11 @@ pub(crate) async fn call_tool(
         }
     };
     let (mut answer, id) = (sent.rx, sent.id);
-    let can = peer.peer_info().and_then(|info| info.capabilities.experimental.clone());
     let sent = Arc::new(Sent {
         server: server.to_string(),
         peer: sent.peer,
         token: sent.progress_token,
-        answers: can.is_some_and(|can| can.contains_key(PROGRESS)),
+        answers: can(peer, PROGRESS),
         limit: limits.answers,
         max_chars: limits.max_chars,
         pending: Default::default(),
@@ -438,7 +475,10 @@ mod tests {
             let (input, output) = split(server);
             let mut fake = Fake { name, input: BufReader::new(input).lines(), output };
             let capabilities = match asked {
-                true => json!({ "tools": {}, "experimental": { "jan/progress": {} } }),
+                true => json!({
+                    "tools": {},
+                    "experimental": { "jan/progress": {}, "jan/chat": {} }
+                }),
                 false => json!({ "tools": {} }),
             };
             let hello = async {
@@ -533,6 +573,37 @@ mod tests {
         assert_eq!(result["content"], answer["content"]);
         assert_eq!(result["structuredContent"], answer["structuredContent"]);
         assert!(!Call::is_running(fake.name));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_wants_to_know_is_told_of_the_chat_and_of_its_end() {
+        let (mut fake, client) = Fake::start("told", true).await;
+        let server = async {
+            let call = fake.next("tools/call").await;
+            assert_eq!(call["params"]["_meta"]["jan/chat"], json!({ "id": "told" }));
+            fake.end(&call, "done").await;
+        };
+        tokio::join!(client.call(0), server);
+        close_chat("told").await;
+        let closed = fake.next("jan/chat/closed").await;
+        assert_eq!(closed["params"], json!({ "id": "told" }));
+
+        // Another program that calls tools through Jan is a conversation, too.
+        let conversation = Conversation::new();
+        let params = CallToolRequestParams::new("build");
+        let limits = Limits { wait: None, answers: Duration::from_secs(1), max_chars: 0 };
+        let peer = client.0.peer();
+        let call = call_tool("told", peer, params, &limits, conversation.caller(), |_| ());
+        let mut id = json!(null);
+        let server = async {
+            let call = fake.next("tools/call").await;
+            id = call["params"]["_meta"]["jan/chat"]["id"].clone();
+            fake.end(&call, "done").await;
+        };
+        let _ = tokio::join!(call, server);
+        drop(conversation);
+        assert_eq!(fake.next("jan/chat/closed").await["params"]["id"], id);
+        assert!(!TOLD.lock().unwrap().contains_key(id.as_str().unwrap()));
     }
 
     #[tokio::test]

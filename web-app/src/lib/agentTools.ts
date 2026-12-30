@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import {
   toolSchemas,
   executeTool,
@@ -260,6 +261,18 @@ export async function cleanupThreadWorkspace(threadId: string): Promise<void> {
   } catch (e) {
     console.warn(
       `[agentTools] Failed to delete workspace for thread ${threadId}:`,
+      messageOf(e)
+    )
+  }
+}
+
+/** Let the MCP servers close what they keep for a deleted thread, such as connections. */
+export async function closeMcpChat(threadId: string): Promise<void> {
+  try {
+    await invoke('close_mcp_chat', { threadId })
+  } catch (e) {
+    console.warn(
+      `[agentTools] Failed to tell the MCP servers of the end of thread ${threadId}:`,
       messageOf(e)
     )
   }

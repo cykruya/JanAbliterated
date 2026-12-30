@@ -7,63 +7,82 @@ import { output } from "./settings.js";
 
 const PROGRESS = "jan/progress";
 
-/** One of the two streams a command prints to, from the last time on. */
-class Stream {
-  constructor(name, most) {
-    this.name = name;
-    this.most = most;
+/** What a command prints, from the last time on: the beginning and the end of it, if it is too much. */
+class Printed {
+  constructor(most) {
+    this.first = Math.ceil(most / 2);
+    this.last = most - this.first;
     this.decoder = new StringDecoder("utf8");
     this.clear();
   }
   clear() {
-    this.chunks = [];
-    this.bytes = 0;
-    this.isCut = false;
+    this.head = [];
+    this.headBytes = 0;
+    this.tail = [];
+    this.tailBytes = 0;
+    this.left = 0;
   }
   add(data) {
-    const kept = data.slice(0, this.most - this.bytes);
-    if (kept.length < data.length) this.isCut = true;
-    if (kept.length > 0) this.chunks.push(kept);
-    this.bytes += kept.length;
+    const kept = data.slice(0, this.first - this.headBytes);
+    if (kept.length > 0) this.head.push(kept);
+    this.headBytes += kept.length;
+    if (kept.length === data.length) return;
+    this.tail.push(data.slice(kept.length));
+    this.tailBytes += data.length - kept.length;
+    while (this.tailBytes - this.tail[0].length >= this.last) this.drop(this.tail.shift().length);
+  }
+  drop(bytes) {
+    this.tailBytes -= bytes;
+    this.left += bytes;
   }
   /** What there is, but for the first bytes of a character of which the rest is to come. */
   take(isLast) {
-    const text = this.decoder.write(Buffer.concat(this.chunks)) + (isLast || this.isCut ? this.decoder.end() : "");
-    const taken = { name: this.name, text, isCut: this.isCut };
+    let tail = Buffer.concat(this.tail);
+    if (this.left > 0 || tail.length > this.last) {
+      let from = Math.max(tail.length - this.last, 0);
+      while ((tail[from] & 0xc0) === 0x80) from++;
+      this.drop(from);
+      tail = tail.slice(from);
+    }
+    let text = this.decoder.write(Buffer.concat(this.head));
+    if (this.left > 0) text += `${this.decoder.end()}\n[${this.left} bytes left out]\n`;
+    text += this.decoder.write(tail) + (isLast ? this.decoder.end() : "");
     this.clear();
-    return taken;
+    return output(text);
   }
 }
 
-/** As in the result of ssh_exec. */
-const printed = (streams) =>
-  streams
-    .filter(({ text }) => text)
-    .map(({ name, text, isCut }) => `--- ${name}${isCut ? " (TRUNCATED)" : ""} ---\n${output(text)}`)
-    .join("\n");
-
 class Call {
   constructor() {
-    this.streams = [];
     this.hasTold = false;
+    /** Whether the client has asked how far this is, so it no longer waits for it. */
+    this.isLeft = false;
+    this.leaving = [];
   }
 
-  /** What to have a command run with. */
+  /** Has `tell` called as soon as the client no longer waits for this. */
+  onLeft(tell) {
+    if (this.isLeft) tell();
+    else this.leaving.push(tell);
+  }
+
+  /** What is to get everything a command prints, of which no more than `most` bytes are kept. */
   watch(most) {
-    const [stdout, stderr] = (this.streams = ["STDOUT", "STDERR"].map((name) => new Stream(name, most)));
-    return { onStdout: (data) => stdout.add(data), onStderr: (data) => stderr.add(data) };
+    this.printed = new Printed(most);
+    return (data) => this.printed.add(data);
   }
 
-  /** The result of a command, without what has been told of it before. */
-  untold(result) {
-    this.progress = { progress: 1, total: 1, message: `ExitCode: ${result.exitCode === null ? "signal" : result.exitCode}` };
-    if (!this.hasTold) return result;
-    const [stdout, stderr] = this.streams.map((stream) => stream.take(true));
-    return { ...result, stdout: stdout.text, stdoutTruncated: stdout.isCut, stderr: stderr.text, stderrTruncated: stderr.isCut };
+  /** The result of a command that has ended: what it has printed, without what has been told of it before. */
+  untold() {
+    this.progress = { progress: 1, total: 1 };
+    const text = this.printed.take(true).trimEnd();
+    return text || (this.hasTold ? "" : "[no output]");
   }
 
   soFar() {
-    const message = printed(this.streams.map((stream) => stream.take(false)));
+    this.isLeft = true;
+    for (const tell of this.leaving.splice(0)) tell();
+    const message = this.printed ? this.printed.take(false) : "";
     if (message) this.hasTold = true;
     return { ...this.progress, ...(message ? { message } : {}) };
   }
@@ -72,9 +91,9 @@ class Call {
   end(result) {
     if (!result.isError) return this.progress;
     // Such as one that has taken too long.
-    const rest = printed(this.streams.map((stream) => stream.take(true)));
+    const rest = this.printed ? this.printed.take(true).trimEnd() : "";
     if (rest) result.content.push({ type: "text", text: rest });
-    return this.progress || this.streams.length > 0 ? { progress: 1, ...this.progress, message: "Failed" } : undefined;
+    return this.progress || this.printed ? { progress: 1, ...this.progress, message: "Failed" } : undefined;
   }
 }
 

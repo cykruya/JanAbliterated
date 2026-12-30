@@ -123,10 +123,11 @@ mod windows {
         // network likewise, once Windows was told to let it.
         let here = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
         let here = here.local_addr().expect("address").port();
+        // An error shows the command, so the answer must not be in there as it is.
         let connect = |host: &str, port: u16| {
             format!(
                 "$c = New-Object Net.Sockets.TcpClient\n\
-                 if ($c.ConnectAsync('{host}', {port}).Wait(15000)) {{ 'connected' }}"
+                 if ($c.ConnectAsync('{host}', {port}).Wait(15000)) {{ 'conn' + 'ected' }}"
             )
         };
         for (label, shell) in &shells {
