@@ -116,7 +116,19 @@ describe('SettingsMenu', () => {
       ['common:mcp-servers', '/settings/mcp-servers'],
       ['Llama.cpp', '/settings/providers/llamacpp'],
     ])
-    expect(screen.getByTestId('llamacpp-icon')).toHaveClass('text-muted-foreground')
+    expect(screen.getByTestId('llamacpp-icon')).toHaveAttribute(
+      'src',
+      expect.stringMatching(/^data:image\/png;base64,/)
+    )
+    // Each of the others has a color, and no two the same.
+    const colors = links.slice(0, -1).map(
+      ([name]) =>
+        screen
+          .getByText(name!)
+          .previousElementSibling!.getAttribute('class')!
+          .match(/text-\w+-\d+ dark:text-\w+-\d+/)![0]
+    )
+    expect(new Set(colors).size).toBe(links.length - 1)
     expect(screen.queryByTestId('provider-avatar-llama.cpp')).not.toBeInTheDocument()
     expect(screen.getByText('common:onlineModelProviders')).toBeInTheDocument()
   })

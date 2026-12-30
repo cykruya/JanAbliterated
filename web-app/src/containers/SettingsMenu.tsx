@@ -121,53 +121,68 @@ const SettingsMenu = () => {
       title: 'common:general',
       route: route.settings.general,
       icon: IconAdjustmentsHorizontal,
+      color: 'text-slate-500 dark:text-slate-400',
     },
     // "Appearance" is implemented by the existing Interface settings route.
     {
       title: 'common:appearance',
       route: route.settings.interface,
       icon: IconPalette,
+      color: 'text-pink-600 dark:text-pink-400',
     },
-    { title: 'common:assistants', route: route.settings.assistant, icon: IconFeather },
+    {
+      title: 'common:assistants',
+      route: route.settings.assistant,
+      icon: IconFeather,
+      color: 'text-violet-600 dark:text-violet-400',
+    },
     {
       title: 'common:attachments',
       route: route.settings.attachments,
       icon: IconPaperclip,
+      color: 'text-cyan-600 dark:text-cyan-400',
     },
     {
       title: 'common:local_api_server',
       route: route.settings.local_api_server,
       icon: IconCircles,
+      color: 'text-blue-600 dark:text-blue-400',
     },
     {
       title: 'common:https_proxy',
       route: route.settings.https_proxy,
       icon: IconWorld,
+      color: 'text-teal-600 dark:text-teal-400',
     },
     {
       title: 'common:web_search',
       route: route.settings.web_search,
       icon: IconWorldSearch,
+      color: 'text-indigo-600 dark:text-indigo-400',
     },
     {
       title: 'common:shell',
       route: route.settings.shell,
       icon: IconTerminal2,
+      color: 'text-slate-700 dark:text-slate-300',
     },
     {
       title: 'common:prompts',
       route: route.settings.prompts,
       icon: IconMessage2Cog,
+      color: 'text-yellow-600 dark:text-yellow-400',
     },
     {
       title: 'common:memories',
       route: route.settings.memories,
       icon: IconBookmark,
+      color: 'text-red-600 dark:text-red-400',
     },
     {
       title: 'common:keyboardShortcuts',
       route: route.settings.shortcuts,
       icon: IconCommand,
+      color: 'text-purple-600 dark:text-purple-400',
     },
     {
       title: 'common:hardware',
@@ -175,16 +190,19 @@ const SettingsMenu = () => {
       hasSubMenu: false,
       isEnabled: true,
       icon: IconCpu,
+      color: 'text-green-600 dark:text-green-400',
     },
     {
       title: 'common:mcp-servers',
       route: route.settings.mcp_servers,
       icon: IconTopologyStar3,
+      color: 'text-sky-600 dark:text-sky-400',
     },
     {
       title: 'Llama.cpp',
       route: route.settings.providers,
       params: { providerName: 'llamacpp' },
+      // It has a color of its own.
       icon: IconLlamacpp,
     },
   ]
@@ -202,7 +220,7 @@ const SettingsMenu = () => {
                 className="block px-2 gap-1.5 cursor-pointer hover:dark:bg-secondary/60 hover:bg-secondary py-1 w-full rounded-sm [&.active]:dark:bg-secondary/80 [&.active]:bg-secondary"
               >
                 <div className="flex items-center gap-2">
-                  <menu.icon size={18} className="shrink-0 text-muted-foreground" />
+                  <menu.icon size={18} className={cn('shrink-0', menu.color)} />
                   <span>{t(menu.title)}</span>
                 </div>
               </Link>

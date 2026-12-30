@@ -1,9 +1,6 @@
 import { PROVIDER_ICONS } from '@/constants/providerIcons'
-import { cn } from '@/lib/utils'
 
-const mask = `url(${PROVIDER_ICONS.llamacpp}) center / contain no-repeat`
-
-/** The logo of llama.cpp in the color of the text, as the icons it is next to. */
+/** The logo of llama.cpp, where the others are icons of a set. */
 export function IconLlamacpp({
   size,
   className,
@@ -12,11 +9,13 @@ export function IconLlamacpp({
   className?: string
 }) {
   return (
-    <span
-      aria-hidden
+    <img
+      src={PROVIDER_ICONS.llamacpp}
+      alt=""
+      width={size}
+      height={size}
+      className={className}
       data-testid="llamacpp-icon"
-      className={cn('inline-block bg-current', className)}
-      style={{ width: size, height: size, WebkitMask: mask, mask }}
     />
   )
 }
