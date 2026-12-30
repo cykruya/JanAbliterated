@@ -84,8 +84,7 @@ pub fn cancel(thread: &str) {
 }
 
 /// Tells the model that nothing of what earlier commands have set is there. In
-/// front of the output of a command that got a shell of its own.
-/// In front of the first output of a shell.
+/// front of the first output of a shell.
 fn new_shell_note() -> String {
     match note("newShell", &[]) {
         note if note.is_empty() => note,

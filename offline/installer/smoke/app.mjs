@@ -237,7 +237,7 @@ try {
       await invoke('deactivate_mcp_server', { name: 'ssh' })
       return content.map((part) => part.text).join('')
     }
-    const run = { cwd: '~', command: 'hostname' }
+    const run = { command: 'hostname' }
     assert.match(await useSsh({}, 'ssh_exec', run), /Settings > MCP Servers > ssh/)
     const own = await useSsh({ HOST: '127.0.0.1:9', USER: 'smoke', PASSWORD: 'smoke-secret' }, 'ssh_exec', run)
     assert.match(own, /ECONNREFUSED/)
@@ -260,10 +260,9 @@ try {
     await form.fill('#host', '127.0.0.1:9')
     await form.fill('#user', 'smoke')
     await form.fill('#password', 'smoke secret ')
-    await form.click('#presets')
+    await form.selectOption('#preset', 'cmd')
     await sleep(500)
     await page.screenshot({ path: path.join(opt.out, '10-mcp-settings.png') })
-    await form.click('text=cmd.exe')
 
     // The page has neither the app nor the network within its reach.
     assert.equal(await form.evaluate(() => typeof window.__TAURI_INTERNALS__), 'undefined')
@@ -284,9 +283,10 @@ try {
       return ssh.env.SSH_REMOTE_MCP_HOST && ssh
     })
     assert.deepEqual(
-      [saved.active, saved.env.SSH_REMOTE_MCP_USER, saved.env.SSH_REMOTE_MCP_PASSWORD, saved.env.SSH_REMOTE_MCP_SHELL],
-      [false, 'smoke', 'smoke secret ', 'cmd.exe']
+      ['USER', 'PASSWORD', 'SHELL', 'PARAMETERS', 'INITIALIZE', 'PREFIX'].map((name) => saved.env[`SSH_REMOTE_MCP_${name}`]),
+      ['smoke', 'smoke secret ', 'cmd.exe', '/D /Q', 'chcp 65001', '']
     )
+    assert.equal(saved.active, false)
     const tool = dialog.getByTestId('tool-ssh_exec')
     await tool.getByRole('button').first().click()
     await tool.getByRole('textbox').first().waitFor()

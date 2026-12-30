@@ -118,6 +118,7 @@ pub async fn upload_to_mcp_server<R: Runtime>(
     let mut params = CallToolRequestParams::new(tool.name.clone());
     params.arguments = Some([(path_argument, Value::String(path.clone()))].into_iter().collect());
     params.meta = Some(folders.meta());
+    super::calls::name_chat(&name, &peer, &thread_id, &mut params);
     let limit = state.mcp_settings.lock().await.upload_timeout_duration(size);
     log::info!("Handing {path} to {} of the MCP server {name}", tool.name);
     let (text, taken) = match timeout(limit, peer.call_tool(params)).await {

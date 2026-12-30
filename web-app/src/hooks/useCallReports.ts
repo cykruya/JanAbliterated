@@ -41,7 +41,6 @@ export const useCallReports = create<CallReportsState>((set, get) => ({
     }))
   },
   take: (threadId) => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { [threadId]: texts = [], ...reports } = get().reports
     if (texts.length) set({ reports })
     return texts

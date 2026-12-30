@@ -43,6 +43,20 @@ fn can(peer: &Peer<RoleClient>, extension: &str) -> bool {
     extensions.is_some_and(|extensions| extensions.contains_key(extension))
 }
 
+/// Tells a server that wants to know which conversation a call is from.
+pub(crate) fn name_chat(
+    server: &str,
+    peer: &Peer<RoleClient>,
+    id: &str,
+    params: &mut CallToolRequestParams,
+) {
+    if can(peer, CHAT) {
+        params.meta.get_or_insert_default().insert(CHAT.to_string(), json!({ "id": id }));
+        let mut told = TOLD.lock().unwrap();
+        told.entry(id.to_string()).or_default().insert(server.to_string(), peer.clone());
+    }
+}
+
 /// Tells the servers that have had calls from a conversation that it is over.
 pub(crate) async fn close_chat(id: &str) {
     let told = TOLD.lock().unwrap().remove(id);
@@ -351,10 +365,8 @@ pub(crate) async fn call_tool(
 ) -> Result<CallToolResult, String> {
     let at_it = Call::of(server);
     let what = params.name.to_string();
-    if let Some(id) = caller.thread.filter(|_| can(peer, CHAT)) {
-        params.meta.get_or_insert_default().insert(CHAT.to_string(), json!({ "id": id }));
-        let mut told = TOLD.lock().unwrap();
-        told.entry(id.to_string()).or_default().insert(server.to_string(), peer.clone());
+    if let Some(id) = caller.thread {
+        name_chat(server, peer, id, &mut params);
     }
     let request = ClientRequest::CallToolRequest(CallToolRequest::new(params));
     let sent = peer.send_cancellable_request(request, PeerRequestOptions::no_options()).await;

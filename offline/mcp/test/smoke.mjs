@@ -1272,14 +1272,18 @@ const tests = {
         const workFolder = path.join(temp, "chat");
         const uploadFolder = path.join(workFolder, "uploads");
         fs.mkdirSync(uploadFolder, { recursive: true });
-        const count = async (named, _meta = { "jan/fileUpload": { workFolder, uploadFolder } }) => {
+        const count = async (named, _meta = { "jan/fileUpload": { workFolder, uploadFolder }, "jan/chat": { id: "a" } }) => {
           const { content, isError } = await server.request("tools/call", { name: tools[0].name, arguments: { [pathArgument]: named }, _meta });
           return [content[0].text, isError];
         };
         const [kept, uploaded] = [path.join(workFolder, "a.txt"), path.join(uploadFolder, "b 中.txt")];
         for (const name of [kept, uploaded]) fs.writeFileSync(name, "1\n2\n3");
-        assert.deepEqual(await count(uploaded), ["Ahoy! b 中.txt has 3 lines.", false]);
-        assert.deepEqual(await count(kept), ["Ahoy! a.txt has 3 lines.", false]);
+        assert.deepEqual(await count(uploaded), ["Ahoy! b 中.txt has 3 lines, 3 so far in this chat.", false]);
+        assert.deepEqual(await count(kept), ["Ahoy! a.txt has 3 lines, 6 so far in this chat.", false]);
+        const inChat = async (id) => /\d+ so far/.exec((await count(kept, { "jan/fileUpload": { workFolder, uploadFolder }, "jan/chat": id && { id } }))[0])[0];
+        assert.deepEqual([await inChat("b"), await inChat("a"), await inChat()], ["3 so far", "9 so far", "3 so far"]);
+        server.send({ method: "jan/chat/closed", params: { id: "a" } });
+        assert.deepEqual([await inChat("b"), await inChat("a"), await inChat()], ["6 so far", "3 so far", "6 so far"]);
         assert.deepEqual([fs.existsSync(uploaded), fs.existsSync(kept)], [false, true]);
         for (const other of [file, workFolder, path.join(workFolder, "..", "example-server.js")]) assert.deepEqual(await count(other), ["Ahoy! Only files of this chat can be counted.", true]);
         assert.equal((await count(kept, {}))[1], true);
@@ -1288,7 +1292,7 @@ const tests = {
     });
     await test("says how far it is, has the rest in the result, and can be stopped", async () => {
       await withServer(example(), async (server, info) => {
-        assert.deepEqual(info.capabilities.experimental, { "jan/progress": {} });
+        assert.deepEqual(info.capabilities.experimental, { "jan/progress": {}, "jan/chat": {} });
         const running = server.request("tools/call", { name: "count_up", arguments: { to: 4 }, _meta: { progressToken: 1 } });
         const ask = (progressToken) => server.request("jan/progress", { progressToken });
         assert.deepEqual([await ask(1), await ask(2)], [{ progress: 0, total: 4 }, {}]);

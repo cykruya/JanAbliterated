@@ -71,8 +71,7 @@ pub fn offer_escalation(schemas: &mut [Value]) {
 }
 
 /// OpenAI function schemas for the built-in tools, one per `BUILTIN_TOOLS`
-/// entry. `screenshot` is desktop-only (`feature = "tauri"`), so the headless
-/// CLI advertises one fewer.
+/// entry.
 pub fn builtin_tool_schemas() -> Vec<Value> {
     let note = super::proc::shell().syntax_note();
     builtin_tool_schemas_with(note.as_deref(), false, ShellLimits::default())

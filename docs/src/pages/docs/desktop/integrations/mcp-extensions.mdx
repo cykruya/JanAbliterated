@@ -1,7 +1,7 @@
 ---
 title: Extensions for MCP Servers
 description: What an MCP server can do in JanAbliterated beyond the protocol, and how to write one that does
-keywords: [JanAbliterated, MCP, Model Context Protocol, extension, developer, settings page, iframe, file upload, progress, timeout, jan/settings, jan/fileUpload, jan/progress]
+keywords: [JanAbliterated, MCP, Model Context Protocol, extension, developer, settings page, iframe, file upload, progress, timeout, jan/settings, jan/fileUpload, jan/progress, jan/chat]
 ---
 
 import { Callout } from 'nextra/components'
@@ -9,13 +9,14 @@ import { Callout } from 'nextra/components'
 # Extensions for MCP Servers
 
 This page is for those who write MCP servers. Every server works in JanAbliterated as the
-[protocol](https://modelcontextprotocol.io) has it. On top of that, there are three extensions:
+[protocol](https://modelcontextprotocol.io) has it. On top of that, there are four extensions:
 
 | Extension | What it does | Where the server declares it |
 | --- | --- | --- |
 | [`jan/fileUpload`](#file-uploads) | The server takes the files a user attaches to a message | At a tool, in `tools/list` |
 | [`jan/settings`](#settings-page) | The server brings a page of its own to be set up with | At a resource, in `resources/list` |
 | [`jan/progress`](#calls-that-take-long) | The server says how far a call is whenever it is asked | In its capabilities, in the answer to `initialize` |
+| [`jan/chat`](#something-for-each-chat) | The server knows which chat a call is from, and when the chat is deleted, so that it can keep something for each | In its capabilities, in the answer to `initialize` |
 
 - Any server can use them, over `STDIO`, `HTTP` and `SSE` alike. There is no signature, no registration and no list of
   names. The **ssh** server that comes with JanAbliterated uses exactly what is described here.
@@ -23,7 +24,7 @@ This page is for those who write MCP servers. Every server works in JanAbliterat
 - Other clients ignore what they do not know, so the same server works with them, too.
 - In `initialize`, JanAbliterated gives its name as `clientInfo.name`: `JanAbliterated`.
 
-At the end of this page, there is a [complete server](#a-complete-example) that uses all three.
+At the end of this page, there is a [complete server](#a-complete-example) that uses all four.
 
 ## File Uploads
 
@@ -304,11 +305,65 @@ If the user clicks **Stop** or the model stops the call, JanAbliterated sends wh
 `requestId` is the `id` of the `tools/call` request. End what the call has begun, and do not answer it any more.
 JanAbliterated does not end your server for that.
 
+## Something for Each Chat
+
+JanAbliterated runs each server once, for all chats. With `jan/chat`, the server can tell them apart, for example to keep a
+connection, a session or a working directory for each. It declares that as an experimental capability, in the answer to
+`initialize`:
+
+```json
+{
+  "capabilities": {
+    "tools": {},
+    "experimental": { "jan/chat": {} }
+  }
+}
+```
+
+Every `tools/call` then says in its `_meta` which chat it is from:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 11,
+  "method": "tools/call",
+  "params": {
+    "name": "count_up",
+    "arguments": { "to": 60 },
+    "_meta": { "progressToken": 7, "jan/chat": { "id": "01JFG8Z5V3" } }
+  }
+}
+```
+
+When the user deletes the chat, the server gets a notification:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "jan/chat/closed",
+  "params": { "id": "01JFG8Z5V3" }
+}
+```
+
+- `id` is any text. It stays the same as long as there is the chat, also when JanAbliterated is started again. Do not take
+  anything from what it looks like, and do not use it as the name of a file.
+- There is nothing that says a chat begins. Set up what you keep for it at its first call.
+- The calls of one chat can overlap, as those of different chats can.
+- After `jan/chat/closed`, end what you keep for the chat. There is nothing to answer. Only servers that have had a call
+  from the chat since they were started are told.
+- When the server is turned off or JanAbliterated is closed, no chat is said to be closed. A `STDIO` server ends what it
+  keeps for all chats when its standard input ends.
+- A program that uses the tools through the [local API server](/docs/desktop/api-server) counts as a chat of its own, which is
+  over when the program has its answer.
+- A call without `jan/chat` comes from another client. Treat all of these as one chat.
+
+The **ssh** server keeps its connections and the shells on the other computer in this way.
+
 ## A Complete Example
 
 This server needs Node.js 12 or later and nothing else. It has two tools: `count_lines` counts the lines of a text file,
-also of one the user attaches, and `count_up` counts to a number, one each second. On its settings page, you can enter a
-word it begins its answers with.
+also of one the user attaches, and adds them up for each chat. `count_up` counts to a number, one each second. On its
+settings page, you can enter a word it begins its answers with.
 
 1. Save this as `example-server.js`, for example in `D:\mcp`:
 
@@ -419,8 +474,15 @@ function countLines({ file }, meta) {
   const lines = fs.readFileSync(file, 'utf8').split('\n').length
   // The copy of an attached file is ours.
   if (isIn(uploadFolder, file)) fs.unlinkSync(file)
-  return answer(`${path.basename(file)} has ${lines} lines.`)
+  // Other clients do not say which chat it is.
+  const { id } = meta['jan/chat'] || {}
+  const sum = (sums.get(id) || 0) + lines
+  sums.set(id, sum)
+  return answer(`${path.basename(file)} has ${lines} lines, ${sum} so far in this chat.`)
 }
+
+/** How many lines each chat has had counted, by its id. */
+const sums = new Map()
 
 /** The calls of count_up that are running, by the id of their request. */
 const running = new Map()
@@ -457,7 +519,7 @@ function handle({ id, method, params = {} }) {
         capabilities: {
           tools: {},
           resources: {},
-          experimental: { 'jan/progress': {} },
+          experimental: { 'jan/progress': {}, 'jan/chat': {} },
         },
       }
     case 'ping':
@@ -476,6 +538,9 @@ function handle({ id, method, params = {} }) {
       return { contents: [{ uri: PAGE.uri, mimeType: PAGE.mimeType, text: PAGE_HTML }] }
     case 'jan/progress':
       return progress(params)
+    case 'jan/chat/closed':
+      sums.delete(params.id)
+      return
     case 'notifications/cancelled': {
       const call = running.get(params.requestId)
       if (call) clearInterval(call.timer)
@@ -512,7 +577,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 
 3. Turn the server on. The gear next to it opens its settings page.
 4. In **Settings > Attachments**, choose **Let MCP handle file uploads > example**, attach a text file to a message, and
-   ask how many lines it has.
+   ask how many lines it has. Attach another one, and the answer has the sum of both. In a new chat, it begins anew.
 5. Ask the model to count up to 60. After 15 seconds, it gets the first numbers, and the rest later.
 
 `STDIO` servers get one message on each line of their standard input, and write one on each line of their standard

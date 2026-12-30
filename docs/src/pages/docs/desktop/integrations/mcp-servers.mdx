@@ -60,11 +60,17 @@ If you turn the switch on, the model decides which computer it connects to and a
 address, the user name and the password: tell it in the chat, or in the instructions of the
 [assistant](/docs/desktop/assistants).
 
-#### Choose the shell
+#### Set up the shell
 
-**Shell on the other computer** is the program that runs the model's commands there. Pick one from the list, or enter
-the name or the full path of another, for example `C:\Program Files\Git\bin\bash`. The list is for Windows computers; on
-others, its entries stand for the login shell of the account.
+**Shell program** is the same form as that of the shell on this computer, with the same presets, fields and macros. See
+[Choose the shell](/docs/desktop/shell#choose-the-shell) for what they mean. What is different here:
+
+- The programs are those of the other computer, and so are the environment variables in macros. `$(CHATDIR)` is the home
+  folder of the account.
+- There is one more preset, **Linux / macOS**. It uses the login shell of the account, whose path is in `$(SHELL)`, and
+  works with every usual one, such as bash, zsh, dash and ksh.
+- If the other computer does not run Windows and **Shell** is a program of Windows, such as `powershell.exe`, the preset
+  **Linux / macOS** is used instead. So with the default, both kinds of computers work.
 
 #### Decide what happens to progress bars
 
@@ -78,11 +84,11 @@ The fields under **Limits** apply to this server only. `0` lifts a limit, and an
 
 | Setting | Default | |
 | --- | --- | --- |
-| **Time limit for a command** | No limit | The command is then ended on the other computer. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
-| **Output kept of a command** | 256 KB | The beginning is kept, of normal output and errors each. The model can ask for up to 4 MB, or what you enter, if that is more |
+| **Time limit for a command** | No limit | The command is then stopped with Ctrl+C, and the shell stays. If the command does not end within 5 seconds, the shell is ended with it. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
+| **Output kept of a command** | 256 KB | Half of it from the beginning and half from the end. The model can ask for up to 4 MB, or what you enter, if that is more |
 | **Time limit for work with files** | 15 to 180 seconds | For each step in reading, writing and searching files. Sending and saving whole files may take longer, as long as data keeps arriving |
 | **Time limit for connecting** | 10 seconds | Some of the steps have up to 20 seconds, or what you enter, if that is more |
-| **Close an unused connection after** | 900 seconds | 30 seconds at least. It is opened again when it is needed |
+| **Close an unused connection after** | No limit | 30 seconds at least. The shells of the connection end with it. It is opened again when it is needed |
 
 A command does not have to end within the **Tool call timeout** of JanAbliterated; see
 [Calls that take long](#calls-that-take-long). The model then gets what the command has printed so far, and the rest when it
@@ -95,6 +101,17 @@ Click **Save**, turn the server on and ask for something in a chat, for example 
 JanAbliterated asks before each command.
 
 </Steps>
+
+Every chat has a connection and a shell of its own on the other computer. They stay until the chat is deleted, the server
+is turned off or JanAbliterated is closed, or until the model closes the connection with the tool `ssh_disconnect`:
+
+- The folder a command changes to, and the variables it sets, are still there for the next one.
+- A command waits until the one before it has ended. If that one takes longer than the **Tool call timeout**, the next
+  one gets a new shell, and the old one ends with its command. There can be 5 shells at the same time.
+- When the shell has ended, because of `exit` or because the connection was lost, the next command starts a new one.
+- The output of the first command in a new shell begins with the line `[new shell]`, so the model knows that folder and
+  variables are those of the start.
+- What is to go on without the connection, the model starts as a background job. Each job has a shell of its own.
 
 To send files, choose **Let MCP handle file uploads > ssh** in
 [**Settings > Attachments**](/docs/desktop/file-upload#what-happens-to-a-document). What you attach to a message then goes
