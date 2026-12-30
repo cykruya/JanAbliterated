@@ -94,8 +94,9 @@ If you edit an earlier message, have the model answer again or switch between th
 back. JanAbliterated makes no snapshots, and the model does not see that something was taken back. Without further measures, it takes
 the files it has made itself for yours.
 
-So the model is asked to keep the scratch folder in a [Git](https://git-scm.com) repository, if Git is installed on your
-computer. It does not come with JanAbliterated.
+So the model is asked to keep the scratch folder in a [Git](https://git-scm.com) repository, if Git works in the shell. It does
+not come with JanAbliterated, so you have to install it. In the mode **App container**, it does not work: Windows does not
+let programs there use the device `NUL`, and Git ends at once without it. Choose another mode if you want this.
 
 - At the end of each reply, the model commits everything, and writes the hash of the commit on the last line.
 - Before it does anything for your next message, it runs `git reset --hard` with the last hash that is left in the chat. So the

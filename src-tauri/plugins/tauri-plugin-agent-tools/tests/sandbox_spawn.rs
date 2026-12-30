@@ -415,24 +415,16 @@ mod shell_tool {
         let out = run_in(&rt, &ws, &store, &scratch, there, "simple", "echo x> chatdir.txt");
         assert!(ws.join("chatdir.txt").is_file(), "{out}");
 
-        // Files go back with the chat, as the description of the tool asks for.
+        // How the model finds out whether files can go back with the chat.
         let git = |command: &str| {
             let shell = terminal::preset("powershell-file").unwrap();
             run_in(&rt, &ws, &store, &scratch, shell, "git", command)
         };
-        let commit = "git add -A; git commit --allow-empty -m x; git rev-parse HEAD";
-        let out = git(&format!(
-            "git init; git config user.name jan; git config user.email jan@localhost; Set-Content a.txt 1; {commit}"
-        ));
-        let hash = |line: &&str| line.len() == 40 && line.chars().all(|c| c.is_ascii_hexdigit());
-        let hash = out.lines().rfind(hash).unwrap_or_else(|| panic!("Git in there: {out}"));
-        git(&format!("Set-Content a.txt 2; Set-Content b.txt 2; {commit}"));
-        std::fs::write(ws.join("attached.txt"), "new").unwrap();
-        git(&format!("git reset --hard {hash}"));
-        assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap().trim(), "1");
-        assert!(!ws.join("b.txt").exists() && ws.join("attached.txt").exists());
+        // Windows does not let it have the NUL device in there, which it opens at once. Should
+        // it ever, the help has to say so.
+        let out = git("git --version");
+        assert!(out.contains("/dev/null") && !out.contains("git version"), "Git works in there: {out}");
         session::close(None);
-        std::fs::remove_dir_all(ws.join(".git")).expect("the repository can be deleted");
 
         // What is said if the shell cannot start in there.
         let bash = terminal::preset("bash-file").unwrap();

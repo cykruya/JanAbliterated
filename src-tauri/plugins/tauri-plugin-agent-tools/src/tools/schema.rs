@@ -46,13 +46,13 @@ pub fn bash_description(note: Option<&str>, stays: bool, limits: ShellLimits) ->
 /// snapshots of the files, and the model does not see that anything was taken back.
 const GO_BACK_NOTE: &str = "
 
-The user can change or take back earlier messages, also yours. That takes this conversation back, but not the files: they stay as you left them in the part you can no longer see. If Git is installed, take them back as well:
+The user can change or take back earlier messages, also yours. That takes this conversation back, but not the files: they stay as you left them in the part you can no longer see. If `git --version` works in the shell, take them back as well:
 - Before you first change files in the folder the shell starts in, run `git init` there, set `user.name` and `user.email` for this repository only, and commit what is there (`git add -A`, `git commit --allow-empty`).
 - From then on, commit everything at the end of every reply in the same way, and write the hash that `git rev-parse HEAD` prints on a line of its own at the end of the reply.
 - Before anything else you do for a new message, run `git reset --hard` with the last hash you can see in this conversation, even if it is not the newest commit or not one of yours. Do not add or commit anything before that. If there is a repository but no hash to see, take its first commit (`git rev-list --max-parents=0 HEAD`).
 - If a file the user has attached is gone after that, `git checkout ORIG_HEAD -- FILE` brings it back.
 - Do all this only in that folder, never in a repository of the user.
-Without Git, remember that files this conversation does not explain may be your own work, and the reason why the user went back. Do not take them for the user's work or decision, and ask before you keep them or build on them.";
+If Git does not work, remember that files this conversation does not explain may be your own work, and the reason why the user went back. Do not take them for the user's work or decision, and ask before you keep them or build on them.";
 
 /// Tell the model in `schemas` how the files can go back together with the chat. Not for
 /// the command line: the shell starts in a project of the user there.
