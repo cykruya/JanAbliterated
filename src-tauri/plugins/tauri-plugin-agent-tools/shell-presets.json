@@ -42,7 +42,8 @@
     "commandExt": ".ps1",
     "lineEnd": "lf",
     "prefix": [
-      "$global:LASTEXITCODE = 0; $JanOk = $true",
+      "$global:LASTEXITCODE = 0",
+      "$JanOk = $true",
       ". ([ScriptBlock]::Create([IO.File]::ReadAllText(\"$(COMMANDFILE)$(COMMANDEXT)\") + \"`n`n`$JanOk = `$?\"))"
     ],
     "postfix": [
@@ -107,7 +108,8 @@
     "commandExt": ".ps1",
     "lineEnd": "lf",
     "prefix": [
-      "$global:LASTEXITCODE = 0; $JanOk = $true",
+      "$global:LASTEXITCODE = 0",
+      "$JanOk = $true",
       ". ([ScriptBlock]::Create([IO.File]::ReadAllText(\"$(COMMANDFILE)$(COMMANDEXT)\") + \"`n`n`$JanOk = `$?\"))"
     ],
     "postfix": [
@@ -130,8 +132,10 @@
     "lineEnd": "crlf",
     "prefix": ["(call )"],
     "postfix": [
-      "@echo off& echo.& echo Exit code: %errorlevel%",
-      "@echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+      "@echo off",
+      "echo.",
+      "echo Exit code: %errorlevel%",
+      "echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
@@ -148,8 +152,10 @@
     "lineEnd": "crlf",
     "prefix": ["@(call )& call \"$(COMMANDFILE)$(COMMANDEXT)\" <\"$(EMPTYFILE)\" & echo off"],
     "postfix": [
-      "@echo off& echo.& echo Exit code: %errorlevel%",
-      "@echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+      "@echo off",
+      "echo.",
+      "echo Exit code: %errorlevel%",
+      "echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": ["Y", "J", "O", "S"],
@@ -179,7 +185,8 @@
     "lineEnd": "lf",
     "prefix": ["JAN_FILE=\"$(EMPTYFILE)\"; jan_watch"],
     "postfix": [
-      "JAN_EXIT=$?; trap '' INT",
+      "JAN_EXIT=$?",
+      "trap '' INT",
       "{",
       "  echo",
       "  echo \"Exit code: $JAN_EXIT\"",
@@ -214,11 +221,13 @@
     "commandExt": ".sh",
     "lineEnd": "lf",
     "prefix": [
-      "JAN_FILE=\"$(EMPTYFILE)\"; jan_watch",
+      "JAN_FILE=\"$(EMPTYFILE)\"",
+      "jan_watch",
       ". \"$(COMMANDFILE)$(COMMANDEXT)\" </dev/null"
     ],
     "postfix": [
-      "JAN_EXIT=$?; trap '' INT",
+      "JAN_EXIT=$?",
+      "trap '' INT",
       "{",
       "  echo",
       "  echo \"Exit code: $JAN_EXIT\"",
@@ -245,7 +254,9 @@
     "prefix": [],
     "postfix": [
       "",
-      "print(f'\\nExit code: {int(sys.last_value is not None)}\\nJANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'); sys.last_value = None"
+      "print(f'\\nExit code: {int(sys.last_value is not None)}')",
+      "print('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
+      "sys.last_value = None"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
@@ -267,7 +278,9 @@
       "exec(compile(open(r'$(COMMANDFILE)$(COMMANDEXT)', encoding='utf-8').read(), '<command>', 'exec'))"
     ],
     "postfix": [
-      "print(f'\\nExit code: {int(sys.last_value is not None)}\\nJANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'); sys.last_value = None"
+      "print(f'\\nExit code: {int(sys.last_value is not None)}')",
+      "print('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
+      "sys.last_value = None"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
