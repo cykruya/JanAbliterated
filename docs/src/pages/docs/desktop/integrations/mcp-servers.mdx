@@ -78,15 +78,16 @@ The fields under **Limits** apply to this server only. `0` lifts a limit, and an
 
 | Setting | Default | |
 | --- | --- | --- |
-| **Time limit for a command** | 60 seconds | The command is then ended on the other computer. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
+| **Time limit for a command** | No limit | The command is then ended on the other computer. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
 | **Output kept of a command** | 256 KB | The beginning is kept, of normal output and errors each. The model can ask for up to 4 MB, or what you enter, if that is more |
 | **Time limit for work with files** | 15 to 180 seconds | For each step in reading, writing and searching files. Sending and saving whole files may take longer, as long as data keeps arriving |
-| **Time limit for connecting** | 10 seconds | |
+| **Time limit for connecting** | 10 seconds | Some of the steps have up to 20 seconds, or what you enter, if that is more |
 | **Close an unused connection after** | 900 seconds | 30 seconds at least. It is opened again when it is needed |
 
-JanAbliterated itself waits only as long as **Tool call timeout** says, and passes on only as much as **Max tool output
-characters** allows; see [Settings for All Servers](#settings-for-all-servers). For commands that take longer than 30
-seconds, raise the first one as well. Otherwise the model does not get their output, although they go on.
+A command does not have to end within the **Tool call timeout** of JanAbliterated; see
+[Calls that take long](#calls-that-take-long). The model then gets what the command has printed so far, and the rest when it
+has ended. JanAbliterated passes on only as much as **Max tool output characters** allows; see
+[Settings for All Servers](#settings-for-all-servers).
 
 #### Save and turn it on
 
@@ -167,31 +168,60 @@ them.
   button next to a text takes it back to its default. Texts you do not change always follow the server, also when a new
   version of it says something else.
 
-What JanAbliterated itself tells the models can be edited in [**Settings > Prompts**](/docs/desktop/settings#prompts).
+What JanAbliterated itself tells the models can be edited in [**Settings > Prompts**](/docs/desktop/settings#prompts), and what it
+adds to the results of tools under [**Notes in results**](/docs/desktop/settings#notes-in-results).
 
 ## Settings for All Servers
 
 - **Allow All MCP Tool Permissions**: run every tool without asking. Applies to all conversations.
-- **Tool call timeout**: how long to wait for a tool, 30 seconds by default. After that, the model is told that the
-  tool did not answer in time. What the tool has begun may go on in the server. With `0`, there is no limit.
+- **Tool call timeout**: how long the model waits for a tool, 15 seconds by default. The call is not ended then; see
+  [Calls that take long](#calls-that-take-long). With `0`, the model waits until there is a result.
 - **Max tool output characters**: longer results are cut, so that a single one cannot fill the model's context. The
   default is 40,000; `0` turns this limit and the next one off.
 - **Max share of the context**: where JanAbliterated knows the size of the model's context, a result is also cut if it would
   fill more than this part of it. The default is 25%; `0` turns the limit off.
 
-A server can have limits of its own on top of these, such as those of the [SSH server](#set-limits). JanAbliterated sets no
-limit for the memory or the processor time a server uses.
+- **Wait for other answers**: how long a server may take for anything else, such as the list of its tools or its settings
+  page. The default is 30 seconds.
+- **Wait for a file upload**: how long a server may take to accept a [file](/docs/desktop/file-upload#what-happens-to-a-document),
+  on top of one second for every 100 KB. The default is 60 seconds.
+- **Wait for a sign of life**: JanAbliterated regularly checks whether a server still answers, and starts it again if it does not
+  within this time. The default is 2 seconds. A server that is at a call is left alone.
+- **Wait for the sign-in**: how long you have to sign in to a server in the browser. The default is 300 seconds.
+
+`0` lifts each of these limits, and an empty field goes back to the default. A server can have limits of its own on top,
+such as those of the [SSH server](#set-limits). JanAbliterated sets no limit for the memory or the processor time a server uses.
 
 - **Smart MCP tool routing**: with many servers turned on, JanAbliterated first asks the model which of them the message needs and
   loads only their tools. This saves context but takes an extra step.
 - **Use a dedicated model for routing** and **Routing model**: let a smaller, faster model do that step.
+- **Wait for the choice of servers**: if that step takes longer, 3.5 seconds by default, the servers are chosen by keywords.
+- **Max servers per message**: how many servers may be chosen, 5 by default.
+
+**Notes in results**, at the bottom of the page, has what JanAbliterated adds to the results of tools, such as that a call still
+runs. You can edit [these notes](/docs/desktop/settings#notes-in-results), too.
+
+### Calls that take long
+
+A tool that takes longer than the **Tool call timeout** is not interrupted:
+
+- The model is told that the call still runs, together with the progress so far, and goes on with something else.
+- When the result is there, the model gets it by itself: with the next result of a tool, or in a message of its own if it
+  has ended its reply. If the chat is closed by then, that happens when you open it again.
+- The model can also wait for the call again, ask how far it is, or stop it.
+- Above the message box, you see which calls still run, and can stop them. **Stop** ends a call the model is waiting
+  for.
+
+Not every server can be asked for its progress. From the others, JanAbliterated only has what they have said last by themselves,
+and tells the model how old that is, for example `[This report is from 40 seconds ago.]` You can change this text under
+**Notes in results > Active report unsupported message**. The **ssh** server can be asked.
 
 ## Authentication
 
 Servers on the network (`HTTP` or `SSE`) show an **Auth** line with their current state.
 
 - **Sign in** opens the server's sign-in page in your browser. If it does not open, use the **Open the sign-in page**
-  link. JanAbliterated waits up to five minutes.
+  link. JanAbliterated waits five minutes, or as long as **Wait for the sign-in** says.
 - **Clear authentication** forgets the sign-in and disconnects the server. The server itself stays in the list.
 
 A server that only lacks a sign-in says so instead of showing a connection error. JanAbliterated renews a sign-in automatically if
@@ -207,96 +237,8 @@ If you set an `Authorization` header on a server yourself, JanAbliterated uses i
 More servers are listed at [mcp.so](https://mcp.so) and in the
 [MCP servers repository](https://github.com/modelcontextprotocol/servers).
 
-## File Uploads for Your Own Server
+## Write Your Own Server
 
-Any MCP server can take the files a user attaches to a message. The **ssh** server uses exactly what is described here.
-
-Mark the tool that takes a file in the answer to `tools/list` with `jan/fileUpload`:
-
-```json
-{
-  "name": "convert",
-  "inputSchema": {
-    "type": "object",
-    "properties": { "file": { "type": "string" } },
-    "required": ["file"]
-  },
-  "_meta": {
-    "jan/fileUpload": { "accept": ["*.pdf", "*.docx"], "pathArgument": "file" }
-  }
-}
-```
-
-- `accept` lists the names of the files the tool takes, with `*` and `?` as wildcards. `*.*` stands for all files, also
-  for those without an extension.
-- `pathArgument` is the argument of the tool that is the path of the file. The tool must not require any other.
-
-While the server is on, it is listed in **Settings > Attachments** under **Let MCP handle file uploads**. When the user
-sends a message with a file, JanAbliterated copies the file, calls the tool with the path of the copy, and then gives the model the
-message together with what the tool answered. The copy belongs to the server: delete it when you no longer need it. If the
-tool reports an error (`isError`), JanAbliterated tells the model why and where the copy is, so that it can call the tool again.
-
-Every call the model makes to a tool of this server has the folders of the chat in its `_meta`:
-
-```json
-{ "jan/fileUpload": { "workFolder": "C:\\...", "uploadFolder": "C:\\...\\uploads" } }
-```
-
-`workFolder` is the folder the chat's [shell](/docs/desktop/shell) works in, `uploadFolder` the one in it with the copies.
-If your server restricts which files the model may name, let it use these.
-
-## A Settings Page for Your Own Server
-
-Any MCP server can bring its own settings page. The **ssh** server uses exactly what is described here.
-
-Offer the page as a resource, and mark it in the answer to `resources/list` with `jan/settings`:
-
-```json
-{
-  "uri": "ui://my-server/settings",
-  "name": "settings",
-  "mimeType": "text/html;profile=mcp-app",
-  "_meta": { "jan/settings": true }
-}
-```
-
-`resources/read` returns the page as text: one HTML document with everything in it. JanAbliterated shows it in a sandboxed frame.
-It can run its own inline scripts and styles and use `data:` images and fonts, but has no network, no storage and no
-access to JanAbliterated. If your page is to work with this version of JanAbliterated, it has to work in Chromium 96.
-
-The page and JanAbliterated talk as in [MCP Apps](https://github.com/modelcontextprotocol/ext-apps): with JSON-RPC messages sent by
-`postMessage` to and from `window.parent`.
-
-1. The page sends the request `ui/initialize`. JanAbliterated's answer has a `hostContext` with:
-   - `jan/settings`: the current settings, as `{ "env": { ... }, "headers": { ... } }`. `env` has the environment
-     variables of a server that runs on your computer, `headers` the HTTP headers of one on the network
-   - `theme` (`light` or `dark`), `locale` (for example `en` or `zh-CN`) and `styles.variables`, the colors and fonts of
-     JanAbliterated as CSS variables
-2. Whenever the user changes something, the page sends the notification `jan/settings-changed` with only what is new.
-   `null` removes a value. JanAbliterated saves it when the user clicks **Save**.
-3. The page tells its height with `ui/notifications/size-changed`. JanAbliterated sends `ui/notifications/host-context-changed` if
-   the theme or the language changes.
-
-A page with a single field:
-
-```html
-<label>Token <input id="token"></label>
-<script>
-  const send = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
-  const token = document.getElementById('token')
-  addEventListener('message', ({ data }) => {
-    if (data.id !== 1) return
-    const { env } = data.result.hostContext['jan/settings']
-    token.value = env.MY_TOKEN || ''
-    send({ method: 'ui/notifications/initialized' })
-    send({
-      method: 'ui/notifications/size-changed',
-      params: { height: document.documentElement.scrollHeight },
-    })
-  })
-  token.addEventListener('input', () =>
-    send({ method: 'jan/settings-changed', params: { env: { MY_TOKEN: token.value } } })
-  )
-  send({ id: 1, method: 'ui/initialize', params: {} })
-</script>
-```
+Any MCP server can bring its own settings page, take the files a user attaches to a message, and say how far a call is
+when the model wants to know. How, with a complete example, is described in
+[Extensions for MCP Servers](/docs/desktop/integrations/mcp-extensions).

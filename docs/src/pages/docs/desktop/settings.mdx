@@ -101,6 +101,20 @@ tool does. **Settings > Prompts** shows all of them and lets you edit them.
 - Names in double braces, for example `{{conversation}}`, are placeholders. JanAbliterated replaces them; which ones a text can
   use is shown below it.
 
+### Notes in results
+
+JanAbliterated also adds notes to the results of tools: that a command still runs and for how long, that a long output has been
+cut, that a shell is a new one. They are listed in the same place, and those on MCP servers in
+**Settings > MCP Servers** as well. You can edit every one of them:
+
+- They are written as the formats of `printf` in C++. `%d` stands for a number, `%s` for text and `%%` for a percent
+  sign. Below each note, you see what its values are, in their order.
+- To leave out a value or change the order, give its place: `%2$d` is the second value.
+- Widths and the like work as well: `%5d`, `%05d`, `%.20s`, `%x`.
+- What does not fit the values stays as it is written, so a mistake breaks nothing.
+- A note that you leave empty is not added.
+- Messages about errors are not among them.
+
 What an [MCP server](/docs/desktop/integrations/mcp-servers#settings-of-a-server) says of its tools is edited in the
 settings of that server.
 

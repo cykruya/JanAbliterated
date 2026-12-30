@@ -647,6 +647,7 @@ const tests = {
           new Client(process.execPath, [installed("ssh-remote-mcp", "dist", "index.js")], { env: environment }),
           ({ info, tools }) => {
             info.capabilities.resources = { listChanged: true }; // the settings page
+            info.capabilities.experimental = { "jan/progress": {} };
             const about = info.instructions.indexOf("\nTool bug reporting");
             assert.notEqual(about, -1);
             info.instructions = info.instructions.slice(0, about);
@@ -667,6 +668,10 @@ const tests = {
               if (name === "ssh_write") {
                 properties.content.description = properties.content.description.replace("UTF-8 ", "");
                 properties.encoding = { type: "string", enum: ["utf-8", "utf-16le"], default: "utf-8", description: "Encoding of the file (default: utf-8)" };
+              }
+              if (name === "ssh_exec") {
+                delete properties.timeout_seconds.default;
+                Object.assign(properties.timeout_seconds, { maximum: 2000000, description: "End the command after this many seconds (default: no limit, max: no limit)" });
               }
               if (name === "ssh_connect") properties.password = { type: "string", description: "Password of the account. Needed once for each target, unless an SSH key logs in there" };
               tool.description = tool.description
@@ -829,23 +834,88 @@ const tests = {
         const limitsOf = async (server) => {
           const { tools } = await server.request("tools/list");
           const { timeout_seconds: time, max_output_bytes: output } = tools.find(({ name }) => name === "ssh_exec").inputSchema.properties;
-          assert.match(time.description, new RegExp(`default: ${time.default}, max: ${time.maximum}\\)`));
-          return [time.default, time.maximum, output.default, output.maximum];
+          return [...time.description.match(/default: (.*), max: (.*)\)/).slice(1), time.maximum, output.default, output.maximum];
         };
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "2", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "1", SSH_REMOTE_MCP_FILE_TIMEOUT: "0.001", SSH_REMOTE_MCP_CONNECT_TIMEOUT: "0", SSH_REMOTE_MCP_IDLE_TIMEOUT: "0" }), async (server) => {
-          assert.deepEqual(await limitsOf(server), [2, 600, 1024, 4194304]);
+          assert.deepEqual(await limitsOf(server), ["2", "600", 600, 1024, 4194304]);
           assert.match(await server.callError("ssh_exec", sleep(30)), /timed out after 2s/);
+          const begun = windows ? "'begun'; Start-Sleep 30" : "echo begun; sleep 30";
+          assert.match(await server.callError("ssh_exec", { ...run, command: begun }), /timed out after 2s[^]*\n--- STDOUT ---\nbegun\r?\n/);
           assert.match(await server.call("ssh_exec", says(1500)), /STDOUT \(TRUNCATED\) ---\n.{1024}$/);
           assert.match(await server.call("ssh_exec", { ...says(1500), max_output_bytes: 2000 }), /STDOUT ---\n.{1500}$/);
           assert.match(await server.callError("ssh_ls", { path: home }), /timeout|timed out|aborted/i);
         });
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "0", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "0", SSH_REMOTE_MCP_FILE_TIMEOUT: "0" }), async (server) => {
-          assert.deepEqual(await limitsOf(server), [2000000, 2000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]);
+          assert.deepEqual(await limitsOf(server), ["no limit", "no limit", 2000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]);
           assert.match(await server.call("ssh_exec", says(300000)), /STDOUT ---\n.{300000}$/);
           assert.match(await server.call("ssh_ls", { path: home }), /\.ssh/);
         });
         // What is no number does not count.
-        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "900", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "much" }), async (server) => assert.deepEqual(await limitsOf(server), [900, 900, 262144, 4194304]));
+        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "900", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "much" }), async (server) => assert.deepEqual(await limitsOf(server), ["900", "900", 900, 262144, 4194304]));
+        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "soon" }), async (server) => assert.deepEqual((await limitsOf(server)).slice(0, 3), ["no limit", "no limit", 2000000]));
+      });
+
+      await test("says how far a call is when it is asked, and by itself only that it has ended", async () => {
+        const node = { SSH_REMOTE_MCP_SHELL: process.execPath };
+        const steps = path.join(temp, "steps");
+        // Goes on whenever there is a file with the number of the step.
+        const command = `const fs = require("fs");
+          const step = (n) => { while (!fs.existsSync(${JSON.stringify(steps)} + n)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); };
+          const euro = Buffer.from("€");
+          fs.writeSync(1, "one\\n10%\\r20%"); step(1);
+          fs.writeSync(1, Buffer.concat([Buffer.from("\\r30%\\n"), euro.slice(0, 2)])); fs.writeSync(2, "oops\\n"); step(2);
+          fs.writeSync(1, Buffer.concat([euro.slice(2), Buffer.from("x".repeat(2000))])); step(3);
+          fs.writeSync(1, "end\\n"); process.exit(3);`;
+        const goOn = (n) => fs.writeFileSync(steps + n, "");
+        await withServer(ssh(node), async (server) => {
+          const ask = (progressToken) => server.request("jan/progress", { progressToken });
+          /** What it says until it has said `expected`. */
+          const says = async (expected) => {
+            let said = "";
+            for (let i = 0; i < 200 && !said.endsWith(expected); i++) {
+              await new Promise((resolve) => setTimeout(resolve, 50));
+              const { message = "", ...rest } = await ask("one");
+              assert.deepEqual(rest, {});
+              said = (said + message).replace(/\n+/g, "\n");
+            }
+            assert.equal(said, expected);
+          };
+          const call = (progressToken, args, name = "ssh_exec") => server.request("tools/call", { name, arguments: args, _meta: { progressToken } });
+          const running = call("one", { ...run, command, max_output_bytes: 1024 });
+          await says("--- STDOUT ---\none\n20%");
+          assert.deepEqual(await ask("one"), {});
+          assert.deepEqual(await ask("two"), {});
+          goOn(1);
+          await says("--- STDOUT ---\n30%\n--- STDERR ---\noops\n");
+          goOn(2);
+          await says(`--- STDOUT (TRUNCATED) ---\n€${"x".repeat(1023)}`);
+          assert.deepEqual(server.notifications, []);
+          goOn(3);
+          const { content } = await running;
+          assert.match(content[0].text, /ExitCode: 3\n--- STDOUT ---\nend\n$/);
+          const ended = { progressToken: "one", progress: 1, total: 1, message: "ExitCode: 3" };
+          assert.deepEqual(server.notifications.splice(0).map(({ method, params }) => [method, params]), [["notifications/progress", ended]]);
+          assert.deepEqual(await ask("one"), {});
+
+          // One that nobody asks about has it all in its result.
+          assert.match((await call(2, { ...run, command })).content[0].text, /one\n30%\n€x+end\n\n--- STDERR ---\noops/);
+          assert.equal(server.notifications.splice(0).length, 1);
+        });
+        // A transfer says how much has gone through.
+        const file = path.join(temp, "progress.bin");
+        fs.writeFileSync(file, Buffer.alloc(3_000_000, 1));
+        withSftp = true;
+        await withServer(ssh({ SSH_REMOTE_MCP_LOCAL_FOLDERS: temp }), async (server) => {
+          const upload = server.request("tools/call", { name: "ssh_upload", arguments: { local_path: file, overwrite: true }, _meta: { progressToken: 7 } });
+          const said = [];
+          let isDone = false;
+          upload.then(() => (isDone = true), () => (isDone = true));
+          while (!isDone) said.push(await server.request("jan/progress", { progressToken: 7 }));
+          assert.ok(!(await upload).isError);
+          assert.ok(said.some(({ progress, total }) => progress > 0 && total === 3_000_000), JSON.stringify(said));
+          assert.deepEqual(server.notifications.map(({ params }) => params), [{ progressToken: 7, progress: 3_000_000, total: 3_000_000 }]);
+        });
+        withSftp = false;
       });
 
       await test("shows output as a terminal does, or as it was printed", async () => {
@@ -1107,6 +1177,66 @@ const tests = {
       for (const client of sessions) client.end();
       remote.close();
     }
+  },
+
+  /** The server in the help for those who write their own, as it is there. */
+  async "help-example"(test) {
+    const page = path.join(here, "..", "..", "..", "docs", "src", "pages", "docs", "desktop", "integrations", "mcp-extensions.mdx");
+    const [, code] = /\n```js\n([^]*?)\n```\n/.exec(fs.readFileSync(page, "utf8").replace(/\r\n/g, "\n"));
+    const file = path.join(temp, "example-server.js");
+    fs.writeFileSync(file, code);
+    const example = (env = {}) => new Client(node, [file], { env, cwd: temp });
+
+    await test("takes files, and only those of the chat", async () => {
+      await withServer(example({ EXAMPLE_WORD: "Ahoy! " }), async (server) => {
+        const { tools } = await server.request("tools/list");
+        const { accept, pathArgument } = tools[0]._meta["jan/fileUpload"];
+        assert.deepEqual([accept, pathArgument, tools[0].inputSchema.required], [["*.txt", "*.csv", "*.log"], "file", ["file"]]);
+        const workFolder = path.join(temp, "chat");
+        const uploadFolder = path.join(workFolder, "uploads");
+        fs.mkdirSync(uploadFolder, { recursive: true });
+        const count = async (named, _meta = { "jan/fileUpload": { workFolder, uploadFolder } }) => {
+          const { content, isError } = await server.request("tools/call", { name: tools[0].name, arguments: { [pathArgument]: named }, _meta });
+          return [content[0].text, isError];
+        };
+        const [kept, uploaded] = [path.join(workFolder, "a.txt"), path.join(uploadFolder, "b 中.txt")];
+        for (const name of [kept, uploaded]) fs.writeFileSync(name, "1\n2\n3");
+        assert.deepEqual(await count(uploaded), ["Ahoy! b 中.txt has 3 lines.", false]);
+        assert.deepEqual(await count(kept), ["Ahoy! a.txt has 3 lines.", false]);
+        assert.deepEqual([fs.existsSync(uploaded), fs.existsSync(kept)], [false, true]);
+        for (const other of [file, workFolder, path.join(workFolder, "..", "example-server.js")]) assert.deepEqual(await count(other), ["Ahoy! Only files of this chat can be counted.", true]);
+        assert.equal((await count(kept, {}))[1], true);
+        assert.match((await count(uploaded))[0], /ENOENT/);
+      });
+    });
+    await test("says how far it is, has the rest in the result, and can be stopped", async () => {
+      await withServer(example(), async (server, info) => {
+        assert.deepEqual(info.capabilities.experimental, { "jan/progress": {} });
+        const running = server.request("tools/call", { name: "count_up", arguments: { to: 4 }, _meta: { progressToken: 1 } });
+        const ask = (progressToken) => server.request("jan/progress", { progressToken });
+        assert.deepEqual([await ask(1), await ask(2)], [{ progress: 0, total: 4 }, {}]);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        assert.deepEqual([await ask(1), await ask(1)], [{ progress: 2, total: 4, message: "1\n2" }, { progress: 2, total: 4 }]);
+        assert.equal((await running).content[0].text, "3\n4");
+        assert.deepEqual(await ask(1), {});
+        const requestId = server.nextId;
+        const stopped = assert.rejects(server.exchange("tools/call", { name: "count_up", arguments: { to: 1 }, _meta: { progressToken: 3 } }, 2000), /No answer/);
+        assert.deepEqual(await ask(3), { progress: 0, total: 1 });
+        server.send({ method: "notifications/cancelled", params: { requestId } });
+        assert.deepEqual(await ask(3), {});
+        await stopped;
+        await assert.rejects(server.request("no/such"), /Method not found/);
+      });
+    });
+    await test("brings its settings page along", async () => {
+      await withServer(example(), async (server) => {
+        const { resources } = await server.request("resources/list");
+        assert.equal(resources[0]._meta["jan/settings"], true);
+        const { contents } = await server.request("resources/read", { uri: resources[0].uri });
+        assert.match(contents[0].text, /^<!DOCTYPE html>[^]*<script>[^]*<\/script>$/);
+        if (process.env.EXAMPLE_PAGE) fs.writeFileSync(process.env.EXAMPLE_PAGE, contents[0].text);
+      });
+    });
   },
 };
 

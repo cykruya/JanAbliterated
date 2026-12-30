@@ -108,6 +108,25 @@ async function useHost(server, account) {
     const { code, out } = await exec(server, `$long = '${long}'\n$long.Length\n$long.Substring($long.Length - 20)`);
     assert.deepEqual([code, out], ["0", `${long.length}\n${long.slice(-20)}`]);
   });
+  await test("says what a command has printed when it is asked, and by itself only that it has ended", async () => {
+    server.notifications.length = 0;
+    const ask = async () => ((await server.request("jan/progress", { progressToken: "long" })).message || "").replaceAll("\r\n", "\n");
+    const command = "'begun 中'; [Console]::Error.WriteLine('错误'); Start-Sleep 6; 'end'; exit 4";
+    const running = server.request("tools/call", { name: "ssh_exec", arguments: { cwd: "~", command }, _meta: { progressToken: "long" } });
+    let said = "";
+    for (let i = 0; i < 60 && !/begun[^]*错误|错误[^]*begun/.test(said); i++) {
+      await sleep(100);
+      said += await ask();
+    }
+    assert.match(said, /--- STDOUT ---\nbegun 中\n/);
+    assert.match(said, /--- STDERR ---\n错误\n/);
+    assert.equal(await ask(), "");
+    assert.deepEqual(server.notifications, []);
+    const { text } = (await running).content[0];
+    assert.match(text.replaceAll("\r\n", "\n"), /ExitCode: 4\n--- STDOUT ---\nend\n*$/);
+    assert.deepEqual(server.notifications.splice(0).map(({ params }) => params), [{ progressToken: "long", progress: 1, total: 1, message: "ExitCode: 4" }]);
+    assert.equal(await ask(), "");
+  });
   await test("ends a command that takes too long, with what it started", async () => {
     const before = await pings(server);
     const begun = Date.now();

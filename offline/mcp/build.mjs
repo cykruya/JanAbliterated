@@ -194,7 +194,8 @@ const sshFile = (file) => JSON.stringify(slash(src("ssh", file)));
 
 /**
  * Edits to a package's file: [what, by what]. `what` has to be there exactly
- * once, so an update that changes it fails the build instead of the server.
+ * once, or more often if it is a global expression, so an update that changes it
+ * fails the build instead of the server.
  */
 const PATCHES = {
   // The beginning and the end of a file with the line ends they have.
@@ -217,9 +218,13 @@ const PATCHES = {
     // Another configuration could name a ProxyCommand, which runs here.
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
-    // See src/ssh/settings.js and src/ssh/shell.js.
-    [/^/, () => `import { adapt, explained, limits, modelDecides, output, visible } from ${sshFile("settings.js")};\nimport { shellOn, syntax } from ${sshFile("shell.js")};\n`],
-    ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(new McpServer(").replace(/\);$/, "), z);")],
+    // See src/ssh/settings.js, src/ssh/progress.js and src/ssh/shell.js.
+    [/^/, () => `import { adapt, explained, limits, modelDecides, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { shellOn, syntax } from ${sshFile("shell.js")};\n`],
+    ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(offerProgress(new McpServer(").replace(/\);$/, "), z), z);")],
+    [/(?<=const result = )await conn\.adapter\.exec\([^]*?\n {8}\}\)(?=;\n {8}ctx\.summary\.exitCode)/, (exec) => `extra.call.untold(${exec.replace("args.timeout_seconds", "args.timeout_seconds ?? limits.commandSeconds").replace(/(?=\n {8}\}\)$)/, "\n            ...extra.call.watch(args.max_output_bytes),")})`],
+    // Only when it is asked for, but for the end.
+    [/void extra\s+\.sendNotification\(\{\s+method: "notifications\/progress",\s+params: (\{[^]*?\n {12}\}),\s+\}\)\s+\.catch\([^]*?\n {8}\}\);/, (all, params) => `extra.call.progress = ${params.replace(/\s+progressToken: token,/, "")};`],
+    [/const token = extra\._meta\?\.progressToken;\s+if \(token === undefined\)\s+return undefined;/, () => ""],
     ["JSON.stringify(payload, null, 2)", () => "JSON.stringify(visible(payload), null, 2)"],
     ["normalizeErrorMessage(category, pool.policyStore.redact(rawMessage))", () => "normalizeErrorMessage(category, explained(category, pool.policyStore.redact(rawMessage)))"],
     ["            shell: conn.environment.shell,", () => "            shell: shellOn(conn.environment.platform, conn.environment.shell),"],
@@ -234,7 +239,7 @@ const PATCHES = {
     ["---\\n${result.stdout}`", () => "---\\n${output(result.stdout)}`"],
     ["---\\n${result.stderr}`", () => "---\\n${output(result.stderr)}`"],
     ["return okJson(st);", () => "return okJson({ ...st, output: output(st.output) });"],
-    [/\.max\(600\)(\s+\.optional\(\)\s+)\.default\(60\)(\s+)\.describe\("Timeout in seconds \(default: 60, max: 600\)"\)/, (all, a, b) => `.max(limits.mostCommandSeconds)${a}.default(limits.commandSeconds)${b}.describe(\`Timeout in seconds (default: \${limits.commandSeconds}, max: \${limits.mostCommandSeconds})\`)`],
+    [/\.max\(600\)(\s+\.optional\(\)\s+)\.default\(60\)(\s+)\.describe\("Timeout in seconds \(default: 60, max: 600\)"\)/, (all, a) => `.max(limits.mostCommandSeconds)${a}.describe(limits.commandText)`],
     [/\.max\(4 \* 1024 \* 1024\)(\s+\.optional\(\)\s+)\.default\(256 \* 1024\)(\s+)\.describe\("Max stdout\/stderr bytes captured per stream \(default: 262144\)"\)/, (all, a, b) => `.max(limits.mostOutputBytes)${a}.default(limits.outputBytes)${b}.describe(\`Max stdout/stderr bytes captured per stream (default: \${limits.outputBytes})\`)`],
     [/    "Tool bug reporting \(IMPORTANT\):",\n.*\n.*\n/, () => ""],
   ],
@@ -266,8 +271,9 @@ const PATCHES = {
   "ssh-remote-mcp/dist/config/ssh-config.js": [
     // The user may want no limit.
     [" || connectTimeout > 600) {", () => ") {"],
+    [/(?<=(?:p\]|args), )1[05]_000(?=\))/g, (usual) => `limits.whileConnecting(${parseInt(usual, 10)}) * 1000`],
     ["algorithms: buildAlgorithms(openSsh)", () => "algorithms: knownFirst(buildAlgorithms(openSsh), knownHostKeysForFingerprint)"],
-    [/^/, () => `import { knownFirst } from ${sshFile("host-keys.js")};\nimport { noteIdentity } from ${sshFile("settings.js")};\nimport { answerFor } from ${sshFile("without-openssh.js")};\n`],
+    [/^/, () => `import { knownFirst } from ${sshFile("host-keys.js")};\nimport { limits, noteIdentity } from ${sshFile("settings.js")};\nimport { answerFor } from ${sshFile("without-openssh.js")};\n`],
     // An account of Windows may have a space in its name.
     ["if (!target || target.startsWith(\"-\") || /[\\s\\0\\r\\n]/.test(target))", () => "if (!target || target.startsWith(\"-\") || /[\\s\\0\\r\\n]/.test(target.slice(target.lastIndexOf(\"@\") + 1)))"],
     ["    const resolvedPolicy = context.policyFor?.(identity);", (all) => `    noteIdentity(identity);\n${all}`],
@@ -279,6 +285,8 @@ const PATCHES = {
   ],
   // As in Jan's own shell: the PowerShell every Windows has, not one that may be there.
   "ssh-remote-mcp/dist/adapters/detect.js": [
+    [/^/, () => `import { limits } from ${sshFile("settings.js")};\n`],
+    [/\{ timeoutSeconds: 10 \}/g, () => "{ timeoutSeconds: limits.whileConnecting(10) }"],
     ['            return ["pwsh", "powershell"];', () => '            return ["powershell", "pwsh"];'],
     ['return ["bash", "sh", "pwsh", "powershell"];', () => 'return ["bash", "sh", "powershell", "pwsh"];'],
     // Asks a Unix shell, which Windows may have from Git, and gets a wrong answer.
@@ -288,6 +296,11 @@ const PATCHES = {
   // See src/ssh/windows-processes.js and src/ssh/shell.js.
   "ssh-remote-mcp/dist/adapters/windows.js": [
     [/^/, () => `import { endTree } from ${sshFile("windows-processes.js")};\nimport { onWindows } from ${sshFile("shell.js")};\nimport { encodingIn } from ${sshFile("encoding.js")};\nimport { limits } from ${sshFile("settings.js")};\n`],
+    ["            completion: buildShellCompletion(completionToken),\n        }, false);", (all) => `            onStdout: options.onStdout,\n            onStderr: options.onStderr,\n${all}`],
+    ["const SFTP_STAGE_RPC_TIMEOUT_MS = 15_000;", () => "const SFTP_STAGE_RPC_TIMEOUT_MS = limits.fileSeconds(15) * 1000;"],
+    ["Math.floor(remainingSeconds(15) * 1_000)", () => "Math.floor(remainingSeconds(limits.fileSeconds(15)) * 1_000)"],
+    ["Math.min(20, remainingSeconds(20))", () => "Math.min(limits.fileSeconds(20), remainingSeconds(limits.fileSeconds(20)))"],
+    ["wrappedPowerShellScript(body)), { timeoutSeconds: 15 });", (all) => all.replace("15", "limits.whileConnecting(15)")],
     ["    runScript(script, options = {}, checked = true) {\n", (all) => `${all}        options = { ...options, timeoutSeconds: limits.fileSeconds(options.timeoutSeconds) };\n`],
     // With the line ends of the file, which ReadLines takes away.
     [/foreach \(\$line in \[IO\.File\]::ReadLines\(\$p\)\) \{[^]*?\n\}\n/, () => `\$reader = [IO.StreamReader]::new(\$p, \${encodingIn("$p")})
@@ -332,9 +345,12 @@ exit $__mcp_exitCode
     ["    runControl(script, options = {}) {\n", (all) => `${all}        options = { ...options, timeoutSeconds: limits.fileSeconds(options.timeoutSeconds) };\n`],
     ["`)}`, { input: content, signal, timeoutSeconds: 120 });", (all) => all.replace("120", "limits.fileSeconds(120)")],
     ["+ `exec ${selectedShell} -c ${shellQuote(command)}`;", () => "+ onUnix(command, selectedShell);"],
+    ["                signal: transportController.signal,\n                maxOutputBytes,\n", (all) => `${all}                onStdout: options.onStdout,\n                onStderr: options.onStderr,\n`],
+    ["+ drainHold, { timeoutSeconds: 15 });", (all) => all.replace("15", "limits.whileConnecting(15)")],
   ],
   "ssh-remote-mcp/dist/ops/background.js": [
-    [/^/, () => `import { endTree, runner, runnerArguments, startDetached } from ${sshFile("windows-processes.js")};\nimport { onUnix, onWindows, shellOn } from ${sshFile("shell.js")};\n`],
+    [/timeoutSeconds: (\d+),/g, (all, usual) => `timeoutSeconds: limits.fileSeconds(${usual}),`],
+    [/^/, () => `import { limits } from ${sshFile("settings.js")};\nimport { endTree, runner, runnerArguments, startDetached } from ${sshFile("windows-processes.js")};\nimport { onUnix, onWindows, shellOn } from ${sshFile("shell.js")};\n`],
     ["      & taskkill.exe /PID $pidVal /T /F 2>$null | Out-Null", () => '${endTree("$pidVal")}'],
     ['$txt -split "\\`r?\\`n"', () => '$txt -split "\\`n"'],
     [/        const runnerScript = \[[^]*?const encodedRunner = encodePowerShell\(runnerScript\);\n/, () => '        const folder = `ssh-mcp-bg-${jobId}`;\n        const runnerScript = runner(folder, utf8BytesExpression(cwd), onWindows(input.command, powerShellTextExpression, { cwd: "$cwd", code: "$code" }));\n'],
@@ -372,7 +388,9 @@ exit $__mcp_exitCode
   ],
   // See src/ssh/sftp.js.
   "ssh-remote-mcp/dist/transport/ssh2-client.js": [
-    [/^/, () => `import { openSftp } from ${sshFile("sftp.js")};\n`],
+    [/^/, () => `import { limits } from ${sshFile("settings.js")};\nimport { openSftp } from ${sshFile("sftp.js")};\n`],
+    [/\}, 20_000\);/g, () => "}, limits.whileConnecting(20) * 1000);"],
+    [/"([\w ]+ timed out after )20s"/g, (all, text) => `\`${text}\${limits.whileConnecting(20)}s\``],
     ["connection.sftp((err, wrapper) => {", () => "openSftp(connection, (err, wrapper) => {"],
   ],
   "ssh2/lib/client.js": [
@@ -380,6 +398,7 @@ exit $__mcp_exitCode
   ],
   "ssh-remote-mcp/dist/ops/transfer.js": [
     ["const DEFAULT_STALL_TIMEOUT_MS = 60_000;", () => `import { limits } from ${sshFile("settings.js")};\nconst DEFAULT_STALL_TIMEOUT_MS = limits.fileSeconds(60) * 1000;`],
+    ["const SFTP_RPC_TIMEOUT_MS = 30_000;", () => "const SFTP_RPC_TIMEOUT_MS = limits.fileSeconds(30) * 1000;"],
     ['import { expandLocalPath, resolveExplicitRemotePath } from "../config/target.js";', () => `import { resolveExplicitRemotePath } from "../config/target.js";\nimport { localPath as localPathOf } from ${sshFile("settings.js")};`],
     [/(async function uploadToRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],
     [/(async function downloadFromRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],
@@ -413,7 +432,8 @@ const plugin = {
       build.onLoad({ filter }, ({ path: loaded }) => {
         let contents = readFileSync(loaded, "utf8");
         for (const [from, to] of edits) {
-          if ((contents.match(new RegExp(from instanceof RegExp ? from.source : escape(from), "g")) || []).length !== 1) {
+          const count = (contents.match(new RegExp(from instanceof RegExp ? from.source : escape(from), "g")) || []).length;
+          if (from.global ? count === 0 : count !== 1) {
             throw new Error(`${file} has changed, this is not in it once: ${from}`);
           }
           contents = contents.replace(from, to);

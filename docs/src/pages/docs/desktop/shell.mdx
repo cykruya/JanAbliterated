@@ -66,7 +66,7 @@ The next command then starts a new shell, and the model sees `[new shell]` in fr
 
 - after **Stop**, which ends the shell if a command is running in it
 - after a command that ends the shell, such as `exit` in `cmd.exe` and Bash or `quit()` in Python
-- while a command that takes too long goes on in the old shell
+- while a [command that takes long](#commands-that-take-long) goes on in the old shell
 
 ## When Windows asks
 
@@ -198,7 +198,7 @@ lifts a limit, and an empty field goes back to the default. The limits also appl
 
 | Setting | Default | What happens then |
 | --- | --- | --- |
-| **Wait for a command** | 30 seconds | The command is not ended. It goes on in the background, the model is told in which file its output will be, and the next command gets a new shell. The model knows this limit and can ask for another time for a single command |
+| **Wait for a command** | 15 seconds | The command is not ended, and the model gets what it has printed so far; see [Commands that take long](#commands-that-take-long). The model knows this limit and can ask for another time for a single command |
 | **Output for the model** | 2000 lines and 64 KB | The model gets the end of the output, and the path of a file with all of it. The limit reached first counts |
 | **Wait for the shell to start** | 60 seconds | The command is not run, and the model is told what the shell has printed so far |
 
@@ -206,6 +206,19 @@ lifts a limit, and an empty field goes back to the default. The limits also appl
 - With `0` for both limits of the output, all of it goes to the model and is kept in memory until then. A command that
   prints without end can fill both.
 - There is no limit for the memory, the processor time or the number of programs a command uses.
+
+### Commands that take long
+
+A command that takes longer than the wait goes on in its shell:
+
+- The model gets what the command has printed so far, and is told that it still runs. It can go on with something else.
+- What the command prints from then on, the model gets when the command has ended: with the next result of a tool, or in a
+  message of its own if it has ended its reply. If the chat is closed by then, that happens when you open it again.
+- The model can also wait for the command again, look at what it has printed since, or stop it with Ctrl+C. The shell
+  stays as it is then, as in a terminal window.
+- Above the message box, you see which commands still run, and can stop them yourself in the same way.
+- If the model runs another command meanwhile, that one gets a new shell, and the old one ends with its command.
+  Otherwise the shell stays the one of the chat.
 
 What applies to MCP servers is set in
 [**Settings > MCP Servers**](/docs/desktop/integrations/mcp-servers#settings-for-all-servers).
