@@ -388,6 +388,8 @@
     "prefixDesc": "Sent to the shell before every command. $(RNG) for random number.",
     "postfixDesc": "Sent to the shell after every command. It has to print the Terminator, and the exit code if the model is to see that. $(RNG) for random number.",
     "terminatorDesc": "The output of a command ends where this text appears. If this is empty, the shell is started anew for every command.",
+    "omitCr": "Save tokens by omitting CR",
+    "omitCrDesc": "A program redraws its progress by printing a carriage return (CR) and the line again. When this is on, the model gets what a terminal shows in the end. When it is off, it gets the output exactly as printed.",
     "evaluated": "Evaluated value:",
     "macros": "Macros",
     "macrosDesc": "Click a macro to insert it at the cursor. Environment variables such as $(TEMP) work as well, and %24(RNG) stands for the text $(RNG).",

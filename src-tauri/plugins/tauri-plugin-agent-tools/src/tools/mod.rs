@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 pub mod appcontainer;
 /// User attachments copied into a session workspace for the agent to read.
 pub mod attachments;
+mod carriage;
 pub mod cmdscan;
 pub mod elevated;
 pub mod gate;
@@ -144,6 +145,9 @@ pub struct ToolContext<'a> {
     /// The shell for the `shell` commands of [`Self::thread_id`], which stays for the
     /// next one, see [`session`]. `None` starts [`proc::shell`] for each.
     pub terminal: Option<terminal::Terminal>,
+    /// Whether the model gets the output of `shell` with its carriage returns, which
+    /// otherwise overwrite the line as in a terminal.
+    pub keep_cr: bool,
     /// The rights [`Self::terminal`] gets beyond this process's own, with
     /// [`Self::sandbox`] off.
     pub elevation: Option<elevated::Elevation>,
@@ -242,6 +246,7 @@ impl std::fmt::Debug for ToolContext<'_> {
             .field("scratch_root", &self.scratch_root)
             .field("sandbox", &self.sandbox)
             .field("terminal", &self.terminal)
+            .field("keep_cr", &self.keep_cr)
             .field("elevation", &self.elevation)
             .field("escalation", &self.escalation)
             .field("on_output", &self.on_output.is_some())
@@ -395,6 +400,7 @@ impl<'a> ToolContext<'a> {
             scratch_root: None,
             sandbox: true,
             terminal: None,
+            keep_cr: false,
             elevation: None,
             escalation: false,
             on_output: None,
@@ -602,6 +608,12 @@ impl<'a> ToolContext<'a> {
     /// See [`Self::terminal`].
     pub fn with_terminal(mut self, terminal: Option<terminal::Terminal>) -> Self {
         self.terminal = terminal;
+        self
+    }
+
+    /// See [`Self::keep_cr`].
+    pub fn with_carriage_returns(mut self, keep: bool) -> Self {
+        self.keep_cr = keep;
         self
     }
 

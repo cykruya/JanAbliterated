@@ -239,6 +239,8 @@
     "prefixDesc": "Wysyłane do powłoki przed każdym poleceniem. $(RNG) oznacza liczbę losową.",
     "postfixDesc": "Wysyłane do powłoki po każdym poleceniu. Musi wypisać Terminator, a także kod wyjścia, jeśli model ma go widzieć. $(RNG) oznacza liczbę losową.",
     "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka jest uruchamiana od nowa dla każdego polecenia.",
+    "omitCr": "Oszczędzaj tokeny, pomijając CR",
+    "omitCrDesc": "Aby odświeżyć postęp, program wypisuje znak powrotu karetki (CR) i ponownie cały wiersz. Gdy ta opcja jest włączona, model dostaje to, co terminal pokazuje na końcu. Gdy jest wyłączona, dostaje wynik bez zmian.",
     "evaluated": "Obliczona wartość:",
     "macros": "Makra",
     "macrosDesc": "Kliknij makro, aby wstawić je w miejscu kursora. Działają też zmienne środowiskowe, takie jak $(TEMP), a %24(RNG) oznacza tekst $(RNG).",

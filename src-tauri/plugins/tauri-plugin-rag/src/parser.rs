@@ -5,7 +5,6 @@ use std::io::{Cursor, Read};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use calamine::{open_workbook_auto, DataType, Reader as _};
 use chardetng::EncodingDetector;
-use csv as csv_crate;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use regex::Regex;
@@ -85,13 +84,12 @@ pub fn parse_document(file_path: &str, file_type: &str) -> Result<String, RagErr
         // Web
         | "css" | "scss" | "sass" | "less" | "vue" | "svelte" | "astro" | "asp" | "aspx" | "jsp"
         // Data / config formats
-        | "json" | "jsonc" | "yaml" | "yml" | "toml" | "xml" | "ini"
+        | "csv" | "text/csv" | "json" | "jsonc" | "yaml" | "yml" | "toml" | "xml" | "ini"
         | "cfg" | "conf" | "config" | "env" | "properties" | "lock"
         // Query / markup
         | "sql" | "graphql" | "gql" | "tex" | "rst" | "adoc" | "textile"
         // Misc text
         | "log" | "diff" | "patch" | "gitignore" | "dockerfile" | "makefile" | "cmake" => parse_text(file_path),
-        "csv" | "text/csv" => parse_csv(file_path),
         // Excel family via calamine
         "xlsx"
         | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -202,28 +200,6 @@ fn parse_docx(file_path: &str) -> Result<String, RagError> {
         .collect::<Vec<_>>()
         .join("\n");
     Ok(normalized)
-}
-
-fn parse_csv(file_path: &str) -> Result<String, RagError> {
-    let text = read_text_auto(file_path)?;
-    let mut rdr = csv_crate::ReaderBuilder::new()
-        .has_headers(false)
-        .flexible(true)
-        .from_reader(text.as_bytes());
-    // Re-serialise through the csv writer so a cell holding the delimiter, a
-    // quote or a newline stays one cell instead of shifting the columns after it.
-    let mut wtr = csv_crate::WriterBuilder::new()
-        .flexible(true)
-        .from_writer(Vec::new());
-    for rec in rdr.records() {
-        let rec = rec.map_err(|e| RagError::ParseError(e.to_string()))?;
-        wtr.write_record(&rec)
-            .map_err(|e| RagError::ParseError(e.to_string()))?;
-    }
-    let bytes = wtr
-        .into_inner()
-        .map_err(|e| RagError::ParseError(e.to_string()))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 const SECS_PER_DAY: i64 = 86_400;
@@ -513,8 +489,8 @@ mod tests {
     fn files_in_utf_16_are_read_whatever_their_name() {
         for (name, content, expected) in [
             ("a.txt", "一\r\n二", "一\r\n二"),
-            ("a.csv", "名,值\r\n一,2\r\n", "名,值\n一,2\n"),
-            ("a.html", "<p>值 é</p>", "值 é"),
+            ("a.csv", "名,\"值\"\r\n\r\n一,2\r\n", "名,\"值\"\r\n\r\n一,2\r\n"),
+            ("a.html", "<p>值 é</p>", "值 é\n"),
             ("a.xyz", "<?xml version=\"1.0\"?><a>值</a>", "<?xml version=\"1.0\"?><a>值</a>"),
         ] {
             let path = std::env::temp_dir().join(format!("jan-rag-utf16-{}-{name}", std::process::id()));
@@ -524,7 +500,7 @@ mod tests {
             let parsed = parse_document(path, name.rsplit('.').next().unwrap());
             let _ = fs::remove_file(path);
             assert!(text.unwrap(), "{name}");
-            assert_eq!(parsed.unwrap().trim_end(), expected.trim_end(), "{name}");
+            assert_eq!(parsed.unwrap(), expected, "{name}");
         }
     }
 
@@ -578,21 +554,5 @@ mod tests {
             "2024-02-29T08:15:00"
         );
         assert_eq!(format_cell(&DataType::DurationIso("PT1H".into())), "PT1H");
-    }
-
-    #[test]
-    fn csv_cells_with_delimiters_quotes_or_newlines_are_quoted() {
-        let path = std::env::temp_dir().join(format!(
-            "jan-rag-parse-csv-{}.csv",
-            std::process::id()
-        ));
-        fs::write(&path, "name,note\n\"Doe, Jane\",\"say \"\"hi\"\"\nthere\"\nplain,x\n")
-            .unwrap();
-        let out = parse_csv(path.to_str().unwrap());
-        let _ = fs::remove_file(&path);
-        assert_eq!(
-            out.unwrap(),
-            "name,note\n\"Doe, Jane\",\"say \"\"hi\"\"\nthere\"\nplain,x\n"
-        );
     }
 }

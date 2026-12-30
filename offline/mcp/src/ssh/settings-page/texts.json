@@ -9,7 +9,9 @@
     "passwordDesc": "Leave it empty to log in with a key. It is saved as plain text in mcp_config.json.",
     "shell": "Shell on the other computer",
     "shellDesc": "The program that runs the model’s commands there. Pick one from the list, or enter the name of another or its full path, such as C:\\Program Files\\Git\\bin\\bash. If that computer does not run Windows, the shells in the list stand for the account’s own.",
-    "presets": "Suggested shells"
+    "presets": "Suggested shells",
+    "omitCr": "Save tokens by omitting CR",
+    "omitCrDesc": "A program redraws its progress by printing a carriage return (CR) and the line again. When this is on, the model gets what a terminal shows in the end. When it is off, it gets the output exactly as printed."
   },
   "ca": {
     "modelDecides": "Deixa que el model decideixi on connectar-se",
@@ -21,7 +23,9 @@
     "passwordDesc": "Deixa-la buida per iniciar sessió amb una clau. Es desa com a text sense xifrar a mcp_config.json.",
     "shell": "Shell de l’altre ordinador",
     "shellDesc": "El programa que hi executa les ordres del model. Tria’n un de la llista o escriu el nom d’un altre o el seu camí complet, per exemple C:\\Program Files\\Git\\bin\\bash. Si aquell ordinador no fa servir Windows, els shells de la llista representen el del compte.",
-    "presets": "Shells suggerits"
+    "presets": "Shells suggerits",
+    "omitCr": "Estalvia tokens ometent els CR",
+    "omitCrDesc": "Per actualitzar el progrés, un programa escriu un retorn de carro (CR) i torna a escriure la línia. Si està activat, el model rep el que un terminal mostra al final. Si no, rep la sortida tal com és."
   },
   "cs": {
     "modelDecides": "Nechat model rozhodnout, kam se připojí",
@@ -33,7 +37,9 @@
     "passwordDesc": "Pro přihlášení klíčem nechte prázdné. Heslo se ukládá jako prostý text v souboru mcp_config.json.",
     "shell": "Shell na druhém počítači",
     "shellDesc": "Program, který tam spouští příkazy modelu. Vyberte jej ze seznamu, nebo zadejte název jiného či jeho úplnou cestu, například C:\\Program Files\\Git\\bin\\bash. Pokud na tom počítači neběží Windows, shelly ze seznamu znamenají shell daného účtu.",
-    "presets": "Navrhované shelly"
+    "presets": "Navrhované shelly",
+    "omitCr": "Šetřit tokeny vynecháním CR",
+    "omitCrDesc": "Když program aktualizuje průběh, vypíše návrat vozíku (CR) a řádek znovu. Je-li volba zapnutá, model dostane to, co nakonec ukazuje terminál. Je-li vypnutá, dostane výstup beze změny."
   },
   "de-DE": {
     "modelDecides": "Das Modell entscheiden lassen, wohin es sich verbindet",
@@ -45,7 +51,9 @@
     "passwordDesc": "Leer lassen, um dich mit einem Schlüssel anzumelden. Es wird im Klartext in mcp_config.json gespeichert.",
     "shell": "Shell auf dem anderen Computer",
     "shellDesc": "Das Programm, das dort die Befehle des Modells ausführt. Wähle eines aus der Liste oder gib den Namen eines anderen oder seinen vollständigen Pfad ein, etwa C:\\Program Files\\Git\\bin\\bash. Läuft dort kein Windows, stehen die Shells der Liste für die des Kontos.",
-    "presets": "Vorgeschlagene Shells"
+    "presets": "Vorgeschlagene Shells",
+    "omitCr": "Token sparen durch Weglassen von CR",
+    "omitCrDesc": "Um seinen Fortschritt zu zeigen, gibt ein Programm einen Wagenrücklauf (CR) und die Zeile noch einmal aus. Ist dies eingeschaltet, bekommt das Modell, was ein Terminal am Ende zeigt. Sonst bekommt es die Ausgabe unverändert."
   },
   "es": {
     "modelDecides": "Dejar que el modelo decida dónde conectarse",
@@ -57,7 +65,9 @@
     "passwordDesc": "Déjala vacía para iniciar sesión con una clave. Se guarda como texto sin cifrar en mcp_config.json.",
     "shell": "Shell del otro equipo",
     "shellDesc": "El programa que ejecuta allí los comandos del modelo. Elige uno de la lista o escribe el nombre de otro o su ruta completa, por ejemplo C:\\Program Files\\Git\\bin\\bash. Si ese equipo no usa Windows, los shells de la lista representan el de la cuenta.",
-    "presets": "Shells sugeridos"
+    "presets": "Shells sugeridos",
+    "omitCr": "Ahorrar tokens omitiendo los CR",
+    "omitCrDesc": "Para actualizar el progreso, un programa imprime un retorno de carro (CR) y otra vez la línea. Si está activado, el modelo recibe lo que un terminal muestra al final. Si no, recibe la salida tal cual."
   },
   "fr": {
     "modelDecides": "Laisser le modèle décider où se connecter",
@@ -69,7 +79,9 @@
     "passwordDesc": "Laissez vide pour vous connecter avec une clé. Il est enregistré en clair dans mcp_config.json.",
     "shell": "Shell de l’autre ordinateur",
     "shellDesc": "Le programme qui y exécute les commandes du modèle. Choisissez-en un dans la liste, ou saisissez le nom d’un autre ou son chemin complet, par exemple C:\\Program Files\\Git\\bin\\bash. Si cet ordinateur n’est pas sous Windows, les shells de la liste désignent celui du compte.",
-    "presets": "Shells proposés"
+    "presets": "Shells proposés",
+    "omitCr": "Économiser des tokens en omettant les CR",
+    "omitCrDesc": "Pour actualiser sa progression, un programme affiche un retour chariot (CR), puis de nouveau la ligne. Si cette option est activée, le modèle reçoit ce qu’un terminal affiche à la fin. Sinon, il reçoit la sortie telle quelle."
   },
   "hi": {
     "modelDecides": "मॉडल को तय करने दें कि कहाँ कनेक्ट करना है",
@@ -81,7 +93,9 @@
     "passwordDesc": "कुंजी से लॉग इन करने के लिए इसे खाली छोड़ें। पासवर्ड mcp_config.json में सादे टेक्स्ट के रूप में सहेजा जाता है।",
     "shell": "दूसरे कंप्यूटर का शेल",
     "shellDesc": "वह प्रोग्राम जो वहाँ मॉडल के कमांड चलाता है। सूची में से चुनें, या किसी दूसरे प्रोग्राम का नाम या उसका पूरा पथ डालें, जैसे C:\\Program Files\\Git\\bin\\bash। यदि उस कंप्यूटर पर Windows नहीं है, तो सूची के शेल का अर्थ उस खाते का अपना शेल है।",
-    "presets": "सुझाए गए शेल"
+    "presets": "सुझाए गए शेल",
+    "omitCr": "CR हटाकर टोकन बचाएँ",
+    "omitCrDesc": "प्रगति दिखाने के लिए प्रोग्राम कैरिज रिटर्न (CR) और वही पंक्ति दोबारा लिखता है। चालू होने पर मॉडल को वही मिलता है जो टर्मिनल अंत में दिखाता है। बंद होने पर उसे आउटपुट ज्यों का त्यों मिलता है।"
   },
   "id": {
     "modelDecides": "Biarkan model menentukan tujuan koneksi",
@@ -93,7 +107,9 @@
     "passwordDesc": "Biarkan kosong untuk masuk dengan kunci. Kata sandi disimpan sebagai teks biasa di mcp_config.json.",
     "shell": "Shell di komputer tujuan",
     "shellDesc": "Program yang menjalankan perintah model di sana. Pilih dari daftar, atau masukkan nama program lain atau jalur lengkapnya, misalnya C:\\Program Files\\Git\\bin\\bash. Jika komputer itu tidak menjalankan Windows, shell dalam daftar berarti shell milik akun tersebut.",
-    "presets": "Shell yang disarankan"
+    "presets": "Shell yang disarankan",
+    "omitCr": "Hemat token dengan menghilangkan CR",
+    "omitCrDesc": "Untuk memperbarui progres, program mencetak carriage return (CR) lalu baris itu lagi. Jika aktif, model menerima apa yang akhirnya ditampilkan terminal. Jika tidak, model menerima keluaran apa adanya."
   },
   "it": {
     "modelDecides": "Lascia che il modello decida dove connettersi",
@@ -105,7 +121,9 @@
     "passwordDesc": "Lasciala vuota per accedere con una chiave. Viene salvata in chiaro in mcp_config.json.",
     "shell": "Shell dell’altro computer",
     "shellDesc": "Il programma che vi esegue i comandi del modello. Scegline uno dall’elenco oppure inserisci il nome di un altro o il suo percorso completo, ad esempio C:\\Program Files\\Git\\bin\\bash. Se quel computer non usa Windows, le shell dell’elenco indicano quella dell’account.",
-    "presets": "Shell suggerite"
+    "presets": "Shell suggerite",
+    "omitCr": "Risparmia token omettendo i CR",
+    "omitCrDesc": "Per aggiornare l’avanzamento, un programma stampa un ritorno carrello (CR) e di nuovo la riga. Se è attivo, il modello riceve ciò che un terminale mostra alla fine. Altrimenti riceve l’output così com’è."
   },
   "ja": {
     "modelDecides": "接続先をモデルに決めさせる",
@@ -117,7 +135,9 @@
     "passwordDesc": "鍵でログインする場合は空のままにします。パスワードは mcp_config.json に平文で保存されます。",
     "shell": "接続先のシェル",
     "shellDesc": "接続先でモデルのコマンドを実行するプログラムです。一覧から選ぶか、ほかのプログラムの名前または C:\\Program Files\\Git\\bin\\bash のような完全なパスを入力します。接続先が Windows でない場合、一覧のシェルはそのアカウント自身のシェルを表します。",
-    "presets": "シェルの候補"
+    "presets": "シェルの候補",
+    "omitCr": "CR を省いてトークンを節約",
+    "omitCrDesc": "プログラムは進捗を更新するとき、復帰文字（CR）を出力して同じ行を書き直します。オンにすると、ターミナルに最終的に表示される内容がモデルに渡されます。オフにすると、出力がそのまま渡されます。"
   },
   "ko": {
     "modelDecides": "모델이 연결할 곳을 정하도록 허용",
@@ -129,7 +149,9 @@
     "passwordDesc": "키로 로그인하려면 비워 두세요. 비밀번호는 mcp_config.json에 일반 텍스트로 저장됩니다.",
     "shell": "상대 컴퓨터의 셸",
     "shellDesc": "상대 컴퓨터에서 모델의 명령을 실행하는 프로그램입니다. 목록에서 선택하거나 다른 프로그램의 이름 또는 C:\\Program Files\\Git\\bin\\bash 같은 전체 경로를 입력하세요. 상대 컴퓨터가 Windows가 아니면 목록의 셸은 그 계정의 셸을 뜻합니다.",
-    "presets": "추천 셸"
+    "presets": "추천 셸",
+    "omitCr": "CR을 생략하여 토큰 절약",
+    "omitCrDesc": "프로그램은 진행률을 갱신할 때 캐리지 리턴(CR)을 출력하고 같은 줄을 다시 씁니다. 켜면 터미널에 마지막으로 보이는 내용이 모델에 전달되고, 끄면 출력이 그대로 전달됩니다."
   },
   "pl": {
     "modelDecides": "Pozwól modelowi decydować, z czym się połączyć",
@@ -141,7 +163,9 @@
     "passwordDesc": "Pozostaw puste, aby logować się kluczem. Hasło jest zapisywane jawnym tekstem w mcp_config.json.",
     "shell": "Powłoka na drugim komputerze",
     "shellDesc": "Program, który wykonuje tam polecenia modelu. Wybierz go z listy albo wpisz nazwę innego lub jego pełną ścieżkę, na przykład C:\\Program Files\\Git\\bin\\bash. Jeśli na tamtym komputerze nie działa Windows, powłoki z listy oznaczają powłokę konta.",
-    "presets": "Proponowane powłoki"
+    "presets": "Proponowane powłoki",
+    "omitCr": "Oszczędzaj tokeny, pomijając CR",
+    "omitCrDesc": "Aby odświeżyć postęp, program wypisuje znak powrotu karetki (CR) i ponownie cały wiersz. Gdy ta opcja jest włączona, model dostaje to, co terminal pokazuje na końcu. Gdy jest wyłączona, dostaje wynik bez zmian."
   },
   "pt-BR": {
     "modelDecides": "Deixar o modelo decidir onde se conectar",
@@ -153,7 +177,9 @@
     "passwordDesc": "Deixe em branco para entrar com uma chave. Ela é salva como texto simples em mcp_config.json.",
     "shell": "Shell do outro computador",
     "shellDesc": "O programa que executa lá os comandos do modelo. Escolha um da lista ou digite o nome de outro ou o caminho completo, por exemplo C:\\Program Files\\Git\\bin\\bash. Se esse computador não usar Windows, os shells da lista representam o da conta.",
-    "presets": "Shells sugeridos"
+    "presets": "Shells sugeridos",
+    "omitCr": "Economizar tokens omitindo CR",
+    "omitCrDesc": "Para atualizar o progresso, um programa imprime um retorno de carro (CR) e a linha de novo. Com isto ativado, o modelo recebe o que um terminal mostra no fim. Desativado, recebe a saída exatamente como foi impressa."
   },
   "ru": {
     "modelDecides": "Разрешить модели решать, куда подключаться",
@@ -165,7 +191,9 @@
     "passwordDesc": "Оставьте пустым, чтобы входить по ключу. Пароль хранится открытым текстом в mcp_config.json.",
     "shell": "Оболочка на другом компьютере",
     "shellDesc": "Программа, которая выполняет там команды модели. Выберите её из списка либо введите имя другой программы или полный путь к ней, например C:\\Program Files\\Git\\bin\\bash. Если на том компьютере не Windows, оболочки из списка означают оболочку учётной записи.",
-    "presets": "Варианты оболочки"
+    "presets": "Варианты оболочки",
+    "omitCr": "Экономить токены, опуская CR",
+    "omitCrDesc": "Чтобы обновить ход выполнения, программа выводит возврат каретки (CR) и строку заново. Если включено, модель получает то, что в итоге показывает терминал. Если выключено, она получает вывод без изменений."
   },
   "vi": {
     "modelDecides": "Để mô hình quyết định kết nối đến đâu",
@@ -177,7 +205,9 @@
     "passwordDesc": "Để trống nếu đăng nhập bằng khóa. Mật khẩu được lưu dưới dạng văn bản thuần trong mcp_config.json.",
     "shell": "Shell trên máy tính kia",
     "shellDesc": "Chương trình chạy các lệnh của mô hình ở đó. Chọn trong danh sách, hoặc nhập tên chương trình khác hay đường dẫn đầy đủ của nó, ví dụ C:\\Program Files\\Git\\bin\\bash. Nếu máy tính đó không chạy Windows, các shell trong danh sách nghĩa là shell của chính tài khoản.",
-    "presets": "Shell gợi ý"
+    "presets": "Shell gợi ý",
+    "omitCr": "Tiết kiệm token bằng cách bỏ CR",
+    "omitCrDesc": "Khi cập nhật tiến trình, chương trình in ký tự về đầu dòng (CR) rồi in lại dòng đó. Khi bật, mô hình nhận những gì terminal hiển thị cuối cùng. Khi tắt, mô hình nhận nguyên văn kết quả."
   },
   "zh-CN": {
     "modelDecides": "让模型自己决定连接到哪里",
@@ -189,7 +219,9 @@
     "passwordDesc": "使用密钥登录时留空。密码以明文保存在 mcp_config.json 中。",
     "shell": "对方电脑上的 Shell",
     "shellDesc": "在对方电脑上执行模型命令的程序。可以从列表中选择，也可以输入其他程序的名称或完整路径，例如 C:\\Program Files\\Git\\bin\\bash。如果对方不是 Windows，列表中的这些选项都表示该账户自己的 Shell。",
-    "presets": "常用 Shell"
+    "presets": "常用 Shell",
+    "omitCr": "省略 CR 以节省 token",
+    "omitCrDesc": "程序刷新进度时，会输出一个回车符（CR）再重写这一行。打开时，模型看到的是终端里最后显示的样子；关闭时，输出原样交给模型。"
   },
   "zh-TW": {
     "modelDecides": "讓模型自行決定連線到哪裡",
@@ -201,6 +233,8 @@
     "passwordDesc": "使用金鑰登入時請留空。密碼會以純文字儲存在 mcp_config.json 中。",
     "shell": "對方電腦上的 Shell",
     "shellDesc": "在對方電腦上執行模型指令的程式。可以從清單中選擇，也可以輸入其他程式的名稱或完整路徑，例如 C:\\Program Files\\Git\\bin\\bash。如果對方不是 Windows，清單中的這些選項都代表該帳戶自己的 Shell。",
-    "presets": "常用 Shell"
+    "presets": "常用 Shell",
+    "omitCr": "省略 CR 以節省 token",
+    "omitCrDesc": "程式更新進度時，會輸出一個歸位字元（CR）再重寫這一行。開啟時，模型看到的是終端機最後顯示的樣子；關閉時，輸出原樣交給模型。"
   }
 }

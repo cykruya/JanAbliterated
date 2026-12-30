@@ -107,11 +107,13 @@ describe('useChatShell', () => {
   it('survives a restart', async () => {
     useChatShell.getState().setMode('administrator')
     useChatShell.getState().setShellEnabled('t1', false)
+    useChatShell.getState().setOmitCr(false)
     await vi.waitFor(() =>
       expect(saved()).toEqual({
         state: {
           mode: 'administrator',
           terminal: DEFAULT_TERMINAL,
+          omitCr: false,
           offThreads: { t1: true },
         },
         version: 1,
@@ -123,6 +125,7 @@ describe('useChatShell', () => {
     await useChatShell.persist.rehydrate()
     expect(useChatShell.getState()).toMatchObject({
       mode: 'administrator',
+      omitCr: false,
       offThreads: { t1: true },
     })
   })

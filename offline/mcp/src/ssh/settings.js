@@ -9,11 +9,15 @@ import path from "path";
 import { expandLocalPath, parseSshTarget } from "ssh-remote-mcp/dist/config/target.js";
 import page from "./settings-page/page.html";
 import texts from "./settings-page/texts.json";
+import { asShown } from "./text.js";
 
 const setting = (name) => (process.env[`SSH_REMOTE_MCP_${name}`] || "").trim();
 
 /** SSH_REMOTE_MCP_MODEL_DECIDES: whether the model says where to connect. */
 export const modelDecides = () => /^(true|1|yes|on)$/i.test(setting("MODEL_DECIDES"));
+
+/** What a command has printed, for the model. SSH_REMOTE_MCP_OMIT_CR: whether a carriage return does there what it does in a terminal. */
+export const output = (text) => (/^(false|0|no|off)$/i.test(setting("OMIT_CR")) ? text : asShown(text));
 
 /** The one computer and account of the settings, or undefined. */
 function own() {

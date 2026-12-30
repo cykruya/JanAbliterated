@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -44,6 +44,16 @@ describe('shell settings', () => {
     useChatShell.setState(useChatShell.getInitialState(), true)
     checkShell.mockReset()
     checkShell.mockResolvedValue(FOUND)
+  })
+
+  it('omits carriage returns unless told otherwise, whatever the preset', async () => {
+    renderPage()
+    const omit = screen.getByTestId('shell-omit-cr')
+    expect(omit).toBeChecked()
+    await userEvent.click(omit)
+    expect(omit).not.toBeChecked()
+    useChatShell.getState().setTerminal(SHELL_PRESETS[2].terminal)
+    expect(useChatShell.getState().omitCr).toBe(false)
   })
 
   it('offers the five modes, confined by default', () => {
@@ -145,11 +155,18 @@ describe('shell settings', () => {
         postfix: 'echo a\necho $(RNG)',
       })
       expect(field('presets')).toHaveTextContent('settings:shell.custom')
-      // Not once for every change.
+    })
+
+    it('looks for the shell once the user has stopped typing', async () => {
+      renderPage()
+      await waitFor(() => expect(checkShell).toHaveBeenCalled())
+      checkShell.mockClear()
+      for (const shell of ['c', 'cm', 'cmd'])
+        act(() => useChatShell.getState().setTerminal({ shell }))
       await waitFor(() =>
         expect(checkShell).toHaveBeenLastCalledWith('/data', terminal())
       )
-      expect(checkShell.mock.calls.length).toBeLessThan(5)
+      expect(checkShell).toHaveBeenCalledTimes(1)
     })
 
     it('shows what the macros of a field come to', async () => {

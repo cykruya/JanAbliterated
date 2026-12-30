@@ -173,6 +173,17 @@ or lower case. Below each field you see the **evaluated value**, and **Macros** 
 - The model is told which shell it is, so that it writes commands that fit. What it is told can be edited in
   [**Settings > Prompts**](/docs/desktop/settings#prompts).
 
+### Save tokens by omitting CR
+
+Many programs show their progress by printing a carriage return (CR), which leads back to the beginning of the line, and
+then the line again, often thousands of times. With this switch on, the model gets what a terminal shows in the end:
+`10%`, `20%` and `30%` on the same line become `30%`, and the lines end as usual. Turn it off if the model has to see
+every character a command prints, for example to tell which line ends a file has. A long progress bar can then fill the
+whole context.
+
+It does not change anything but the output of commands. The tools that read files, and files you attach, always give the
+model the line ends as they are.
+
 ## Allow a command
 
 In the last three modes, JanAbliterated shows every command and waits for your answer before it runs:

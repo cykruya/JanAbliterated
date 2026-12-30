@@ -36,10 +36,13 @@ type ChatShellState = {
   mode: ShellMode
   /** The program that runs the commands, and how it is talked to. */
   terminal: Terminal
+  /** Whether a carriage return does to the output what it does in a terminal. */
+  omitCr: boolean
   /** The conversations whose switch is off. It is on in every other one. */
   offThreads: Record<string, true>
   setMode: (mode: ShellMode) => void
   setTerminal: (values: Partial<Terminal>) => void
+  setOmitCr: (omitCr: boolean) => void
   setShellEnabled: (threadId: string, enabled: boolean) => void
   /** Give a conversation that was just created the switch of the home screen. */
   adoptThread: (threadId: string) => void
@@ -57,10 +60,12 @@ export const useChatShell = create<ChatShellState>()(
     (set, get) => ({
       mode: 'appcontainer',
       terminal: DEFAULT_TERMINAL,
+      omitCr: true,
       offThreads: {},
       setMode: (mode) => set({ mode }),
       setTerminal: (values) =>
         set(({ terminal }) => ({ terminal: { ...terminal, ...values } })),
+      setOmitCr: (omitCr) => set({ omitCr }),
       setShellEnabled: (threadId, enabled) =>
         set((state) => ({
           offThreads: enabled

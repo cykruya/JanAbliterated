@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { isSameTerminal, SHELL_PRESETS } from '@/constants/shell'
@@ -35,7 +36,7 @@ const FIELDS: Record<Field, { label: string; lines?: number }> = {
 /** How the shell of the chats is started and talked to. */
 export function TerminalSettings() {
   const { t } = useTranslation()
-  const { mode, terminal, setTerminal } = useChatShell()
+  const { mode, terminal, setTerminal, omitCr, setOmitCr } = useChatShell()
   const { check, checked } = useShellCheck(terminal)
   const controls = useRef<Partial<Record<Field, Control | null>>>({})
   const [last, setLast] = useState<Field>('postfix')
@@ -177,6 +178,18 @@ export function TerminalSettings() {
         }
       />
       {(Object.keys(FIELDS) as Field[]).map(field)}
+      <CardItem
+        title={t('settings:shell.omitCr')}
+        description={t('settings:shell.omitCrDesc')}
+        actions={
+          <Switch
+            data-testid="shell-omit-cr"
+            aria-label={t('settings:shell.omitCr')}
+            checked={omitCr}
+            onCheckedChange={setOmitCr}
+          />
+        }
+      />
       <div className="mt-3 space-y-2">
         <Button
           data-testid="shell-macros"

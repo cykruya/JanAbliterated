@@ -248,7 +248,7 @@ mod shell_tool {
             assert_eq!(run(name, get), "ünï 中文\n\nExit code: 3", "{name}");
             assert_eq!(run(name, "echo one"), "one\n\nExit code: 0", "{name}");
             let out = run(name, forbidden);
-            assert!(out.ends_with("\n\nExit code: 1"), "{name}: {out}");
+            assert!(out.contains("\n\nExit code: 1"), "{name}: {out}");
             assert!(!Path::new("C:\\Users\\Public\\jan.txt").exists(), "{name}: {out}");
             session::close(Some(name));
         }
@@ -292,6 +292,19 @@ mod shell_tool {
         };
         let run = |command: &str| run_in(&rt, &ws, &store, &scratch, simple.clone(), "simple", command);
         assert_eq!(run("echo a b"), "[new shell]\necho a b\na b");
+        // Overwritten as in a console, or left to the model.
+        std::fs::write(ws.join("cr.txt"), "Hello\r1\r2\r3\r\nwmic\r\r\n").unwrap();
+        for (keep, expected) in [(false, "3ello\nwmic"), (true, "Hello\r1\r2\r3\r\nwmic")] {
+            let ctx = ToolContext::new(&ws, &store, &[])
+                .with_scratch_root(&scratch)
+                .with_thread_id(Some("cr"))
+                .with_terminal(terminal::preset("cmd"))
+                .with_carriage_returns(keep);
+            let args = json!({ "command": "type cr.txt" });
+            let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
+            assert!(out.contains(expected), "{out:?}");
+            assert_eq!(out.contains('\r'), keep, "{out:?}");
+        }
         let out = run("set y=5\necho [%y%]");
         assert!(out.ends_with(">echo [%y%]\n[5]"), "{out}");
         let there = Terminal { prefix: "cd /d \"$(CHATDIR)\"".into(), ..simple.clone() };

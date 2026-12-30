@@ -70,7 +70,7 @@
     <p data-text="passwordDesc"></p>
   </div>
 </div>
-<div class="field" style="margin-bottom:0">
+<div class="field">
   <label for="shell" data-text="shell"></label>
   <div class="box">
     <input class="text with-button" id="shell" placeholder="powershell.exe" role="combobox" aria-controls="shells" aria-expanded="false">
@@ -79,9 +79,13 @@
   <ul class="options" id="shells" role="listbox" hidden></ul>
   <p data-text="shellDesc"></p>
 </div>
+<div class="field" style="margin-bottom:0">
+  <div class="row"><label for="omitCr" data-text="omitCr"></label><button type="button" class="switch" role="switch" id="omitCr"></button></div>
+  <p data-text="omitCrDesc"></p>
+</div>
 <script>
 const TEXTS = /*texts*/{};
-const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", shell: "SHELL" };
+const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", shell: "SHELL", omitCr: "OMIT_CR" };
 const SHELLS = ["powershell.exe", "pwsh.exe", "cmd.exe"];
 const $ = (id) => document.getElementById(id);
 const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -96,10 +100,13 @@ function set(id, value) {
   show();
 }
 
+const omits = () => !/^(false|0|no|off)$/i.test(get("omitCr").trim());
+
 function show() {
   for (const element of document.querySelectorAll("[data-text]")) element.textContent = text[element.dataset.text];
   const decides = get("modelDecides").trim() === "true";
   $("modelDecides").setAttribute("aria-checked", decides);
+  $("omitCr").setAttribute("aria-checked", omits());
   $("decided").textContent = decides ? text.modelDecidesOn : text.modelDecidesOff;
   $("own").hidden = decides;
   $("reveal").setAttribute("aria-label", text.password);
@@ -121,6 +128,7 @@ function use({ theme, locale, styles, "jan/settings": settings }) {
 }
 
 $("modelDecides").onclick = () => set("modelDecides", String(get("modelDecides").trim() !== "true"));
+$("omitCr").onclick = () => set("omitCr", String(!omits()));
 for (const id of ["host", "user", "password", "shell"]) {
   Object.assign($(id), { autocomplete: id === "password" ? "new-password" : "off", spellcheck: false, autocapitalize: "off" });
   $(id).oninput = () => set(id, $(id).value);

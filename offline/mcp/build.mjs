@@ -197,6 +197,11 @@ const sshFile = (file) => JSON.stringify(slash(src("ssh", file)));
  * once, so an update that changes it fails the build instead of the server.
  */
 const PATCHES = {
+  // The beginning and the end of a file with the line ends they have.
+  "@modelcontextprotocol/server-filesystem/dist/lib.js": [
+    ['normalizeLineEndings(Buffer.concat(chunks).toString("utf-8"))', () => 'Buffer.concat(chunks).toString("utf-8")'],
+    ['lines.push(line.endsWith("\\r") ? line.slice(0, -1) : line);', () => "lines.push(line);"],
+  ],
   // Read package.json, which is not there, for the version they report.
   "@modelcontextprotocol/server-filesystem/dist/version.js": [
     ["export const SERVER_VERSION = resolvePackageVersion();", () => `export const SERVER_VERSION = ${versionOf("@modelcontextprotocol/server-filesystem")};`],
@@ -213,7 +218,7 @@ const PATCHES = {
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
     // See src/ssh/settings.js and src/ssh/shell.js.
-    [/^/, () => `import { adapt, explained, modelDecides, visible } from ${sshFile("settings.js")};\nimport { shellOn, syntax } from ${sshFile("shell.js")};\n`],
+    [/^/, () => `import { adapt, explained, modelDecides, output, visible } from ${sshFile("settings.js")};\nimport { shellOn, syntax } from ${sshFile("shell.js")};\n`],
     ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(new McpServer(").replace(/\);$/, "), z);")],
     ["JSON.stringify(payload, null, 2)", () => "JSON.stringify(visible(payload), null, 2)"],
     ["normalizeErrorMessage(category, pool.policyStore.redact(rawMessage))", () => "normalizeErrorMessage(category, explained(category, pool.policyStore.redact(rawMessage)))"],
@@ -226,6 +231,9 @@ const PATCHES = {
     ['z.string().describe("Full UTF-8 text content to write")', () => 'z.string().describe("Full text content to write")'],
     ['            eol: z\n                .enum(["preserve", "lf", "crlf"])', (all) => `            encoding: z.enum(["utf-8", "utf-16le"]).optional().default("utf-8").describe("Encoding of the file (default: utf-8)"),\n${all}`],
     ["            eol: args.eol,\n", (all) => `            encoding: args.encoding,\n${all}`],
+    ["---\\n${result.stdout}`", () => "---\\n${output(result.stdout)}`"],
+    ["---\\n${result.stderr}`", () => "---\\n${output(result.stderr)}`"],
+    ["return okJson(st);", () => "return okJson({ ...st, output: output(st.output) });"],
     [/    "Tool bug reporting \(IMPORTANT\):",\n.*\n.*\n/, () => ""],
   ],
   "ssh-remote-mcp/dist/errors.js": [
@@ -271,7 +279,25 @@ const PATCHES = {
   // See src/ssh/windows-processes.js and src/ssh/shell.js.
   "ssh-remote-mcp/dist/adapters/windows.js": [
     [/^/, () => `import { endTree } from ${sshFile("windows-processes.js")};\nimport { onWindows } from ${sshFile("shell.js")};\nimport { encodingIn } from ${sshFile("encoding.js")};\n`],
-    ["foreach ($line in [IO.File]::ReadLines($p)) {", () => 'foreach ($line in [IO.File]::ReadLines($p, ${encodingIn("$p")})) {'],
+    // With the line ends of the file, which ReadLines takes away.
+    [/foreach \(\$line in \[IO\.File\]::ReadLines\(\$p\)\) \{[^]*?\n\}\n/, () => `\$reader = [IO.StreamReader]::new(\$p, \${encodingIn("$p")})
+try {
+  \$buffer = [char[]]::new(1048576)
+  \$rest = ''
+  while ((\$n = \$reader.Read(\$buffer, 0, \$buffer.Length)) -gt 0) {
+    \$parts = (\$rest + [string]::new(\$buffer, 0, \$n)).Split([char]10)
+    \$rest = \$parts[-1]
+    for (\$i = 0; \$i -lt \$parts.Length - 1; \$i++) {
+      \$total += 1
+      if (\$total -ge \${s} -and \$total -le \${e}) { [Console]::Out.Write(\$parts[\$i] + [char]10) }
+    }
+  }
+  if (\$rest) {
+    \$total += 1
+    if (\$total -ge \${s} -and \$total -le \${e}) { [Console]::Out.Write(\$rest + [char]10) }
+  }
+} finally { \$reader.Dispose() }
+`],
     ["foreach ($text in [IO.File]::ReadLines($file.FullName)) {", () => 'foreach ($text in [IO.File]::ReadLines($file.FullName, ${encodingIn("$file.FullName")})) {'],
     ["\n& taskkill.exe /PID $rootProcessId /T /F 2>$null | Out-Null", () => '${endTree("$rootProcessId")}'],
     [
@@ -298,6 +324,7 @@ exit $__mcp_exitCode
   "ssh-remote-mcp/dist/ops/background.js": [
     [/^/, () => `import { endTree, runner, runnerArguments, startDetached } from ${sshFile("windows-processes.js")};\nimport { onUnix, onWindows, shellOn } from ${sshFile("shell.js")};\n`],
     ["      & taskkill.exe /PID $pidVal /T /F 2>$null | Out-Null", () => '${endTree("$pidVal")}'],
+    ['$txt -split "\\`r?\\`n"', () => '$txt -split "\\`n"'],
     [/        const runnerScript = \[[^]*?const encodedRunner = encodePowerShell\(runnerScript\);\n/, () => '        const folder = `ssh-mcp-bg-${jobId}`;\n        const runnerScript = runner(folder, utf8BytesExpression(cwd), onWindows(input.command, powerShellTextExpression, { cwd: "$cwd", code: "$code" }));\n'],
     ["$commandPath = Join-Path $dir 'command.ps1'", () => "$runnerPath = Join-Path $dir 'runner.ps1'"],
     ["[IO.File]::WriteAllText($commandPath, (${powerShellTextExpression(input.command)}), $utf8Bom)", () => "[IO.File]::WriteAllText($runnerPath, (${powerShellTextExpression(runnerScript)}), $utf8)"],
@@ -310,9 +337,17 @@ exit $__mcp_exitCode
     ["bg_cmd=${shellQuote(input.command)}", () => "bg_cmd=${shellQuote(onUnix(input.command, shell))}"],
     ['                platform: "unix",\n                shell,', () => '                platform: "unix",\n                shell: shellOn("unix", shell),'],
   ],
-  // See src/ssh/encoding.js.
+  // See src/ssh/encoding.js and src/ssh/text.js. Files are shown and edited with the
+  // line ends they have.
   "ssh-remote-mcp/dist/ops/file-ops.js": [
-    [/^/, () => `import { decode, newFile, encode } from ${sshFile("encoding.js")};\n`],
+    [/^/, () => `import { decode, newFile, encode } from ${sshFile("encoding.js")};\nimport { edited } from ${sshFile("text.js")};\n`],
+    ['const normalized = text.replace(/\\r\\n/g, "\\n");\n    const allLines', () => "const normalized = text;\n    const allLines"],
+    ['ranged.text.replace(/\\r\\n/g, "\\n").replace(/\\n$/, "")', () => 'ranged.text.replace(/\\n$/, "")'],
+    ['let working = rawText.replace(/\\r\\n/g, "\\n");', () => "let working = rawText;"],
+    [/let count = 0;\s+let searchFrom = 0;\s+while \(true\) \{[^]*?\n {8}\}\n/, () => "const { text, count } = edited(working, edit);\n"],
+    [/if \(edit\.replace_all\) \{[^]*?\n {8}\}\n {8}else \{[^]*?\n {8}\}\n/, () => "working = text;\n        totalReplacements += count;\n"],
+    ['const finalText = eol === "crlf" ? working.replace(/\\n/g, "\\r\\n") : working;', () => "const finalText = working;"],
+    ['beforeText.replace(/\\r\\n/g, "\\n"), applied.updatedText.replace(/\\r\\n/g, "\\n")', () => "beforeText, applied.updatedText"],
     [/if \(isLikelyBinary\(raw\)\) \{(\s+throw new Error\(`Remote file appears)/, (all, rest) => `const file = decode(raw);\n    if (!file) {${rest}`],
     ['const text = raw.toString("utf8");\n    const eol', () => "const text = file.text;\n    const eol"],
     ["            eol,\n            sha256: digest,\n            truncated: false,", (all) => `            encoding: file.encoding,\n${all}`],

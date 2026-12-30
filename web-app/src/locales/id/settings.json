@@ -239,6 +239,8 @@
     "prefixDesc": "Dikirim ke shell sebelum setiap perintah. $(RNG) berarti angka acak.",
     "postfixDesc": "Dikirim ke shell setelah setiap perintah. Isinya harus mencetak Terminator, dan juga kode keluar jika model perlu melihatnya. $(RNG) berarti angka acak.",
     "terminatorDesc": "Keluaran perintah berakhir di tempat teks ini muncul. Jika kosong, shell dimulai ulang untuk setiap perintah.",
+    "omitCr": "Hemat token dengan menghilangkan CR",
+    "omitCrDesc": "Untuk memperbarui progres, program mencetak carriage return (CR) lalu baris itu lagi. Jika aktif, model menerima apa yang akhirnya ditampilkan terminal. Jika tidak, model menerima keluaran apa adanya.",
     "evaluated": "Nilai hasil evaluasi:",
     "macros": "Makro",
     "macrosDesc": "Klik makro untuk menyisipkannya di posisi kursor. Variabel lingkungan seperti $(TEMP) juga berfungsi, dan %24(RNG) berarti teks $(RNG) itu sendiri.",

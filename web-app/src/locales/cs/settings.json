@@ -269,6 +269,8 @@
     "prefixDesc": "Odesílá se do shellu před každým příkazem. $(RNG) znamená náhodné číslo.",
     "postfixDesc": "Odesílá se do shellu po každém příkazu. Musí vypsat Terminator, a také návratový kód, má-li ho model vidět. $(RNG) znamená náhodné číslo.",
     "terminatorDesc": "Výstup příkazu končí tam, kde se objeví tento text. Je-li pole prázdné, shell se pro každý příkaz spustí znovu.",
+    "omitCr": "Šetřit tokeny vynecháním CR",
+    "omitCrDesc": "Když program aktualizuje průběh, vypíše návrat vozíku (CR) a řádek znovu. Je-li volba zapnutá, model dostane to, co nakonec ukazuje terminál. Je-li vypnutá, dostane výstup beze změny.",
     "evaluated": "Vyhodnocená hodnota:",
     "macros": "Makra",
     "macrosDesc": "Kliknutím vložíte makro na místo kurzoru. Fungují i proměnné prostředí, například $(TEMP), a %24(RNG) znamená text $(RNG).",

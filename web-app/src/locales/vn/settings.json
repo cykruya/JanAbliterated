@@ -239,6 +239,8 @@
     "prefixDesc": "Được gửi tới shell trước mỗi lệnh. $(RNG) là một số ngẫu nhiên.",
     "postfixDesc": "Được gửi tới shell sau mỗi lệnh. Nội dung này phải in ra Terminator, và cả mã thoát nếu muốn mô hình thấy mã đó. $(RNG) là một số ngẫu nhiên.",
     "terminatorDesc": "Kết quả của lệnh kết thúc tại nơi văn bản này xuất hiện. Nếu để trống, shell sẽ được khởi động lại cho mỗi lệnh.",
+    "omitCr": "Tiết kiệm token bằng cách bỏ CR",
+    "omitCrDesc": "Khi cập nhật tiến trình, chương trình in ký tự về đầu dòng (CR) rồi in lại dòng đó. Khi bật, mô hình nhận những gì terminal hiển thị cuối cùng. Khi tắt, mô hình nhận nguyên văn kết quả.",
     "evaluated": "Giá trị sau khi thay thế:",
     "macros": "Macro",
     "macrosDesc": "Nhấp vào một macro để chèn vào vị trí con trỏ. Các biến môi trường như $(TEMP) cũng dùng được, còn %24(RNG) là chính đoạn chữ $(RNG).",

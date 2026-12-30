@@ -460,6 +460,8 @@
     "prefixDesc": "Se envía al shell antes de cada comando. $(RNG) representa un número aleatorio.",
     "postfixDesc": "Se envía al shell después de cada comando. Tiene que imprimir el Terminator, y también el código de salida si el modelo debe verlo. $(RNG) representa un número aleatorio.",
     "terminatorDesc": "La salida de un comando termina donde aparece este texto. Si está vacío, el shell se inicia de nuevo para cada comando.",
+    "omitCr": "Ahorrar tokens omitiendo los CR",
+    "omitCrDesc": "Para actualizar el progreso, un programa imprime un retorno de carro (CR) y otra vez la línea. Si está activado, el modelo recibe lo que un terminal muestra al final. Si no, recibe la salida tal cual.",
     "evaluated": "Valor evaluado:",
     "macros": "Macros",
     "macrosDesc": "Haz clic en una macro para insertarla donde está el cursor. También funcionan las variables de entorno como $(TEMP), y %24(RNG) representa el texto $(RNG).",

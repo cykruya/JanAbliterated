@@ -26,7 +26,7 @@ import {
   type WorkspaceScope,
 } from '@janhq/tauri-plugin-agent-tools-api'
 import { getServiceHub } from '@/hooks/useServiceHub'
-import { chatShellMode, chatTerminal } from '@/hooks/useChatShell'
+import { chatShellMode, chatTerminal, useChatShell } from '@/hooks/useChatShell'
 
 /**
  * The built-in agent tools the desktop can dispatch.
@@ -310,7 +310,8 @@ export async function executeAgentTool(
       scope,
       undefined,
       scope === 'thread' ? chatShellMode(threadId) : undefined,
-      scope === 'thread' ? chatTerminal() : undefined
+      scope === 'thread' ? chatTerminal() : undefined,
+      scope === 'thread' ? useChatShell.getState().omitCr : undefined
     )
     if (result.isError) return { error: result.content }
     // The store changed, so the recall injections must not keep serving the

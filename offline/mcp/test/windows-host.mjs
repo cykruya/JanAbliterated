@@ -135,7 +135,7 @@ async function useHost(server, account) {
         const ini = at(`子 文件夹\\utf16 ${mark} ${lines}.ini`);
         const written = await exec(server, `$all = @('[一]') + @('name=值 é') * ${lines} + @('letzte=ü')\n[IO.File]::WriteAllLines('${ini}', $all, (New-Object Text.UnicodeEncoding $false, ${mark}))`);
         assert.equal(written.code, "0", written.text);
-        assert.match(await server.call("ssh_read", { path: ini, start_line: lines + 1 }), new RegExp(`${lines + 1}: name=值 é\n${lines + 2}: letzte=ü`));
+        assert.match(await server.call("ssh_read", { path: ini, start_line: lines + 1 }), new RegExp(`${lines + 1}: name=值 é\\r\\n${lines + 2}: letzte=ü`));
         assert.match(await server.call("ssh_grep", { path: ini, pattern: "^letzte=ü$" }), /letzte=ü/);
         await server.call("ssh_edit", { path: ini, edits: [{ old_text: "letzte=ü", new_text: "最后=二" }] });
         const { out } = await exec(server, `$b = [IO.File]::ReadAllBytes('${ini}')\n($b[0] -eq 255), [Text.Encoding]::Unicode.GetString($b).EndsWith("值 é\`r\`n最后=二\`r\`n")`);

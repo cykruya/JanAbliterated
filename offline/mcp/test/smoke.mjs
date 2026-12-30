@@ -141,6 +141,8 @@ const tests = {
         assert.equal(await server.call("read_text_file", { path: at("one.txt") }), "one\ntwo\nthree\nfour\n");
         assert.equal(await server.call("read_text_file", { path: at("one.txt"), head: 2 }), "one\ntwo");
         assert.equal(await server.call("read_text_file", { path: at("one.txt"), tail: 1 }), "four");
+        assert.equal(await server.call("read_text_file", { path: at("crlf.txt"), head: 1 }), "first\r");
+        assert.equal(await server.call("read_text_file", { path: at("crlf.txt"), tail: 2 }), "first\r\nsecond\r");
 
         assert.match(await server.call("create_directory", { path: at("new", "er") }), /^Successfully created directory/);
         assert.match(await server.call("write_file", { path: at("new", "ñ.txt"), content: "grüße 😀\n" }), /^Successfully wrote to/);
@@ -821,6 +823,50 @@ const tests = {
         });
       });
 
+      await test("shows output as a terminal does, or as it was printed", async () => {
+        // The same as in src/tools/carriage.rs, for the output of Jan's own shell.
+        const shown = [
+          ["hello\r\n", "hello\n"],
+          ["hello\n", "hello\n"],
+          ["a\r\n\r\nb\r\n", "a\n\nb\n"],
+          ["hello\r\r\n", "hello\n"],
+          ["Hello\r1\r2\r3\r\n", "3ello\n"],
+          ["10%\r20%\r30%\r\n", "30%\n"],
+          ["10%\r20%\r30%\r", "30%"],
+          ["  Working...\r|\r/\r-", "- Working..."],
+          ["100 % done\r          \rok\r\n", "ok\n"],
+          ["\rx\r\n", "x\n"],
+          ["\r\n", "\n"],
+          ["Загрузка файла\r              \rok\r\n", "ok\n"],
+          ["██████ 60%\rDone      \r\n", "Done\n"],
+          ["进度 10%\r完成\r\n", "完成 10%\n"],
+          ["进度\ra\r\n", "a 度\n"],
+          ["abcd\r进\r\n", "进cd\n"],
+          ["ab进\rabc\r\n", "abc\n"],
+          ["e\u0301x\rab\u0301\r\n", "ab\u0301\n"],
+          ["a\tb\rx\r\n", "x       b\n"],
+          ["downloading\r\x1b[Kdone\r\n", "done\n"],
+          ["downloading\r\x1b[2K\x1b[32mdone\x1b[0m\r\n", "done\n"],
+        ];
+        const prints = (text) => ({ ...run, command: `process.stdout.write(Buffer.from("${Buffer.from(text).toString("base64")}", "base64"))` });
+        const node = { SSH_REMOTE_MCP_SHELL: process.execPath };
+        const stdout = async (server, text) => (await server.call("ssh_exec", prints(text))).split("--- STDOUT ---\n")[1];
+        await withServer(ssh(node), async (server) => {
+          for (const [text, expected] of shown) assert.equal(await stdout(server, text), expected, JSON.stringify(text));
+        });
+        await withServer(ssh({ ...node, SSH_REMOTE_MCP_OMIT_CR: "false" }), async (server) => {
+          for (const [text] of shown) assert.equal(await stdout(server, text), text, JSON.stringify(text));
+          // Also what a job has printed.
+          const job = JSON.parse(await server.call("ssh_bg_start", prints("Hello\r3\r\nend\r\n")));
+          let last = {};
+          for (let i = 0; i < 40 && last.running !== false; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 250));
+            last = JSON.parse(await server.call("ssh_bg_status", { job_id: job.jobId }));
+          }
+          assert.match(last.output, /^Hello\r3\r\nend\r/);
+        });
+      });
+
       await test("logs in with a password, a key or the agent", async () => {
         knowsHost(keys.ecdsa);
         logins.length = 0;
@@ -874,11 +920,19 @@ const tests = {
             fs.writeFileSync(ini, `${mark}[一]\r\nname=值 😀\r\n`, "utf16le");
             const read = await server.call("ssh_read", { path: ini });
             assert.match(read, /Encoding: utf-16le/);
-            assert.match(read, /\[一\]\n2: name=值 😀$/);
+            assert.match(read, /\[一\]\r\n2: name=值 😀\r$/);
             await server.call("ssh_edit", { path: ini, edits: [{ old_text: "值 😀\n", new_text: "neu\nx=é\n" }] });
             assert.equal(fs.readFileSync(ini, "utf16le"), `${mark}[一]\r\nname=neu\r\nx=é\r\n`);
             if (windows) assert.match(await server.call("ssh_grep", { path: ini, pattern: "^x=é$" }), /x=é/);
           }
+          // Each line ends as it did, and a new one like most.
+          const mixed = path.join(there, "mixed.txt");
+          fs.writeFileSync(mixed, "a\r\nb\nc\r\nd\r\n");
+          assert.match(await server.call("ssh_read", { path: mixed }), /EOL: mixed[^]*1: a\r\n2: b\n3: c\r\n4: d\r$/);
+          await server.call("ssh_edit", { path: mixed, edits: [{ old_text: "a\nb\nc", new_text: "A\nB\nC$&" }, { old_text: "d", new_text: "d\ne" }] });
+          assert.equal(fs.readFileSync(mixed, "utf8"), "A\r\nB\nC$&\r\nd\r\ne\r\n");
+          await server.call("ssh_edit", { path: mixed, edits: [{ old_text: "\n", new_text: "|", replace_all: true }] });
+          assert.equal(fs.readFileSync(mixed, "utf8"), "A|B|C$&|d|e|");
           await server.call("ssh_write", { path: file, content: "é\n", encoding: "utf-16le", eol: "crlf", overwrite: true });
           assert.equal(fs.readFileSync(file, "utf16le"), "\ufeffé\r\n");
           // Neither UTF-8 nor UTF-16LE: a binary file, which is not written back changed.

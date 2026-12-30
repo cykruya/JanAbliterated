@@ -280,6 +280,8 @@
     "prefixDesc": "Envoyé au shell avant chaque commande. $(RNG) représente un nombre aléatoire.",
     "postfixDesc": "Envoyé au shell après chaque commande. Il doit afficher le Terminator, ainsi que le code de sortie si le modèle doit le voir. $(RNG) représente un nombre aléatoire.",
     "terminatorDesc": "La sortie d’une commande se termine là où ce texte apparaît. Si ce champ est vide, le shell est relancé pour chaque commande.",
+    "omitCr": "Économiser des tokens en omettant les CR",
+    "omitCrDesc": "Pour actualiser sa progression, un programme affiche un retour chariot (CR), puis de nouveau la ligne. Si cette option est activée, le modèle reçoit ce qu’un terminal affiche à la fin. Sinon, il reçoit la sortie telle quelle.",
     "evaluated": "Valeur évaluée :",
     "macros": "Macros",
     "macrosDesc": "Cliquez sur une macro pour l’insérer au niveau du curseur. Les variables d’environnement comme $(TEMP) fonctionnent aussi, et %24(RNG) représente le texte $(RNG).",

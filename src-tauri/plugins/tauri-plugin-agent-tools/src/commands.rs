@@ -862,6 +862,7 @@ pub async fn execute_tool<R: tauri::Runtime>(
     call_id: Option<String>,
     shell_mode: Option<ShellMode>,
     terminal: Option<Terminal>,
+    omit_cr: Option<bool>,
 ) -> Result<ToolResult, AgentToolsError> {
     execute_tool_inner(
         screenshot_backend(&app),
@@ -878,6 +879,7 @@ pub async fn execute_tool<R: tauri::Runtime>(
         call_id,
         shell_mode,
         terminal,
+        omit_cr,
         None,
     )
     .await
@@ -927,6 +929,7 @@ pub async fn execute_tool_streaming<R: tauri::Runtime>(
     call_id: Option<String>,
     shell_mode: Option<ShellMode>,
     terminal: Option<Terminal>,
+    omit_cr: Option<bool>,
     on_output: tauri::ipc::Channel<ToolOutputChunk>,
 ) -> Result<ToolResult, AgentToolsError> {
     let sink = output_sink(on_output, call_id.clone());
@@ -945,6 +948,7 @@ pub async fn execute_tool_streaming<R: tauri::Runtime>(
         call_id,
         shell_mode,
         terminal,
+        omit_cr,
         Some(sink),
     )
     .await
@@ -966,6 +970,7 @@ async fn execute_tool_inner(
     call_id: Option<String>,
     shell_mode: Option<ShellMode>,
     terminal: Option<Terminal>,
+    omit_cr: Option<bool>,
     sink: Option<crate::tools::OutputSink>,
 ) -> Result<ToolResult, AgentToolsError> {
     let data_folder = workspace::host_data_folder(&data_folder);
@@ -1131,6 +1136,7 @@ async fn execute_tool_inner(
             matches!(scope, WorkspaceScope::Thread)
                 .then(|| terminal.unwrap_or_else(Terminal::standard)),
         )
+        .with_carriage_returns(omit_cr == Some(false))
         .with_screenshot_backend(screenshot_backend);
     if let Some(sp) = skill_project.as_deref() {
         ctx = ctx.with_skill_project_root(sp);
@@ -1339,6 +1345,7 @@ mod tests {
             project_writable,
             scope,
             call_id,
+            None,
             None,
             None,
             None,
@@ -1658,6 +1665,7 @@ mod tests {
                     Some(mode),
                     None,
                     None,
+                    None,
                 )
                 .await
             }
@@ -1695,6 +1703,43 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn carriage_returns_are_left_out_unless_the_user_wants_them() {
+        let data = unique_data_folder();
+        for (omit_cr, expected) in [
+            (None, "a\n30%\nend"),
+            (Some(true), "a\n30%\nend"),
+            (Some(false), "a\r\n10%\r20%\r30%\r\nend"),
+        ] {
+            let out = execute_tool_inner(
+                None,
+                data.to_string_lossy().to_string(),
+                "thread-cr".into(),
+                None,
+                "shell".into(),
+                json!({ "command": "printf 'a\\r\\n10%%\\r20%%\\r\\00730%%\\r\\nend'" }),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(ShellMode::Unrestricted),
+                Some(preset("bash").unwrap()),
+                omit_cr,
+                None,
+            )
+            .await
+            .unwrap();
+            assert!(!out.is_error, "{:?}", out.content);
+            let output = out.content.trim_start_matches("[new shell]\n");
+            assert_eq!(output, format!("{expected}\n\nExit code: 0"), "{omit_cr:?}");
+        }
+        crate::tools::session::close(Some("thread-cr"));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn the_shell_is_the_one_the_user_has_set() {
         let data = unique_data_folder();
         let run = |shell: &str| {
@@ -1716,6 +1761,7 @@ mod tests {
                     None,
                     Some(ShellMode::Unrestricted),
                     Some(terminal),
+                    None,
                     None,
                 )
                 .await

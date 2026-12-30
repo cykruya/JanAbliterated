@@ -280,6 +280,8 @@
     "prefixDesc": "每個命令之前傳送給 Shell 的內容。$(RNG) 表示隨機數。",
     "postfixDesc": "每個命令之後傳送給 Shell 的內容。它必須印出 Terminator；想讓模型看到傳回值，也要在這裡印出。$(RNG) 表示隨機數。",
     "terminatorDesc": "命令的輸出到這段文字出現為止。留空則每個命令都重新啟動一次 Shell。",
+    "omitCr": "省略 CR 以節省 token",
+    "omitCrDesc": "程式更新進度時，會輸出一個歸位字元（CR）再重寫這一行。開啟時，模型看到的是終端機最後顯示的樣子；關閉時，輸出原樣交給模型。",
     "evaluated": "展開後的值：",
     "macros": "巨集",
     "macrosDesc": "點按巨集即可插入到游標處。$(TEMP) 等環境變數也可以使用；%24(RNG) 表示 $(RNG) 這幾個字元本身。",

@@ -100,27 +100,6 @@ fn cap_output(s: &str, max_lines: usize, max_bytes: usize, note: &str) -> String
     out
 }
 
-/// Collapse carriage-return redraws (`git`/`curl`-style progress lines) to what
-/// a terminal would actually show: text after the last `\r` on each line wins.
-/// Without this, thousands of `\r`-separated progress frames read as one giant
-/// line and blow past the byte cap, so tiny visible output looks truncated.
-fn collapse_carriage_returns(s: &str) -> String {
-    if !s.contains('\r') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    for line in s.split_inclusive('\n') {
-        let (body, nl) = match line.strip_suffix('\n') {
-            Some(b) => (b, "\n"),
-            None => (line, ""),
-        };
-        let body = body.strip_suffix('\r').unwrap_or(body);
-        out.push_str(body.rsplit('\r').next().unwrap_or(body));
-        out.push_str(nl);
-    }
-    out
-}
-
 /// Execute a built-in tool. Returns the tool-result text plus, for a `read` of
 /// an image file, the base64 `image_url` content parts the model needs to see
 /// the image. Errors are returned as a String STARTING WITH "ERROR" rather than
@@ -987,7 +966,11 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
         );
     }
 
-    let output = Collector::new(ctx.scratch_root.map(Path::to_path_buf), ctx.on_output.clone());
+    let output = Collector::new(
+        ctx.scratch_root.map(Path::to_path_buf),
+        ctx.on_output.clone(),
+        ctx.keep_cr,
+    );
     let (running, turn, policy) = match start(command, ctx, output).await {
         Ok(started) => started,
         Err(e) => return e,
@@ -1209,8 +1192,12 @@ pub(super) struct Collector {
 }
 
 impl Collector {
-    pub fn new(scratch: Option<PathBuf>, sink: Option<crate::tools::OutputSink>) -> Self {
-        Collector { cap: BashCapture::new(scratch), carry: Vec::new(), sink }
+    pub fn new(
+        scratch: Option<PathBuf>,
+        sink: Option<crate::tools::OutputSink>,
+        keep_cr: bool,
+    ) -> Self {
+        Collector { cap: BashCapture::new(scratch, keep_cr), carry: Vec::new(), sink }
     }
 
     pub fn push(&mut self, bytes: &[u8]) {
@@ -1258,10 +1245,12 @@ struct BashCapture {
     spill: Option<std::io::BufWriter<std::fs::File>>,
     spill_path: Option<PathBuf>,
     scratch: Option<PathBuf>,
+    /// Leave carriage returns to the model instead of doing what a terminal does.
+    keep_cr: bool,
 }
 
 impl BashCapture {
-    fn new(scratch: Option<PathBuf>) -> Self {
+    fn new(scratch: Option<PathBuf>, keep_cr: bool) -> Self {
         BashCapture {
             tail: std::collections::VecDeque::new(),
             total_bytes: 0,
@@ -1269,6 +1258,7 @@ impl BashCapture {
             spill: None,
             spill_path: None,
             scratch,
+            keep_cr,
         }
     }
 
@@ -1307,13 +1297,19 @@ impl BashCapture {
             let _ = w.flush();
         }
         let retained = String::from_utf8_lossy(self.tail.make_contiguous()).into_owned();
-        let collapsed = sanitize_control(&collapse_carriage_returns(&retained));
+        let collapsed = match self.keep_cr {
+            true => retained.split('\r').map(sanitize_control).collect::<Vec<_>>().join("\r"),
+            false => sanitize_control(&super::carriage::as_shown(&retained)),
+        };
         let capped = tail_cap(&collapsed, BASH_MAX_LINES, BASH_MAX_BYTES);
         let shown_lines = capped.matches('\n').count();
         // Truncated when the model-facing output lost real lines (front dropped)
         // or bytes (tail cap). CR-only progress redraws collapse to a single
-        // line, so they read as complete rather than truncated.
-        let truncated = self.total_newlines > shown_lines || capped.len() < collapsed.len();
+        // line, so they read as complete rather than truncated, unless the model is
+        // to see each of them.
+        let truncated = self.total_newlines > shown_lines
+            || capped.len() < collapsed.len()
+            || (self.keep_cr && self.total_bytes > BASH_MAX_BYTES);
 
         // Always emit an explicit exit marker on its own line. A bare exit code
         // (including 0) is the only reliable success signal: commands like
@@ -1437,7 +1433,7 @@ fn bytecount_newlines(bytes: &[u8]) -> usize {
 
 /// Drop control characters that would corrupt the model's view of the output
 /// (NUL, bell, ANSI escapes, etc.), keeping only tab and newline. Carriage
-/// returns are already resolved by [`collapse_carriage_returns`] beforehand.
+/// returns are already resolved by [`super::carriage::as_shown`] beforehand.
 fn sanitize_control(s: &str) -> String {
     if !s.chars().any(|c| c.is_control() && c != '\t' && c != '\n') {
         return s.to_string();
@@ -3580,6 +3576,25 @@ mod tests {
         ));
         assert!(!bash_result_failed("output\n[exit 0]"));
         assert!(!bash_result_failed("plain output, no marker"));
+        // With the line ends of Windows, if the user wants to keep them.
+        assert!(bash_result_failed("no\r\n\r\nExit code: 5\r\n[sandbox: x]"));
+        assert!(!bash_result_failed("no\r\n\r\nExit code: 0"));
+    }
+
+    #[test]
+    fn kept_carriage_returns_count_as_output() {
+        let run = |keep_cr: bool| {
+            let mut output = Collector::new(None, None, keep_cr);
+            for i in 0..30_000 {
+                output.push(format!("Receiving objects: {i}\r").as_bytes());
+            }
+            output.push(b"\nExit code: 0\r\n");
+            output.finish(Ending::Stays)
+        };
+        assert_eq!(run(false), "Receiving objects: 29999\nExit code: 0");
+        let out = run(true);
+        assert!(out.contains("objects: 29998\rReceiving objects: 29999\r\nExit code: 0\n[output truncated at "));
+        assert!(!out.contains("objects: 1\r"));
     }
 
     #[tokio::test]

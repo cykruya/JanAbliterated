@@ -216,7 +216,8 @@ describe('agentTools', () => {
       'thread',
       undefined,
       'appcontainer',
-      undefined
+      undefined,
+      true
     )
   })
 
@@ -245,7 +246,8 @@ describe('agentTools', () => {
       'thread',
       undefined,
       'appcontainer',
-      undefined
+      undefined,
+      true
     )
   })
 
@@ -286,8 +288,13 @@ describe('agentTools', () => {
     useChatShell.getState().setTerminal({ shell: 'cmd.exe' })
     await executeAgentTool('shell', { command: 'x' }, 'thread-1')
     expect(terminal()).toEqual({ ...DEFAULT_TERMINAL, shell: 'cmd.exe' })
+    useChatShell.getState().setOmitCr(false)
+    await executeAgentTool('shell', { command: 'x' }, 'thread-1')
+    expect(executeTool.mock.calls.at(-1)?.[13]).toBe(false)
     await executeAgentTool('shell', { command: 'x' }, 's', null, null, true, true, 'cowork')
     expect(terminal()).toBeUndefined()
+    expect(executeTool.mock.calls.at(-1)?.[13]).toBeUndefined()
+    useChatShell.getState().setOmitCr(true)
     vi.unstubAllGlobals()
   })
 
@@ -316,7 +323,8 @@ describe('agentTools', () => {
       'thread',
       undefined,
       'appcontainer',
-      undefined
+      undefined,
+      true
     )
   })
 
@@ -343,7 +351,8 @@ describe('agentTools', () => {
       'thread',
       undefined,
       'appcontainer',
-      undefined
+      undefined,
+      true
     )
   })
 
@@ -389,6 +398,7 @@ describe('agentTools', () => {
       '/repo',
       true,
       'session',
+      undefined,
       undefined,
       undefined,
       undefined
@@ -452,7 +462,8 @@ describe('agentTools', () => {
       'thread',
       undefined,
       'appcontainer',
-      undefined
+      undefined,
+      true
     )
   })
 

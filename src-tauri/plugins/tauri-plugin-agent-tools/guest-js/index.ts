@@ -451,6 +451,9 @@ export async function sandboxStatus(): Promise<SandboxStatus> {
  * `scope` picks the sandbox namespace: chat threads and Cowork sessions have
  * independent id spaces and independent sweeps.
  *
+ * `omitCr: false` leaves the carriage returns in the output of `bash`. Otherwise
+ * they overwrite the line, as in a terminal, and are gone.
+ *
  * `callId` is echoed on every streamed output chunk, which a backgrounded
  * `bash` needs because it keeps producing output after the tool has returned.
  *
@@ -473,7 +476,8 @@ export async function executeTool(
   scope?: WorkspaceScope,
   callId?: string,
   shellMode?: ShellMode,
-  terminal?: Terminal
+  terminal?: Terminal,
+  omitCr?: boolean
 ): Promise<ToolResult> {
   return await invoke('plugin:agent-tools|execute_tool', {
     dataFolder,
@@ -489,6 +493,7 @@ export async function executeTool(
     callId,
     shellMode,
     terminal,
+    omitCr,
   })
 }
 
@@ -515,6 +520,7 @@ export async function executeToolStreaming(
     callId?: string
     shellMode?: ShellMode
     terminal?: Terminal
+    omitCr?: boolean
   }
 ): Promise<ToolResult> {
   return await invoke('plugin:agent-tools|execute_tool_streaming', {
@@ -532,6 +538,7 @@ export async function executeToolStreaming(
     callId: options?.callId,
     shellMode: options?.shellMode,
     terminal: options?.terminal,
+    omitCr: options?.omitCr,
   })
 }
 
