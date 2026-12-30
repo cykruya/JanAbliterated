@@ -307,9 +307,9 @@ mod shell_tool {
             run_in(&rt, &ws, &store, &scratch, terminal, preset, command)
         };
         for (name, set, get, forbidden) in [
-            ("powershell", "$x = 'ünï 中文'; md sub | Out-Null; cd sub", "$x; Set-Content here.txt $x; cmd /c sort; exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
-            ("pwsh", "$x = 'ünï 中文'; md sub2 | Out-Null; cd sub2", "$x; Set-Content here.txt $x; cmd /c sort; exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
-            ("cmd", "set x=ünï 中文\nmd sub3\ncd sub3", "echo %x%\necho %x%> here.txt\nsort\nexit /b 3", "copy here.txt C:\\Users\\Public\\jan.txt"),
+            ("powershell-file", "$x = 'ünï 中文'; md sub | Out-Null; cd sub", "$x; Set-Content here.txt $x; cmd /c exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
+            ("pwsh-file", "$x = 'ünï 中文'; md sub2 | Out-Null; cd sub2", "$x; Set-Content here.txt $x; cmd /c exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
+            ("cmd-file", "set x=ünï 中文\nmd sub3\ncd sub3", "echo %x%\necho %x%> here.txt\nsort\nexit /b 3", "copy here.txt C:\\Users\\Public\\jan.txt"),
         ] {
             assert_eq!(run(name, set), "[new shell]\n\nExit code: 0", "{name}");
             assert_eq!(run(name, get), "ünï 中文\n\nExit code: 3", "{name}");
@@ -319,13 +319,19 @@ mod shell_tool {
             assert!(!Path::new("C:\\Users\\Public\\jan.txt").exists(), "{name}: {out}");
             session::close(Some(name));
         }
+        // Without a file, and behind another program that sets the code page.
+        for name in ["powershell", "pwsh"] {
+            assert_eq!(run(name, "$x = 'ünï 中文'"), "[new shell]\n\nExit code: 0", "{name}");
+            assert_eq!(run(name, "$x\n$PWD.Path -like '*jan*'"), "ünï 中文\nTrue\n\nExit code: 0", "{name}");
+            session::close(Some(name));
+        }
         // The model presses Ctrl+C for what runs in there, and the shell stays. (`ping`
         // ends at once in there, and `echo on` is a command of its own for cmd.)
         let mut wrong = Vec::new();
         for (name, set, command, get) in [
-            ("powershell", "$x = 5", "'on'; cmd /c 'powershell -Command Start-Sleep 60'; Set-Content no.txt x", "$x"),
-            ("pwsh", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x"),
-            ("cmd", "set x=5", "echo(on\npowershell -Command Start-Sleep 60\necho x> no.txt", "echo %x%"),
+            ("powershell-file", "$x = 5", "'on'; cmd /c 'powershell -Command Start-Sleep 60'; Set-Content no.txt x", "$x"),
+            ("pwsh-file", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x"),
+            ("cmd-file", "set x=5", "echo(on\npowershell -Command Start-Sleep 60\necho x> no.txt", "echo %x%"),
         ] {
             let ctx = ToolContext::new(&ws, &store, &[])
                 .with_scratch_root(&scratch)
@@ -340,7 +346,7 @@ mod shell_tool {
             let next = run(name, get);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
             let stopped = !out.contains("still running") && !ws.join("no.txt").exists();
-            let stays = name == "cmd" || next == "5\n\nExit code: 0";
+            let stays = name == "cmd-file" || next == "5\n\nExit code: 0";
             if !(started && stopped && stays) {
                 wrong.push(name);
             }
@@ -355,7 +361,7 @@ mod shell_tool {
         // All of the command arrives as written, whatever it is made of.
         // (cmd takes a space before the `&&` for a part of what `echo` prints.)
         let out = run(
-            "cmd",
+            "cmd-file",
             "echo \"a b\" \\\\ ü中文!\nsort\nif 1==1 (\n  echo in 1\n) else (\n  echo in 2\n)\n\
              for %%i in (x y) do @echo [%%i]\nmkdir 目录é && echo ü中文> 目录é\\x.txt&& type 目录é\\x.txt\ncd nowhere",
         );
@@ -364,7 +370,7 @@ mod shell_tool {
             "[new shell]\n\"a b\" \\\\ ü中文!\nin 1\n[x]\n[y]\nü中文\n\
              The system cannot find the path specified.\n\nExit code: 1"
         );
-        assert_eq!(run("cmd", "chcp"), "Active code page: 65001\n\nExit code: 0");
+        assert_eq!(run("cmd-file", "chcp"), "Active code page: 65001\n\nExit code: 0");
         // Of cmd's own commands, Windows refuses some in there: those that look
         // at the drive, whose root is out of reach. The model is told what to do
         // instead. What the user attaches comes from outside, later than the
@@ -372,7 +378,7 @@ mod shell_tool {
         let attached = ws.join("Q3 报告 é.txt");
         std::fs::write(&attached, "attached").unwrap();
         let out = run(
-            "cmd",
+            "cmd-file",
             "type \"Q3 报告 é.txt\"\necho.\nfor %%i in (*) do @echo %%i\n\
              md _del && move \"Q3 报告 é.txt\" _del && rd /s /q _del",
         );
@@ -396,7 +402,7 @@ mod shell_tool {
             let ctx = ToolContext::new(&ws, &store, &[])
                 .with_scratch_root(&scratch)
                 .with_thread_id(Some("cr"))
-                .with_terminal(terminal::preset("cmd"))
+                .with_terminal(terminal::preset("cmd-file"))
                 .with_carriage_returns(keep);
             let args = json!({ "command": "type cr.txt" });
             let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
@@ -413,7 +419,7 @@ mod shell_tool {
         // What is said if the shell cannot start in there.
         let bash = Terminal {
             shell: r"C:\Program Files\Git\bin\bash".into(),
-            ..terminal::preset("bash").unwrap()
+            ..terminal::preset("bash-file").unwrap()
         };
         let out = run_in(&rt, &ws, &store, &scratch, bash, "bash", "echo hi");
         assert!(

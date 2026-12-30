@@ -72,6 +72,8 @@ type ProviderObject = {
   models: Model[]
   persist?: boolean
   custom_header?: ProviderCustomHeader[] | null
+  /** `data:image/png;base64,…`. Without one, it is the first letter of the name. */
+  icon?: string
   /** Wire format of a remote provider's HTTP API. Missing = 'openai'. */
   api_type?: ProviderApiType
   /**

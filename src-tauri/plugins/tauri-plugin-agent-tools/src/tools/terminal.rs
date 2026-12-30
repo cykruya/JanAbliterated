@@ -182,10 +182,10 @@ impl Terminal {
     /// What it is until the user sets something else.
     pub fn standard() -> Terminal {
         if cfg!(windows) {
-            return preset("powershell").expect("the first one");
+            return preset("powershell-file").expect("there");
         }
         let shell = proc::shell().program.to_string_lossy().into_owned();
-        Terminal { shell, instructions: String::new(), ..preset("bash").expect("there") }
+        Terminal { shell, instructions: String::new(), ..preset("bash-file").expect("there") }
     }
 
     /// Whether the shell stays for the next command.
@@ -281,10 +281,13 @@ impl Terminal {
     }
 }
 
-/// What the preset for `program` says to the model, for those who have no form.
+/// What the preset for `program` says to the model, for those who have no form: the one of
+/// the two that starts the program itself.
 pub fn instructions_for(program: &Path) -> Option<&'static str> {
     let name = proc::file_stem(program);
-    let preset = presets().iter().find(|preset| proc::file_stem(Path::new(&preset.shell)) == name)?;
+    let preset = presets()
+        .iter()
+        .find(|preset| preset.write_to_file && proc::file_stem(Path::new(&preset.shell)) == name)?;
     Some(&*preset.instructions).filter(|_| cfg!(windows))
 }
 
@@ -373,7 +376,7 @@ mod tests {
 
     #[test]
     fn the_settings_show_what_comes_out() {
-        let (values, macros) = preset("cmd").unwrap().evaluated(Path::new("/chats/1"), Path::new("/temp"));
+        let (values, macros) = preset("cmd-file").unwrap().evaluated(Path::new("/chats/1"), Path::new("/temp"));
         let of = |name| &macros.iter().find(|(own, _)| *own == name).unwrap().1;
         assert!(values.terminator.contains(&**of(RNG)), "{values:?}");
         for file in [format!("{}.cmd", of(COMMANDFILE)), of(EMPTYFILE).to_string()] {
@@ -385,7 +388,6 @@ mod tests {
     #[test]
     fn every_preset_can_be_told_apart_and_stays_open() {
         let mut ids: Vec<&str> = presets().iter().map(|p| &*p.id).collect();
-        assert_eq!(ids[0], "powershell", "the default");
         ids.dedup();
         assert_eq!(ids.len(), presets().len());
         for preset in presets() {
@@ -396,7 +398,12 @@ mod tests {
             let Terminal { parameters, initialize, prefix, postfix, interrupt, .. } = &terminal;
             assert!(interrupt.is_empty() || terminal.wants_empty_file(), "{}", preset.name);
             assert_eq!(terminal.write_to_file, mentions(prefix, COMMANDFILE), "{}", preset.name);
-            assert!(terminal.instructions.starts_with("Commands run in "), "{}", preset.name);
+            assert!(terminal.instructions.starts_with("Commands "), "{}", preset.name);
+            // Two for each shell: what is typed, and what is in a file.
+            let (id, name) = (preset.id.trim_end_matches("-file"), &preset.name);
+            assert_eq!(terminal.write_to_file, id != preset.id, "{name}");
+            assert_eq!(terminal.write_to_file, name.ends_with(" with command file"), "{name}");
+            assert!(super::preset(id).is_some(), "{name}");
             for (_, _, name) in [parameters, initialize, prefix, postfix, interrupt]
                 .into_iter()
                 .flat_map(|text| macros(text))

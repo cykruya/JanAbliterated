@@ -22,6 +22,7 @@ import { RenderMarkdown } from '@/containers/RenderMarkdown'
 import { DialogEditModel } from '@/containers/dialogs/EditModel'
 import { ImportLlamacppModelDialog } from '@/containers/dialogs/ImportLlamacppModelDialog'
 import { ModelSetting } from '@/containers/ModelSetting'
+import { ProviderIconField } from '@/containers/ProviderIconField'
 import { LlamacppEngineInfo } from '@/containers/LlamacppEngineInfo'
 import { DialogDeleteModel } from '@/containers/dialogs/DeleteModel'
 import { DialogDeleteAllModels } from '@/containers/dialogs/DeleteAllModels'
@@ -602,6 +603,18 @@ function ProviderDetail() {
               )}
             >
               <Card>
+                {provider && (
+                  <CardItem
+                    title={t('provider:iconLabel')}
+                    actions={
+                      <ProviderIconField
+                        name={providerName}
+                        icon={provider.icon}
+                        onChange={(icon) => updateProvider(providerName, { icon })}
+                      />
+                    }
+                  />
+                )}
                 {provider?.settings.map((setting, settingIndex) => {
                   // Edited in the API keys card below
                   if (setting.key === 'api-key' && !isLlamacpp) return null

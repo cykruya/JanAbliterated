@@ -1,5 +1,10 @@
 {
   "addProvider": "Anbieter hinzufügen",
   "addOpenAIProvider": "OpenAI Anbieter hinzufügen",
-  "enterNameForProvider": "Namen für Anbieter eingeben"
+  "enterNameForProvider": "Namen für Anbieter eingeben",
+  "iconLabel": "Symbol",
+  "chooseIcon": "Bild auswählen…",
+  "removeIcon": "Entfernen",
+  "invalidIcon": "{{name}} ist kein lesbares Bild.",
+  "builtInEngine": "Eingebaute Engine"
 }

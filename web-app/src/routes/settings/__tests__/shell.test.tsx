@@ -233,7 +233,7 @@ describe('shell settings', () => {
     it('is Windows PowerShell, and says where that is', async () => {
       renderPage()
       expect(field('shell')).toHaveValue('powershell.exe')
-      expect(field('presets')).toHaveTextContent('Windows PowerShell 5.1')
+      expect(field('presets')).toHaveTextContent('Windows PowerShell 5.1 with command file')
       await waitFor(() => expect(status()).toHaveTextContent('C:\\ps.exe'))
       expect(checkShell).toHaveBeenCalledWith('/data', DEFAULT_TERMINAL)
     })

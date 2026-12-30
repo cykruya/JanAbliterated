@@ -169,7 +169,7 @@ function form() {
   for (const field in FIELDS) own[field] = env[variable(field)] || "";
   if (env[variable("lineEnd")] !== undefined) return own;
   const shell = own.shell.trim() || "powershell.exe";
-  const preset = PRESETS.find((preset) => stem(preset.form.shell) === stem(shell));
+  const preset = PRESETS.find(({ form }) => form.writeToFile === "true" && stem(form.shell) === stem(shell));
   return { ...own, ...(preset && preset.form), shell };
 }
 /** All of them, since they belong together. */

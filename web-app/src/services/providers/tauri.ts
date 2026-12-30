@@ -2,6 +2,7 @@
  * Tauri Providers Service - Desktop implementation
  */
 
+import { PROVIDER_ICONS } from '@/constants/providerIcons'
 import { EngineManager, SettingComponentProps } from '@janhq/core'
 import { ModelCapabilities } from '@/types/models'
 import { modelSettings } from '@/lib/predefined'
@@ -33,6 +34,7 @@ export class TauriProvidersService extends DefaultProvidersService {
           active: false,
           persist: true,
           provider: providerName,
+          icon: (PROVIDER_ICONS as Record<string, string>)[providerName],
           base_url:
             'inferenceUrl' in value
               ? (value.inferenceUrl as string).replace('/chat/completions', '')

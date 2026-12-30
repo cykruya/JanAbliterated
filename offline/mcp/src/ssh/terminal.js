@@ -7,39 +7,24 @@
 import { randomBytes } from "crypto";
 import windowsPresets from "../../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json";
 
+const TERMINATOR = "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR";
 /** For Linux, macOS and the like: works in every POSIX shell, so in the login shell, too. */
-const unixPreset = {
-  id: "unix",
-  name: "Linux / macOS",
+const unix = {
   shell: "$(SHELL)",
   parameters: "",
-  initialize: [
-    `jan_read() { JAN_TEXT=; while IFS= read -r JAN_LINE; do JAN_TEXT="$JAN_TEXT$JAN_LINE`,
-    `"; done; }`,
-    // Ctrl+C ends the loop the command is in, and not the shell.
-    "trap 'JAN_STOPPED=130; break 999' INT",
-  ],
-  writeToFile: false,
-  commandExt: "",
+  // Ctrl+C ends the command, or with several lines this one, and not the shell.
+  initialize: ["trap 'JAN_STOPPED=130; break 999' INT"],
   lineEnd: "lf",
-  prefix: ["jan_read <<'$(RNG)'"],
-  postfix: [
-    "$(RNG)",
-    "JAN_STOPPED=",
-    "(exit ${JAN_EXIT:-0})",
-    'for JAN_ONCE in 1; do eval "$JAN_TEXT" </dev/null; done',
-    "{",
-    "  JAN_EXIT=$?",
-    "  JAN_EXIT=${JAN_STOPPED:-$JAN_EXIT}",
-    "  echo",
-    '  echo "Exit code: $JAN_EXIT"',
-    "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-    "} 2>/dev/null",
-  ],
-  terminator: "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+  postfix: ["{", "  JAN_EXIT=$?", "  JAN_EXIT=${JAN_STOPPED:-$JAN_EXIT}", "  JAN_STOPPED=", "  echo", '  echo "Exit code: $JAN_EXIT"', `  echo ${TERMINATOR}`, "} 2>/dev/null"],
+  terminator: TERMINATOR,
   interrupt: [],
   instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
 };
+const unixPresets = [
+  { id: "unix", name: "Linux / macOS", ...unix, writeToFile: false, commandExt: "", prefix: [] },
+  // In a loop, for the shells in which the trap can end nothing but that.
+  { id: "unix-file", name: "Linux / macOS with command file", ...unix, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do . "$(COMMANDFILE)$(COMMANDEXT)"; done </dev/null'] },
+];
 
 /** The fields of the form, each with the variable that holds it. */
 export const FIELDS = {
@@ -63,14 +48,14 @@ const joined = ({ id, name, ...fields }) => {
 };
 
 /** What the settings page suggests: `[{ id, name, form }]`. */
-export const presets = [...windowsPresets, unixPreset].map((preset) => ({ id: preset.id, name: preset.name, form: joined(preset) }));
+export const presets = [...windowsPresets, ...unixPresets].map((preset) => ({ id: preset.id, name: preset.name, form: joined(preset) }));
 const presetFor = (id) => presets.find((preset) => preset.id === id).form;
 
 const stem = (program) => program.trim().replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
 
 /**
  * The form as the user has set it. Where there is no more than a shell, or what an earlier
- * version has saved, the rest is that of the preset for the same program.
+ * version has saved, the rest is that of the preset that starts the same program.
  */
 export function ownForm() {
   const value = (field) => process.env[`SSH_REMOTE_MCP_${FIELDS[field]}`];
@@ -78,7 +63,7 @@ export function ownForm() {
   for (const field of Object.keys(FIELDS)) form[field] = value(field) || "";
   if (value("lineEnd") !== undefined) return form;
   const shell = form.shell.trim() || "powershell.exe";
-  const known = presets.find((preset) => stem(preset.form.shell) === stem(shell));
+  const known = presets.find(({ form }) => form.writeToFile === "true" && stem(form.shell) === stem(shell));
   return { ...(known ? known.form : form), shell };
 }
 
@@ -88,7 +73,7 @@ const onlyOnWindows = (shell) => /\\|\.exe\s*"?$/i.test(shell);
 /** The form for a computer with this `platform`. */
 export function formFor(platform) {
   const form = ownForm();
-  return platform !== "windows" && onlyOnWindows(form.shell) ? presetFor("unix") : form;
+  return platform !== "windows" && onlyOnWindows(form.shell) ? presetFor("unix-file") : form;
 }
 
 // ----------------------------------------------------------------- macros --

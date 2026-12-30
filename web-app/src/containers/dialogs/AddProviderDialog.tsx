@@ -20,13 +20,16 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { IconChevronDown } from '@tabler/icons-react'
 import { providerPresets, type ProviderPreset } from '@/constants/providers'
+import { ProviderIconField } from '@/containers/ProviderIconField'
+import ProvidersAvatar from '@/containers/ProvidersAvatar'
 
 interface AddProviderDialogProps {
   onCreateProvider: (
     name: string,
     baseUrl: string,
     apiKey: string,
-    apiType: ProviderApiType
+    apiType: ProviderApiType,
+    icon: string
   ) => void
   children: React.ReactNode
 }
@@ -39,6 +42,7 @@ export function AddProviderDialog({
 }: AddProviderDialogProps) {
   const { t } = useTranslation()
   const [name, setName] = useState('')
+  const [icon, setIcon] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [apiType, setApiType] = useState<ProviderApiType>('openai')
@@ -48,6 +52,7 @@ export function AddProviderDialog({
 
   const reset = () => {
     setName('')
+    setIcon('')
     setBaseUrl('')
     setApiKey('')
     setApiType('openai')
@@ -58,6 +63,7 @@ export function AddProviderDialog({
   // edits by hand, and is forgotten as soon as it has.
   const applyPreset = (preset: ProviderPreset) => {
     setName(preset.name)
+    setIcon(preset.icon)
     setApiType(preset.apiType)
     setBaseUrl(preset.baseUrl)
     setError(null)
@@ -72,7 +78,7 @@ export function AddProviderDialog({
       setError(t('provider:invalidBaseUrl'))
       return
     }
-    onCreateProvider(trimmedName, trimmedBaseUrl, trimmedApiKey, apiType)
+    onCreateProvider(trimmedName, trimmedBaseUrl, trimmedApiKey, apiType, icon)
     reset()
     setIsOpen(false)
   }
@@ -128,7 +134,10 @@ export function AddProviderDialog({
                   key={preset.name}
                   onSelect={() => applyPreset(preset)}
                 >
-                  {preset.label}
+                  <ProvidersAvatar
+                    provider={{ provider: preset.name, icon: preset.icon }}
+                  />
+                  {preset.name}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -141,6 +150,12 @@ export function AddProviderDialog({
             placeholder={t('provider:enterNameForProvider')}
             onKeyDown={(e) => e.stopPropagation()}
           />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">
+              {t('provider:iconLabel')}
+            </span>
+            <ProviderIconField name={name} icon={icon} onChange={setIcon} />
+          </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-xs text-muted-foreground">
               {t('provider:apiTypeLabel')}

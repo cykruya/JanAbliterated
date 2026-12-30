@@ -173,16 +173,14 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 
 ### Commands in a file
 
-Some shells do not read what is sent to them as they read a file. The **Command Prompt**, for example, takes each line as
-if somebody had typed it. With **Write commands to file**, JanAbliterated writes each command to a file, and sends only the
+Shells do not read what is sent to them as they read a file: they take each line as if somebody had typed it. With **Write commands to file**, JanAbliterated writes each command to a file, and sends only the
 Prefix and, right after it, the Postfix. One of the two has to run the file, for example with this Prefix:
 
 ```
 call "$(COMMANDFILE)$(COMMANDEXT)"
 ```
 
-This works for every shell: `. "$(COMMANDFILE)$(COMMANDEXT)"` with the Extension `.ps1` for PowerShell, or the same with
-`.sh` for bash. The file contains the command as the model has written it, with the **Line endings** you have chosen, and
+This works for every shell, for example with `. "$(COMMANDFILE)$(COMMANDEXT)"` and the Extension `.sh` for bash. The file contains the command as the model has written it, with the **Line endings** you have chosen, and
 is deleted when the command has ended. While the switch is off, there is no such file.
 
 ### Macros
@@ -207,33 +205,43 @@ Studio do: write `$(NAME)`, in upper or lower case. Below each field you see the
 
 ### About the presets
 
-- They run a command so that it can have any number of lines, that a mistake in it does not end the shell, and that
-  what it starts cannot read the commands to come. The simple example above does none of this. `cmd.exe` also cannot
-  read characters outside ASCII that are sent to it, which is another reason why its preset writes commands to a file.
-- PowerShell and Python have no way of their own to read several lines at a time, so the **Parameters** of these presets
-  have a small loop for it. It always reads two parts, the command and what to do with it, with the same line before,
-  between and after them: `=== $(RNG) ===` in the Prefix and the Postfix, and `=== Initialize ===` in Initialize, where
-  the command is empty. Only the shell reads these lines, they have nothing to do with the Terminator. Leave them there. Add what is to run at the start before the last of them.
-- The rest of Initialize in the PowerShell presets turns progress bars off, loads the modules with the basic commands,
-  which PowerShell cannot do by itself in the app container, makes the output UTF-8, goes to the folder of the chat, and
-  takes care of Ctrl+C. Without the lines from `$JanNow` on, no command can run; without those after it, Ctrl+C ends the
-  shell together with the command.
-- In the **Command Prompt**, the command is therefore a batch file: a loop is written with `%%i`, and `setlocal` holds
-  until the end of the command. `cd`, `pushd` and `set` hold for the next commands, too. In the app container, Windows
-  refuses some of its built-in commands.
-- `chcp 65001` in Initialize of the **Command Prompt** makes it use UTF-8. `(call )` in its Prefix sets the error level
-  to 0 before every command, as commands like `echo` leave it as it is and would seem to have failed after one that did.
-- When the **Command Prompt** is stopped with Ctrl+C, it asks `Terminate batch job (Y/N)?`. Nobody can type an answer,
-  so its **On Ctrl+C** has one ready. The preset has the letters for yes of several languages, one on each line, and
-  the prompt takes the first it knows. If you empty the field, only the program that runs is stopped, and the batch file
-  goes on with its next line.
-- **Git Bash** does not notice Ctrl+C, as it has no terminal. So its Initialize opens a terminal of its own, `/dev/ptmx`.
-  The loop in its Postfix watches `$(EMPTYFILE)` while a command runs. When **On Ctrl+C** is written there, it types
-  Ctrl+C into that terminal, whatever the text is. The terminal is not one anybody can type into: programs that ask for a
-  password there fail at once.
+There are two for each shell. The plain one sends the command to the shell line by line, as somebody would type it. The one
+**with command file** writes it to a [file](#commands-in-a-file) and has the shell run that. JanAbliterated starts with
+**Windows PowerShell 5.1 with command file**. The difference:
+
+| | Plain | With command file |
+| --- | --- | --- |
+| Files | None | One for each command, deleted afterwards |
+| Ctrl+C | Stops the line that runs. The lines after it still run, in some shells | Stops the whole command |
+| A bracket or quote is missing | The shell waits for the rest. The model has to stop the command, or gets a new shell | An error at once |
+| Empty lines | PowerShell loses those within a here-string, and in Python one ends a block | Stay as they are |
+| Characters outside ASCII | Lost in the **Command Prompt** | Work in all shells |
+| A loop in the **Command Prompt** | `%i` | `%%i`, as in every batch file |
+| A program that reads its input | May take the lines that come after the command | Finds nothing to read, except in PowerShell |
+
+- In PowerShell, a program that waits for input waits until the command is stopped, as nobody can type anything.
+- `exit` ends the shell in all presets. The next command gets a new one, without what earlier commands had set.
+- The Postfix of PowerShell and Python begins with an empty line where commands are typed. This is how they notice that a
+  block is complete.
+- The plain presets of PowerShell start it through `cmd.exe`, which first switches to UTF-8 with `chcp 65001`. PowerShell
+  decides how to read its input when it starts, so it cannot do that by itself.
+- **Initialize** of PowerShell turns progress bars off, loads the modules with the basic commands, which PowerShell cannot
+  do by itself in the app container, makes the output UTF-8, and goes to the folder of the chat.
+- In the **Command Prompt**, `cd`, `pushd` and `set` hold for the next commands, but `setlocal` in a command file only until
+  its end. `(call )` in the Prefix sets the error level to 0 before every command, as commands like `echo` leave it as it is
+  and would seem to have failed after one that did. In the app container, Windows refuses some of its built-in commands.
+- When a batch file is stopped with Ctrl+C, the **Command Prompt** asks `Terminate batch job (Y/N)?`. Nobody can type an
+  answer, so **On Ctrl+C** has one ready: the letters for yes of several languages, one on each line, of which the prompt
+  takes the first it knows. If you empty the field, only the program that runs is stopped, and the batch file goes on with
+  its next line.
+- **Git Bash** does not notice Ctrl+C, as it has no terminal here. So its Initialize opens one, `/dev/ptmx`, and `jan_watch`
+  watches `$(EMPTYFILE)` while a command runs. When **On Ctrl+C** is written there, it types Ctrl+C into that terminal,
+  whatever the text is. The terminal is not one anybody can type into: programs that ask for a password there fail at once.
 - Windows ends programs such as `ping` a moment before **Git Bash** hears of Ctrl+C. So the `trap … DEBUG` in its
   Initialize looks before each command whether the one before was stopped that way, and then stops the rest as well. After
   `set -x`, you see that in the output, too.
+- **Python** reads its commands from `$(PIPE)`, so that neither it nor what it starts can take them for input. With a command
+  file, only what the code prints is shown.
 - What the model is told about each shell is in **Instructions**, such as that Windows PowerShell 5.1 has no `&&`. If you
   enter another shell, write there what the model has to know. The rest of what it is told about the tool can be edited in
   [**Settings > Prompts**](/docs/desktop/settings#prompts).

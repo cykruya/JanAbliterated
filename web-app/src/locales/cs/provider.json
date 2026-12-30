@@ -1,5 +1,10 @@
 {
   "addProvider": "Přidat poskytovatele",
   "addOpenAIProvider": "Přidat OpenAI poskytovatele",
-  "enterNameForProvider": "Zadejte název pro poskytovatele"
+  "enterNameForProvider": "Zadejte název pro poskytovatele",
+  "iconLabel": "Ikona",
+  "chooseIcon": "Vybrat obrázek…",
+  "removeIcon": "Odebrat",
+  "invalidIcon": "{{name}} není čitelný obrázek.",
+  "builtInEngine": "Vestavěný engine"
 }

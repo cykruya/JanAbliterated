@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
-  getProviderLogo,
   getProviderTitle,
   getReadableLanguageName,
   toGigabytes,
@@ -11,42 +10,12 @@ import {
   splitHtmlArtifacts,
 } from '../utils'
 
-describe('getProviderLogo', () => {
-  it('returns correct logo paths for known providers', () => {
-    expect(getProviderLogo('llamacpp')).toBe(
-      '/images/model-provider/llamacpp.svg'
-    )
-    expect(getProviderLogo('anthropic')).toBe(
-      '/images/model-provider/anthropic.svg'
-    )
-    expect(getProviderLogo('openai')).toBe('/images/model-provider/openai.svg')
-    expect(getProviderLogo('gemini')).toBe('/images/model-provider/gemini.svg')
-    expect(getProviderLogo('nvidia')).toBe('/images/model-provider/nvidia.svg')
-  })
-
-  it('returns undefined for unknown providers', () => {
-    expect(getProviderLogo('unknown')).toBeUndefined()
-    expect(getProviderLogo('')).toBeUndefined()
-  })
-})
-
 describe('getProviderTitle', () => {
-  it('returns formatted titles for special providers', () => {
+  it('is what the user has called the provider', () => {
+    for (const name of ['openai', 'My server', 'xAI', '']) {
+      expect(getProviderTitle(name)).toBe(name)
+    }
     expect(getProviderTitle('llamacpp')).toBe('Llama.cpp')
-    expect(getProviderTitle('openai')).toBe('OpenAI')
-    expect(getProviderTitle('openrouter')).toBe('OpenRouter')
-    expect(getProviderTitle('gemini')).toBe('Gemini')
-    expect(getProviderTitle('nvidia')).toBe('NVIDIA NIM')
-  })
-
-  it('capitalizes first letter for unknown providers', () => {
-    expect(getProviderTitle('anthropic')).toBe('Anthropic')
-    expect(getProviderTitle('mistral')).toBe('Mistral')
-    expect(getProviderTitle('test')).toBe('Test')
-  })
-
-  it('handles empty strings', () => {
-    expect(getProviderTitle('')).toBe('')
   })
 })
 

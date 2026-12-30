@@ -9,7 +9,7 @@ import { useModelProvider } from '@/hooks/useModelProvider'
 import { useGeneralSetting } from '@/hooks/useGeneralSetting'
 import { useNavigate } from '@tanstack/react-router'
 import { IconCirclePlus, IconSettings } from '@tabler/icons-react'
-import { cn, getProviderTitle } from '@/lib/utils'
+import { cn, getProviderTitle, isLocalProvider } from '@/lib/utils'
 import ProvidersAvatar from '@/containers/ProvidersAvatar'
 import { AddProviderDialog } from '@/containers/dialogs'
 import { Switch } from '@/components/ui/switch'
@@ -40,7 +40,8 @@ function ModelProviders() {
       name: string,
       baseUrl: string,
       apiKey: string,
-      apiType: ProviderApiType
+      apiType: ProviderApiType,
+      icon: string
     ) => {
       if (
         providers.some((e) => e.provider.toLowerCase() === name.toLowerCase())
@@ -48,7 +49,7 @@ function ModelProviders() {
         toast.error(t('provider:providerAlreadyExists', { name }))
         return
       }
-      addProvider(createRemoteProvider(name, baseUrl, apiKey, apiType))
+      addProvider(createRemoteProvider(name, baseUrl, apiKey, apiType, icon))
       setTimeout(() => {
         navigate({
           to: route.settings.providers,
@@ -62,8 +63,15 @@ function ModelProviders() {
   return (
     <div className="flex flex-col h-svh w-full">
       <HeaderPage>
-        <div className={cn("flex items-center justify-between w-full mr-2 pr-3", !IS_MACOS && "pr-30")}>
-          <span className='font-medium text-base font-studio'>{t('common:settings')}</span>
+        <div
+          className={cn(
+            'flex items-center justify-between w-full mr-2 pr-3',
+            !IS_MACOS && 'pr-30'
+          )}
+        >
+          <span className="font-medium text-base font-studio">
+            {t('common:settings')}
+          </span>
           <AddProviderDialog onCreateProvider={createProvider}>
             <Button
               data-testid="add-provider-trigger"
@@ -103,73 +111,88 @@ function ModelProviders() {
                 }
               />
             </Card>
-            {/* Model Providers */}
-            <Card
-              header={
-                <div className="flex items-center justify-between w-full mb-6">
-                  <span className="font-medium text-base font-studio text-foreground">
-                    {t('common:modelProviders')}
-                  </span>
-                </div>
-              }
-            >
-              {providers.map((provider, index) => (
-                <CardItem
-                  key={index}
-                  title={
-                    <div className="flex items-center gap-3">
-                      <ProvidersAvatar provider={provider} />
-                      <div>
-                        <h3 className="font-medium">
-                          {getProviderTitle(provider.provider)}
-                        </h3>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          {provider.models.length} Models
-                        </p>
+            {/* The engine that is part of the app, and the servers it can talk to */}
+            {[
+              {
+                title: t('provider:builtInEngine'),
+                members: providers.filter((p) => isLocalProvider(p.provider)),
+              },
+              {
+                title: t('common:modelProviders'),
+                members: providers.filter((p) => !isLocalProvider(p.provider)),
+              },
+            ].map(
+              ({ title, members }) =>
+                members.length > 0 && (
+                  <Card
+                    key={title}
+                    header={
+                      <div className="flex items-center justify-between w-full mb-6">
+                        <span className="font-medium text-base font-studio text-foreground">
+                          {title}
+                        </span>
                       </div>
-                    </div>
-                  }
-                  actions={
-                    <div className="flex items-center gap-2">
-                      {provider.active && (
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          onClick={() => {
-                            navigate({
-                              to: route.settings.providers,
-                              params: {
-                                providerName: provider.provider,
-                              },
-                            })
-                          }}
-                        >
-                          <IconSettings
-                            className="text-muted-foreground"
-                            size={16}
-                          />
-                        </Button>
-                      )}
-                      <Switch
-                        checked={provider.active}
-                        onCheckedChange={async (e) => {
-                          if (
-                            !e &&
-                            provider.provider.toLowerCase() === 'llamacpp'
-                          ) {
-                            await serviceHub.models().stopAllModels()
-                          }
-                          updateProvider(provider.provider, {
-                            ...provider,
-                            active: e,
-                          })
-                        }}
+                    }
+                  >
+                    {members.map((provider, index) => (
+                      <CardItem
+                        key={index}
+                        title={
+                          <div className="flex items-center gap-3">
+                            <ProvidersAvatar provider={provider} />
+                            <div>
+                              <h3 className="font-medium">
+                                {getProviderTitle(provider.provider)}
+                              </h3>
+                              <p className="text-xs text-muted-foreground mt-1">
+                                {provider.models.length} Models
+                              </p>
+                            </div>
+                          </div>
+                        }
+                        actions={
+                          <div className="flex items-center gap-2">
+                            {provider.active && (
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={() => {
+                                  navigate({
+                                    to: route.settings.providers,
+                                    params: {
+                                      providerName: provider.provider,
+                                    },
+                                  })
+                                }}
+                              >
+                                <IconSettings
+                                  className="text-muted-foreground"
+                                  size={16}
+                                />
+                              </Button>
+                            )}
+                            <Switch
+                              checked={provider.active}
+                              onCheckedChange={async (e) => {
+                                if (
+                                  !e &&
+                                  provider.provider.toLowerCase() === 'llamacpp'
+                                ) {
+                                  await serviceHub.models().stopAllModels()
+                                }
+                                updateProvider(provider.provider, {
+                                  ...provider,
+                                  active: e,
+                                })
+                              }}
+                            />
+                          </div>
+                        }
                       />
-                    </div>
-                  }
-                />
-              ))}
-            </Card>
+                    ))}
+                  </Card>
+                )
+            )}
           </div>
         </div>
       </div>

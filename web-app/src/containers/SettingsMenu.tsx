@@ -45,7 +45,8 @@ const SettingsMenu = () => {
       name: string,
       baseUrl: string,
       apiKey: string,
-      apiType: ProviderApiType
+      apiType: ProviderApiType,
+      icon: string
     ) => {
       if (
         providers.some((e) => e.provider.toLowerCase() === name.toLowerCase())
@@ -53,7 +54,7 @@ const SettingsMenu = () => {
         toast.error(t('provider:providerAlreadyExists', { name }))
         return
       }
-      addProvider(createRemoteProvider(name, baseUrl, apiKey, apiType))
+      addProvider(createRemoteProvider(name, baseUrl, apiKey, apiType, icon))
       setTimeout(() => {
         navigate({
           to: route.settings.providers,
@@ -64,18 +65,13 @@ const SettingsMenu = () => {
     [providers, addProvider, t, navigate]
   )
 
-  const activeProviders = providers.filter((provider) => provider.active)
+  // The engine is a part of the app, and not one of the servers the user has added.
+  const engines = providers.filter((p) => isLocalProvider(p.provider))
+  const servers = providers.filter((p) => !isLocalProvider(p.provider))
+  const activeServers = servers.filter((provider) => provider.active)
+  const hiddenServers = servers.filter((provider) => !provider.active)
 
-  const activeLocalProviders = activeProviders.filter((p) =>
-    isLocalProvider(p.provider)
-  )
-  const activeRemoteProviders = activeProviders.filter(
-    (p) => !isLocalProvider(p.provider)
-  )
-
-  const hiddenProviders = providers.filter((provider) => !provider.active)
-
-  const renderActiveProvider = (provider: ProviderObject) => {
+  const renderProvider = (provider: ProviderObject) => {
     const isRouteActive = matches.some(
       (match) =>
         match.routeId === '/settings/providers/$providerName' &&
@@ -86,7 +82,8 @@ const SettingsMenu = () => {
       <div
         key={provider.provider}
         className={cn(
-          'flex px-2 items-center gap-1.5 cursor-pointer hover:bg-secondary/60 py-1 w-full rounded-sm text-foreground',
+          'flex px-2 items-center gap-1.5 cursor-pointer hover:bg-secondary/60 py-1 w-full rounded-sm',
+          provider.active ? 'text-foreground' : 'text-muted-foreground',
           isRouteActive && 'bg-secondary'
         )}
         onClick={() =>
@@ -230,6 +227,18 @@ const SettingsMenu = () => {
             </div>
           </div>
 
+          {/* The engine */}
+          {engines.length > 0 && (
+            <div className="mt-4" data-testid="built-in-engine">
+              <span className="px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {t('provider:builtInEngine')}
+              </span>
+              <div className="mt-1 flex flex-col gap-0.5">
+                {engines.map(renderProvider)}
+              </div>
+            </div>
+          )}
+
           {/* Model Providers section */}
           <div className="mt-4">
             <div className="flex items-center justify-between pl-2">
@@ -243,30 +252,8 @@ const SettingsMenu = () => {
               </AddProviderDialog>
             </div>
             <div className="mt-1 flex flex-col gap-0.5">
-              {activeLocalProviders.length > 0 && (
-                <>
-                  <span className="px-2 pt-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/70">
-                    {t('common:localProviders')}
-                  </span>
-                  {activeLocalProviders.map(renderActiveProvider)}
-                </>
-              )}
-
-              {activeRemoteProviders.length > 0 && (
-                <>
-                  <span
-                    className={cn(
-                      'px-2 pt-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/70',
-                      activeLocalProviders.length > 0 && 'mt-2'
-                    )}
-                  >
-                    {t('common:remoteProviders')}
-                  </span>
-                  {activeRemoteProviders.map(renderActiveProvider)}
-                </>
-              )}
-
-              {hiddenProviders.length > 0 && (
+              {activeServers.map(renderProvider)}
+              {hiddenServers.length > 0 && (
                 <>
                   <button
                     className="flex items-center justify-between px-2 py-1 w-full rounded-sm text-muted-foreground hover:bg-secondary/60"
@@ -274,7 +261,7 @@ const SettingsMenu = () => {
                   >
                     <span className="text-sm">
                       {t('common:hiddenProviders', {
-                        count: hiddenProviders.length,
+                        count: hiddenServers.length,
                       })}
                     </span>
                     {expandedProviders ? (
@@ -283,36 +270,7 @@ const SettingsMenu = () => {
                       <IconChevronRight size={14} />
                     )}
                   </button>
-                  {expandedProviders &&
-                    hiddenProviders.map((provider) => {
-                      const isRouteActive = matches.some(
-                        (match) =>
-                          match.routeId ===
-                            '/settings/providers/$providerName' &&
-                          'providerName' in match.params &&
-                          match.params.providerName === provider.provider
-                      )
-                      return (
-                        <div
-                          key={provider.provider}
-                          className={cn(
-                            'flex px-2 items-center gap-1.5 cursor-pointer hover:bg-secondary/60 py-1 w-full rounded-sm text-muted-foreground',
-                            isRouteActive && 'bg-secondary'
-                          )}
-                          onClick={() =>
-                            navigate({
-                              to: route.settings.providers,
-                              params: { providerName: provider.provider },
-                            })
-                          }
-                        >
-                          <ProvidersAvatar provider={provider} />
-                          <div className="truncate flex-1">
-                            <span>{getProviderTitle(provider.provider)}</span>
-                          </div>
-                        </div>
-                      )
-                    })}
+                  {expandedProviders && hiddenServers.map(renderProvider)}
                 </>
               )}
             </div>

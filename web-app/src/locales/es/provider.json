@@ -1,5 +1,10 @@
 {
   "addProvider": "Agregar proveedor",
   "addOpenAIProvider": "Agregar proveedor OpenAI",
-  "enterNameForProvider": "Ingresa un nombre para el proveedor"
+  "enterNameForProvider": "Ingresa un nombre para el proveedor",
+  "iconLabel": "Icono",
+  "chooseIcon": "Elegir imagen…",
+  "removeIcon": "Quitar",
+  "invalidIcon": "{{name}} no es una imagen que se pueda leer.",
+  "builtInEngine": "Motor integrado"
 }

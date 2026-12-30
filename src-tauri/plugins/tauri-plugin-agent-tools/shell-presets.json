@@ -2,52 +2,53 @@
   {
     "id": "powershell",
     "name": "Windows PowerShell 5.1",
-    "shell": "powershell.exe",
-    "parameters": "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -InputFormat None -Command \"$JanIn = [IO.StreamReader]::new([IO.Pipes.AnonymousPipeClientStream]::new('$(PIPE)')); $JanRead = { @(while (($JanLine = $JanIn.ReadLine()) -cne $JanEnd) { if ($null -eq $JanLine) { exit }; $JanLine }) -join [char]10 }; while ($JanEnd = $JanIn.ReadLine()) { $JanText = & $JanRead; . ([ScriptBlock]::Create((& $JanRead))) }\"",
+    "shell": "cmd.exe",
+    "parameters": "/D /C chcp 65001 >nul & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
     "initialize": [
-      "=== Initialize ===",
-      "=== Initialize ===",
       "$ProgressPreference = 'SilentlyContinue'",
       "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility, Microsoft.PowerShell.Security, Microsoft.PowerShell.Archive -ErrorAction SilentlyContinue",
       "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
       "$JanDir = [Environment]::CurrentDirectory",
       "try { Set-Location -LiteralPath $JanDir -ErrorAction Stop } catch { $null = New-PSDrive JanWs FileSystem $JanDir -Scope Global; Set-Location JanWs:\\ }",
-      "$JanNow = [Runtime.CompilerServices.StrongBox[Management.Automation.Runspaces.Pipeline]]::new()",
-      "$JanX = [Linq.Expressions.Expression]",
-      "$JanEvent = [Linq.Expressions.ParameterExpression[]]($JanX::Parameter([object]), $JanX::Parameter([ConsoleCancelEventArgs]))",
-      "$JanField = $JanX::Field($JanX::Constant($JanNow), 'Value')",
-      "$JanStop = $JanX::IfThen($JanX::NotEqual($JanField, $JanX::Constant($null)), $JanX::Call($JanField, [Management.Automation.Runspaces.Pipeline].GetMethod('StopAsync')))",
-      "$JanStay = $JanX::Assign($JanX::Property($JanEvent[1], 'Cancel'), $JanX::Constant($true))",
-      "[Console]::add_CancelKeyPress($JanX::Lambda([ConsoleCancelEventHandler], $JanX::Block($JanStay, $JanStop), $JanEvent).Compile())",
-      "=== Initialize ==="
+      ""
     ],
     "writeToFile": false,
     "commandExt": "",
     "lineEnd": "lf",
-    "prefix": ["=== $(RNG) ==="],
+    "prefix": [],
     "postfix": [
-      "=== $(RNG) ===",
-      "$JanBefore = $global:LASTEXITCODE",
-      "$JanOk = $null",
-      "try {",
-      "  $JanCommand = [Management.Automation.Runspaces.Runspace]::DefaultRunspace.CreateNestedPipeline($JanText, $false)",
-      "  $JanNow.Value = $JanCommand",
-      "  $JanCommand.Commands[0].MergeMyResults('Error', 'Output')",
-      "  $JanCommand.Commands.Add('Out-Default')",
-      "  $JanCommand.Commands.AddScript('end { $JanOk = $? }', $false)",
-      "  $null = $JanCommand.Invoke()",
-      "  if ($JanCommand.PipelineStateInfo.State -eq 'Stopped') { $JanOk = $false }",
-      "} catch {",
-      "  $JanOk = $false",
-      "  $JanE = $_.Exception",
-      "  while ($JanE.InnerException -and $JanE -is [Management.Automation.MethodInvocationException]) { $JanE = $JanE.InnerException }",
-      "  $JanE = if ($JanE -is [Management.Automation.RuntimeException]) { [Management.Automation.ErrorRecord]::new($JanE.ErrorRecord, $JanE) } else { $_ }",
-      "  [Console]::Error.Write(($JanE | Out-String))",
-      "}",
-      "$JanExit = if ($JanOk) { 0 } elseif ($global:LASTEXITCODE -and -not [object]::ReferenceEquals($JanBefore, $global:LASTEXITCODE)) { $global:LASTEXITCODE } elseif ($null -eq $JanOk) { 0 } else { 1 }",
-      "[Console]::WriteLine(\"`nExit code: $JanExit\")",
-      "[Console]::WriteLine('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
-      "=== $(RNG) ==="
+      "",
+      "\"`nExit code: $(if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
+    ],
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": [],
+    "instructions": "Commands run in Windows PowerShell 5.1: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines."
+  },
+  {
+    "id": "powershell-file",
+    "name": "Windows PowerShell 5.1 with command file",
+    "shell": "powershell.exe",
+    "parameters": "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
+    "initialize": [
+      "$ProgressPreference = 'SilentlyContinue'",
+      "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility, Microsoft.PowerShell.Security, Microsoft.PowerShell.Archive -ErrorAction SilentlyContinue",
+      "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
+      "$JanDir = [Environment]::CurrentDirectory",
+      "try { Set-Location -LiteralPath $JanDir -ErrorAction Stop } catch { $null = New-PSDrive JanWs FileSystem $JanDir -Scope Global; Set-Location JanWs:\\ }",
+      ""
+    ],
+    "writeToFile": true,
+    "commandExt": ".ps1",
+    "lineEnd": "lf",
+    "prefix": [
+      "$global:LASTEXITCODE = 0; $JanOk = $true",
+      ". ([ScriptBlock]::Create([IO.File]::ReadAllText(\"$(COMMANDFILE)$(COMMANDEXT)\") + \"`n`n`$JanOk = `$?\"))"
+    ],
+    "postfix": [
+      "",
+      "\"`nExit code: $(if ($? -and $JanOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
@@ -56,11 +57,9 @@
   {
     "id": "pwsh",
     "name": "PowerShell 7",
-    "shell": "pwsh.exe",
-    "parameters": "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -InputFormat None -Command \"$JanIn = [IO.StreamReader]::new([IO.Pipes.AnonymousPipeClientStream]::new('$(PIPE)')); $JanRead = { @(while (($JanLine = $JanIn.ReadLine()) -cne $JanEnd) { if ($null -eq $JanLine) { exit }; $JanLine }) -join [char]10 }; while ($JanEnd = $JanIn.ReadLine()) { $JanText = & $JanRead; . ([ScriptBlock]::Create((& $JanRead))) }\"",
+    "shell": "cmd.exe",
+    "parameters": "/D /C chcp 65001 >nul & pwsh.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
     "initialize": [
-      "=== Initialize ===",
-      "=== Initialize ===",
       "$ProgressPreference = 'SilentlyContinue'",
       "if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }",
       "if (-not (Get-Command Write-Output -ErrorAction SilentlyContinue)) {",
@@ -71,42 +70,50 @@
       "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
       "$JanDir = [Environment]::CurrentDirectory",
       "try { Set-Location -LiteralPath $JanDir -ErrorAction Stop } catch { $null = New-PSDrive JanWs FileSystem $JanDir -Scope Global; Set-Location JanWs:\\ }",
-      "$JanNow = [Runtime.CompilerServices.StrongBox[Management.Automation.Runspaces.Pipeline]]::new()",
-      "$JanX = [Linq.Expressions.Expression]",
-      "$JanEvent = [Linq.Expressions.ParameterExpression[]]($JanX::Parameter([object]), $JanX::Parameter([ConsoleCancelEventArgs]))",
-      "$JanField = $JanX::Field($JanX::Constant($JanNow), 'Value')",
-      "$JanStop = $JanX::IfThen($JanX::NotEqual($JanField, $JanX::Constant($null)), $JanX::Call($JanField, [Management.Automation.Runspaces.Pipeline].GetMethod('StopAsync')))",
-      "$JanStay = $JanX::Assign($JanX::Property($JanEvent[1], 'Cancel'), $JanX::Constant($true))",
-      "[Console]::add_CancelKeyPress($JanX::Lambda([ConsoleCancelEventHandler], $JanX::Block($JanStay, $JanStop), $JanEvent).Compile())",
-      "=== Initialize ==="
+      ""
     ],
     "writeToFile": false,
     "commandExt": "",
     "lineEnd": "lf",
-    "prefix": ["=== $(RNG) ==="],
+    "prefix": [],
     "postfix": [
-      "=== $(RNG) ===",
-      "$JanBefore = $global:LASTEXITCODE",
-      "$JanOk = $null",
-      "try {",
-      "  $JanCommand = [Management.Automation.Runspaces.Runspace]::DefaultRunspace.CreateNestedPipeline($JanText, $false)",
-      "  $JanNow.Value = $JanCommand",
-      "  $JanCommand.Commands[0].MergeMyResults('Error', 'Output')",
-      "  $JanCommand.Commands.Add('Out-Default')",
-      "  $JanCommand.Commands.AddScript('end { $JanOk = $? }', $false)",
-      "  $null = $JanCommand.Invoke()",
-      "  if ($JanCommand.PipelineStateInfo.State -eq 'Stopped') { $JanOk = $false }",
-      "} catch {",
-      "  $JanOk = $false",
-      "  $JanE = $_.Exception",
-      "  while ($JanE.InnerException -and $JanE -is [Management.Automation.MethodInvocationException]) { $JanE = $JanE.InnerException }",
-      "  $JanE = if ($JanE -is [Management.Automation.RuntimeException]) { [Management.Automation.ErrorRecord]::new($JanE.ErrorRecord, $JanE) } else { $_ }",
-      "  [Console]::Error.Write(($JanE | Out-String))",
+      "",
+      "\"`nExit code: $(if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
+    ],
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": [],
+    "instructions": "Commands run in PowerShell 7: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines."
+  },
+  {
+    "id": "pwsh-file",
+    "name": "PowerShell 7 with command file",
+    "shell": "pwsh.exe",
+    "parameters": "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
+    "initialize": [
+      "$ProgressPreference = 'SilentlyContinue'",
+      "if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }",
+      "if (-not (Get-Command Write-Output -ErrorAction SilentlyContinue)) {",
+      "  foreach ($JanDll in 'Microsoft.PowerShell.Commands.Management.dll', 'Microsoft.PowerShell.Commands.Utility.dll', 'Microsoft.PowerShell.Security.dll') {",
+      "    Import-Module -Assembly ([Reflection.Assembly]::LoadFrom([IO.Path]::Combine($PSHOME, $JanDll)))",
+      "  }",
       "}",
-      "$JanExit = if ($JanOk) { 0 } elseif ($global:LASTEXITCODE -and -not [object]::ReferenceEquals($JanBefore, $global:LASTEXITCODE)) { $global:LASTEXITCODE } elseif ($null -eq $JanOk) { 0 } else { 1 }",
-      "[Console]::WriteLine(\"`nExit code: $JanExit\")",
-      "[Console]::WriteLine('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
-      "=== $(RNG) ==="
+      "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
+      "$JanDir = [Environment]::CurrentDirectory",
+      "try { Set-Location -LiteralPath $JanDir -ErrorAction Stop } catch { $null = New-PSDrive JanWs FileSystem $JanDir -Scope Global; Set-Location JanWs:\\ }",
+      ""
+    ],
+    "writeToFile": true,
+    "commandExt": ".ps1",
+    "lineEnd": "lf",
+    "prefix": [
+      "$global:LASTEXITCODE = 0; $JanOk = $true",
+      ". ([ScriptBlock]::Create([IO.File]::ReadAllText(\"$(COMMANDFILE)$(COMMANDEXT)\") + \"`n`n`$JanOk = `$?\"))"
+    ],
+    "postfix": [
+      "",
+      "\"`nExit code: $(if ($? -and $JanOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
@@ -115,6 +122,24 @@
   {
     "id": "cmd",
     "name": "Command Prompt",
+    "shell": "cmd.exe",
+    "parameters": "/D /Q",
+    "initialize": ["chcp 65001"],
+    "writeToFile": false,
+    "commandExt": "",
+    "lineEnd": "crlf",
+    "prefix": ["(call )"],
+    "postfix": [
+      "@echo off& echo.& echo Exit code: %errorlevel%",
+      "@echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+    ],
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": [],
+    "instructions": "Commands are typed into cmd.exe, line by line: write what one would type at the Command Prompt (e.g. `type`, `copy`, `set`, `%VAR%`, and `%i` in `for`), not bash/POSIX or PowerShell. Characters outside ASCII in a command are lost."
+  },
+  {
+    "id": "cmd-file",
+    "name": "Command Prompt with command file",
     "shell": "cmd.exe",
     "parameters": "/D /Q",
     "initialize": ["chcp 65001"],
@@ -142,18 +167,49 @@
       "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
       "stty -icanon min 0 time 0 <&9",
       "set -T",
-      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; kill -INT 0; };; esac' DEBUG"
+      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; kill -INT 0; };; esac' DEBUG",
+      "jan_watch() { ( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; printf '\\3' >&8; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1; }"
     ],
     "writeToFile": false,
     "commandExt": "",
     "lineEnd": "lf",
-    "prefix": ["IFS= read -rd '' JAN_TEXT <<'$(RNG)'"],
+    "prefix": ["JAN_FILE=\"$(EMPTYFILE)\"; jan_watch"],
     "postfix": [
-      "$(RNG)",
-      "JAN_FILE=\"$(EMPTYFILE)\"",
-      "( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; printf '\\3' >&8; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1",
-      "(exit ${JAN_EXIT:-0})",
-      "eval \"$JAN_TEXT\" </dev/null",
+      "JAN_EXIT=$?; trap '' INT",
+      "{",
+      "  echo",
+      "  echo \"Exit code: $JAN_EXIT\"",
+      "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+      "} 2>/dev/null",
+      "trap - INT"
+    ],
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": ["^C"],
+    "instructions": "Commands run in Git Bash: write bash syntax, not PowerShell or cmd. Windows paths need quotes or forward slashes (`C:/Users`)."
+  },
+  {
+    "id": "bash-file",
+    "name": "Git Bash with command file",
+    "shell": "$(ProgramFiles)\\Git\\bin\\bash.exe",
+    "parameters": "--norc --noprofile --noediting -i",
+    "initialize": [
+      "PS1= PS2= HISTFILE=",
+      "set +Hm",
+      "exec 8<>/dev/ptmx",
+      "for JAN_PTY in $(tty <&8) /dev/pty*; do case $JAN_PTY in /dev/pty[0-9]*) exec 9<>$JAN_PTY && break;; esac; done",
+      "stty -icanon min 0 time 0 <&9",
+      "set -T",
+      "trap 'case \"$BASH_COMMAND/ ${PIPESTATUS[*]} \" in JAN_*) ;; *\" 130 \"*) [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; kill -INT 0; };; esac' DEBUG",
+      "jan_watch() { ( while [ -e \"$JAN_FILE\" ]; do [ ! -s \"$JAN_FILE\" ] || { : >\"$JAN_FILE\"; printf '\\3' >&8; }; read -t 0.2 <&8; done & ) </dev/null >/dev/null 2>&1; }"
+    ],
+    "writeToFile": true,
+    "commandExt": ".sh",
+    "lineEnd": "lf",
+    "prefix": [
+      "JAN_FILE=\"$(EMPTYFILE)\"; jan_watch",
+      ". \"$(COMMANDFILE)$(COMMANDEXT)\" </dev/null"
+    ],
+    "postfix": [
       "JAN_EXIT=$?; trap '' INT",
       "{",
       "  echo",
@@ -170,40 +226,43 @@
     "id": "python",
     "name": "Python",
     "shell": "python.exe",
-    "parameters": "-u -c \"import os, msvcrt; jan_in = open(msvcrt.open_osfhandle($(PIPE), os.O_RDONLY), encoding='utf-8'); jan_read = lambda end: ''.join(iter(lambda: jan_in.readline() or os._exit(0), end)); [globals().update(jan_text=jan_read(end)) or exec(jan_read(end), globals()) for end in jan_in]\"",
+    "parameters": "-u -X utf8 -c \"import code, msvcrt, os; jan_in = open(msvcrt.open_osfhandle($(PIPE), os.O_RDONLY), encoding='utf-8'); code.interact('', lambda _: (jan_in.readline() or os._exit(0)).rstrip(chr(10)), exitmsg='')\"",
     "initialize": [
-      "=== Initialize ===",
-      "=== Initialize ===",
-      "def jan_run(end):",
-      "    import ast, sys, traceback",
-      "    code = 0",
-      "    for stream in (sys.__stdout__, sys.__stderr__):",
-      "        stream.reconfigure(encoding='utf-8', errors='backslashreplace')",
-      "    try:",
-      "        tree = ast.parse(jan_text, '<command>')",
-      "        last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None",
-      "        exec(compile(tree, '<command>', 'exec'), globals())",
-      "        if last:",
-      "            exec(compile(ast.Interactive([last]), '<command>', 'single'), globals())",
-      "    except (Exception, KeyboardInterrupt) as e:",
-      "        code = 1",
-      "        traceback.print_exception(type(e), e, None if isinstance(e, SyntaxError) else e.__traceback__.tb_next)",
-      "    sys.stdout.flush()",
-      "    sys.stderr.flush()",
-      "    print(f'\\nExit code: {code}\\n{end}', file=sys.__stdout__, flush=True)",
-      "=== Initialize ==="
+      "import sys",
+      "sys.last_value = None"
     ],
     "writeToFile": false,
     "commandExt": "",
     "lineEnd": "lf",
-    "prefix": ["=== $(RNG) ==="],
+    "prefix": [],
     "postfix": [
-      "=== $(RNG) ===",
-      "jan_run('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
-      "=== $(RNG) ==="
+      "",
+      "print(f'\\nExit code: {int(sys.last_value is not None)}\\nJANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'); sys.last_value = None"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`."
+    "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`. Commands are typed line by line, as at the prompt of Python: a block ends at the first empty line, so there can be none in it, and there has to be one after it."
+  },
+  {
+    "id": "python-file",
+    "name": "Python with command file",
+    "shell": "python.exe",
+    "parameters": "-u -X utf8 -c \"import code, msvcrt, os; jan_in = open(msvcrt.open_osfhandle($(PIPE), os.O_RDONLY), encoding='utf-8'); code.interact('', lambda _: (jan_in.readline() or os._exit(0)).rstrip(chr(10)), exitmsg='')\"",
+    "initialize": [
+      "import sys",
+      "sys.last_value = None"
+    ],
+    "writeToFile": true,
+    "commandExt": ".py",
+    "lineEnd": "lf",
+    "prefix": [
+      "exec(compile(open(r'$(COMMANDFILE)$(COMMANDEXT)', encoding='utf-8').read(), '<command>', 'exec'))"
+    ],
+    "postfix": [
+      "print(f'\\nExit code: {int(sys.last_value is not None)}\\nJANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'); sys.last_value = None"
+    ],
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": [],
+    "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`. Only what you print is shown."
   }
 ]

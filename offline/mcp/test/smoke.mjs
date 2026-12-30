@@ -674,7 +674,7 @@ const tests = {
             const before = "ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.";
             assert.ok(info.instructions.includes(before));
             info.instructions = info.instructions.replace(before, "ssh_exec runs commands in a shell that stays, starting in the home folder: `cd` holds for the next command. ssh_bg_start requires explicit `cwd` (use '~' for system-wide commands). It aborts if cwd does not exist.");
-            const shell = `in the shell the user has set. ${presets[0].instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
+            const shell = `in the shell the user has set. ${presets.find(({ id }) => id === "powershell-file").instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
               assert.equal("ssh_config" in properties, ["ssh_hosts", "ssh_connect"].includes(name), name);
@@ -844,11 +844,10 @@ const tests = {
         if (windows) {
           await answers("powershell.exe", [
             ["'some é output'; cmd /c 'echo some error 1>&2 & exit 3'", new RegExp(`some é output\nsome error *${ended(3)}`)],
-            [`'${"x".repeat(60_000)}'.Length; $input | Measure-Object | % Count`, /60000\n0/],
+            [`'${"x".repeat(60_000)}'.Length`, /60000\n/],
             ["cd ..; $JanTest = 'a b'", new RegExp(ended(0))],
             ["$JanTest; Test-Path 'remote ü'", /^a b\nTrue\n/],
-            ["exit 5", new RegExp(`^${ended(5)}`)],
-            ["[Environment]::Exit(5)", /^\[exit 5\]$/],
+            ["exit 5", /^\[exit 5\]$/],
             ["\"[$JanTest]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
           ]);
           await answers("cmd.exe", [

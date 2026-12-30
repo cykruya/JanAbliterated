@@ -205,18 +205,18 @@ describe('useChatShell', () => {
       SHELL_PRESETS.find((preset) => preset.id === id)!.terminal
     const old = { parameters: '/Q', postfix: 'call "$(BATCHFILE)"' }
     expect(await restored({ ...old, shell: 'cmd' })).toEqual({
-      ...preset('cmd'),
+      ...preset('cmd-file'),
       shell: 'cmd',
     })
     const shell = '"D:\\Git\\bin\\BASH.exe"'
     expect(await restored({ ...old, shell })).toEqual({
-      ...preset('bash'),
+      ...preset('bash-file'),
       shell,
     })
     const mine = { shell: 'nu.exe', prefix: 'a', terminator: 'x' }
     expect(await restored(mine)).toEqual({ ...EMPTY_TERMINAL, ...mine })
     // What this version has saved stays as it is.
-    const now = { ...preset('cmd'), postfix: 'mine', instructions: '' }
+    const now = { ...preset('cmd-file'), postfix: 'mine', instructions: '' }
     expect(await restored(now, 2)).toEqual(now)
   })
 

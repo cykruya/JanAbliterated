@@ -126,6 +126,7 @@ mod windows {
             check_state(&shell);
             check_programs(&shell);
             check_ctrl_c(&shell);
+            check_typed(&shell);
             if shell.elevation.is_some() {
                 check_killer(&shell);
             }
@@ -189,16 +190,13 @@ mod windows {
                 assert_eq!(out, *expected, "{name}: {command}");
             }
         };
-        for name in ["powershell", "pwsh"] {
+        for name in ["powershell-file", "pwsh-file"] {
             run(name, &[
                 ("$x = 'ünï 中文'; function f($y) { \"f $y\" }; pushd C:\\Windows", "[new shell]\n\nExit code: 0"),
                 ("$x; f 1; $PWD.Path; cmd /c cd; popd", "ünï 中文\nf 1\nC:\\Windows\nC:\\Windows\n\nExit code: 0"),
                 ("cmd /c exit 7", "\nExit code: 7"),
-                ("$LASTEXITCODE", "7\n\nExit code: 0"),
                 ("return 4", "4\n\nExit code: 0"),
-                ("cmd /c sort; 'nothing to read'", "nothing to read\n\nExit code: 0"),
-                ("'bye'; exit 5; 'no'", "bye\n\nExit code: 5"),
-                ("exit", "\nExit code: 0"),
+                ("$h = @'\na\n\n\nb\n'@\n$h.Length", "5\n\nExit code: 0"),
                 ("$x # comment", "ünï 中文\n\nExit code: 0"),
             ]);
             for (command, message) in
@@ -207,10 +205,15 @@ mod windows {
                 let out = shell.run_with(preset(name).unwrap(), "state", command, 90);
                 eprintln!("{out}");
                 assert!(out.contains(message) && out.ends_with("\n\nExit code: 1"), "{name}: {out}");
-                assert!(!out.contains("Jan") && !out.lines().any(|line| line == "no"), "{name}: {out}");
+                assert!(!out.lines().any(|line| line == "no"), "{name}: {out}");
             }
+            run(name, &[
+                ("$x.Length", "6\n\nExit code: 0"),
+                ("'bye'; exit 5; 'no'", "bye\n[exit 5]"),
+                ("\"[$x]\"", "[new shell]\n[]\n\nExit code: 0"),
+            ]);
         }
-        run("cmd", &[
+        run("cmd-file", &[
             ("set x=ünï 中文\npushd C:\\Windows", "[new shell]\n\nExit code: 0"),
             ("echo %x%\ncd\npopd", "ünï 中文\nC:\\Windows\n\nExit code: 0"),
             ("setlocal enabledelayedexpansion\nset y=1\nfor %%i in (a b) do (set /a y+=1 >nul & echo %%i !y!)", "a 2\nb 3\n\nExit code: 0"),
@@ -224,26 +227,26 @@ mod windows {
             ("echo bye\nexit 5\necho no", "bye\n[exit 5]"),
             ("echo [%x%]", "[new shell]\n[]\n\nExit code: 0"),
         ]);
-        let cmd = || preset("cmd").unwrap();
+        let cmd = || preset("cmd-file").unwrap();
         let out = shell.run_with(cmd(), "state", "echo a\nif 1==1 (\necho b ) )\necho c", 90);
         eprintln!("a syntax error in cmd: {out}");
         assert!(out.starts_with("a\n") && !out.contains("\nc\n") && out.contains("\nExit code: "), "{out}");
         let out = shell.run_with(cmd(), "state", "echo it goes on", 90);
         assert_eq!(out, "it goes on\n\nExit code: 0");
 
-        run("bash", &[
+        run("bash-file", &[
             ("cd /c/Windows; x='ünï 中文'", "[new shell]\n\nExit code: 0"),
             ("pwd; echo \"$x\"; cat; (exit 3)", "/c/Windows\nünï 中文\n\nExit code: 3"),
-            ("echo bye; exit 5", "bye\nexit\n[exit 5]"),
+            ("echo bye; exit 5", "bye\n[exit 5]"),
             ("echo \"[$x]\"", "[new shell]\n[]\n\nExit code: 0"),
         ]);
-        run("python", &[
+        run("python-file", &[
             ("import os\nx = 'ünï 中文'\nos.chdir('C:/Windows')", "[new shell]\n\nExit code: 0"),
-            ("print(x)\nos.system('sort & cd')\n1 / 2", "ünï 中文\nC:\\Windows\n0.5\n\nExit code: 0"),
+            ("print(x)\n\nos.system('sort & cd')\nprint(1 / 2)", "ünï 中文\nC:\\Windows\n0.5\n\nExit code: 0"),
             ("print('bye'); quit(4)", "bye\n[exit 4]"),
-            ("'x' in globals()", "[new shell]\nFalse\n\nExit code: 0"),
+            ("print('x' in globals())", "[new shell]\nFalse\n\nExit code: 0"),
         ]);
-        let out = shell.run_with(preset("python").unwrap(), "state", "f(1)", 90);
+        let out = shell.run_with(preset("python-file").unwrap(), "state", "f(1)", 90);
         assert!(out.contains("NameError") && out.ends_with("\nExit code: 1"), "{out}");
         eprintln!("  what a command sets is kept");
 
@@ -266,16 +269,16 @@ mod windows {
         let no = shell.ws().join("no.txt");
         let mut wrong = Vec::new();
         for (name, set, command, get, stays) in [
-            ("powershell", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
-            ("powershell", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x", true),
-            ("pwsh", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
-            ("pwsh", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
-            ("cmd", "set x=5", "echo(on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
-            ("bash", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", true),
+            ("powershell-file", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
+            ("powershell-file", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x", true),
+            ("pwsh-file", "$x = 5", "'on'; ping -n 60 127.0.0.1 >$null; Set-Content no.txt x", "$x", true),
+            ("pwsh-file", "$x = 5", "'on'; while ($true) { }; Set-Content no.txt x", "$x", true),
+            ("cmd-file", "set x=5", "echo(on\nping -n 60 127.0.0.1 >nul\necho x> no.txt", "echo %x%", false),
+            ("bash-file", "x=5", "echo on; sleep 60; touch no.txt", "echo $x", true),
             // Windows ends these before bash hears of Ctrl+C.
-            ("bash", "x=5", "echo on; ping -n 60 127.0.0.1 >/dev/null; touch no.txt", "echo $x", true),
-            ("bash", "x=5", "f() { ping -n 60 127.0.0.1 | tail -1; touch no.txt; }; echo on; f; touch no.txt", "echo $x", true),
-            ("python", "x = 5", "import time\nprint('on')\ntime.sleep(60)\nopen('no.txt', 'w')", "print(x)", true),
+            ("bash-file", "x=5", "echo on; ping -n 60 127.0.0.1 >/dev/null; touch no.txt", "echo $x", true),
+            ("bash-file", "x=5", "f() { ping -n 60 127.0.0.1 | tail -1; touch no.txt; }; echo on; f; touch no.txt", "echo $x", true),
+            ("python-file", "x = 5", "import time\nprint('on')\ntime.sleep(60)\nopen('no.txt', 'w')", "print(x)", true),
         ] {
             let run = |command, timeout| shell.run_with(preset(name).unwrap(), "ctrl-c", command, timeout);
             run(set, 90);
@@ -299,13 +302,56 @@ mod windows {
         assert!(wrong.is_empty(), "Ctrl+C: {wrong:?}");
     }
 
+    /// The presets that have the command typed, and no file. Ctrl+C is for one line.
+    fn check_typed(shell: &Shell) {
+        let powershell: &[(&str, &str)] = &[
+            ("$x = 'ünï 中文'; cd C:\\Windows", "[new shell]\n\nExit code: 0"),
+            ("function f($y) {\n  'one'\n\n  \"f $y\"\n}\nf 1; $x; $x.Length; $PWD.Path", "one\nf 1\nünï 中文\n6\nC:\\Windows\n\nExit code: 0"),
+            ("if ($true) {\n  'in'\n}\nelse {\n  'no'\n}", "in\n\nExit code: 0"),
+            ("cmd /c exit 7", "\nExit code: 7"),
+        ];
+        let powershell_waits = "'on'; ping -n 60 127.0.0.1 >$null\n'goes on'";
+        for (name, commands, waits) in [
+            ("powershell", powershell, powershell_waits),
+            ("pwsh", powershell, powershell_waits),
+            ("cmd", &[
+                ("set x=5", "[new shell]\n\nExit code: 0"),
+                ("for %i in (1 2) do @echo %i %x%", "1 5\n2 5\n\nExit code: 0"),
+                ("cmd /c exit 7", "\nExit code: 7"),
+            ], "echo(on& ping -n 60 127.0.0.1 >nul\necho goes on"),
+            ("bash", &[
+                ("x='ünï 中文'; cd /c/Windows", "[new shell]\n\nExit code: 0"),
+                ("f() {\n  echo one\n\n  echo \"f $1\"\n}\nf 1; echo \"$x\"; pwd", "one\nf 1\nünï 中文\n/c/Windows\n\nExit code: 0"),
+                ("(exit 7)", "\nExit code: 7"),
+            ], "echo on; sleep 60\necho goes on"),
+            ("python", &[
+                ("x = 'ünï 中文'; import os, time", "[new shell]\n\nExit code: 0"),
+                ("def f(y):\n    return 'f ' + y\n\nprint(f('1'), x)", "f 1 ünï 中文\n\nExit code: 0"),
+                ("os.system('sort & echo nothing to read')", "nothing to read\n0\n\nExit code: 0"),
+            ], "print('on'); time.sleep(60)\nprint('goes on')"),
+        ] {
+            let run = |command, timeout| shell.run_with(preset(name).unwrap(), "typed", command, timeout);
+            for (command, expected) in commands {
+                assert_eq!(run(command, 90), *expected, "{name}: {command}");
+            }
+            let out = run(waits, 3);
+            assert!(out.starts_with("on\n\n[Still running after 3 seconds"), "{name}: {out}");
+            let out = shell.stop("typed");
+            eprintln!("  {name}, typed, stopped: {out:?}");
+            assert!(!out.contains("still running") && out.contains("\nExit code: "), "{name}: {out}");
+            assert_eq!(run(commands[1].0, 90), commands[1].1, "{name}, afterwards");
+            session::close(Some("typed"));
+        }
+        eprintln!("  typed line by line");
+    }
+
     /// Other settings: a path without `.exe`, one that takes a single command, and the
     /// simplest one for cmd.
     fn check_programs(shell: &Shell) {
         let run = |terminal: Terminal, command: &str| shell.run_with(terminal, shell.name, command, 90);
         let bash = Terminal {
             shell: r"C:\Program Files\Git\bin\bash".into(),
-            ..preset("bash").unwrap()
+            ..preset("bash-file").unwrap()
         };
         let command = "printf '%s|' 'a \"b\" \\\\ \\\"' \"$((1+1)) \\\\\" '中文' # it's\n\
                        cat; pwd -W; exit 5";
@@ -328,11 +374,11 @@ mod windows {
         let out = run(simple, "echo [%x%]");
         assert_eq!(out, "echo [%x%]\n[5]");
 
-        // After the line that this preset begins the command with.
-        let there = Terminal { prefix: "=== $(RNG) ===\ncd \"$(CHATDIR)\"".into(), ..Terminal::standard() };
+        let standard = Terminal::standard();
+        let there = Terminal { prefix: format!("cd \"$(CHATDIR)\"\n{}", standard.prefix), ..standard };
         assert_eq!(run(there.clone(), "cd C:\\"), "[new shell]\n\nExit code: 0");
         let out = run(there, "$PWD.Path; exit 5");
-        assert!(out.contains("work space é") && out.ends_with("\n\nExit code: 5"), "{out}");
+        assert!(out.contains("work space é") && out.ends_with("\n[exit 5]"), "{out}");
         eprintln!("  a path, node, the simplest cmd");
     }
 

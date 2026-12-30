@@ -1,5 +1,10 @@
 {
   "addProvider": "Tambah Penyedia",
   "addOpenAIProvider": "Tambah Penyedia OpenAI",
-  "enterNameForProvider": "Masukkan nama untuk penyedia"
+  "enterNameForProvider": "Masukkan nama untuk penyedia",
+  "iconLabel": "Ikon",
+  "chooseIcon": "Pilih gambar…",
+  "removeIcon": "Hapus",
+  "invalidIcon": "{{name}} bukan gambar yang dapat dibaca.",
+  "builtInEngine": "Mesin bawaan"
 }

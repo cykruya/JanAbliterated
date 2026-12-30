@@ -4,6 +4,7 @@ import { localStorageKey } from '@/constants/localStorage'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { backendStorage } from '@/lib/backendStorage'
 import { modelSettings } from '@/lib/predefined'
+import { PROVIDER_ICONS } from '@/constants/providerIcons'
 import { remoteProviderSettings } from '@/constants/providers'
 import { isLocalProvider } from '@/lib/utils'
 import { API_KEY_FALLBACKS_SETTING_KEY } from '@/lib/provider-api-keys'
@@ -219,6 +220,8 @@ export const useModelProvider = create<ModelProviderState>()(
             // keyring-seeded incoming provider (DataProvider).
             return {
               ...provider,
+              // The user may have chosen another one, or none.
+              icon: existingProvider?.icon ?? provider.icon,
               models: provider.persist ? updatedModels : mergedModels,
               settings: mergedSettings,
               api_key: existingProvider?.api_key || provider.api_key,
@@ -820,9 +823,18 @@ export const useModelProvider = create<ModelProviderState>()(
           })
         }
 
+        if (version <= 21 && state?.providers) {
+          // The icon went by the name. Now it is kept with the provider.
+          state.providers.forEach((provider) => {
+            provider.icon ??= (PROVIDER_ICONS as Record<string, string>)[
+              provider.provider
+            ]
+          })
+        }
+
         return state
       },
-      version: 21,
+      version: 22,
     }
   )
 )

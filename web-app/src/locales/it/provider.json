@@ -6,5 +6,10 @@
   "baseUrlPlaceholder": "https://il-tuo-endpoint/v1",
   "apiKeyLabel": "Chiave API (opzionale)",
   "apiKeyPlaceholder": "Incolla la tua chiave API",
-  "invalidBaseUrl": "L'URL di base deve essere un URL http(s) valido"
+  "invalidBaseUrl": "L'URL di base deve essere un URL http(s) valido",
+  "iconLabel": "Icona",
+  "chooseIcon": "Scegli immagine…",
+  "removeIcon": "Rimuovi",
+  "invalidIcon": "{{name}} non è un’immagine leggibile.",
+  "builtInEngine": "Motore integrato"
 }

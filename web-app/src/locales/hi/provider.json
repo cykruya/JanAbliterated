@@ -1,5 +1,10 @@
 {
   "addProvider": "प्रदाता जोड़ें",
   "addOpenAIProvider": "OpenAI प्रदाता जोड़ें",
-  "enterNameForProvider": "कृपया प्रदाता का नाम दर्ज करें"
+  "enterNameForProvider": "कृपया प्रदाता का नाम दर्ज करें",
+  "iconLabel": "आइकन",
+  "chooseIcon": "छवि चुनें…",
+  "removeIcon": "हटाएँ",
+  "invalidIcon": "{{name}} पढ़ी जा सकने वाली छवि नहीं है।",
+  "builtInEngine": "अंतर्निहित इंजन"
 }

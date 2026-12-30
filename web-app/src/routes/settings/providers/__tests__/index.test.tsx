@@ -30,10 +30,8 @@ vi.mock('@/containers/Card', () => ({
 }))
 
 vi.mock('@/containers/ProvidersAvatar', () => ({
-  default: ({ provider }: { provider: string }) => (
-    <div data-testid="providers-avatar" data-provider={provider}>
-      Provider Avatar: {provider}
-    </div>
+  default: ({ provider }: { provider: { provider: string } }) => (
+    <div data-testid="provider-avatar">{provider.provider}</div>
   ),
 }))
 
@@ -58,6 +56,7 @@ vi.mock('@/i18n/react-i18next-compat', () => ({
 
 vi.mock('@/lib/utils', () => ({
   getProviderTitle: (provider: string) => `${provider} Provider`,
+  isLocalProvider: (provider: string) => provider === 'llamacpp',
   cn: (...args: any[]) => args.filter(Boolean).join(' '),
 }))
 

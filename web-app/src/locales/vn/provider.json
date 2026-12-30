@@ -1,5 +1,10 @@
 {
   "addProvider": "Thêm nhà cung cấp",
   "addOpenAIProvider": "Thêm nhà cung cấp OpenAI",
-  "enterNameForProvider": "Nhập tên cho nhà cung cấp"
+  "enterNameForProvider": "Nhập tên cho nhà cung cấp",
+  "iconLabel": "Biểu tượng",
+  "chooseIcon": "Chọn ảnh…",
+  "removeIcon": "Gỡ bỏ",
+  "invalidIcon": "{{name}} không phải là ảnh đọc được.",
+  "builtInEngine": "Công cụ tích hợp sẵn"
 }

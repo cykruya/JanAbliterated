@@ -18,8 +18,13 @@ export const SHELL_PRESETS = presets.map(({ id, name, ...preset }) => ({
   } satisfies Terminal,
 }))
 
-/** Windows PowerShell 5.1, which every Windows has. */
-export const DEFAULT_TERMINAL: Terminal = SHELL_PRESETS[0].terminal
+/**
+ * Windows PowerShell 5.1, which every Windows has. With the command in a file: all of it
+ * arrives as it was written, and Ctrl+C stops all of it.
+ */
+export const DEFAULT_TERMINAL: Terminal = SHELL_PRESETS.find(
+  ({ id }) => id === 'powershell-file'
+)!.terminal
 
 /** The form with nothing in it. */
 export const EMPTY_TERMINAL: Terminal = {
@@ -70,12 +75,13 @@ const programOf = (shell: string) =>
 /**
  * A form that an earlier version has saved, when a command in a file was up to
  * `$(BATCHFILE)` and nobody could say what the model is told. That is now in the preset
- * for the same program, if there is one.
+ * that starts the same program, if there is one.
  */
 export function upgradedTerminal(old: Partial<Terminal>): Terminal {
   const shell = old.shell ?? ''
   const preset = SHELL_PRESETS.find(
-    ({ terminal }) => programOf(terminal.shell) === programOf(shell)
+    ({ terminal }) =>
+      terminal.writeToFile && programOf(terminal.shell) === programOf(shell)
   )
   return preset
     ? { ...preset.terminal, shell }

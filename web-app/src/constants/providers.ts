@@ -1,81 +1,82 @@
+import { PROVIDER_ICONS } from './providerIcons'
+
 /**
- * Every remote provider is a custom provider: a name, a wire format, a base URL
- * and an API key the user entered. A preset only fills those fields in on the
+ * Every remote provider is a custom provider: a name, an icon, a wire format, a base
+ * URL and an API key the user entered. A preset only fills those fields in on the
  * "add provider" form. Nothing else in the app looks at it, and nothing records
  * that a provider came from one.
  */
 export type ProviderPreset = {
-  /** Label in the preset list. */
-  label: string
   name: string
+  icon: string
   apiType: ProviderApiType
   baseUrl: string
 }
 
 export const providerPresets: ProviderPreset[] = [
   {
-    label: 'OpenAI',
-    name: 'openai',
+    name: 'OpenAI',
+    icon: PROVIDER_ICONS.openai,
     apiType: 'openai',
     baseUrl: 'https://api.openai.com/v1',
   },
   {
-    label: 'Azure OpenAI',
-    name: 'azure',
+    name: 'Azure OpenAI',
+    icon: PROVIDER_ICONS.azure,
     apiType: 'openai',
     baseUrl: 'https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1',
   },
   {
-    label: 'Anthropic',
-    name: 'anthropic',
+    name: 'Anthropic',
+    icon: PROVIDER_ICONS.anthropic,
     apiType: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
   },
   {
-    label: 'OpenRouter',
-    name: 'openrouter',
+    name: 'OpenRouter',
+    icon: PROVIDER_ICONS.openrouter,
     apiType: 'openai',
     baseUrl: 'https://openrouter.ai/api/v1',
   },
   {
-    label: 'Mistral',
-    name: 'mistral',
+    name: 'Mistral',
+    icon: PROVIDER_ICONS.mistral,
     apiType: 'openai',
     baseUrl: 'https://api.mistral.ai/v1',
   },
   {
-    label: 'Groq',
-    name: 'groq',
+    name: 'Groq',
+    icon: PROVIDER_ICONS.groq,
     apiType: 'openai',
     baseUrl: 'https://api.groq.com/openai/v1',
   },
   {
-    label: 'xAI',
-    name: 'xai',
+    name: 'xAI',
+    icon: PROVIDER_ICONS.xai,
     apiType: 'openai',
     baseUrl: 'https://api.x.ai/v1',
   },
   {
-    label: 'Gemini',
-    name: 'gemini',
+    name: 'Gemini',
+    icon: PROVIDER_ICONS.gemini,
     apiType: 'openai',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
   },
   {
-    label: 'MiniMax',
-    name: 'minimax',
+    name: 'MiniMax',
+    icon: PROVIDER_ICONS.minimax,
     apiType: 'openai',
     baseUrl: 'https://api.minimax.io/v1',
   },
   {
-    label: 'Hugging Face',
-    name: 'huggingface',
+    name: 'Hugging Face',
+    icon: PROVIDER_ICONS.huggingface,
     apiType: 'openai',
     baseUrl: 'https://router.huggingface.co/v1',
   },
   {
-    label: 'NVIDIA NIM',
-    name: 'nvidia',
+    name: 'NVIDIA NIM',
+    icon: PROVIDER_ICONS.nvidia,
     apiType: 'openai',
     baseUrl: 'https://integrate.api.nvidia.com/v1',
   },
@@ -119,10 +120,12 @@ export function createRemoteProvider(
   name: string,
   baseUrl: string,
   apiKey: string,
-  apiType: ProviderApiType
+  apiType: ProviderApiType,
+  icon = ''
 ): ProviderObject {
   return {
     provider: name,
+    icon,
     active: true,
     models: [],
     settings: remoteProviderSettings(apiType, baseUrl, apiKey),

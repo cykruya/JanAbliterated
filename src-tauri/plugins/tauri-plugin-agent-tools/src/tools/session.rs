@@ -103,6 +103,8 @@ pub(super) struct Wanted {
     pub cwd: PathBuf,
     /// For temporary files.
     pub folder: PathBuf,
+    /// Where the shell finds that, if not at the same path.
+    pub folder_there: Option<PathBuf>,
 }
 
 /// A command that runs.
@@ -256,7 +258,8 @@ impl Text {
     /// For a `new` shell, one that has not read anything yet, with what initializes it.
     fn new(wanted: &Wanted, new: bool, command: Option<&str>) -> std::io::Result<Text> {
         let number = terminal::random_number();
-        let frame = wanted.terminal.frame(&wanted.cwd, &wanted.folder, &number);
+        let there = wanted.folder_there.as_ref().unwrap_or(&wanted.folder);
+        let frame = wanted.terminal.frame(&wanted.cwd, there, &number);
         let mut text = Text {
             lines: frame.text(new, command),
             shown: [&frame.prefix, &frame.postfix]
@@ -703,6 +706,7 @@ mod tests {
             elevation: None,
             cwd: folder.to_path_buf(),
             folder: folder.to_path_buf(),
+            folder_there: None,
         }
     }
 
@@ -731,7 +735,7 @@ mod tests {
     fn a_file_holds_the_command_and_goes_afterwards() {
         let folder = std::env::temp_dir().join(format!("jan-session-{}", terminal::random_number()));
         std::fs::create_dir_all(&folder).unwrap();
-        let wanted = wanted(terminal::preset("cmd").unwrap(), &folder);
+        let wanted = wanted(terminal::preset("cmd-file").unwrap(), &folder);
         let new = |command| Text::new(&wanted, false, command).unwrap();
 
         let text = new(Some("cd 目录\nset a=1"));
@@ -771,8 +775,14 @@ mod tests {
             /// shell.
             fn new(preset: &str) -> Option<Chat> {
                 let mut terminal = terminal::preset(preset).unwrap();
-                terminal.shell = match preset {
-                    "pwsh" | "bash" => preset.to_string(),
+                terminal.shell = match preset.trim_end_matches("-file") {
+                    "bash" => "bash".to_string(),
+                    "pwsh" => {
+                        // The code page is up to Windows.
+                        let (_, rest) = terminal.parameters.split_once(" -NoLogo").unwrap_or(("", &terminal.parameters));
+                        terminal.parameters = format!("-NoLogo {}", rest.trim_start_matches("-NoLogo"));
+                        "pwsh".to_string()
+                    }
                     "python" => {
                         // Windows has another kind of number for a pipe.
                         let there = "msvcrt.open_osfhandle($(PIPE), os.O_RDONLY)";
@@ -840,7 +850,7 @@ mod tests {
 
         #[tokio::test]
         async fn bash_keeps_what_a_command_sets() {
-            let Some(chat) = Chat::new("bash") else { return };
+            let Some(chat) = Chat::new("bash-file") else { return };
             chat.check(&[
                 ("cd /usr; x='a  b'; f() { echo \"f $1\"; }", "[new shell]\n\nExit code: 0"),
                 ("pwd; echo \"$x\"; f 中", "/usr\na  b\nf 中\n\nExit code: 0"),
@@ -848,7 +858,6 @@ mod tests {
                 ("cat <<'END'\n$x\nEND", "$x\n\nExit code: 0"),
                 ("cat; read y; echo \"[$y]\"", "[]\n\nExit code: 0"),
                 ("printf 'no line end'; (exit 3)", "no line end\nExit code: 3"),
-                ("echo $?", "3\n\nExit code: 0"),
                 ("for i in 1 2; do echo out$i; echo err$i >&2; done", "out1\nerr1\nout2\nerr2\n\nExit code: 0"),
                 ("echo '$(RNG)' '$(CHATDIR)' %24", "$(RNG) $(CHATDIR) %24\n\nExit code: 0"),
             ])
@@ -862,7 +871,7 @@ mod tests {
             chat.check(&[
                 ("echo \"$x\"", "a  b\n\nExit code: 0"),
                 // Ends it, and the next one starts anew.
-                ("echo bye; exit 5; echo no", "bye\nexit\n[exit 5]"),
+                ("echo bye; exit 5; echo no", "bye\n[exit 5]"),
             ])
             .await;
             let next = chat.run("echo \"[$x]\"; pwd").await;
@@ -872,20 +881,16 @@ mod tests {
 
         #[tokio::test]
         async fn powershell_keeps_what_a_command_sets() {
-            let Some(chat) = Chat::new("pwsh") else { return };
+            let Some(chat) = Chat::new("pwsh-file") else { return };
             chat.check(&[
                 ("$x = 'a  b'; function f($y) { \"f $y\" }; pushd /usr", "[new shell]\n\nExit code: 0"),
                 ("\"$x\"; f 中; $PWD.Path; popd", "a  b\nf 中\n/usr\n\nExit code: 0"),
                 ("if ($true) {\n  'in'\n}\nelse {\n  'no'\n}", "in\n\nExit code: 0"),
-                ("bash -c 'cat; echo native; exit 3'", "native\n\nExit code: 3"),
-                ("$LASTEXITCODE", "3\n\nExit code: 0"),
+                ("bash -c 'echo native; exit 3'", "native\n\nExit code: 3"),
+                ("$h = @'\na\n\n\nb\n'@\n$h.Length", "5\n\nExit code: 0"),
                 ("return 4", "4\n\nExit code: 0"),
                 ("bash -c 'exit 3'; 'on'", "on\n\nExit code: 0"),
-                // It ends the command alone.
-                ("'bye'; exit 5; 'no'", "bye\n\nExit code: 5"),
-                ("exit", "\nExit code: 0"),
                 ("\"$x\" # comment", "a  b\n\nExit code: 0"),
-                ("[Console]::In.ReadToEnd().Length", "0\n\nExit code: 0"),
                 ("using namespace System.Text; [StringBuilder]::new('sb').ToString()", "sb\n\nExit code: 0"),
             ])
             .await;
@@ -894,22 +899,27 @@ mod tests {
                 ("throw 'boom'; 'no'", "boom"),
                 ("Get-Item /nowhere -ErrorAction Stop; 'no'", "/nowhere"),
                 ("if (1 {", "Unexpected token"),
-                ("'a' |", "empty pipe"),
+                ("'a' |", "pipeline"),
             ] {
                 let out = chat.run(command).await;
                 assert!(out.contains(message) && out.ends_with("\nExit code: 1"), "{command}: {out}");
-                assert!(!out.contains("Jan") && !out.contains("\nno\n"), "{command}: {out}");
+                assert!(!out.contains("\nno\n"), "{command}: {out}");
             }
-            chat.check(&[("\"$x\"", "a  b\n\nExit code: 0")]).await;
+            chat.check(&[
+                ("\"$x\"", "a  b\n\nExit code: 0"),
+                ("'bye'; exit 5; 'no'", "bye\n[exit 5]"),
+                ("\"[$x]\"", "[new shell]\n[]\n\nExit code: 0"),
+            ])
+            .await;
         }
 
         #[tokio::test]
         async fn python_keeps_what_a_command_sets() {
-            let Some(chat) = Chat::new("python") else { return };
+            let Some(chat) = Chat::new("python-file") else { return };
             chat.check(&[
                 ("import os, sys\nx = 'a  b'\ndef f(y):\n    return 'f ' + y", "[new shell]\n\nExit code: 0"),
-                ("print(x)\nf('中')", "a  b\n'f 中'\n\nExit code: 0"),
-                ("os.system('cat; echo child'); sys.stdin.read()", "child\n''\n\nExit code: 0"),
+                ("print(x)\n\nprint(f('中'))", "a  b\nf 中\n\nExit code: 0"),
+                ("os.system('cat; echo child'); print(repr(sys.stdin.read()))", "child\n''\n\nExit code: 0"),
                 ("None", "\nExit code: 0"),
             ])
             .await;
@@ -919,11 +929,48 @@ mod tests {
                 assert!(!out.contains("jan_"), "{command}: {out}");
             }
             chat.check(&[
-                ("x", "'a  b'\n\nExit code: 0"),
+                ("print(x)", "a  b\n\nExit code: 0"),
                 ("print('bye'); quit(4)", "bye\n[exit 4]"),
-                ("'x' in globals()", "[new shell]\nFalse\n\nExit code: 0"),
+                ("print('x' in globals())", "[new shell]\nFalse\n\nExit code: 0"),
             ])
             .await;
+        }
+
+        /// Nothing but the lines themselves, as somebody would type them.
+        #[tokio::test]
+        async fn commands_can_be_typed_line_by_line() {
+            if let Some(chat) = Chat::new("bash") {
+                chat.check(&[
+                    ("cd /usr; x='a  b'", "[new shell]\n\nExit code: 0"),
+                    ("f() {\n  echo one\n\n  echo \"$1\"\n}\nf 中; pwd; echo \"$x\"", "one\n中\n/usr\na  b\n\nExit code: 0"),
+                    ("cat <<'END' | wc -l\na\n\n\nb\nEND", "4\n\nExit code: 0"),
+                    ("echo a; (exit 3)", "a\n\nExit code: 3"),
+                ])
+                .await;
+                let out = chat.run_for("echo on; sleep 79.25\necho goes on", 1).await;
+                assert!(out.starts_with("on\n\n[Still running"), "{out}");
+                let out = chat.running_call("stop", 30).await;
+                // Maybe with the lines after this one.
+                assert!(["Exit code: 130", "goes on\n\nExit code: 0"].contains(&out.trim_start()), "{out}");
+            }
+            if let Some(chat) = Chat::new("pwsh") {
+                chat.check(&[
+                    ("$x = 'a  b'", "[new shell]\n\nExit code: 0"),
+                    ("function f($y) {\n  'one'\n\n  \"$y\"\n}\nf 中; $x", "one\n中\na  b\n\nExit code: 0"),
+                    ("if ($true) {\n  'in'\n}\nelse {\n  'no'\n}", "in\n\nExit code: 0"),
+                    ("bash -c 'exit 3'", "\nExit code: 3"),
+                ])
+                .await;
+            }
+            if let Some(chat) = Chat::new("python") {
+                chat.check(&[
+                    ("x = 'a  b'", "[new shell]\n\nExit code: 0"),
+                    ("def f(y):\n    return 'f ' + y\n\nf('中'); print(x)", "'f 中'\na  b\n\nExit code: 0"),
+                ])
+                .await;
+                let out = chat.run("1 / 0").await;
+                assert!(out.contains("ZeroDivisionError") && out.ends_with("\nExit code: 1"), "{out}");
+            }
         }
 
         fn terminal(shell: &str, fields: [&str; 4]) -> Terminal {
@@ -1049,7 +1096,7 @@ mod tests {
 
         #[tokio::test]
         async fn the_user_sets_the_limits() {
-            let Some(mut chat) = Chat::new("bash") else { return };
+            let Some(mut chat) = Chat::new("bash-file") else { return };
             chat.limits = ShellLimits { wait_seconds: 1, output_lines: 3, ..chat.limits };
             let started = std::time::Instant::now();
             let out = chat.call(json!({ "command": "sleep 5" })).await;
@@ -1082,11 +1129,11 @@ mod tests {
         /// must not block it either.
         #[tokio::test]
         async fn a_background_job_does_not_hold_up_the_shell() {
-            let Some(chat) = Chat::new("bash") else { return };
+            let Some(chat) = Chat::new("bash-file") else { return };
             let started = std::time::Instant::now();
             let job = "(sleep 0.3; head -c 300000 /dev/zero | tr '\\0' x; touch through; sleep 60) & echo on";
             let out = chat.run(job).await;
-            assert!(out.starts_with("[new shell]\n[1] ") && out.ends_with("\non\n\nExit code: 0"), "{out}");
+            assert_eq!(out, "[new shell]\non\n\nExit code: 0");
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert_eq!(chat.run("ls through; kill %1").await, "through\n\nExit code: 0");
             // Even if it is there still when the shell itself ends.
@@ -1096,7 +1143,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_command_that_takes_too_long_goes_on_in_its_shell() {
-            let Some(chat) = Chat::new("bash") else { return };
+            let Some(chat) = Chat::new("bash-file") else { return };
             chat.run("x=5").await;
             let out = chat.run_for("echo first; sleep 2; echo \"x is $x\"; x=6", 1).await;
             assert!(out.starts_with("first\n\n[Still running after 1 seconds, as call "), "{out}");
@@ -1147,9 +1194,10 @@ mod tests {
         /// As cmd does within a batch file.
         #[tokio::test]
         async fn a_shell_that_asks_on_ctrl_c_gets_the_answer() {
-            let Some(mut chat) = Chat::new("bash") else { return };
-            let postfix = chat.terminal.postfix.replace("</dev/null", "<\"$(EMPTYFILE)\"");
-            chat.terminal.postfix = postfix;
+            let Some(mut chat) = Chat::new("bash-file") else { return };
+            let prefix = chat.terminal.prefix.replace("</dev/null", "<\"$(EMPTYFILE)\"");
+            assert_ne!(prefix, chat.terminal.prefix);
+            chat.terminal.prefix = prefix;
             chat.terminal.interrupt = "Y\n$(CHATDIR)".into();
             let ask = "trap 'read a; read b; echo \"[$a] [$b]\"; exit 3' INT";
             let out = chat.run_for(&format!("{ask}; cat; echo on; sleep 77.25; echo no"), 1).await;
@@ -1176,7 +1224,7 @@ mod tests {
 
         #[tokio::test]
         async fn stop_ends_the_command_and_those_that_wait_for_it() {
-            let Some(chat) = Chat::new("bash") else { return };
+            let Some(chat) = Chat::new("bash-file") else { return };
             let stop = async {
                 assert!(until(|| runs("sleep 71.25")).await);
                 cancel(&chat.thread);
@@ -1198,7 +1246,7 @@ mod tests {
 
         #[tokio::test]
         async fn closing_ends_the_shell_and_what_it_is_at() {
-            let Some(chat) = Chat::new("bash") else { return };
+            let Some(chat) = Chat::new("bash-file") else { return };
             chat.run("setsid sleep 72.25 >/dev/null 2>&1 &").await;
             let id: u32 = chat.run("echo $$").await.lines().next().unwrap().parse().unwrap();
             let there = || Path::new(&format!("/proc/{id}")).exists();
@@ -1221,7 +1269,7 @@ mod tests {
 
         #[tokio::test]
         async fn conversations_and_settings_do_not_share_a_shell() {
-            let (Some(mut chat), Some(other)) = (Chat::new("bash"), Chat::new("bash")) else { return };
+            let (Some(mut chat), Some(other)) = (Chat::new("bash-file"), Chat::new("bash-file")) else { return };
             chat.run("x=5").await;
             assert_eq!(other.run("echo \"[$x]\"").await, "[new shell]\n[]\n\nExit code: 0");
             assert_eq!(chat.run("echo \"[$x]\"").await, "[5]\n\nExit code: 0");

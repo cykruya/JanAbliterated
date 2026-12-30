@@ -1,5 +1,10 @@
 {
   "addProvider": "Dodaj Dostawcę",
   "addOpenAIProvider": "Dodaj Dostawcę OpenAI",
-  "enterNameForProvider": "Wprowadź nazwę dostawcy"
+  "enterNameForProvider": "Wprowadź nazwę dostawcy",
+  "iconLabel": "Ikona",
+  "chooseIcon": "Wybierz obraz…",
+  "removeIcon": "Usuń",
+  "invalidIcon": "{{name}} nie jest obrazem, który da się odczytać.",
+  "builtInEngine": "Wbudowany silnik"
 }

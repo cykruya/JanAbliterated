@@ -1,5 +1,10 @@
 {
   "addProvider": "Добавить поставщика",
   "addOpenAIProvider": "Добавить поставщика OpenAI",
-  "enterNameForProvider": "Введите имя поставщика"
+  "enterNameForProvider": "Введите имя поставщика",
+  "iconLabel": "Значок",
+  "chooseIcon": "Выбрать изображение…",
+  "removeIcon": "Убрать",
+  "invalidIcon": "{{name}} не удалось прочитать как изображение.",
+  "builtInEngine": "Встроенный движок"
 }

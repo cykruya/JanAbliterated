@@ -2,5 +2,10 @@
   "addProvider": "添加提供商",
   "addOpenAIProvider": "添加自定义提供商",
   "enterNameForProvider": "输入提供商名称",
-  "fillFromPreset": "从预设填充"
+  "fillFromPreset": "从预设填充",
+  "iconLabel": "图标",
+  "chooseIcon": "选择图片…",
+  "removeIcon": "移除",
+  "invalidIcon": "无法读取图片 {{name}}。",
+  "builtInEngine": "内置引擎"
 }

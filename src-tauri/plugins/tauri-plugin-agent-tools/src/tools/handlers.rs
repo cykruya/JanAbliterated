@@ -1040,6 +1040,8 @@ async fn start(
         elevation: ctx.elevation.clone().filter(|_| !ctx.sandbox),
         cwd: root.to_path_buf(),
         folder: ctx.scratch_root.map_or_else(std::env::temp_dir, Path::to_path_buf),
+        // In a sandbox, the same folder may have another path.
+        folder_there: sandbox_tmp.clone(),
     };
     let env = proc::environment(root, sandbox_tmp.as_deref(), ctx.shell_env());
     let mut turn = Turn::new(thread).await?;
