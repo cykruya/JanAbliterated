@@ -360,7 +360,7 @@ mod windows {
             let terminal = Terminal { break_event, break_keys: keys.into(), ..preset("cmd-file").unwrap() };
             let run = |command, timeout| shell.run_with(terminal.clone(), "break", command, timeout);
             let out = run(command, 6);
-            let started = out.starts_with("on\n\n[Still running");
+            let started = out.starts_with("[new shell]\non\n\n[Still running");
             let stopped = shell.stop("break");
             let next = run("@echo next", 90);
             eprintln!("  {break_event:?}: {out:?}, stopped: {stopped:?}, then: {next:?}");
