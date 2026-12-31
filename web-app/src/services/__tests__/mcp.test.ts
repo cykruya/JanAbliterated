@@ -42,7 +42,7 @@ describe('TauriMCPService', () => {
 
   describe('updateMCPConfig', () => {
     it('should call saveMcpConfigs with correct configs', async () => {
-      const testConfig = '{"mcpServers": {"server1": {"path": "/path/to/server"}, "server2": {"command": "node server.js"}}}'
+      const testConfig = '{"server1": {"path": "/path/to/server"}, "server2": {"command": "node server.js"}}'
       mockCore.api.saveMcpConfigs.mockResolvedValue(undefined)
 
       await mcpService.updateMCPConfig(testConfig)
@@ -119,7 +119,7 @@ describe('TauriMCPService', () => {
 
   describe('getMCPConfig', () => {
     it('should get and parse MCP config correctly', async () => {
-      const mockConfigString = '{"server1": {"path": "/path/to/server"}, "server2": {"command": "node server.js"}}'
+      const mockConfigString = '{"mcpServers": {"server1": {"path": "/path/to/server"}, "server2": {"command": "node server.js"}}}'
       const expectedConfig = {
         mcpServers: {
           server1: { path: '/path/to/server' },
