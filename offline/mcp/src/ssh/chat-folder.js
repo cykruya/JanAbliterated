@@ -60,22 +60,9 @@ function note(change) {
   }
 }
 
-/** Windows does not delete the folder a program is in, and a shell takes a moment to end. */
-async function removeOnWindows(conn, name) {
-  const seconds = limits.whileConnecting(20);
-  for (const end = Date.now() + seconds * 1000; ; await new Promise((resolve) => setTimeout(resolve, 200))) {
-    try {
-      return await conn.adapter.remove(onWindows(conn, name), seconds);
-    } catch (error) {
-      if (error.code === 2) return;
-      if (Date.now() > end || !conn.client.isConnected()) throw error;
-    }
-  }
-}
-
 /** Deletes one of them. What a program still uses is left for the next time. */
 async function remove(conn, name) {
-  if (isWindows(conn)) await removeOnWindows(conn, name);
+  if (isWindows(conn)) await conn.adapter.remove(onWindows(conn, name), limits.whileConnecting(20)).catch((error) => (error.code === 2 ? undefined : Promise.reject(error)));
   else await run(conn, `rm -rf "$base/${name}"`);
   note((all) => {
     if (!all[name]) return;
