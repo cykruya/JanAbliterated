@@ -68,6 +68,16 @@
     border: 1px solid var(--border); border-radius: var(--radius); background: transparent;
   }
   .reset { margin-top: 8px; }
+  .plain:disabled { opacity: .5; cursor: default; }
+  .cases { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .case { display: flex; gap: 16px; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; outline: none; }
+  .case:first-child { border-top: 0; }
+  .case:hover, .case[aria-current="true"] { background: var(--raised); }
+  .case[aria-current="true"] { box-shadow: inset 3px 0 0 var(--accent); }
+  .case:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+  .case :first-child { flex: none; width: 40%; overflow: hidden; text-overflow: ellipsis; }
+  .case :last-child { overflow: hidden; text-overflow: ellipsis; color: var(--quiet); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .macros { margin-top: 8px; border: 1px solid var(--border); border-radius: 6px; }
   .macro { display: flex; gap: 16px; width: 100%; padding: 6px 12px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
   .macro :first-child { flex: none; width: 144px; }
@@ -108,8 +118,29 @@
   </div>
 </div>
 <div class="field">
-  <h2 data-text="program"></h2>
+  <h2 data-text="cases"></h2>
+  <p data-text="casesDesc"></p>
+  <div class="cases" id="cases"></div>
+  <div class="buttons">
+    <button type="button" class="plain" id="add" data-text="add"></button><button type="button" class="plain" id="up" data-text="up"></button><button type="button" class="plain" id="down" data-text="down"></button><button type="button" class="plain" id="remove" data-text="remove"></button>
+  </div>
 </div>
+<div class="field">
+  <div class="row">
+    <label for="otherwise" data-text="otherwise"></label>
+    <div class="chooser"><select class="choice" id="otherwise"><option value="try" data-text="try"></option><option value="refuse" data-text="refuse"></option><option value="model" data-text="model"></option></select><svg viewBox="0 0 24 24"><path d="M7 15l5 5l5 -5M7 9l5 -5l5 5"/></svg></div>
+  </div>
+  <p id="otherwiseDesc"></p>
+</div>
+<div id="case">
+<h2 id="called" style="margin-bottom:16px"></h2>
+<div class="field"><label for="caseName" data-text="caseName"></label><input class="text" id="caseName"></div>
+<div class="field">
+  <label for="address" data-text="address"></label>
+  <input class="text mono" id="address" placeholder="192.168.1.*  *.example.com  root@server:2222">
+  <p data-text="addressDesc"></p>
+</div>
+<div class="field" id="triedField"><div class="row"><label for="tried" data-text="tried"></label><button type="button" class="switch" role="switch" id="tried"></button></div></div>
 <div class="field">
   <div class="row">
     <label for="preset" data-text="presets"></label>
@@ -119,26 +150,20 @@
 </div>
 <div id="form"></div>
 <div class="field">
-  <div class="row"><label for="omitCr" data-text="omitCr"></label><button type="button" class="switch" role="switch" id="omitCr"></button></div>
-  <p data-text="omitCrDesc"></p>
-</div>
-<div class="field">
-  <div class="row">
-    <label for="connection" data-text="connection"></label>
-    <div class="chooser"><select class="choice" id="connection"><option value="bridge" data-text="bridge"></option><option value="two-channels" data-text="twoChannels"></option><option value="terminal" data-text="terminal"></option></select><svg viewBox="0 0 24 24"><path d="M7 15l5 5l5 -5M7 9l5 -5l5 5"/></svg></div>
-  </div>
-  <p id="connectionDesc"></p>
-</div>
-<div class="field">
   <button type="button" class="plain" id="macros" aria-expanded="false"></button>
   <div id="listed" hidden>
     <p data-text="macrosDesc"></p>
     <div class="macros" id="list"></div>
   </div>
 </div>
+</div>
 <div class="field">
   <h2 data-text="limits"></h2>
   <p data-text="limitsDesc"></p>
+</div>
+<div class="field">
+  <div class="row"><label for="omitCr" data-text="omitCr"></label><button type="button" class="switch" role="switch" id="omitCr"></button></div>
+  <p data-text="omitCrDesc"></p>
 </div>
 <div class="field">
   <div class="row"><label for="commandTimeout" data-text="commandTimeout"></label><input class="text number" id="commandTimeout" placeholder="0"></div>
@@ -181,9 +206,12 @@
 const TEXTS = /*texts*/{};
 // See ../terminal.js.
 const PRESETS = /*presets*/[];
+/** The name and the preset of each case there is as long as nothing is set, and the end of each field's variable. */
+const FIRST = /*first*/[];
+const VARIABLES = /*variables*/{};
 /** What the server tells the model: the name of the variable, and the text as it comes. */
 const SAID = /*said*/[];
-const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", connection: "CONNECTION",
+const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", otherwise: "OTHERWISE",
   commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT",
   silenceTimeout: "SILENCE_TIMEOUT", interruptTimeout: "INTERRUPT_TIMEOUT", terminatorMilliseconds: "TERMINATOR_MILLISECONDS", endMilliseconds: "END_MILLISECONDS" };
 const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "silenceTimeout", "idleTimeout", "interruptTimeout", "terminatorMilliseconds", "endMilliseconds"];
@@ -194,7 +222,15 @@ const FIELDS = {
   writeToFile: ["Write commands to file", "switch"], commandExt: ["Extension"],
   lineEnd: ["Line endings", { lf: "LF (Linux)", crlf: "CRLF (Windows)", cr: "CR (Mac OS)" }],
   prefix: ["Prefix", 1], postfix: ["Postfix", 3], terminator: ["Terminator"], interrupt: ["On Ctrl+C", 1], instructions: ["Instructions", 3],
+  connection: ["Connection", { bridge: "ssh-bridge", "two-channels": "Two channels", terminal: "One terminal" }],
+  bridgeFiles: ["Bridge files", 1], bridgeFolder: ["Bridge folder"], bridgeStart: ["Bridge command", 1],
+  terminalStart: ["Terminal command", 1], relayStart: ["Relay command", 1], channelStart: ["Shell command", 1], environmentStart: ["Variable command"],
+  separator: ["Path separator"], wholePaths: ["Absolute paths"], sftpPath: ["Path for SFTP"], sftpStart: ["SFTP server commands", 1], chatFolder: ["Chat folder"],
 };
+/** Those only one of the connections needs. */
+const ONLY = { bridgeFiles: ["bridge"], bridgeFolder: ["bridge"], bridgeStart: ["bridge"], terminalStart: ["terminal"], relayStart: ["two-channels"], channelStart: ["two-channels"], environmentStart: ["terminal", "two-channels"] };
+/** Before which of them there is a heading. */
+const PARTS = { shell: "program", connection: "connection", separator: "files" };
 const isText = (field) => !(typeof FIELDS[field][1] === "object" || FIELDS[field][1] === "switch");
 const $ = (id) => document.getElementById(id);
 const env = /*settings*/{};
@@ -210,29 +246,51 @@ function change(values) {
 }
 const set = (id, value) => change({ [`SSH_REMOTE_MCP_${NAMES[id]}`]: value });
 
-// The form, which is that of Settings > Shell. See ownForm in ../terminal.js.
-const variable = (field) => `SSH_REMOTE_MCP_${field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase()}`;
-function form() {
-  if (env[variable("shell")] === undefined) return PRESETS[0].form;
-  const own = {};
-  for (const field in FIELDS) own[field] = env[variable(field)] || "";
-  return own;
+// The cases: see allCases in ../cases.js. As they belong together, all of them are saved.
+const NONE = Object.fromEntries(Object.keys(FIELDS).map((field) => [field, ""]));
+/** Which of them is in the form. */
+let at = 0;
+function cases() {
+  if (env.SSH_REMOTE_MCP_CASES === undefined) return FIRST.map(([name, id]) => ({ name, address: "", isTried: true, form: PRESETS.find((preset) => preset.id === id).form }));
+  return Array.from({ length: Number(env.SSH_REMOTE_MCP_CASES) || 0 }, (none, n) => {
+    const of = (name) => env[`SSH_REMOTE_MCP_CASE_${n + 1}_${name}`] || "";
+    return { name: of("NAME"), address: of("ADDRESS"), isTried: of("TRY").trim() === "true", form: Object.fromEntries(Object.keys(FIELDS).map((field) => [field, of(VARIABLES[field])])) };
+  });
 }
-/** All of them, since they belong together. */
-const fill = (fields) => change(Object.fromEntries(Object.entries({ ...form(), ...fields }).map(([field, value]) => [variable(field), value])));
+function setCases(all) {
+  // Those that are no longer there.
+  const values = Object.fromEntries(Object.keys(env).filter((name) => /^SSH_REMOTE_MCP_CASE_\d+_/.test(name)).map((name) => [name, null]));
+  values.SSH_REMOTE_MCP_CASES = String(all.length);
+  all.forEach(({ name, address, isTried, form }, n) => {
+    const own = { NAME: name, ADDRESS: address, TRY: String(isTried) };
+    for (const field in FIELDS) own[VARIABLES[field]] = form[field];
+    for (const end in own) values[`SSH_REMOTE_MCP_CASE_${n + 1}_${end}`] = own[end];
+  });
+  change(values);
+}
+const now = () => cases()[at];
+const form = () => (now() || { form: NONE }).form;
+const setCase = (values) => setCases(cases().map((one, n) => (n === at ? { ...one, ...values } : one)));
+const fill = (fields) => setCase({ form: { ...form(), ...fields } });
 const presetNow = () => {
-  const now = form();
-  return PRESETS.find((preset) => Object.keys(FIELDS).every((field) => preset.form[field].trim() === now[field].trim()));
+  const own = form();
+  return PRESETS.find((preset) => Object.keys(FIELDS).every((field) => preset.form[field].trim() === own[field].trim()));
 };
 
 // What the macros come to. Those of the environment only the other computer knows.
 const MACRO = /\$\(((?!\d)[\w-]+(?:\(x86\))?)\)/gi;
 const RNG = "0".repeat(40).replace(/0/g, () => Math.floor(Math.random() * 10));
 function macros() {
-  const { shell, commandExt } = form();
-  const isUnix = /^\s*(\/|\$\(SHELL\))/i.test(shell);
-  const file = isUnix ? `/tmp/jan-ssh-…/jan-${RNG}` : `%TEMP%\\jan-ssh-…\\jan-${RNG}`;
-  return { RNG, CHATDIR: isUnix ? "~/.local/share/JanAbliterated/ssh-workspace/threads/123/" : "%APPDATA%\\JanAbliterated\\ssh-workspace\\threads\\123\\", PIPE: isUnix ? "3" : "1234", COMMANDFILE: file, COMMANDEXT: commandExt, TERMINATERESPONSE: `${file}-response` };
+  const own = form();
+  const end = own.separator.trim() || "/";
+  const BRIDGEHASH = "0123456789ab";
+  const HOME = "~";
+  const known = { HOME, CHATID: "123", BRIDGEHASH };
+  const file = `${"…"}${end}jan-${RNG}`;
+  return {
+    RNG, ...known, CHATDIR: own.chatFolder.trim() && evaluated(own.chatFolder.trim(), known) + end, PIPE: "3", COMMANDFILE: file, COMMANDEXT: own.commandExt, TERMINATERESPONSE: `${file}-response`,
+    PROGRAM: own.shell, PARAMETERS: own.parameters, BRIDGEFOLDER: evaluated(own.bridgeFolder.trim(), known),
+  };
 }
 const evaluated = (value, own) => value.replace(MACRO, (all, name) => own[name.toUpperCase()] ?? all).split("%24(").join("$(");
 
@@ -247,20 +305,51 @@ function show() {
   $("decided").textContent = decides ? text.modelDecidesOn : text.modelDecidesOff;
   $("own").hidden = decides;
   $("reveal").setAttribute("aria-label", text.password);
-  $("connection").value = get("connection").trim() || "bridge";
-  $("connectionDesc").textContent = text[{ "two-channels": "twoChannelsDesc", terminal: "terminalDesc" }[$("connection").value] || "bridgeDesc"];
+  const how = ["refuse", "model"].includes(get("otherwise").trim()) ? get("otherwise").trim() : "try";
+  $("otherwise").value = how;
+  $("otherwiseDesc").textContent = text[`${how}Desc`];
+  const all = cases();
+  at = Math.max(0, Math.min(at, all.length - 1));
+  while ($("cases").children.length > all.length) $("cases").lastChild.remove();
+  while ($("cases").children.length < all.length) {
+    const n = $("cases").children.length;
+    const row = add($("cases"), "button", { type: "button", className: "case" });
+    add(row, "span");
+    add(row, "span", { className: "mono" });
+    row.onclick = () => ((at = n), show());
+  }
+  all.forEach(({ name, address, isTried }, n) => {
+    const row = $("cases").children[n];
+    row.setAttribute("aria-current", n === at);
+    row.firstChild.textContent = name || n + 1;
+    row.lastChild.textContent = address || (isTried && how === "try" ? text.tried : "–");
+  });
+  $("cases").hidden = all.length === 0;
+  $("case").hidden = all.length === 0;
+  $("up").disabled = at === 0;
+  $("down").disabled = at >= all.length - 1;
+  $("remove").disabled = all.length === 0;
+  const one = all[at] || { name: "", address: "", isTried: false };
+  $("called").textContent = one.name || at + 1;
+  $("tried").setAttribute("aria-checked", one.isTried);
+  $("triedField").hidden = how !== "try";
+  for (const [id, value] of [["caseName", one.name], ["address", one.address]]) if ($(id).value !== value) $(id).value = value;
   const own = macros();
-  const now = form();
-  $("writeToFile").setAttribute("aria-checked", now.writeToFile);
-  $("lineEnd").value = now.lineEnd || "lf";
-  $("commandExt").parentNode.hidden = now.writeToFile !== "true";
+  const filled = form();
+  const way = filled.connection.trim() || "bridge";
+  $("writeToFile").setAttribute("aria-checked", filled.writeToFile);
+  $("lineEnd").value = filled.lineEnd || "lf";
+  $("connection").value = way;
+  for (const field in ONLY) $(field).parentNode.hidden = !ONLY[field].includes(way);
+  $("connection").parentNode.parentNode.nextSibling.textContent = text[{ "two-channels": "twoChannelsDesc", terminal: "terminalDesc" }[way] || "bridgeDesc"];
+  $("commandExt").parentNode.hidden = filled.writeToFile !== "true";
   for (const field in FIELDS) {
     if (!isText(field)) continue;
     const box = $(field);
-    const value = evaluated(now[field], own);
-    if (box.value !== now[field]) box.value = now[field];
-    if (FIELDS[field][1]) box.rows = Math.min(Math.max(now[field].split("\n").length, FIELDS[field][1]) + 1, 12);
-    box.nextSibling.hidden = value === now[field];
+    const value = evaluated(filled[field], own);
+    if (box.value !== filled[field]) box.value = filled[field];
+    if (FIELDS[field][1]) box.rows = Math.min(Math.max(filled[field].split("\n").length, FIELDS[field][1]) + 1, 14);
+    box.nextSibling.hidden = value === filled[field];
     box.nextSibling.lastChild.textContent = value;
   }
   $("custom").textContent = text.custom;
@@ -300,7 +389,28 @@ async function save() {
 $("save").onclick = save;
 
 $("modelDecides").onclick = () => set("modelDecides", String(get("modelDecides").trim() !== "true"));
-$("connection").onchange = () => set("connection", $("connection").value);
+$("otherwise").onchange = () => set("otherwise", $("otherwise").value);
+$("tried").onclick = () => setCase({ isTried: !now().isTried });
+$("caseName").oninput = () => setCase({ name: $("caseName").value });
+$("address").oninput = () => setCase({ address: $("address").value });
+for (const id of ["caseName", "address"]) Object.assign($(id), { autocomplete: "off", spellcheck: false, autocapitalize: "off" });
+$("add").onclick = () => {
+  const all = cases();
+  // Like the one that is in the form, which is easier to change than nothing.
+  all.splice(at + 1, 0, { name: "", address: "", isTried: false, form: all.length > 0 ? form() : PRESETS[0].form });
+  if (all.length > 1) at++;
+  setCases(all);
+  $("caseName").focus();
+};
+const move = (by) => {
+  const all = cases();
+  all.splice(at + by, 0, ...all.splice(at, 1));
+  at += by;
+  setCases(all);
+};
+$("up").onclick = () => move(-1);
+$("down").onclick = () => move(1);
+$("remove").onclick = () => setCases(cases().filter((one, n) => n !== at));
 $("omitCr").onclick = () => set("omitCr", String(!omits()));
 for (const id of ["host", "user", "password"]) {
   Object.assign($(id), { autocomplete: id === "password" ? "new-password" : "off", spellcheck: false, autocapitalize: "off" });
@@ -321,11 +431,12 @@ function add(parent, tag, properties, attributes = {}) {
 
 let last = "postfix";
 for (const [field, [label, lines]] of Object.entries(FIELDS)) {
+  if (PARTS[field]) add($("form"), "h2", { style: "margin-bottom:16px" }, { "data-text": PARTS[field] });
   const box = add($("form"), "div", { className: "field" });
   if (!isText(field)) {
     const row = add(box, "div", { className: "row" });
     add(row, "label", { htmlFor: field, textContent: label });
-    add(box, "p", {}, { "data-text": `${field}Desc` });
+    add(box, "p", {}, field === "connection" ? {} : { "data-text": `${field}Desc` });
     if (lines === "switch") {
       add(row, "button", { type: "button", className: "switch", id: field }, { role: "switch" }).onclick = () => fill({ [field]: String(form()[field] !== "true") });
       continue;

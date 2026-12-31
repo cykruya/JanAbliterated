@@ -223,7 +223,7 @@ const PATCHES = {
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
     // See src/ssh/settings.js, src/ssh/progress.js, src/ssh/chats.js and src/ssh/session.js.
-    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { shellOn, syntax } from ${sshFile("terminal.js")};\nimport { GO_BACK } from ${sshFile("chat-folder.js")};\n${importRemotePath()}`],
+    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { shellOf, syntax } from ${sshFile("terminal.js")};\nimport { known, probe, ready } from ${sshFile("connection.js")};\nimport { otherwise } from ${sshFile("cases.js")};\nimport { onlyTarget } from ${sshFile("settings.js")};\nimport { GO_BACK } from ${sshFile("chat-folder.js")};\n${importRemotePath()}`],
     ["const pool = options.pool ?? new ConnectionPool(options.poolOptions);\n    const bgManager = new BackgroundJobManager();", () => "const pool = perChat(ConnectionPool, options.poolOptions);"],
     ["await pool.dispose();", () => "await closeAll();"],
     ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(offerProgress(offerChats(new McpServer(").replace(/\);$/, "), z), z), z);")],
@@ -233,8 +233,24 @@ const PATCHES = {
     [/const token = extra\._meta\?\.progressToken;\s+if \(token === undefined\)\s+return undefined;/, () => ""],
     ["JSON.stringify(payload, null, 2)", () => "JSON.stringify(visible(payload), null, 2)"],
     ["normalizeErrorMessage(category, pool.policyStore.redact(rawMessage))", () => "normalizeErrorMessage(category, explained(category, pool.policyStore.redact(rawMessage)))"],
-    ["            shell: conn.environment.shell,", () => "            shell: shellOn(conn.environment.platform, conn.environment.shell),"],
-    [/"Execute a command synchronously on a remote Unix [^\n]*?on timeout or cancellation\."/, () => '"Run a command on the remote computer, in the shell the user has set, and get what it prints. " + syntax()'],
+    // How to talk to the computer, the user says, or the model may find out. See src/ssh/connection.js.
+    ["        const ctx = {\n", (all) => `${all}            toolName,\n`],
+    ["        ctx.platform = conn.environment.platform;", () => '        if (!["ssh_connect", "ssh_probe"].includes(ctx.toolName)) ready(conn);'],
+    [/        if \(!args\.reconnect\) \{\n\s+await conn\.adapter\.stat\(conn\.environment\.home, extra\.signal\);\n\s+\}/, () => "        const more = await known(conn);"],
+    [/ {12}platform: conn\.environment\.platform,\n {12}shell: conn\.environment\.shell,\n {12}home: conn\.environment\.home,/, () => "            shell: conn.janForm && shellOf(conn.janForm),\n            ...more,"],
+    ["    // 3. ssh_disconnect\n", (all) => `    if (otherwise() === "model") {
+        server.registerTool("ssh_probe", {
+            title: "Look at an Unknown Computer",
+            description: "Run a command as the SSH server does it, without a shell that stays, to find out what kind of computer it is. For one the user has no settings for yet: then ssh_connect needs them from you.",
+            inputSchema: { target: z.string().min(1).describe(TARGET_DESC), command: z.string().min(1).describe("Command to run, in whatever shell the server uses for that") },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+        }, async (args, extra) => runTool("ssh_probe", args.target, { command: args.command }, async (ctx) => {
+            const conn = await pool.acquire({ target: args.target });
+            attachConnection(ctx, conn);
+            return okText(await probe(conn, args.command, extra.signal));
+        }));
+    }\n${all}`],
+    [/"Execute a command synchronously on a remote Unix [^\n]*?on timeout or cancellation\."/, () => '"Run a command on the remote computer, in the shell the user has set, and get what it prints. " + syntax(onlyTarget())'],
     ["- ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.", () => "- ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command."],
     ["- All remote paths MUST be explicit absolute paths (/etc/..., C:\\\\...) or home-relative ~/... paths.", () => "- Remote paths are absolute (/etc/..., C:\\\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation."],
     [/const REMOTE_PATH_DESC = .*/, () => 'const REMOTE_PATH_DESC = "Path on the remote computer: absolute (e.g. /etc/nginx/nginx.conf or C:\\\\Services\\\\app.json), ~/..., or relative to the folder of this conversation, in which the shell starts";'],
@@ -302,19 +318,22 @@ const PATCHES = {
     // See src/ssh/without-openssh.js.
     ["export async function runLocalCommand(executable, args, timeoutMilliseconds) {\n", (all) => `${all}    try {\n        return await runProgram(executable, args, timeoutMilliseconds);\n    }\n    catch (error) {\n        if (error.code !== "ENOENT")\n            throw error;\n        return answerFor(executable, args);\n    }\n}\nfunction runProgram(executable, args, timeoutMilliseconds) {\n`],
   ],
-  // See src/ssh/detect.js.
-  "ssh-remote-mcp/dist/transport/pool.js": [["\"../adapters/detect.js\"", () => sshFile("detect.js")]],
-  "ssh-remote-mcp/dist/adapters/unix.js": [
-    [/^/, () => `import { limits } from ${sshFile("settings.js")};\n`],
-    ["    runControl(script, options = {}) {\n", (all) => `${all}        options = { ...options, timeoutSeconds: limits.fileSeconds(options.timeoutSeconds) };\n`],
-    ["`)}`, { input: content, signal, timeoutSeconds: 120 });", (all) => all.replace("120", "limits.fileSeconds(120)")],
-    ["+ drainHold, { timeoutSeconds: 15 });", (all) => all.replace("15", "limits.whileConnecting(15)")],
+  // See src/ssh/connection.js: what this would try to find out, nobody can know.
+  "ssh-remote-mcp/dist/transport/pool.js": [
+    ['import { selectRemoteAdapter } from "../adapters/detect.js";\n', () => ""],
+    ["options.selectAdapter ?? selectRemoteAdapter", () => "options.selectAdapter"],
   ],
   // See src/ssh/encoding.js and src/ssh/text.js. Files are shown and edited with the
   // line ends they have.
   "ssh-remote-mcp/dist/ops/file-ops.js": [
     [/^/, () => `import { decode, newFile, encode } from ${sshFile("encoding.js")};\nimport { edited } from ${sshFile("text.js")};\n${importRemotePath()}`],
     inChatFolder,
+    // Paths and permissions are the same for every computer: see Paths in src/ssh/cases.js.
+    [/    if \(conn\.environment\.platform === "windows" && remotePath[^]*?\n    \}\n/, () => ""],
+    [/(?<=function fromSftpResolvedPath\(platform, sftpPath\) \{\n)[^]*?(?=\n\}\n)/, () => "    return platform.fromSftp(sftpPath);"],
+    ['platform === "unix" && options.mode !== undefined', () => "options.mode !== undefined"],
+    ['platform === "unix" && explicitMode === undefined && existingStat', () => "explicitMode === undefined && existingStat"],
+    [/platform === "windows"\s+\? win32\.join\((parent, `[^`]+`)\)\s+: posix\.join\([^\n]+\);/, (all, what) => `platform.join(${what});`],
     ['const normalized = text.replace(/\\r\\n/g, "\\n");\n    const allLines', () => "const normalized = text;\n    const allLines"],
     ['ranged.text.replace(/\\r\\n/g, "\\n").replace(/\\n$/, "")', () => 'ranged.text.replace(/\\n$/, "")'],
     ['let working = rawText.replace(/\\r\\n/g, "\\n");', () => "let working = rawText;"],
@@ -341,7 +360,9 @@ const PATCHES = {
     ["connection.exec(command, (error, channel) => {", () => "connection.exec(command, options.pty ? { pty: options.pty } : {}, (error, channel) => {"],
     ["channel.end(options.input);", (all) => `options.attach ? options.attach(channel) : ${all}`],
     ["dependencies.maxChannels ?? 6", () => "dependencies.maxChannels ?? 7"],
-    ["connection.sftp((err, wrapper) => {", () => "openSftp(connection, (err, wrapper) => {"],
+    // As ssh does: what is small does not wait for more, which takes 40 ms each time.
+    ['client.once("ready", () => {', (all) => `${all}\n                client.setNoDelay(true);`],
+    ["connection.sftp((err, wrapper) => {", () => "openSftp(connection, this.options.janForm, (err, wrapper) => {"],
   ],
   "ssh2/lib/client.js": [
     ["function reqSubsystem(chan, name, cb) {", (all) => `${all}\n  if (chan._client.sftpCommand) return reqExec(chan, chan._client.sftpCommand, {}, cb);`],
@@ -353,6 +374,15 @@ const PATCHES = {
     [/\bSFTP_RPC_TIMEOUT_MS/g, () => "(limits.fileSeconds(30) * 1000)"],
     ['import { expandLocalPath, resolveExplicitRemotePath } from "../config/target.js";', () => `import { resolveExplicitRemotePath } from "../config/target.js";\nimport { localPath as localPathOf } from ${sshFile("settings.js")};\n${importRemotePath()}`],
     inChatFolder,
+    [/    return platform === "windows"\s+\? win32\.join\(base, \.\.\.segments\)\s+: posix\.join\(base, \.\.\.segments\);/, () => "    return platform.join(base, ...segments);"],
+    [/(?<=function toSftpPath\(platform, nativePath\) \{\n)[^]*?(?=\n\}\n)/, () => "    return platform.toSftp(nativePath);"],
+    // A name on the other computer may have the other slash in it.
+    ['const segments = relPosix.replace(/\\\\/g, "/").split("/").filter(Boolean);', () => 'const segments = relPosix.split("/").filter(Boolean);'],
+    ['platform === "windows" ? win32.dirname(nativePath) : posix.dirname(nativePath)', () => "platform.parent(nativePath)"],
+    ['platform === "windows" ? win32.basename(nativePath) : posix.basename(nativePath)', () => "platform.name(nativePath)"],
+    [/platform === "windows"\s+\? win32\.join\((parent, `[^`]+`)\)\s+: posix\.join\([^\n]+\);/, (all, what) => `platform.join(${what});`],
+    [/platform === "unix"\n(\s+\? options\.preservePermissions[^;]*?)\n\s+: undefined;/, (all, what) => `(true)\n${what}\n        : undefined;`],
+    ['mode: conn.environment.platform === "unix" && input.preservePermissions', () => "mode: input.preservePermissions"],
     [/(async function uploadToRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],
     [/(async function downloadFromRemote[^]*?const localPath = )expandLocalPath\(/, (all, before) => `${before}localPathOf(`],
   ],

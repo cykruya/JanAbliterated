@@ -1,13 +1,10 @@
-// The files of a computer with Windows, over SFTP. Every server has that, and it is up to the
-// user what runs commands there.
+// The files of the other computer, over SFTP: that is the same everywhere. How a path is
+// written there, the form says: see Paths in cases.js.
 import { createHash, randomBytes } from "crypto";
-import path from "path";
+import { pattern as wildcards } from "./cases.js";
 import { decode } from "./encoding.js";
-import { openShell } from "./remote-shell.js";
 import { limits } from "./settings.js";
 
-const { win32 } = path;
-const remote = (name) => `/${name.replace(/\\/g, "/")}`;
 const isFolder = (attributes) => (attributes.mode & 0o170000) === 0o040000;
 const isLink = (attributes) => (attributes.mode & 0o170000) === 0o120000;
 const PASSED_OVER = [".git", "node_modules"];
@@ -20,29 +17,14 @@ function matcher(glob) {
   return (relative) => is.test(text.includes("/") ? relative : relative.slice(relative.lastIndexOf("/") + 1));
 }
 
-export class WindowsFiles {
-  /** `beginning` is where SFTP begins: `/C:/Users/name`. */
-  constructor(client, beginning) {
+export class SftpFiles {
+  constructor(client, paths) {
     this.client = client;
-    this.platform = "windows";
-    this.shell = ""; // The settings say.
-    this.beginning = win32.normalize(beginning.slice(1));
-  }
-
-  async inspectEnvironment() {
-    let home = this.beginning;
-    this.dataFolder = win32.join(home, "AppData", "Roaming");
-    // It knows better, but the files are there without it, too.
-    try {
-      const shell = await openShell({ client: this.client, adapter: this, environment: { platform: this.platform, home } });
-      const { USERPROFILE, APPDATA } = await shell.environment(["USERPROFILE", "APPDATA"]);
-      shell.close();
-      home = USERPROFILE || home;
-      this.dataFolder = APPDATA || this.dataFolder;
-    } catch (error) {
-      if (!this.client.isConnected() || /^[a-z]:\\?$/i.test(home)) throw error;
-    }
-    return { platform: this.platform, shell: this.shell, home: win32.normalize(home) };
+    this.paths = paths;
+    /** The folders made with mkdir, in this order. */
+    this.made = [];
+    /** The files sent with put, as SFTP calls them. */
+    this.sent = [];
   }
 
   /** `work` with a function that asks SFTP for one thing, for which it has so many `seconds`. */
@@ -59,7 +41,7 @@ export class WindowsFiles {
   }
 
   async stat(name, signal) {
-    const attributes = await this.use((ask) => ask("stat", remote(name)), signal).catch((error) => {
+    const attributes = await this.use((ask) => ask("stat", this.paths.toSftp(name)), signal).catch((error) => {
       if (error.code === 2 || /no such file/i.test(error.message)) return undefined;
       throw error;
     });
@@ -72,7 +54,7 @@ export class WindowsFiles {
     const { exists, type } = await this.stat(name, signal);
     if (!exists) throw new Error(`File not found: ${name}`);
     if (type === "directory") throw new Error(`Path is a directory: ${name}`);
-    return this.use((ask) => ask("readFile", remote(name)), signal);
+    return this.use((ask) => ask("readFile", this.paths.toSftp(name)), signal);
   }
 
   async sha256(name, signal) {
@@ -93,41 +75,47 @@ export class WindowsFiles {
     const { exists, type } = await this.stat(name, signal);
     if (type === "directory") throw new Error(`Target path is a directory: ${name}`);
     if (exists && !overwrite) throw new Error(`File already exists: ${name} (pass overwrite=true to replace)`);
-    const folder = win32.dirname(name);
+    const folder = this.paths.parent(name);
     if (!(await this.stat(folder, signal)).exists) {
       if (createDirs === false) throw new Error(`Parent directory does not exist: ${folder}`);
       await this.mkdir(folder, signal);
     }
-    const arriving = `${folder}\\.${win32.basename(name)}.${randomBytes(8).toString("hex")}`;
+    const arriving = this.paths.join(folder, `.${this.paths.name(name)}.${randomBytes(8).toString("hex")}`);
     await this.use(async (ask) => {
-      await ask("writeFile", remote(arriving), content);
+      await ask("writeFile", this.paths.toSftp(arriving), content);
       // Not every server puts one file in the place of another.
-      await ask("rename", remote(arriving), remote(name)).catch(async (error) => {
+      await ask("rename", this.paths.toSftp(arriving), this.paths.toSftp(name)).catch(async (error) => {
         if (!exists) throw error;
-        await ask("unlink", remote(name));
-        await ask("rename", remote(arriving), remote(name));
+        await ask("unlink", this.paths.toSftp(name));
+        await ask("rename", this.paths.toSftp(arriving), this.paths.toSftp(name));
       });
     }, signal);
     return { created: !exists };
   }
 
+  /** Makes the folder, and those it is in, for the user alone. */
   async mkdir(name, signal, seconds) {
-    const parts = win32.normalize(name).split("\\").filter(Boolean);
-    await this.use(async (ask) => {
-      for (let n = 2; n <= parts.length; n++) {
-        const folder = remote(parts.slice(0, n).join("\\"));
-        await ask("mkdir", folder).catch(async (error) => {
-          if (!(await ask("stat", folder).then(isFolder, () => false))) throw error;
-        });
-      }
-    }, signal, seconds);
+    const make = async (ask, folder) => {
+      const isThere = () => ask("stat", this.paths.toSftp(folder)).then(isFolder, () => false);
+      if (await isThere()) return;
+      const parent = this.paths.parent(folder);
+      if (parent !== folder) await make(ask, parent);
+      await ask("mkdir", this.paths.toSftp(folder), { mode: 0o700 }).then(
+        () => this.made.push(folder),
+        async (error) => {
+          // Somebody else may have been quicker.
+          if (!(await isThere())) throw new Error(`The folder ${folder} cannot be made: ${error.message}`);
+        },
+      );
+    };
+    await this.use((ask) => make(ask, name), signal, seconds);
   }
 
   async listDirectory(name, { showHidden, maxEntries = 500 } = {}, signal) {
     const { exists, type } = await this.stat(name, signal);
     if (!exists) throw new Error(`Path not found: ${name}`);
     if (type !== "directory") throw new Error(`Not a directory: ${name}`);
-    const all = (await this.use((ask) => ask("readdir", remote(name)), signal)).filter(({ filename }) => ![".", ".."].includes(filename) && (showHidden !== false || !filename.startsWith(".")));
+    const all = (await this.use((ask) => ask("readdir", this.paths.toSftp(name)), signal)).filter(({ filename }) => ![".", ".."].includes(filename) && (showHidden !== false || !filename.startsWith(".")));
     const most = Math.max(1, Math.min(5000, maxEntries));
     const entries = all.slice(0, most).map(({ filename, attrs }) => ({
       name: filename,
@@ -146,7 +134,7 @@ export class WindowsFiles {
       const folders = [""];
       while (folders.length > 0) {
         const within = folders.pop();
-        const all = await ask("readdir", remote(within ? `${root}/${within}` : root)).catch(() => []);
+        const all = await ask("readdir", this.paths.toSftp(within ? this.paths.join(root, ...within.split("/")) : root)).catch(() => []);
         for (const { filename, attrs } of all) {
           const folder = isFolder(attrs);
           if ([".", ".."].includes(filename) || (folder && PASSED_OVER.includes(filename))) continue;
@@ -177,17 +165,17 @@ export class WindowsFiles {
     const most = Math.max(1, Math.min(2000, limit));
     const matches = [];
     const search = async (relative, whole, ask) => {
-      const file = decode(await ask("readFile", remote(whole)).catch(() => Buffer.alloc(1)));
+      const file = decode(await ask("readFile", this.paths.toSftp(whole)).catch(() => Buffer.alloc(1)));
       if (!file) return;
       file.text.split(/\r?\n/).some((line, n) => {
         if (is.test(line)) matches.push({ path: relative, fullPath: whole, lineNumber: n + 1, line });
         return matches.length >= most;
       });
     };
-    if (type === "file") await this.use((ask) => search(win32.basename(name), name, ask), signal);
+    if (type === "file") await this.use((ask) => search(this.paths.name(name), name, ask), signal);
     else {
       await this.walk(name, async ({ relative, folder, ask }) => {
-        if (!folder && isOne(relative)) await search(relative, `${name}\\${relative.replace(/\//g, "\\")}`, ask);
+        if (!folder && isOne(relative)) await search(relative, this.paths.join(name, ...relative.split("/")), ask);
         return matches.length >= most;
       }, signal);
     }
@@ -198,18 +186,51 @@ export class WindowsFiles {
   async remove(name, seconds) {
     await this.use(async (ask) => {
       const empty = async (folder) => {
-        for (const { filename, attrs } of await ask("readdir", folder)) {
+        for (const { filename, attrs } of await ask("readdir", this.paths.toSftp(folder))) {
           if ([".", ".."].includes(filename)) continue;
-          if (isFolder(attrs) && !isLink(attrs)) await empty(`${folder}/${filename}`);
+          const inside = this.paths.join(folder, filename);
+          if (isFolder(attrs) && !isLink(attrs)) await empty(inside);
           else {
-            const file = `${folder}/${filename}`;
-            // One that is read-only is not deleted until it can be written to.
+            const file = this.paths.toSftp(inside);
+            // One that is read-only is not deleted everywhere until it can be written to.
             await ask("unlink", file).catch(() => ask("chmod", file, 0o666).then(() => ask("unlink", file)));
           }
         }
-        await ask("rmdir", folder);
+        await ask("rmdir", this.paths.toSftp(folder));
       };
-      await empty(remote(name));
+      await empty(name);
     }, undefined, seconds);
+  }
+
+  /** Sends a file of this computer into a folder there, as a program. Not if it is there already. */
+  async put({ name, bytes }, folder, seconds) {
+    await this.use(async (ask) => {
+      const place = this.paths.toSftp(this.paths.join(folder, name));
+      const sizeNow = () => ask("stat", place).then((found) => found.size, () => undefined);
+      const isThere = async (size) => size === bytes.length && bytes.equals(await ask("readFile", place).catch(() => Buffer.alloc(0)));
+      const size = await sizeNow();
+      if (await isThere(size)) return;
+      const arriving = this.paths.toSftp(this.paths.join(folder, `${Date.now()}-${name}`));
+      await ask("writeFile", arriving, bytes);
+      await ask("chmod", arriving, 0o700).catch(() => {});
+      // One that runs can be called something else, but not everywhere deleted.
+      if (size !== undefined) await ask("unlink", place).catch(() => ask("rename", place, `${arriving}-old`));
+      try {
+        await ask("rename", arriving, place);
+        this.sent.push(place);
+      } catch (error) {
+        await ask("unlink", arriving).catch(() => {});
+        // Another conversation may have been quicker.
+        if (!(await isThere(await sizeNow()))) throw error;
+      }
+    }, undefined, seconds);
+  }
+
+  /** Deletes what `put` and `mkdir` have made, unless there is something else in it. */
+  async takeBack() {
+    await this.use(async (ask) => {
+      for (const file of this.sent.splice(0)) await ask("unlink", file).catch(() => {});
+      for (const folder of this.made.splice(0).reverse()) await ask("rmdir", this.paths.toSftp(folder)).catch(() => {});
+    });
   }
 }

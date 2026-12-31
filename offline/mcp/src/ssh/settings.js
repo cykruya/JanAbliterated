@@ -8,9 +8,12 @@ import os from "os";
 import path from "path";
 import { expandLocalPath, parseSshTarget } from "ssh-remote-mcp/dist/config/target.js";
 import { withNote } from "../lib/said.js";
+import { otherwise } from "./cases.js";
 import { here } from "./chats.js";
+import { admit, choose, settingsFor } from "./connection.js";
 import { said } from "./said.js";
 import { address } from "./settings-page.js";
+import texts from "./settings-page/texts.json";
 import { note } from "./terminal.js";
 import { asShown } from "./text.js";
 
@@ -100,6 +103,9 @@ function own() {
   return { user, host: host.replace(/^\[(.*)\].*|:\d*$/, "$1"), target: user ? `${user}@${host}` : host };
 }
 
+/** Where all tools connect to, unless the model says so each time. */
+export const onlyTarget = () => (modelDecides() ? undefined : (own() || {}).target);
+
 // -------------------------------------------------------------- passwords --
 
 /** The passwords the model has given, by target. In memory only. */
@@ -126,8 +132,10 @@ export function secretsFor({ alias, username, host, port }) {
 const names = new Set();
 const users = new Set();
 
-/** To be called with what every connection resolves to. */
-export function noteIdentity({ alias, username, host }) {
+/** To be called with what every connection resolves to, before it is made. */
+export function noteIdentity(identity) {
+  const { alias, username, host } = identity;
+  admit(identity);
   for (const name of [host, parseSshTarget(alias).host]) names.add(name);
   users.add(username);
 }
@@ -155,8 +163,7 @@ function hide(text) {
 /** What a tool returns as JSON, without the same. */
 export function visible(result) {
   if (modelDecides()) return result;
-  const { target, poolKey, ...rest } = result;
-  if (rest.connected) delete rest.home; // C:\Users\<name>
+  const { target, poolKey, folder, sftpBeginsIn, ...rest } = result; // C:\Users\<name>
   if (rest.warnings) rest.warnings = rest.warnings.map(hide);
   if (rest.fallbackReason) rest.fallbackReason = hide(rest.fallbackReason);
   return rest;
@@ -177,7 +184,8 @@ export function explained(category, message) {
 
 /** What is said of those that would otherwise ask for the target. */
 const DESCRIPTIONS = {
-  ssh_connect: "Connect to the other computer, or check the connection to it. The user has set which computer that is. Returns its platform (windows or unix) and the shell. The other tools connect by themselves.",
+  ssh_connect: "Connect to the other computer, or check the connection to it. The user has set which computer that is. Returns what is known of the shell there. The other tools connect by themselves.",
+  ssh_probe: "Run a command on the other computer as the SSH server does it, without a shell that stays, to find out what kind of computer it is. For one the user has no settings for yet: then ssh_connect needs them from you.",
   ssh_disconnect: "Close the connection to the other computer, together with the shell there and what runs in it.",
 };
 
@@ -202,11 +210,20 @@ export function adapt(server, z) {
     const asked = { ...inputSchema };
     // The shell stays, and so does the folder it is in.
     if (name === "ssh_exec") delete asked.cwd;
-    if (name === "ssh_exec" && note()) config._meta = { [NOTE]: note() };
+    const instructions = name === "ssh_exec" && note(onlyTarget());
+    if (instructions) config._meta = { [NOTE]: instructions };
     if (name === "ssh_upload") {
       asked.remote_path = asked.remote_path.optional().describe(`${asked.remote_path.description} Default: the name of the file, in the folder of this conversation`);
       config._meta = { [UPLOADS]: { accept: ["*.*"], pathArgument: "local_path" } };
       handle = upload(handle);
+    }
+    if (name === "ssh_connect" && otherwise() === "model") {
+      asked.settings = settingsFor(z, texts.en);
+      const connect = handle;
+      handle = ({ settings, ...args }, extra) => {
+        if (settings) choose(args.target, settings);
+        return connect({ ...args, reconnect: args.reconnect || Boolean(settings) }, extra);
+      };
     }
     if (modelDecides()) {
       if (name === "ssh_upload") {

@@ -1,100 +1,16 @@
-// How the shell on the other computer is started and talked to, as the user has set it on
-// the settings page. The form is that of Settings > Shell in Jan, and works in the same
-// way: src-tauri/plugins/tauri-plugin-agent-tools/src/tools/terminal.rs.
-//
-// It is one form for every computer there is. One that names a program only Windows has
-// is of no use elsewhere; there, the preset for Unix is taken instead.
+// How the shell on the other computer is started and talked to, as its form says: see cases.js.
+// The part of it that is about the shell is that of Settings > Shell in Jan, and works in the
+// same way: src-tauri/plugins/tauri-plugin-agent-tools/src/tools/terminal.rs.
 import { randomBytes } from "crypto";
-import { said } from "./said.js";
-import windowsPresets from "../../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json";
+import { likely } from "./cases.js";
+import { expand, macro, macros, replaced } from "./macros.js";
 
-const TERMINATOR = "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR";
-/** For Linux, macOS and the like: works in every POSIX shell, so in the login shell, too. */
-const unix = {
-  shell: "$(SHELL)",
-  parameters: "",
-  // Ctrl+C ends the command, or with several lines this one, and not the shell.
-  initialize: ["trap 'JAN_STOPPED=130; break 999 2>/dev/null' INT"],
-  lineEnd: "lf",
-  postfix: ["{", "  JAN_EXIT=$?", "  set +xv", "  JAN_EXIT=${JAN_STOPPED:-$JAN_EXIT}", "  JAN_STOPPED=", "} 2>/dev/null", "echo", 'echo "Exit code: $JAN_EXIT"', `echo ${TERMINATOR}`],
-  terminator: TERMINATOR,
-  interrupt: [],
-  instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
-};
-const unixPresets = [
-  { id: "unix", name: "Linux / macOS", ...unix, instructions: `${unix.instructions} If a command is stopped, only the part that runs is. What comes after it still runs, also on the same line.`, writeToFile: false, commandExt: "", prefix: [] },
-  // In a loop, for the shells in which the trap can end nothing but that. Not all of them see the loop from within a file.
-  { id: "unix-file", name: "Linux / macOS with command file", ...unix, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")"; done </dev/null'] },
-];
-
-/** The fields of the form, each with the variable that holds it. */
-export const FIELDS = {
-  shell: "SHELL",
-  parameters: "PARAMETERS",
-  initialize: "INITIALIZE",
-  writeToFile: "WRITE_TO_FILE",
-  commandExt: "COMMANDEXT",
-  lineEnd: "LINE_END",
-  prefix: "PREFIX",
-  postfix: "POSTFIX",
-  terminator: "TERMINATOR",
-  interrupt: "INTERRUPT",
-  instructions: "INSTRUCTIONS",
-};
-
-const joined = ({ id, name, ...fields }) => {
-  const form = {};
-  for (const field of Object.keys(FIELDS)) form[field] = [].concat(fields[field]).join("\n");
-  return form;
-};
-
-/** What the settings page suggests: `[{ id, name, form }]`. */
-export const presets = [...windowsPresets, ...unixPresets].map((preset) => ({ id: preset.id, name: preset.name, form: joined(preset) }));
-const presetFor = (id) => presets.find((preset) => preset.id === id).form;
-
-/** The form as the user has set it, or the first of the presets as long as nothing is set. */
-export function ownForm() {
-  const value = (field) => process.env[`SSH_REMOTE_MCP_${FIELDS[field]}`];
-  if (value("shell") === undefined) return presets[0].form;
-  const form = {};
-  for (const field of Object.keys(FIELDS)) form[field] = value(field) || "";
-  return form;
-}
-
-/** Whether a computer without Windows cannot have this program. */
-const onlyOnWindows = (shell) => /\\|\.exe\s*"?$/i.test(shell);
-
-/** The form for a computer with this `platform`. */
-export function formFor(platform) {
-  const form = ownForm();
-  return platform !== "windows" && onlyOnWindows(form.shell) ? presetFor("unix-file") : form;
-}
-
-// ----------------------------------------------------------------- macros --
-
-// As in Visual Studio 2019. The one name with brackets is ProgramFiles(x86).
-const MACRO = /\$\(((?!\d)[\w-]+(?:\(x86\))?)\)/gi;
-const texts = (form) => Object.keys(FIELDS).map((field) => form[field]);
-const mentions = (text, name) => [...text.matchAll(MACRO)].some(([, found]) => found.toUpperCase() === name);
-
-/** `text` with every macro replaced by its value, those of the environment by that of the other computer. */
-function expand(text, own, environment) {
-  const plain = (part) => part.split("%24(").join("$(");
-  let result = "";
-  let from = 0;
-  for (const { 0: all, 1: name, index } of text.matchAll(MACRO)) {
-    const key = name.toUpperCase();
-    const value = own[key] !== undefined ? own[key] : environment[key];
-    result += plain(text.slice(from, index)) + (value === undefined ? "" : value);
-    from = index + all.length;
-  }
-  return result + plain(text.slice(from));
-}
-
+/** The fields that make up what the shell reads. */
+const TEXTS = ["shell", "parameters", "initialize", "prefix", "postfix", "terminator", "interrupt"];
 const OWN = ["RNG", "CHATDIR", "PIPE", "COMMANDFILE", "COMMANDEXT", "TERMINATERESPONSE"];
 
 /** The environment variables the form asks for. */
-export const variables = (form) => [...new Set(texts(form).flatMap((text) => [...text.matchAll(MACRO)].map(([, name]) => name)))].filter((name) => !OWN.includes(name.toUpperCase()));
+export const variables = (form) => [...new Set(TEXTS.flatMap((field) => macros(form[field])))].filter((name) => !OWN.includes(name));
 
 /** Digits only: they go through every shell and code page as they are. */
 export const randomNumber = () => Array.from({ length: 2 }, () => BigInt(`0x${randomBytes(8).toString("hex")}`).toString().padStart(20, "0")).join("");
@@ -112,14 +28,13 @@ const LINE_ENDS = { lf: "\n", crlf: "\r\n", cr: "\r" };
  * capitals, `folder` is the one the shell starts in, and `files` that for the files.
  */
 export class Terminal {
-  constructor(form, platform, { environment = {}, folder = "", files = "" } = {}) {
+  constructor(form, paths, { environment = {}, folder = "", files = "" } = {}) {
     this.form = form;
     this.environment = environment;
-    const end = platform === "windows" ? "\\" : "/";
-    this.folder = folder.replace(/[\\/]+$/, "") + end;
-    this.files = files + end;
+    this.folder = folder && paths.join(folder, "");
+    this.files = paths.join(files, "");
     this.inFile = form.writeToFile === "true";
-    this.wantsResponse = [form.initialize, form.prefix, form.postfix].some((text) => mentions(text, "TERMINATERESPONSE"));
+    this.wantsResponse = [form.initialize, form.prefix, form.postfix].some((text) => macro(text, "TERMINATERESPONSE"));
     /** Whether the shell stays for the next command. */
     this.stays = this.frame("0").terminator !== "";
   }
@@ -178,21 +93,24 @@ export class Terminal {
 // ------------------------------------------------- what the model is told --
 
 /** What to call the shell where the model reads of it. */
-export const shellOn = (platform, login) => {
-  return formFor(platform).shell.replace(/\$\(SHELL\)/gi, login || "the login shell").replace(MACRO, "%$1%");
-};
+export const shellOf = (form) => replaced(form.shell, "%$1%");
 
-/** What the settings say about writing commands. A client in which the user can edit the rest needs to know, see NOTE in settings.js. */
-export function note() {
-  const form = ownForm();
-  const own = expand(form.instructions, {}, {}).trim();
-  return [own, onlyOnWindows(form.shell) && said("loginShell")].filter(Boolean).join(" ");
+/** What the model is told of a shell that is the same for every command, or of one that is not. */
+const staying = (form) => (form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
+
+/** What the forms for the computer say about writing commands, as long as nobody knows which of them it is. */
+export function note(target) {
+  const all = new Map();
+  for (const { name, form } of likely(target)) {
+    const text = expand(form.instructions, {}).trim();
+    if (text) all.set(text, [...(all.get(text) || []), name]);
+  }
+  if (all.size < 2) return [...all.keys()].join("");
+  return ["It depends on the computer, and ssh_connect says which of these it is:", ...[...all].map(([text, names]) => `- ${names.join(", ")}: ${text}`)].join("\n");
 }
 
 /** What the model is told of it before it writes a command. */
-export function syntax() {
-  const form = ownForm();
-  const parts = [note()];
-  parts.push(form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
-  return parts.filter(Boolean).join(" ");
+export function syntax(target) {
+  const kinds = new Set(likely(target).map(({ form }) => staying(form)));
+  return [note(target), kinds.size === 1 && [...kinds][0]].filter(Boolean).join(" ");
 }

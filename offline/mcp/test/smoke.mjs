@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import zlib from "node:zlib";
 import ssh2 from "ssh2";
+import { formLike, preset, settingsFor } from "./cases.mjs";
 import { Client } from "./client.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -518,7 +519,7 @@ const tests = {
     const home = path.join(temp, "ssh home é");
     const there = path.join(temp, "remote ü"); // the other computer's files
     // Of what a chat has there, by its id. A client that names none has one, too.
-    const chatFolder = (id = "default") => path.join(windows ? process.env.APPDATA : path.join(there, ".local", "share"), "JanAbliterated", "ssh-workspace", "threads", id);
+    const chatFolder = (id = "default") => path.join(there, ...(windows ? ["AppData", "Roaming"] : [".local", "share"]), "JanAbliterated", "ssh-workspace", "threads", id);
     fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
     fs.mkdirSync(there);
     const password = 'pä "$s';
@@ -543,13 +544,16 @@ const tests = {
     // it is told to, with cmd.exe on Windows, as OpenSSH does there. (With
     // OpenSSH itself: windows-host.mjs.) Without SFTP, files go through commands,
     // which only a Unix shell can do.
-    let withSftp = windows;
+    let withSftp = true;
     // Some servers of Windows begin above the drives, and older systems are not in C:\Windows.
     let aboveDrives = false;
+    /** Nor is there any system that this one could not have. Here, all is in what a computer has shared. */
+    let shared = false;
+    let connections = 0;
     const serveFiles = (sftp) => {
       const { STATUS_CODE: STATUS, OPEN_MODE } = utils.sftp;
       // Without a whole path, it begins in the folder of the user.
-      const local = (name) => path.resolve(there, windows ? name.replace(/^\/(?=[a-z]:)/i, "") : name);
+      const local = (name) => shared ? path.join(there, name.replace(/^\/\/127\.0\.0\.1\/storage\/0(?=\/|$)/, "").replace(/\\/g, "-")) : path.resolve(there, windows ? name.replace(/^\/(?=[a-z]:)/i, "") : name);
       const handles = [];
       const answer = (id, work) => {
         try {
@@ -592,7 +596,7 @@ const tests = {
       on("FSTAT", (id, handle) => sftp.attrs(id, attributes(fs.fstatSync(handles[handle[0]]))));
       on("STAT", (id, name) => aboveDrives && /^\/c:\/windows$/i.test(name) ? sftp.status(id, STATUS.NO_SUCH_FILE) : sftp.attrs(id, attributes(fs.statSync(local(name)))));
       on("LSTAT", (id, name) => sftp.attrs(id, attributes(fs.lstatSync(local(name)))));
-      on("REALPATH", (id, name) => sftp.name(id, [{ filename: name === "." ? aboveDrives ? "/" : there.replace(/\\/g, "/").replace(/^(?=[a-z]:)/i, "/") : name }]));
+      on("REALPATH", (id, name) => sftp.name(id, [{ filename: name === "." && shared ? "//127.0.0.1/storage/0/Users/Operator" : name === "." ? aboveDrives ? "/" : there.replace(/\\/g, "/").replace(/^(?=[a-z]:)/i, "/") : name }]));
     };
     const logins = [];
     const sessions = new Set();
@@ -600,6 +604,7 @@ const tests = {
     let bare = {};
     let lastClient;
     const serve = (client) => {
+      connections++;
       lastClient = client;
       sessions.add(client.on("close", () => sessions.delete(client)));
       client.on("error", () => {}); // the client refused the host key
@@ -679,14 +684,9 @@ const tests = {
       return value;
     };
 
-    // As the settings page has them.
-    const presets = JSON.parse(fs.readFileSync(path.join(here, "../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json"), "utf8"));
-    const preset = (name) => presets.find(({ id }) => id === name);
-    /** Settings with a form such as those have it. */
-    const withForm = ({ id, name, ...form }) => Object.fromEntries(Object.entries(form).map(([field, value]) => {
-      const variable = field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase();
-      return [`SSH_REMOTE_MCP_${variable}`, [].concat(value).join("\n")];
-    }));
+    const system = windows ? "powershell-file" : "unix-file";
+    /** Settings with one case, for every computer, and with this form. What it does not say of the shell is empty. */
+    const withForm = (form) => settingsFor(formLike(system, form));
 
     try {
       await test("offers the same as the original when the model decides, but for what is changed on purpose", () =>
@@ -709,7 +709,7 @@ const tests = {
               .replace("- All remote paths MUST be explicit absolute paths (/etc/..., C:\\...) or home-relative ~/... paths.", "- Remote paths are absolute (/etc/..., C:\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation.");
             // Every command can go on in the background.
             tools.tools = tools.tools.filter(({ name }) => !name.startsWith("ssh_bg_"));
-            const shell = `in the shell the user has set. ${preset("powershell-file").instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
+            const shell = `in the shell the user has set. It depends on the computer, and ssh_connect says which of these it is:\n- Windows: ${preset("powershell-file").instructions}\n- Linux / macOS: ${preset("unix-file").instructions} `;
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
               assert.equal("ssh_config" in properties, ["ssh_hosts", "ssh_connect"].includes(name), name);
@@ -819,8 +819,8 @@ const tests = {
           for (const { name, inputSchema } of tools) {
             assert.deepEqual(Object.keys(inputSchema.properties).filter((key) => ["target", "transport", "ssh_config", "shell", "password"].includes(key)), [], name);
           }
-          const { platform, shell } = tellsNothing(JSON.parse(await server.call("ssh_connect", {})));
-          assert.deepEqual([platform, shell], windows ? ["windows", "powershell.exe"] : ["unix", shell]);
+          const { instructions, shell } = tellsNothing(JSON.parse(await server.call("ssh_connect", {})));
+          assert.deepEqual([instructions, shell], [preset(system).instructions, windows ? "powershell.exe" : "%SHELL%"]);
           // Whatever else the model asks for.
           tellsNothing(await server.call("ssh_exec", { ...run, target: "root@192.0.2.1" }));
           tellsNothing(await server.call("ssh_disconnect", {}));
@@ -912,7 +912,7 @@ const tests = {
 
       await test("runs commands in the shell the user has set", async () => {
         const answers = async (shell, tries) => {
-          await withServer(ssh(typeof shell === "string" ? { SSH_REMOTE_MCP_SHELL: shell } : withForm(shell)), async (server) => {
+          await withServer(ssh(withForm(typeof shell === "string" ? { shell } : shell)), async (server) => {
             for (const [command, expected] of tries) assert.match((await server.call("ssh_exec", { ...run, command })).replace(/\r\n/g, "\n"), expected, `${JSON.stringify(shell)}: ${command.slice(0, 100)}`);
           });
         };
@@ -946,7 +946,7 @@ const tests = {
           ]);
           await answers(preset("bash-file"), posix);
         } else {
-          await answers(preset("powershell-file"), posix); // the login shell
+          await answers(preset("unix-file"), posix);
           // One that stays, with the command in a file, and one that is started for each.
           const end = "end $(RNG)";
           const form = { shell: "/bin/sh", writeToFile: true, commandExt: ".sh", lineEnd: "lf", prefix: 'eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")" </dev/null', postfix: `{ JAN_EXIT=$?; set +xv; } 2>/dev/null\necho\necho "Exit code: $JAN_EXIT"\necho "${end}"\n(exit $JAN_EXIT)`, terminator: end };
@@ -956,16 +956,123 @@ const tests = {
         }
         // Anything that runs what it reads.
         await answers(process.execPath, [["console.log('some é output', 1 + 1); process.exit(4)", /^some é output 2\n\n?\[exit 4\]$/]]);
-        await withServer(ssh({ SSH_REMOTE_MCP_SHELL: "no-such-shell" }), async (server) => {
+        await withServer(ssh(withForm({ shell: "no-such-shell" })), async (server) => {
           const missing = /The shell the user has set for SSH, no-such-shell, is not on that computer/;
           assert.match(await server.callError("ssh_exec", run), missing);
         });
       });
 
+      await test("goes by the address, and by what the user has set for one that is in no case", async () => {
+        const right = { ...preset(system), name: "right" };
+        const wrong = { ...formLike(system, { shell: "no-such-shell" }), name: "wrong" };
+        const says = async (more, expected) => withServer(ssh(more), async (server) => {
+          const { result } = await server.exchange("tools/call", { name: "ssh_exec", arguments: run });
+          assert.match(result.content[0].text, expected);
+        });
+        configure(`Host my-server\n  HostName 127.0.0.1\n  Port ${port}\n  User tester\n`);
+        // The first one with the address counts: that of the settings, or what it comes to.
+        await says(settingsFor({ ...wrong, address: "192.168.*  me@127.0.0.1" }, { ...right, address: "127.0.0.?" }), /hello/);
+        await says(settingsFor({ ...wrong, address: "127.*" }, { ...right, address: "*" }), /no-such-shell/);
+        await says({ ...settingsFor({ ...wrong, address: "127.0.0.1:22" }, { ...right, address: `Tester@MY-server:${port}` }), SSH_REMOTE_MCP_HOST: "my-server", SSH_REMOTE_MCP_USER: "" }, /hello/);
+        configure();
+        const none = (how, ...cases) => ({ ...settingsFor(...cases.map((one) => ({ address: "", ...one }))), SSH_REMOTE_MCP_OTHERWISE: how });
+        // Refused, before there is a connection.
+        connections = 0;
+        await says(none("refuse", { ...right, address: "other", isTried: true }), /Not connected: the user has no case/);
+        assert.equal(connections, 0);
+        // Tried in this order, and nothing is left of what does not work.
+        const folder = `$(HOME)${windows ? "\\" : "/"}wrong`;
+        await says(none("try", { ...wrong, isTried: true, chatFolder: `${folder}${windows ? "\\" : "/"}$(CHATID)` }, { ...right, address: "" }, { ...right, isTried: true }), /^\[new shell\]\r?\nhello/);
+        assert.ok(!fs.existsSync(path.join(there, "wrong")));
+        await says(none("try", { ...wrong, isTried: true }, right), /None of the cases[^]*wrong: [^]*no-such-shell(?![^]*right: )/);
+        await says(none("try"), /None of the cases/);
+        // The model looks for itself, and says how it is.
+        await withServer(ssh(none("model", { ...wrong, isTried: true }, right)), async (server) => {
+          assert.match(await server.callError("ssh_exec", run), /ssh_probe[^]*`settings`/);
+          assert.match(await server.callError("ssh_ls", { path: "." }), /ssh_probe/);
+          tellsNothing(JSON.parse(await server.call("ssh_connect", {})));
+          assert.match(await server.call("ssh_probe", { command: "echo probed" }), /^probed\r?\n+Exit code: 0$/);
+          assert.match(await server.callError("ssh_connect", { settings: { like: "nothing" } }), /There are: wrong; right; /);
+          assert.match(await server.callError("ssh_connect", { settings: { like: "right", bridgeFiles: path.join(home, "config") } }), /names of the files/);
+          await server.call("ssh_connect", { settings: { like: "right", instructions: "mine" } });
+          assert.match(await server.call("ssh_exec", run), /^\[new shell\]\r?\nhello/);
+          assert.equal(JSON.parse(await server.call("ssh_connect", {})).instructions, "mine");
+          await server.call("ssh_connect", { settings: { like: "wrong" } });
+          assert.match(await server.callError("ssh_exec", run), /no-such-shell/);
+        });
+        await withServer(ssh({ ...settingsFor(right), SSH_REMOTE_MCP_OTHERWISE: "model" }), async (server) => {
+          assert.match(await server.callError("ssh_connect", { settings: { like: "right" } }), /has a case for this computer/);
+          assert.match(await server.call("ssh_exec", run), /hello/);
+        });
+      });
+
+      await test("takes any other program for ssh-bridge", async () => {
+        const file = windows ? "ssh-bridge-windows.exe" : `ssh-bridge-linux-${{ x64: "x86_64", arm64: "aarch64" }[process.arch]}`;
+        const own = path.join(temp, "my bridges é");
+        fs.mkdirSync(own);
+        fs.copyFileSync(path.join(bundles, file), path.join(own, windows ? "mine.exe" : "mine"));
+        const end = windows ? "\\" : "/";
+        const form = { ...preset(system), bridgeFiles: path.join(own, "mi*"), bridgeFolder: `$(HOME)${end}own${end}place`, bridgeStart: windows ? "own\\place\\mine.exe" : 'exec "$(BRIDGEFOLDER)/mine"' };
+        const place = path.join(there, "own", "place");
+        await saysHello(ssh(withForm(form)));
+        assert.deepEqual(fs.readdirSync(place), [windows ? "mine.exe" : "mine"]);
+        // Another version is put in its place, as nothing in the settings tells them apart.
+        fs.appendFileSync(path.join(own, windows ? "mine.exe" : "mine"), "more");
+        await saysHello(ssh(withForm(form)));
+        assert.equal(fs.statSync(path.join(place, windows ? "mine.exe" : "mine")).size, fs.statSync(path.join(bundles, file)).size + 4);
+        // It can be there already.
+        await saysHello(ssh(withForm({ ...form, bridgeFiles: "", bridgeFolder: "" , bridgeStart: windows ? "own\\place\\mine.exe" : `exec "${place}/mine"` })));
+        await withServer(ssh(withForm({ ...form, bridgeFiles: "none-*" })), async (server) => assert.match(await server.callError("ssh_exec", run), /there is no none-\* on this computer/));
+        // With another version, the one before goes.
+        const versions = () => fs.readdirSync(path.join(there, ...(windows ? ["AppData", "Local"] : [".local", "share"]), "JanAbliterated")).filter((name) => name.startsWith("ssh-bridge-"));
+        await saysHello(ssh(withForm(preset(system))));
+        const [before] = versions();
+        await saysHello(ssh(withForm({ ...preset(system), bridgeFiles: windows ? path.join(own, "mine.exe") : ["ssh-bridge-linux-*", path.join(own, "mine")], bridgeStart: windows ? preset(system).bridgeStart.replace("ssh-bridge-windows.exe", "mine.exe") : 'exec "$(BRIDGEFOLDER)/mine"' })));
+        assert.ok(versions().length === 1 && versions()[0] !== before, String(versions()));
+      });
+
+      if (!windows) {
+        await test("can do without SFTP, and without a folder", async () => {
+          withSftp = false;
+          const typed = { shell: "/bin/sh", lineEnd: "lf", postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)", connection: "terminal", chatFolder: "" };
+          try {
+            await withServer(ssh(withForm(typed)), async (server) => {
+              assert.match(await server.call("ssh_exec", { command: "pwd; x=1" }), new RegExp(`^\\[new shell\\]\n${there}\n`));
+              assert.match(await server.call("ssh_exec", { command: "echo $x" }), /^1\n/);
+              assert.match(await server.callError("ssh_ls", { path: "/" }), /SFTP/);
+              assert.match(JSON.parse(await server.call("ssh_connect", {})).sftpProblem, /SFTP cannot be used/);
+            });
+          } finally {
+            withSftp = true;
+          }
+        });
+        await test("knows no system, and so none that it does not know", async () => {
+          shared = true;
+          const typed = { shell: "/bin/sh", lineEnd: "lf", postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)", connection: "terminal", separator: "\\", wholePaths: "\\\\*", sftpPath: "$(PATH)", chatFolder: "$(HOME)\\Jan\\$(CHATID)" };
+          const mine = path.join(there, "Users", "Operator");
+          fs.mkdirSync(mine, { recursive: true });
+          try {
+            await withServer(ssh(withForm(typed)), async (server) => {
+              assert.match(await server.call("ssh_exec", run), /hello/);
+              await server.call("ssh_write", { path: "sub\\one.txt", content: "first" });
+              assert.equal(fs.readFileSync(path.join(mine, "Jan", "default", "sub", "one.txt"), "utf8"), "first");
+              await server.call("ssh_write", { path: "\\\\127.0.0.1\\storage\\0\\Software\\two.txt", content: "second" });
+              assert.equal(fs.readFileSync(path.join(there, "Software", "two.txt"), "utf8"), "second");
+              assert.match(await server.call("ssh_read", { path: "~\\Jan\\default\\sub\\one.txt" }), /1: first/);
+              await server.call("ssh_edit", { path: "sub\\one.txt", edits: [{ old_text: "first", new_text: "1st" }] });
+              assert.match(await server.call("ssh_grep", { path: ".", pattern: "1st" }), /one\.txt/);
+              assert.match(await server.call("ssh_ls", { path: "~" }), /Jan/);
+            });
+          } finally {
+            shared = false;
+          }
+        });
+      }
+
       await test("puts in the variables of the other computer, however many there are", async () => {
         const names = windows ? ["OS", "USERNAME", "SystemDrive", "NUMBER_OF_PROCESSORS", "NOTHING"] : ["HOME", "TMPDIR", "PATH", "LANG", "NOTHING"];
         const initialize = `${windows ? "$all" : "all"}='${names.map((name) => `$(${name})`).join("|")}'`;
-        const form = withForm({ ...preset("powershell-file"), ...(windows ? {} : { shell: "/bin/sh", parameters: "", commandExt: ".sh", prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)" }), initialize });
+        const form = withForm({ ...preset(system), ...(windows ? {} : { shell: "/bin/sh", parameters: "", commandExt: ".sh", prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)" }), initialize });
         await withServer(ssh(form), async (server) => {
           const text = await server.call("ssh_exec", { command: windows ? "$all" : 'echo "$all"' });
           const own = { ...process.env, ...(windows ? {} : { HOME: there, TMPDIR: temp }) };
@@ -976,8 +1083,7 @@ const tests = {
       // On Windows, windows-host.mjs does that.
       for (const way of windows ? [] : ["two-channels", "terminal"]) {
         await test(`can do without ssh-bridge: ${way}`, async () => {
-          const settings = { SSH_REMOTE_MCP_CONNECTION: way };
-          await withServer(ssh(settings), async (server) => {
+          await withServer(ssh(withForm({ ...preset("unix-file"), connection: way })), async (server) => {
             assert.match(await server.call("ssh_exec", { command: "cd /; x='a  b'; echo 'some é output'; echo some error >&2; (exit 3)" }), /^\[new shell\]\nsome é output\nsome error\n\nExit code: 3$/);
             assert.match(await server.call("ssh_exec", { command: "pwd; echo \"$x\"" }), /^\/\na  b\n\nExit code: 0$/);
             assert.match(await server.call("ssh_exec", { command: `echo ${"x".repeat(60_000)} | wc -c` }), /^60001\n/);
@@ -988,9 +1094,9 @@ const tests = {
             assert.match(await server.call("ssh_exec", { command: "echo \"[$x]\"" }), /^\[new shell\]\n\[\]\n/);
           });
           // The other preset, and one that is not there.
-          const typed = withForm({ shell: "/bin/sh", parameters: "", initialize: "", writeToFile: false, commandExt: "", lineEnd: "lf", prefix: "", postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)", interrupt: "" });
-          await withServer(ssh({ ...settings, ...typed }), async (server) => assert.match(await server.call("ssh_exec", { command: "echo one\necho two" }), /^\[new shell\]\none\ntwo\n\nExit code: 0$/));
-          await withServer(ssh({ ...settings, ...typed, SSH_REMOTE_MCP_SHELL: "/no-such-shell" }), async (server) => assert.match(await server.callError("ssh_exec", run), /no-such-shell/));
+          const typed = { connection: way, shell: "/bin/sh", parameters: "", initialize: "", writeToFile: false, commandExt: "", lineEnd: "lf", prefix: "", postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)", interrupt: "" };
+          await withServer(ssh(withForm(typed)), async (server) => assert.match(await server.call("ssh_exec", { command: "echo one\necho two" }), /^\[new shell\]\none\ntwo\n\nExit code: 0$/));
+          await withServer(ssh(withForm({ ...typed, shell: "/no-such-shell" })), async (server) => assert.match(await server.callError("ssh_exec", run), /no-such-shell/));
         });
       }
 
@@ -1056,7 +1162,7 @@ const tests = {
           for (let i = 0; i < 100 && fs.existsSync(chatFolder("b")); i++) await new Promise((resolve) => setTimeout(resolve, 100));
           assert.deepEqual([fs.existsSync(chatFolder("b")), fs.existsSync(chatFolder())], [false, true]);
           const { b, default: own } = JSON.parse(fs.readFileSync(path.join(home, ".config", "ssh-remote-mcp", "chat-folders.json"), "utf8"));
-          assert.ok(b === undefined && own.on.length > 0);
+          assert.ok(b === undefined && Object.values(own.on).includes(chatFolder()));
         });
       });
 
@@ -1076,7 +1182,7 @@ const tests = {
           assert.match(await server.callError("ssh_exec", { ...run, command: begun }), /timed out after 2s[^]*\nbegun\r?\n/);
           assert.match(await server.call("ssh_exec", says(1500)), /^(\[new shell\]\r?\n)?[0x]+\n\[\d+ bytes left out\]\n[0x]+\s+Exit code: 0$/);
           // SFTP on the same computer is quicker than that.
-          if (!windows) assert.match(await server.callError("ssh_ls", { path: home }), /timeout|timed out|aborted/i);
+          if (!windows) assert.match(await server.callError("ssh_ls", { path: home }), /timed out|No answer within/i);
         });
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "0", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "0", SSH_REMOTE_MCP_FILE_TIMEOUT: "0" }), async (server) => {
           assert.deepEqual(await limitsOf(server), ["no limit", "no limit", 2000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]);
@@ -1103,7 +1209,7 @@ const tests = {
       });
 
       await test("says how far a call is when it is asked, and by itself only that it has ended", async () => {
-        const node = { SSH_REMOTE_MCP_SHELL: process.execPath };
+        const node = withForm({ shell: process.execPath });
         const steps = path.join(temp, "steps");
         // Goes on whenever there is a file with the number of the step.
         const command = `const fs = require("fs");
@@ -1151,7 +1257,6 @@ const tests = {
         // A transfer says how much has gone through.
         const file = path.join(temp, "progress.bin");
         fs.writeFileSync(file, Buffer.alloc(3_000_000, 1));
-        withSftp = true;
         await withServer(ssh({ SSH_REMOTE_MCP_LOCAL_FOLDERS: temp }), async (server) => {
           const upload = server.request("tools/call", { name: "ssh_upload", arguments: { local_path: file, overwrite: true }, _meta: { progressToken: 7 } });
           const said = [];
@@ -1162,7 +1267,6 @@ const tests = {
           assert.ok(said.some(({ progress, total }) => progress > 0 && total === 3_000_000), JSON.stringify(said));
           assert.deepEqual(server.notifications.map(({ params }) => params), [{ progressToken: 7, progress: 3_000_000, total: 3_000_000 }]);
         });
-        withSftp = windows;
       });
 
       await test("shows output as a terminal does, or as it was printed", async () => {
@@ -1201,7 +1305,7 @@ const tests = {
           ["\x1b[1mbold\x1b[0m\ta\r\n", "\x1b[1mbold\x1b[0m\ta\n"],
         ];
         const prints = (text) => ({ ...run, command: `process.stdout.write(Buffer.from("${Buffer.from(text).toString("base64")}", "base64"))` });
-        const node = { SSH_REMOTE_MCP_SHELL: process.execPath };
+        const node = withForm({ shell: process.execPath });
         const stdout = async (server, text) => (await server.call("ssh_exec", prints(text))).match(/^([^]*?)\n\[exit 0\]$/)[1];
         await withServer(ssh(node), async (server) => {
           for (const [text, expected] of shown) assert.equal(await stdout(server, text), expected, JSON.stringify(text));
@@ -1222,9 +1326,13 @@ const tests = {
       if (windows) {
         await test("needs nothing there but SFTP, as with Windows 2000", async () => {
           bare = { PATH: `${process.env.SystemRoot}\\System32`, Path: undefined, USERPROFILE: there, APPDATA: path.join(there, "Application Data \u00fc") };
-          withSftp = aboveDrives = true;
+          aboveDrives = true;
           try {
-            await withServer(ssh(withForm(preset("cmd-file"))), async (server) => {
+            // SFTP does not say where the user's folder is, so the user has to.
+            const bridgeFolder = `${there}\\bridge`;
+            const form = { ...preset("cmd-file"), bridgeFolder, bridgeStart: "bridge\\ssh-bridge-windows.exe", chatFolder: `${there}\\ssh-workspace\\threads\\$(CHATID)` };
+            await withServer(ssh(withForm(preset("cmd-file"))), async (server) => assert.match(await server.callError("ssh_exec", run), /There is no \$\(HOME\): SFTP begins in "\/"/));
+            await withServer(ssh(withForm(form)), async (server) => {
               assert.match(await server.call("ssh_exec", { command: "@echo some \u00e9 output& cd& exit /b 3" }), /^\[new shell\]\r?\nsome \u00e9 output\r?\n.*\\ssh-workspace\\threads\\default\r?\n\r?\nExit code: 3/);
               assert.match(await server.callError("ssh_exec", { command: "@ping -n 60 127.0.0.1", timeout_seconds: 2 }), /was stopped with Ctrl\+C/);
               await server.call("ssh_write", { path: "one/\u4e8c.txt", content: "first\nsecond \u00fc\nthird\n" });
@@ -1239,7 +1347,6 @@ const tests = {
           } finally {
             bare = {};
             aboveDrives = false;
-            withSftp = windows;
           }
         });
       }
@@ -1339,11 +1446,11 @@ const tests = {
           await refused(server, "ssh_download", path.join(folder, "down.bin"));
           await refused(server, "ssh_download", "down.bin");
         });
-        for (withSftp of windows ? [true] : [false, true]) {
-          const name = path.join(there, `sent ${withSftp}.bin`);
-          const saved = path.join(folder, `down ${withSftp}.bin`);
+        {
+          const name = path.join(there, "sent.bin");
+          const saved = path.join(folder, "down.bin");
           await withServer(ssh({ SSH_REMOTE_MCP_LOCAL_FOLDERS: ` ${path.join(temp, "none")}; ${folder}` }), async (server) => {
-            assert.equal(JSON.parse(await server.call("ssh_upload", { local_path: path.join(folder, "up.bin"), remote_path: name })).transport, withSftp ? "sftp" : "pipe");
+            assert.equal(JSON.parse(await server.call("ssh_upload", { local_path: path.join(folder, "up.bin"), remote_path: name })).transport, "sftp");
             assert.ok(fs.readFileSync(name).equals(data));
             await server.call("ssh_download", { remote_path: name, local_path: saved });
             assert.ok(fs.readFileSync(saved).equals(data));
@@ -1353,7 +1460,6 @@ const tests = {
             await refused(server, "ssh_download", path.join(folder, "..", "down.bin"));
           });
         }
-        withSftp = windows;
         assert.deepEqual(fs.readdirSync(outside), ["secret.txt"]);
       });
 
@@ -1378,7 +1484,6 @@ const tests = {
 
         try {
           for (const [index, sent] of ["first", "second"].entries()) {
-            withSftp = windows || index === 1;
             await withServer(ssh(), async (server) => {
               const { tools } = await server.request("tools/list");
               const [{ name, inputSchema, _meta: mark }] = tools.filter((tool) => tool._meta && tool._meta["jan/fileUpload"]);
@@ -1402,16 +1507,15 @@ const tests = {
               await call(server, name, { local_path: "result.txt", remote_path: path.join(there, "result.txt"), overwrite: true });
               assert.equal(fs.readFileSync(path.join(there, "result.txt"), "utf8"), "result");
               assert.deepEqual(fs.readdirSync(work).sort(), ["result.txt", "uploads"]);
-              await call(server, "ssh_download", { remote_path: path.join(there, "result.txt"), local_path: `back ${withSftp}.txt` });
-              assert.equal(fs.readFileSync(path.join(work, `back ${withSftp}.txt`), "utf8"), "result");
-              fs.unlinkSync(path.join(work, `back ${withSftp}.txt`));
+              await call(server, "ssh_download", { remote_path: path.join(there, "result.txt"), local_path: `back ${index}.txt` });
+              assert.equal(fs.readFileSync(path.join(work, `back ${index}.txt`), "utf8"), "result");
+              fs.unlinkSync(path.join(work, `back ${index}.txt`));
               for (const local_path of [mine, "../mine.txt", path.join(uploads, "..", "..", "mine.txt")]) {
                 assert.match((await call(server, name, { local_path })).text, /POLICY_BLOCKED[^]*work folder/);
               }
             });
           }
-          withSftp = windows;
-
+  
           await withServer(ssh(decides), async (server) => {
             const file = attach("third");
             const { isError, text } = await call(server, "ssh_upload", file);

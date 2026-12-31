@@ -10,7 +10,8 @@ import texts from "./settings-page/texts.json";
 import { variableOf } from "../lib/said.js";
 import { PREFIX } from "./said.js";
 import said from "./said.json";
-import { presets } from "./terminal.js";
+import { FIELDS, presets } from "./cases.js";
+import { FIRST } from "./presets.js";
 
 const HEADERS = {
   "Cache-Control": "no-store",
@@ -28,6 +29,8 @@ const html = () =>
   page
     .replace("/*texts*/{}", () => inPage(texts))
     .replace("/*presets*/[]", () => inPage(presets))
+    .replace("/*first*/[]", () => inPage(FIRST))
+    .replace("/*variables*/{}", () => inPage(FIELDS))
     .replace("/*said*/[]", () => inPage(Object.entries(said).map(([id, text]) => [variableOf(PREFIX, id), text])))
     .replace("/*settings*/{}", () => inPage(settings()));
 

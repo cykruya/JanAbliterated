@@ -8,7 +8,7 @@
 // waits for, the next one gets a new shell, and the old one ends with its command. What has
 // to be done to run a command, and to tell where its output ends, says terminal.js.
 import { chatFolder } from "./chat-folder.js";
-import { formFor, Terminal, variables } from "./terminal.js";
+import { Terminal, variables } from "./terminal.js";
 import { limits } from "./settings.js";
 import { environmentOf, openShell } from "./remote-shell.js";
 import { said } from "./said.js";
@@ -174,11 +174,11 @@ async function start(conn, shells) {
   if (shells.all.size >= MOST_SHELLS) {
     throw new Error(said("tooManyShells", { SHELLS: shells.all.size }));
   }
-  const form = formFor(conn.environment.platform);
+  const form = conn.janForm;
   const folder = await chatFolder(conn);
   const remote = await openShell(conn);
   const environment = await environmentOf(conn, variables(form), remote);
-  const terminal = new Terminal(form, conn.environment.platform, { environment, folder: await remote.ascii(folder), files: remote.files });
+  const terminal = new Terminal(form, conn.environment.platform, { environment, folder: folder && (await remote.ascii(folder)), files: remote.files });
   const shell = new Shell(terminal, remote);
   shells.all.add(shell);
   try {
@@ -190,6 +190,14 @@ async function start(conn, shells) {
     throw remote.error || error;
   }
   return shell;
+}
+
+/** Has a shell there for the next command, if the form is right for that. */
+export async function readyShell(conn) {
+  const shells = shellsOf(conn);
+  const shell = await start(conn, shells);
+  if (shell.terminal.stays) Object.assign(shells, { current: shell, isNew: true });
+  else shell.close();
 }
 
 /**
@@ -221,11 +229,12 @@ export async function runInShell(conn, command, { output, call, seconds, signal 
     shell = shells.current;
     if (!shell) {
       shell = await start(conn, shells);
-      if (shell.terminal.stays) {
-        shells.current = shell;
-        const note = said("newShell");
-        if (note) output(Buffer.from(`${note}\n`));
-      }
+      if (shell.terminal.stays) Object.assign(shells, { current: shell, isNew: true });
+    }
+    if (shells.isNew && shell === shells.current) {
+      shells.isNew = false;
+      const note = said("newShell");
+      if (note) output(Buffer.from(`${note}\n`));
     }
     if (signal.aborted) throw new Error("aborted");
     shell.job = command;

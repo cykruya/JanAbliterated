@@ -19,7 +19,7 @@ async function connect() {
 async function use(changes) {
   // A text that is empty is left out, and one that is not there is as it comes. Anything else is the same then.
   const isNew = (name, value) => (value === null ? name in process.env : typeof value === "string" && (process.env[name] === undefined && !name.startsWith(PREFIX) ? "" : process.env[name]) !== value);
-  const env = Object.fromEntries(Object.entries(changes).filter(([name, value]) => /^SSH_REMOTE_MCP_[A-Z_]+$/.test(name) && isNew(name, value)));
+  const env = Object.fromEntries(Object.entries(changes).filter(([name, value]) => /^SSH_REMOTE_MCP_[A-Z0-9_]+$/.test(name) && isNew(name, value)));
   if (Object.keys(env).length === 0) return;
   for (const [name, value] of Object.entries(env)) {
     if (value === null) delete process.env[name];
@@ -45,10 +45,6 @@ async function leave() {
 }
 
 async function main() {
-  // What an earlier version of the form has called otherwise.
-  for (const [name, value] of Object.entries(process.env)) {
-    if (/^SSH_REMOTE_MCP_/.test(name)) process.env[name] = value.replace(/\$\(EMPTYFILE\)/gi, () => "$(TERMINATERESPONSE)");
-  }
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, leave);
   process.stdin.on("close", leave);
   await servePage(use);

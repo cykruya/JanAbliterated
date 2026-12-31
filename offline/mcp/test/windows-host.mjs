@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { formLike, preset, settingsFor } from "./cases.mjs";
 import { Client } from "./client.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -47,17 +48,11 @@ const accounts = {
   "ssh admin by password": { HOST: address, USER: "ssh admin", PASSWORD: password },
   "ssh admin by key": { HOST: "admin-by-key" },
 };
-const presets = JSON.parse(fs.readFileSync(path.join(here, "../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json"), "utf8"));
-/** A preset as the settings page saves it. */
-const formOf = (preset) => {
-  const { id, name, ...form } = presets.find((one) => one.id === preset);
-  return Object.fromEntries(Object.entries(form).map(([field, value]) => [field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase(), [].concat(value).join("\n")]));
-};
-/** With the first preset, or another form, which is all that is set of it. */
-const start = (settings, form = formOf("powershell-file")) => {
-  const all = { MODEL_DECIDES: "false", HOST: "", USER: "", PASSWORD: "", LOCAL_FOLDERS: local, ...form, ...settings };
+/** As it comes, or with one case, for every computer, and this form. What it does not say of the shell is empty. */
+const start = (settings, form) => {
+  const all = { MODEL_DECIDES: "false", HOST: "", USER: "", PASSWORD: "", LOCAL_FOLDERS: local, ...settings };
   const env = Object.fromEntries(Object.entries(all).map(([name, value]) => [`SSH_REMOTE_MCP_${name}`, value]));
-  return new Client(path.resolve(options.node), [path.resolve(options.server)], { env, cwd: local });
+  return new Client(path.resolve(options.node), [path.resolve(options.server)], { env: { ...env, ...(form && settingsFor(formLike("powershell-file", form))) }, cwd: local });
 };
 
 let failed = 0;
@@ -102,9 +97,9 @@ async function useHost(server, account) {
 
   await test("knows that it is Windows", async () => {
     const text = await server.call("ssh_connect", {});
-    const { platform, shell, transport, fallbackReason, warnings } = JSON.parse(text);
+    const { instructions, shell, transport, fallbackReason, warnings } = JSON.parse(text);
     console.log(`        ${JSON.stringify({ shell, transport, fallbackReason, warnings })}`);
-    assert.deepEqual([platform, shell, transport], ["windows", "powershell.exe", "ssh2"]);
+    assert.deepEqual([instructions, shell, transport], [preset("powershell-file").instructions, "powershell.exe", "ssh2"]);
     assert.doesNotMatch(text, /127\.0\.0\.1|ssh.user|ssh.admin|by-key/i);
   });
   await test("runs a command in a folder, and reports its output, errors and exit code", async () => {
@@ -274,10 +269,10 @@ const inShells = {
     waits: ["import subprocess; subprocess.run('ping -n 60 127.0.0.1'); print('went on')", "import time; time.sleep(60); print('went on')"],
   },
   // Anything that runs what it reads.
-  "Node.js": { form: { SHELL: `"${node12}"` }, says: "console.log('a \"b\" 中文 é', '%PATH%');\nconsole.error('错误');\nprocess.exit(7)", output: 'a "b" 中文 é %PATH%' },
+  "Node.js": { form: { shell: `"${node12}"` }, says: "console.log('a \"b\" 中文 é', '%PATH%');\nconsole.error('错误');\nprocess.exit(7)", output: 'a "b" 中文 é %PATH%' },
 };
 for (const [shell, { form, says, output, keeps, waits = [] }] of Object.entries(inShells)) {
-  const server = start(accounts["ssh admin by password"], form || formOf(shell));
+  const server = start(accounts["ssh admin by password"], form || preset(shell));
   await server.initialize();
   await test(`runs commands in ${shell}`, async () => {
     const isRight = ({ code, out, text }) => {
@@ -314,9 +309,9 @@ const typed = {
   bash: [["x='中 é'\nf() {\n  echo \"f $1\"\n}\nf 1", "f 1"], ["echo \"$x\"; (exit 7)", "中 é", "7"], "sleep 60\necho on"],
   python: [["x = '中 é'\ndef f(y):\n    return 'f ' + y\n\nprint(f('1'))", "f 1"], ["print(x)", "中 é"], "import time; time.sleep(60)\nprint('on')"],
 };
-for (const [preset, [first, second, long]] of Object.entries(typed)) {
-  await test(`runs commands as if they were typed: ${preset}`, async () => {
-    const server = start(accounts["ssh-user by password"], formOf(preset));
+for (const [name, [first, second, long]] of Object.entries(typed)) {
+  await test(`runs commands as if they were typed: ${name}`, async () => {
+    const server = start(accounts["ssh-user by password"], preset(name));
     await server.initialize();
     for (const [command, output, code = "0"] of [first, second]) {
       const is = await exec(server, command);
@@ -330,7 +325,7 @@ for (const [preset, [first, second, long]] of Object.entries(typed)) {
 }
 
 await test("ends the output where the shell shows the terminator", async () => {
-  const server = start(accounts["ssh-user by password"], { SHELL: "cmd.exe", LINE_END: "crlf", POSTFIX: "@echo on\nrem $(RNG)", TERMINATOR: "$(RNG)" });
+  const server = start(accounts["ssh-user by password"], { shell: "cmd.exe", lineEnd: "crlf", postfix: "@echo on\nrem $(RNG)", terminator: "$(RNG)" });
   await server.initialize();
   assert.match(await server.call("ssh_exec", { command: "set x=5" }), /^\[new shell\]\nset x=5\n[^]*>rem\s*$/);
   assert.match(await server.call("ssh_exec", { command: "echo [%x%]" }), /^echo \[%x%\]\n\[5\]\n[^]*>rem\s*$/);
@@ -338,7 +333,7 @@ await test("ends the output where the shell shows the terminator", async () => {
 });
 
 await test("says that a shell is not there", async () => {
-  const server = start({ ...accounts["ssh-user by password"], SHELL: "C:\\no\\shell" });
+  const server = start(accounts["ssh-user by password"], { ...preset("powershell-file"), shell: "C:\\no\\shell" });
   await server.initialize();
   assert.match(await server.callError("ssh_exec", { command: "'ran'" }), /The shell the user has set for SSH, C:\\no\\shell, is not on that computer/);
   await server.close();
@@ -346,16 +341,16 @@ await test("says that a shell is not there", async () => {
 console.log("\nWithout ssh-bridge");
 {
   await test("says that there are no two channels on Windows", async () => {
-    const server = start({ ...accounts["ssh admin by password"], CONNECTION: "two-channels" });
+    const server = start(accounts["ssh admin by password"], { ...preset("powershell-file"), connection: "two-channels" });
     await server.initialize();
-    assert.match(await server.callError("ssh_exec", { command: "1" }), /cannot run this one there without ssh-bridge/);
+    assert.match(await server.callError("ssh_exec", { command: "1" }), /does not say how to start this shell over this kind of connection/);
     // The files are there all the same.
     await server.call("ssh_write", { path: "a.txt", content: "x", overwrite: true });
     assert.match(await server.call("ssh_ls", { path: "." }), /a\.txt/);
     await server.kill();
   });
   await test("has one terminal, whatever that looks like", async () => {
-    const server = start({ ...accounts["ssh admin by password"], CONNECTION: "terminal" }, formOf("cmd"));
+    const server = start(accounts["ssh admin by password"], { ...preset("cmd"), connection: "terminal" });
     await server.initialize();
     try {
       await exec(server, "set x=5");

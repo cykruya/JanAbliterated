@@ -1,10 +1,12 @@
 // The shell on the other computer, kept by a small program there: ssh-bridge, whose source
-// says what goes back and forth (offline/bridge/bridge.c). It is put into the folder of the
-// app in the user's own folder, and stays there for the next time.
+// says what goes back and forth (offline/bridge/bridge.c), or whatever else the user has that
+// does the same. The form says which files it takes, where they go, and how it is started.
 import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
-import { shellQuote } from "ssh-remote-mcp/dist/config/target.js";
+import { expandLocalPath } from "ssh-remote-mcp/dist/config/target.js";
+import { pattern } from "./cases.js";
+import { expand, macro } from "./macros.js";
 import { Channel, missing, Remote } from "./remote.js";
 import { said } from "./said.js";
 import { limits } from "./settings.js";
@@ -16,118 +18,81 @@ function message(what, ...parts) {
   return Buffer.concat([Buffer.from(`${[what, ...all.map(({ length }) => length)].join(" ")}\n`), ...[].concat(...all.map((part) => [part, end]))]);
 }
 
-/** Those that may run on the computer of the connection, the likeliest first. */
-async function candidates(conn) {
-  if (conn.environment.platform === "windows") return ["windows.exe"];
-  const { stdout } = await conn.client.run("uname -s; uname -m", { timeoutSeconds: limits.whileConnecting(20) });
-  const [system, processor = ""] = stdout.toString().trim().toLowerCase().split(/\s+/);
-  const known = [
-    [/^(x86_64|amd64)$/, "x86_64", "i386"],
-    [/^(i[3-6]86|x86|i86pc)$/, "i386"],
-    [/^(aarch64|arm64)/, "aarch64", "arm"],
-    [/^arm/, "arm"],
-    [/^mips/, "mips", "mipsel"],
-    [/^riscv64$/, "riscv64"],
-  ].find(([is]) => is.test(processor));
-  return known ? known.slice(1).map((name) => `${system}-${name}`) : [];
-}
-
-/** `{ name, bytes }`, the name with what is in it, so that another version is another file. */
-function load(which) {
-  const file = path.join(process.env.SSH_REMOTE_MCP_BRIDGES || __dirname, `ssh-bridge-${which}`);
-  if (!fs.existsSync(file)) return undefined;
-  const bytes = fs.readFileSync(file);
-  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
-  return { name: `ssh-bridge-${hash}${path.extname(which)}`, bytes };
-}
-
-/** The places for it, each with the ways to start it from there and one to put it there. */
-const onWindows = ({ name, bytes }, conn) => {
-  const parts = ["AppData", "Local", "JanAbliterated"];
-  const { home } = conn.environment;
-  return [
-    {
-      // It costs less to look than to try them all.
-      looksFirst: true,
-      starts: [
-        // Nobody knows which shell starts a command, and there is no path that all of them take. As a rule, it does so in the folder of the user.
-        `${parts.join("\\\\")}\\\\${name}`,
-        `"%USERPROFILE%\\${parts.join("\\")}\\${name}"`,
-        `& "$env:USERPROFILE\\${parts.join("\\")}\\${name}"`,
-        `./${parts.join("/")}/${name}`,
-      ],
-      put: () =>
-        conn.client
-          .withSftp(async (sftp) => {
-            const ask = (what, ...given) => new Promise((resolve, reject) => sftp[what](...given, (error, result) => (error ? reject(error) : resolve(result))));
-            let folder = home ? `/${home.replace(/\\/g, "/")}/` : "";
-            const place = `${folder}${parts.join("/")}/${name}`;
-            const isThere = await ask("stat", place).then(({ size }) => size === bytes.length, () => false);
-            if (isThere) return;
-            for (const part of parts) {
-              folder += `${part}/`;
-              // It may be there, which not every server says in the same way.
-              await ask("mkdir", folder.slice(0, -1)).catch(() => {});
-            }
-            // What an earlier version has left there, unless it still runs.
-            for (const { filename } of await ask("readdir", folder)) if (/ssh-bridge-/.test(filename)) await ask("unlink", folder + filename).catch(() => {});
-            const arriving = `${folder}${Date.now()}-${name}`;
-            await ask("writeFile", arriving, bytes);
-            await ask("rename", arriving, place);
-          }),
-    },
-  ];
-};
-const onUnix = ({ name, bytes }, conn) =>
-  // There are computers where nothing runs that is in the user's folder. Everybody can write to the other place, so what is there has to be the user's own.
-  ['"${XDG_DATA_HOME:-$HOME/.local/share}/JanAbliterated"', '"${TMPDIR:-/tmp}/jan-ssh-$(id -u)"'].map((folder) => ({
-    starts: [`exec sh -c ${shellQuote(`d=${folder}; [ -O "$d" ] && exec "$d/${name}"`)}`],
-    put: async () => {
-      // Not every one of these has SFTP.
-      const script = `umask 077; d=${folder}; mkdir -p "$d" && [ -O "$d" ] && cat > "$d/$$" && chmod 700 "$d/$$" && rm -f "$d"/ssh-bridge-* && mv -f "$d/$$" "$d/${name}"`;
-      const { exitCode, stderr } = await conn.client.run(`exec sh -c ${shellQuote(script)}`, { input: bytes, timeoutSeconds: limits.fileSeconds(60) });
-      if (exitCode) throw new Error(stderr.toString().trim() || "it could not be copied there");
-    },
-  }));
-
-/** Starts one there, and gives its channel. */
-async function open(conn) {
-  const placesOf = conn.environment.platform === "windows" ? onWindows : onUnix;
-  let noise = [];
-  const start = async (commands) => {
-    noise = [];
-    for (const command of commands) {
-      const channel = new Channel(conn, command);
-      const said = await channel.next("hello");
-      if (said) {
-        conn.janBridge = command;
-        return { channel, files: said[1] };
-      }
-      channel.abort();
-      if (channel.error) throw channel.error;
-      noise.push(channel.noise.trim());
+/** The files on this computer, one name a line, in which * stands for anything: `[{ name, bytes }]`. Those without a folder have come with this server. */
+function load(names) {
+  const found = [];
+  for (const line of names.split("\n").map((text) => text.trim()).filter(Boolean)) {
+    const file = path.resolve(process.env.SSH_REMOTE_MCP_BRIDGES || __dirname, line[0] === "~" ? expandLocalPath(line) : line);
+    const is = pattern(path.basename(file));
+    let all = [];
+    try {
+      all = fs.readdirSync(path.dirname(file)).filter((name) => is.test(name)).sort();
+    } catch (error) {
+      // There is no such folder.
     }
+    if (all.length === 0) throw new Error(`there is no ${line} on this computer`);
+    for (const name of all) found.push({ name, bytes: fs.readFileSync(path.join(path.dirname(file), name)) });
+  }
+  return found;
+}
+
+const HASH = "BRIDGEHASH";
+/** What another version of it had for its name. */
+const hashes = "[0-9a-f]{12}";
+
+/** The files and where they go. Another version has another BRIDGEHASH. */
+function placeFor(conn) {
+  const { bridgeFiles, bridgeFolder } = conn.janForm;
+  const files = load(bridgeFiles);
+  const all = createHash("sha256");
+  for (const { name, bytes } of files) all.update(`${name} ${bytes.length}\n`).update(bytes);
+  const own = { HOME: conn.environment.home, [HASH]: all.digest("hex").slice(0, 12) };
+  if (files.length > 0 && macro(bridgeFolder, "HOME") && !own.HOME) throw new Error(said("noHome", { PROBLEM: conn.janProblem }));
+  return { files, own, folder: conn.environment.platform.tidy(expand(bridgeFolder.trim(), own)) };
+}
+
+/** Puts the files there, and takes away what an earlier version has left. */
+async function put(conn, { files, own, folder }) {
+  const { platform: paths } = conn.environment;
+  const seconds = limits.whileConnecting(20);
+  await conn.adapter.mkdir(folder, undefined, seconds);
+  for (const file of files) await conn.adapter.put(file, folder, seconds);
+  const name = paths.name(conn.janForm.bridgeFolder.trim());
+  if (!macro(name, HASH)) return;
+  const [before, after] = expand(name, { ...own, [HASH]: "\u0001" }).split("\u0001").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const isOne = new RegExp(`^${before}${hashes}${after}$`);
+  const parent = paths.parent(folder);
+  const { entries } = await conn.adapter.listDirectory(parent);
+  // One that still runs may stay.
+  for (const entry of entries) if (isOne.test(entry.name) && entry.name !== paths.name(folder)) await conn.adapter.remove(paths.join(parent, entry.name)).catch(() => {});
+}
+
+/** Starts it there, and gives its channel. */
+async function open(conn) {
+  const place = placeFor(conn);
+  const command = expand(conn.janForm.bridgeStart.trim(), { ...place.own, BRIDGEFOLDER: place.folder });
+  if (!command) throw new Error(said("bridgeFails", { PROBLEM: "the settings do not say how to start it" }));
+  const problems = [];
+  const start = async () => {
+    const channel = new Channel(conn, command);
+    const said = await channel.next("hello");
+    if (said) return { channel, files: said[1] };
+    channel.abort();
+    if (channel.error) throw channel.error;
+    problems.push(channel.noise.trim());
     return undefined;
   };
-  // Where it has been found before, it still is.
-  const before = conn.janBridge && (await start([conn.janBridge]));
+  // As a rule, it is there from the last time. Another version may be in the same place, unless its name says so.
+  const isCertain = place.files.length === 0 || macro(conn.janForm.bridgeFolder, HASH);
+  const before = isCertain && (await start());
   if (before) return before;
-  const names = await candidates(conn);
-  const files = names.map(load).filter(Boolean);
-  const why = new Set();
-  for (const file of files) {
-    for (const { looksFirst, starts, put } of placesOf(file, conn)) {
-      const there = !looksFirst && (await start(starts));
-      if (there) return there;
-      // It may run all the same.
-      await put().catch((error) => why.add(error.message));
-      const now = await start(starts);
-      if (now) return now;
-      for (const text of noise) if (text) why.add(text);
-    }
+  if (place.files.length > 0) {
+    problems.length = 0;
+    await put(conn, place).catch(({ message }) => problems.push(`it could not be put there: ${message}`));
+    const now = await start();
+    if (now) return now;
   }
-  if (files.length === 0) why.add("there is none for its processor");
-  throw new Error(said("bridgeFails", { PROBLEM: [...why].join("; ") || "it does not start" }));
+  throw new Error(said("bridgeFails", { PROBLEM: problems.filter(Boolean).join("; ") || "it does not start" }));
 }
 
 export class Bridge extends Remote {
@@ -144,13 +109,17 @@ export class Bridge extends Remote {
 
   /** The values of these environment variables there. */
   async environment(names) {
+    if (!this.channel) {
+      await this.open();
+      return this.environment(names).finally(() => this.close());
+    }
     for (const name of names) this.tell("Q", name);
     const values = [];
     for (const name of names) values.push([name, (await this.channel.heard("value"))[1]]);
     return Object.fromEntries(values);
   }
 
-  /** A path in ASCII, if Windows has one for that folder: not every shell can read all characters. */
+  /** A path in ASCII, if there is one for that folder: not every shell can read all characters. */
   async ascii(folder) {
     if (/^[\x20-\x7e]*$/.test(folder)) return folder;
     this.tell("A", folder);
@@ -159,7 +128,7 @@ export class Bridge extends Remote {
 
   async start({ program, parameters, folder }) {
     if (!program) throw missing();
-    this.tell("S", program, parameters.replace(/\s*\r?\n\s*/g, " "), folder);
+    this.tell("S", program, parameters.replace(/\s*\r?\n\s*/g, " "), folder || ".");
     const [word, why] = await this.channel.heard("ready", "missing", "failed");
     if (word === "missing") throw missing(program);
     if (word === "failed") throw new Error(`The shell does not start on that computer: ${why}`);

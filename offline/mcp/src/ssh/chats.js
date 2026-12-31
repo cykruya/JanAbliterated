@@ -3,6 +3,7 @@
 // ends with this server.
 import { AsyncLocalStorage } from "async_hooks";
 import { deleteFolders } from "./chat-folder.js";
+import { opening, settle } from "./connection.js";
 import { closeShells } from "./session.js";
 
 const CHAT = "jan/chat";
@@ -24,6 +25,17 @@ export const here = () => calling.getStore() || chat(undefined);
 export function perChat(ConnectionPool, options = {}) {
   /** Nothing closes a connection without the shells there, and the commands that run in them. */
   class Pool extends ConnectionPool {
+    /** One is only there once it is known how to talk to the computer. */
+    async openEntry(key, parsed, ...rest) {
+      const conn = await opening.run(parsed.raw, () => super.openEntry(key, parsed, ...rest));
+      try {
+        await settle(conn);
+      } catch (error) {
+        await conn.client.dispose().catch(() => {});
+        throw error;
+      }
+      return conn;
+    }
     async evictSpecificEntry(key, entry, isForced) {
       if (isForced && this.entries.get(key) === entry) await closeShells(entry);
       return super.evictSpecificEntry(key, entry, isForced);
@@ -31,7 +43,7 @@ export function perChat(ConnectionPool, options = {}) {
   }
   let { policyStore } = options;
   make = () => {
-    const pool = new Pool({ ...options, policyStore });
+    const pool = new Pool({ ...options, policyStore, selectAdapter: async () => ({}) });
     policyStore = pool.policyStore;
     return { pool, last: undefined };
   };
