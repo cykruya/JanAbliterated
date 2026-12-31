@@ -105,13 +105,15 @@ export class OneTerminal extends WithTerminal {
       // Then it is as good as without a terminal: the shell itself is not at it, so it does not prompt.
       const script = `cd ${shellQuote(folder)}
 stty -echo -onlcr -icanon min 1 time 0 2>/dev/null
+# Nobody is to read here how that ends.
+exec 2>/dev/null
 trap : INT
 { trap "" INT; exec sh -c 'echo $$; exec cat'; } | {
   trap : INT
   read cat
   ${shellQuote(program)} ${oneLine(parameters)} 2>&1
   code=$?
-  kill -s PIPE $cat
+  kill $cat
   exit $code
 }`;
       command = `exec sh -c ${shellQuote(script)}`;

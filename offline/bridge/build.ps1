@@ -10,7 +10,7 @@ $vs = & $vswhere -products * -version '[16.0,17.0)' -latest -property installati
 if (-not $vs) { $vs = & $vswhere -products * -latest -property installationPath }
 $null = New-Item -ItemType Directory -Force dist
 $exe = "$PWD\dist\ssh-bridge-windows.exe"
-$compile = 'cl /nologo /O1 /GS- /arch:IA32 /Zl /W4 /WX /D_WIN32_WINNT=0x0500 /Fo:dist\bridge.obj bridge.c /link /NODEFAULTLIB /ENTRY:start /SUBSYSTEM:CONSOLE,5.01 /OPT:REF /OPT:ICF /MANIFEST:NO /DYNAMICBASE:NO /OUT:dist\ssh-bridge-windows.exe kernel32.lib user32.lib'
+$compile = 'cl /nologo /O1 /GS- /arch:IA32 /Zl /W4 /WX /wd4702 /D_WIN32_WINNT=0x0500 /Fo:dist\bridge.obj bridge.c /link /NODEFAULTLIB /ENTRY:start /SUBSYSTEM:CONSOLE,5.01 /OPT:REF /OPT:ICF /MANIFEST:NO /DYNAMICBASE:NO /OUT:dist\ssh-bridge-windows.exe kernel32.lib user32.lib'
 # In an environment of its own: that of the caller may be for 64 bits.
 $script = "@set VSCMD_ARG_TGT_ARCH=`r`n@set __VSCMD_PREINIT_PATH=`r`n@call `"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x86 10.0.19041.0 -vcvars_ver=14.29 >nul`r`n@$compile`r`n@exit /b %errorlevel%`r`n"
 Set-Content -Encoding ascii dist\build.cmd $script
