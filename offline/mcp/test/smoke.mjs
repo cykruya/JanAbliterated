@@ -535,7 +535,8 @@ const tests = {
     let withSftp = false;
     const serveFiles = (sftp) => {
       const { STATUS_CODE: STATUS, OPEN_MODE } = utils.sftp;
-      const local = (name) => (windows ? name.replace(/^\/(?=[a-z]:)/i, "") : name);
+      // Without a whole path, it begins in the folder of the user.
+      const local = (name) => path.resolve(there, windows ? name.replace(/^\/(?=[a-z]:)/i, "") : name);
       const handles = [];
       const answer = (id, work) => {
         try {
