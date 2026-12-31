@@ -74,9 +74,20 @@ class WithTerminal extends Remote {
     });
   }
 
+  /** Writes to a file that a program there is reading. */
+  answer({ name, text }) {
+    if (!isWindows(this.conn)) return this.file(name, text);
+    const quoted = (value) => `'${value.replace(/'/g, "''")}'`;
+    const script = `$file = [IO.FileStream]::new(${quoted(`${this.files}\\${name}`)}, 'Open', 'Write', 'ReadWrite, Delete')
+$bytes = [Text.Encoding]::UTF8.GetBytes(${quoted(text)})
+$file.Write($bytes, 0, $bytes.Length)
+$file.Dispose()`;
+    return this.conn.client.run(powershell(script), { captureOutput: false, controlPriority: true, timeoutSeconds: limits.whileConnecting(15) });
+  }
+
   /** With the key, as somebody at the terminal would. */
   async interrupt(answer) {
-    if (answer) await this.file(answer.name, answer.text).catch(() => {});
+    if (answer) await this.answer(answer).catch(() => {});
     this.keys.send("\x03");
   }
 
