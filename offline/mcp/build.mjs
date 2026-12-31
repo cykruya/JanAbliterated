@@ -313,12 +313,13 @@ const PATCHES = {
     ["keepaliveInterval: ", (all) => `${all}limits.silenceSeconds ? Math.ceil(limits.silenceSeconds / 3) * 1000 : `],
     ["keepaliveCountMax: ", (all) => `${all}limits.silenceSeconds ? 3 : `],
     ["algorithms: buildAlgorithms(openSsh)", () => "algorithms: knownFirst(withOld(buildAlgorithms(openSsh)), knownHostKeysForFingerprint)"],
-    [/^/, () => `import { knownFirst } from ${sshFile("host-keys.js")};\nimport { withOld } from ${sshFile("old-servers.js")};\nimport { limits, noteIdentity } from ${sshFile("settings.js")};\nimport { answerFor } from ${sshFile("without-openssh.js")};\n`],
+    [/^/, () => `import { knownFirst } from ${sshFile("host-keys.js")};\nimport { withOld } from ${sshFile("old-servers.js")};\nimport { limits, noteIdentity, strictness } from ${sshFile("settings.js")};\nimport { answerFor } from ${sshFile("without-openssh.js")};\n`],
     // An account of Windows may have a space in its name.
     ["if (!target || target.startsWith(\"-\") || /[\\s\\0\\r\\n]/.test(target))", () => "if (!target || target.startsWith(\"-\") || /[\\s\\0\\r\\n]/.test(target.slice(target.lastIndexOf(\"@\") + 1)))"],
     ["    const resolvedPolicy = context.policyFor?.(identity);", (all) => `    noteIdentity(identity);\n${all}`],
     // ssh asks the user about a computer it does not know, which cannot be done
     // here: it is trusted the first time, and then has to stay the same.
+    ['first(openSsh, "stricthostkeychecking")?.toLowerCase()', (all) => `strictness(${all})`],
     ['strictChecking === "accept-new"', () => '!["yes", "true"].includes(strictChecking)'],
     // See src/ssh/without-openssh.js.
     ["export async function runLocalCommand(executable, args, timeoutMilliseconds) {\n", (all) => `${all}    try {\n        return await runProgram(executable, args, timeoutMilliseconds);\n    }\n    catch (error) {\n        if (error.code !== "ENOENT")\n            throw error;\n        return answerFor(executable, args);\n    }\n}\nfunction runProgram(executable, args, timeoutMilliseconds) {\n`],

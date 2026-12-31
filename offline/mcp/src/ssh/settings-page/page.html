@@ -118,6 +118,13 @@
   </div>
 </div>
 <div class="field">
+  <div class="row">
+    <label for="newComputers" data-text="newComputers"></label>
+    <div class="chooser"><select class="choice" id="newComputers"><option value="trust" data-text="trustNew"></option><option value="refuse" data-text="refuseNew"></option></select><svg viewBox="0 0 24 24"><path d="M7 15l5 5l5 -5M7 9l5 -5l5 5"/></svg></div>
+  </div>
+  <p data-text="newComputersDesc"></p>
+</div>
+<div class="field">
   <h2 data-text="cases"></h2>
   <p data-text="casesDesc"></p>
   <div class="cases" id="cases"></div>
@@ -166,6 +173,11 @@
   <p data-text="omitCrDesc"></p>
 </div>
 <div class="field">
+  <label for="searchSkips" data-text="searchSkips"></label>
+  <input class="text mono" id="searchSkips">
+  <p data-text="searchSkipsDesc"></p>
+</div>
+<div class="field">
   <div class="row"><label for="commandTimeout" data-text="commandTimeout"></label><input class="text number" id="commandTimeout" placeholder="0"></div>
   <p data-text="commandTimeoutDesc"></p>
 </div>
@@ -211,7 +223,7 @@ const FIRST = /*first*/[];
 const VARIABLES = /*variables*/{};
 /** What the server tells the model: the name of the variable, and the text as it comes. */
 const SAID = /*said*/[];
-const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", otherwise: "OTHERWISE",
+const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", otherwise: "OTHERWISE", newComputers: "NEW_COMPUTERS", searchSkips: "SEARCH_SKIPS",
   commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT",
   silenceTimeout: "SILENCE_TIMEOUT", interruptTimeout: "INTERRUPT_TIMEOUT", terminatorMilliseconds: "TERMINATOR_MILLISECONDS", endMilliseconds: "END_MILLISECONDS" };
 const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "silenceTimeout", "idleTimeout", "interruptTimeout", "terminatorMilliseconds", "endMilliseconds"];
@@ -306,6 +318,9 @@ function show() {
   $("own").hidden = decides;
   $("reveal").setAttribute("aria-label", text.password);
   const how = ["refuse", "model"].includes(get("otherwise").trim()) ? get("otherwise").trim() : "try";
+  $("newComputers").value = get("newComputers").trim() === "refuse" ? "refuse" : "trust";
+  const skips = env.SSH_REMOTE_MCP_SEARCH_SKIPS ?? ".git node_modules";
+  if ($("searchSkips").value !== skips) $("searchSkips").value = skips;
   $("otherwise").value = how;
   $("otherwiseDesc").textContent = text[`${how}Desc`];
   const all = cases();
@@ -389,6 +404,9 @@ async function save() {
 $("save").onclick = save;
 
 $("modelDecides").onclick = () => set("modelDecides", String(get("modelDecides").trim() !== "true"));
+$("newComputers").onchange = () => set("newComputers", $("newComputers").value);
+Object.assign($("searchSkips"), { autocomplete: "off", spellcheck: false, autocapitalize: "off" });
+$("searchSkips").oninput = () => set("searchSkips", $("searchSkips").value);
 $("otherwise").onchange = () => set("otherwise", $("otherwise").value);
 $("tried").onclick = () => setCase({ isTried: !now().isTried });
 $("caseName").oninput = () => setCase({ name: $("caseName").value });

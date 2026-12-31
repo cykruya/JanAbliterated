@@ -85,7 +85,13 @@
     "wholePathsDesc": "What absolute paths look like, with * for anything and ? for one character, separated by spaces. Any other path is in the folder of the conversation.",
     "sftpPathDesc": "How a path has to be written for SFTP. $(PATH) stands for the path with a / between the folders.",
     "sftpStartDesc": "Commands that start the SFTP server if the SSH server cannot do it by itself, one on each line. They are tried in this order.",
-    "chatFolderDesc": "The folder of a conversation, in which the shell starts. It is deleted together with the conversation, but only if $(CHATID) is in it. $(HOME) stands for the folder SFTP begins in. If this is empty, there is none, and the shell starts wherever the SSH server starts it."
+    "chatFolderDesc": "The folder of a conversation, in which the shell starts. It is deleted together with the conversation, but only if $(CHATID) is in it. $(HOME) stands for the folder SFTP begins in. If this is empty, there is none, and the shell starts wherever the SSH server starts it.",
+    "newComputers": "When a computer is new",
+    "trustNew": "Trust its key",
+    "refuseNew": "Refuse to connect",
+    "newComputersDesc": "A computer whose key is not in .ssh/known_hosts yet. If it is trusted, the key is noted there, and from then on it has to stay the same. If StrictHostKeyChecking in .ssh/config is “yes”, it is refused in any case.",
+    "searchSkips": "Folders not to search",
+    "searchSkipsDesc": "The names of folders that ssh_find and ssh_grep leave out, separated by spaces."
   },
   "ca": {
     "modelDecides": "Deixa que el model decideixi on connectar-se",
@@ -173,7 +179,13 @@
     "wholePathsDesc": "Com són els camins absoluts, amb * per a qualsevol cosa i ? per a un caràcter, separats per espais. Qualsevol altre camí és a la carpeta de la conversa.",
     "sftpPathDesc": "Com s’escriu un camí per a SFTP. $(PATH) representa el camí amb / entre les carpetes.",
     "sftpStartDesc": "Ordres que inicien el servidor SFTP si el servidor SSH no ho pot fer, una per línia. Es proven en aquest ordre.",
-    "chatFolderDesc": "La carpeta d’una conversa, on comença el shell. S’esborra amb ella, però només si conté $(CHATID). $(HOME) representa la carpeta on comença SFTP. Si és buit, no n’hi ha cap i el shell comença on l’iniciï el servidor SSH."
+    "chatFolderDesc": "La carpeta d’una conversa, on comença el shell. S’esborra amb ella, però només si conté $(CHATID). $(HOME) representa la carpeta on comença SFTP. Si és buit, no n’hi ha cap i el shell comença on l’iniciï el servidor SSH.",
+    "newComputers": "Quan un ordinador és nou",
+    "trustNew": "Confia en la seva clau",
+    "refuseNew": "Rebutja la connexió",
+    "newComputersDesc": "Un ordinador amb una clau que encara no és a .ssh/known_hosts. Si s’hi confia, la clau s’hi anota i ha de continuar sent la mateixa. Si StrictHostKeyChecking és «yes» a .ssh/config, es rebutja en tot cas.",
+    "searchSkips": "Carpetes on no cal cercar",
+    "searchSkipsDesc": "Els noms de les carpetes que ometen ssh_find i ssh_grep, separats per espais."
   },
   "cs": {
     "modelDecides": "Nechat model rozhodnout, kam se připojí",
@@ -261,7 +273,13 @@
     "wholePathsDesc": "Jak vypadají absolutní cesty, kde * je cokoli a ? jeden znak, oddělené mezerami. Každá jiná cesta je ve složce konverzace.",
     "sftpPathDesc": "Jak se zapisuje cesta pro SFTP. $(PATH) zastupuje cestu s / mezi složkami.",
     "sftpStartDesc": "Příkazy, které spustí server SFTP, pokud to server SSH neumí sám, jeden na řádek. Zkoušejí se v tomto pořadí.",
-    "chatFolderDesc": "Složka konverzace, ve které se spustí shell. Smaže se s ní, ale jen když obsahuje $(CHATID). $(HOME) zastupuje složku, kde začíná SFTP. Je-li pole prázdné, žádná není a shell začne tam, kde ho spustí server SSH."
+    "chatFolderDesc": "Složka konverzace, ve které se spustí shell. Smaže se s ní, ale jen když obsahuje $(CHATID). $(HOME) zastupuje složku, kde začíná SFTP. Je-li pole prázdné, žádná není a shell začne tam, kde ho spustí server SSH.",
+    "newComputers": "Když je počítač nový",
+    "trustNew": "Důvěřovat jeho klíči",
+    "refuseNew": "Odmítnout připojení",
+    "newComputersDesc": "Počítač, jehož klíč ještě není v .ssh/known_hosts. Když se mu důvěřuje, klíč se tam zapíše a pak musí zůstat stejný. Je-li StrictHostKeyChecking v .ssh/config „yes“, je odmítnut v každém případě.",
+    "searchSkips": "Složky, které neprohledávat",
+    "searchSkipsDesc": "Názvy složek, které ssh_find a ssh_grep vynechávají, oddělené mezerami."
   },
   "de-DE": {
     "modelDecides": "Das Modell entscheiden lassen, wohin es sich verbindet",
@@ -349,7 +367,13 @@
     "wholePathsDesc": "Wie absolute Pfade aussehen, mit * für Beliebiges und ? für ein Zeichen, durch Leerzeichen getrennt. Jeder andere Pfad liegt im Ordner der Unterhaltung.",
     "sftpPathDesc": "Wie ein Pfad für SFTP geschrieben wird. $(PATH) steht für den Pfad mit / zwischen den Ordnern.",
     "sftpStartDesc": "Befehle, die den SFTP-Server starten, wenn der SSH-Server das nicht selbst kann, einer pro Zeile. Sie werden in dieser Reihenfolge ausprobiert.",
-    "chatFolderDesc": "Der Ordner einer Unterhaltung, in dem die Shell startet. Er wird mit der Unterhaltung gelöscht, aber nur, wenn $(CHATID) darin vorkommt. $(HOME) steht für den Ordner, in dem SFTP beginnt. Ist das Feld leer, gibt es keinen, und die Shell startet dort, wo der SSH-Server sie startet."
+    "chatFolderDesc": "Der Ordner einer Unterhaltung, in dem die Shell startet. Er wird mit der Unterhaltung gelöscht, aber nur, wenn $(CHATID) darin vorkommt. $(HOME) steht für den Ordner, in dem SFTP beginnt. Ist das Feld leer, gibt es keinen, und die Shell startet dort, wo der SSH-Server sie startet.",
+    "newComputers": "Wenn ein Computer neu ist",
+    "trustNew": "Seinem Schlüssel vertrauen",
+    "refuseNew": "Verbindung ablehnen",
+    "newComputersDesc": "Ein Computer, dessen Schlüssel noch nicht in .ssh/known_hosts steht. Wird ihm vertraut, wird der Schlüssel dort notiert und muss von da an derselbe bleiben. Steht StrictHostKeyChecking in .ssh/config auf „yes“, wird er in jedem Fall abgelehnt.",
+    "searchSkips": "Ordner, die nicht durchsucht werden",
+    "searchSkipsDesc": "Die Namen der Ordner, die ssh_find und ssh_grep auslassen, durch Leerzeichen getrennt."
   },
   "es": {
     "modelDecides": "Dejar que el modelo decida dónde conectarse",
@@ -437,7 +461,13 @@
     "wholePathsDesc": "Cómo son las rutas absolutas, con * para cualquier cosa y ? para un carácter, separadas por espacios. Cualquier otra ruta está en la carpeta de la conversación.",
     "sftpPathDesc": "Cómo se escribe una ruta para SFTP. $(PATH) representa la ruta con / entre las carpetas.",
     "sftpStartDesc": "Órdenes que inician el servidor SFTP si el servidor SSH no puede hacerlo, una por línea. Se prueban en este orden.",
-    "chatFolderDesc": "La carpeta de una conversación, donde empieza el shell. Se borra con ella, pero solo si contiene $(CHATID). $(HOME) representa la carpeta donde empieza SFTP. Si está vacío, no hay ninguna y el shell empieza donde lo inicie el servidor SSH."
+    "chatFolderDesc": "La carpeta de una conversación, donde empieza el shell. Se borra con ella, pero solo si contiene $(CHATID). $(HOME) representa la carpeta donde empieza SFTP. Si está vacío, no hay ninguna y el shell empieza donde lo inicie el servidor SSH.",
+    "newComputers": "Cuando un equipo es nuevo",
+    "trustNew": "Confiar en su clave",
+    "refuseNew": "Rechazar la conexión",
+    "newComputersDesc": "Un equipo cuya clave aún no está en .ssh/known_hosts. Si se confía en él, la clave se anota allí y debe seguir siendo la misma. Si StrictHostKeyChecking es «yes» en .ssh/config, se rechaza en todo caso.",
+    "searchSkips": "Carpetas en las que no buscar",
+    "searchSkipsDesc": "Los nombres de las carpetas que omiten ssh_find y ssh_grep, separados por espacios."
   },
   "fr": {
     "modelDecides": "Laisser le modèle décider où se connecter",
@@ -525,7 +555,13 @@
     "wholePathsDesc": "À quoi ressemblent les chemins absolus, avec * pour n’importe quoi et ? pour un caractère, séparés par des espaces. Tout autre chemin est dans le dossier de la conversation.",
     "sftpPathDesc": "Comment écrire un chemin pour SFTP. $(PATH) représente le chemin avec / entre les dossiers.",
     "sftpStartDesc": "Commandes qui lancent le serveur SFTP si le serveur SSH ne peut pas le faire, une par ligne. Elles sont essayées dans cet ordre.",
-    "chatFolderDesc": "Le dossier d’une conversation, où démarre le shell. Il est supprimé avec elle, mais seulement s’il contient $(CHATID). $(HOME) représente le dossier où commence SFTP. Si le champ est vide, il n’y en a pas, et le shell démarre là où le serveur SSH le lance."
+    "chatFolderDesc": "Le dossier d’une conversation, où démarre le shell. Il est supprimé avec elle, mais seulement s’il contient $(CHATID). $(HOME) représente le dossier où commence SFTP. Si le champ est vide, il n’y en a pas, et le shell démarre là où le serveur SSH le lance.",
+    "newComputers": "Quand un ordinateur est nouveau",
+    "trustNew": "Faire confiance à sa clé",
+    "refuseNew": "Refuser la connexion",
+    "newComputersDesc": "Un ordinateur dont la clé n’est pas encore dans .ssh/known_hosts. S’il est accepté, la clé y est notée et doit rester la même. Si StrictHostKeyChecking vaut « yes » dans .ssh/config, il est refusé dans tous les cas.",
+    "searchSkips": "Dossiers à ne pas parcourir",
+    "searchSkipsDesc": "Les noms des dossiers que ssh_find et ssh_grep ignorent, séparés par des espaces."
   },
   "hi": {
     "modelDecides": "मॉडल को तय करने दें कि कहाँ कनेक्ट करना है",
@@ -613,7 +649,13 @@
     "wholePathsDesc": "पूर्ण पथ कैसे दिखते हैं, जहाँ * कुछ भी और ? एक अक्षर है, रिक्त स्थान से अलग। बाकी हर पथ बातचीत के फ़ोल्डर में है।",
     "sftpPathDesc": "SFTP के लिए पथ कैसे लिखा जाए। $(PATH) वह पथ है जिसमें फ़ोल्डरों के बीच / है।",
     "sftpStartDesc": "वे कमांड जो SFTP सर्वर शुरू करते हैं यदि SSH सर्वर ख़ुद नहीं कर सकता, हर पंक्ति में एक। इसी क्रम में आज़माए जाते हैं।",
-    "chatFolderDesc": "बातचीत का फ़ोल्डर, जिसमें शेल शुरू होता है। यह बातचीत के साथ हटता है, पर तभी जब इसमें $(CHATID) हो। $(HOME) वह फ़ोल्डर है जहाँ SFTP शुरू होता है। ख़ाली हो तो कोई फ़ोल्डर नहीं, और शेल वहीं शुरू होता है जहाँ SSH सर्वर उसे शुरू करे।"
+    "chatFolderDesc": "बातचीत का फ़ोल्डर, जिसमें शेल शुरू होता है। यह बातचीत के साथ हटता है, पर तभी जब इसमें $(CHATID) हो। $(HOME) वह फ़ोल्डर है जहाँ SFTP शुरू होता है। ख़ाली हो तो कोई फ़ोल्डर नहीं, और शेल वहीं शुरू होता है जहाँ SSH सर्वर उसे शुरू करे।",
+    "newComputers": "जब कंप्यूटर नया हो",
+    "trustNew": "उसकी कुंजी पर भरोसा करें",
+    "refuseNew": "कनेक्शन अस्वीकार करें",
+    "newComputersDesc": "ऐसा कंप्यूटर जिसकी कुंजी अभी .ssh/known_hosts में नहीं है। भरोसा करने पर कुंजी वहाँ दर्ज होती है और आगे वही रहनी चाहिए। .ssh/config में StrictHostKeyChecking “yes” हो तो हर हाल में अस्वीकार होता है।",
+    "searchSkips": "जिन फ़ोल्डरों में खोजना नहीं है",
+    "searchSkipsDesc": "उन फ़ोल्डरों के नाम जिन्हें ssh_find और ssh_grep छोड़ देते हैं, रिक्त स्थान से अलग।"
   },
   "id": {
     "modelDecides": "Biarkan model menentukan tujuan koneksi",
@@ -701,7 +743,13 @@
     "wholePathsDesc": "Bentuk jalur absolut, dengan * untuk apa saja dan ? untuk satu karakter, dipisahkan spasi. Jalur lain berada di folder percakapan.",
     "sftpPathDesc": "Cara menulis jalur untuk SFTP. $(PATH) mewakili jalur dengan / di antara folder.",
     "sftpStartDesc": "Perintah yang menjalankan server SFTP jika server SSH tidak bisa melakukannya sendiri, satu per baris. Dicoba sesuai urutan ini.",
-    "chatFolderDesc": "Folder sebuah percakapan, tempat shell dimulai. Dihapus bersama percakapan, tetapi hanya jika berisi $(CHATID). $(HOME) mewakili folder awal SFTP. Jika kosong, tidak ada folder, dan shell dimulai di tempat server SSH menjalankannya."
+    "chatFolderDesc": "Folder sebuah percakapan, tempat shell dimulai. Dihapus bersama percakapan, tetapi hanya jika berisi $(CHATID). $(HOME) mewakili folder awal SFTP. Jika kosong, tidak ada folder, dan shell dimulai di tempat server SSH menjalankannya.",
+    "newComputers": "Saat komputer masih baru",
+    "trustNew": "Percayai kuncinya",
+    "refuseNew": "Tolak sambungan",
+    "newComputersDesc": "Komputer yang kuncinya belum ada di .ssh/known_hosts. Jika dipercaya, kuncinya dicatat di sana dan sejak itu harus tetap sama. Jika StrictHostKeyChecking di .ssh/config bernilai “yes”, komputer selalu ditolak.",
+    "searchSkips": "Folder yang tidak dicari",
+    "searchSkipsDesc": "Nama folder yang dilewati ssh_find dan ssh_grep, dipisahkan spasi."
   },
   "it": {
     "modelDecides": "Lascia che il modello decida dove connettersi",
@@ -789,7 +837,13 @@
     "wholePathsDesc": "Come sono i percorsi assoluti, con * per qualsiasi cosa e ? per un carattere, separati da spazi. Ogni altro percorso è nella cartella della conversazione.",
     "sftpPathDesc": "Come va scritto un percorso per SFTP. $(PATH) rappresenta il percorso con / tra le cartelle.",
     "sftpStartDesc": "Comandi che avviano il server SFTP se il server SSH non può farlo, uno per riga. Vengono provati in quest’ordine.",
-    "chatFolderDesc": "La cartella di una conversazione, in cui parte la shell. Viene eliminata con essa, ma solo se contiene $(CHATID). $(HOME) rappresenta la cartella in cui inizia SFTP. Se è vuoto, non ce n’è una e la shell parte dove la avvia il server SSH."
+    "chatFolderDesc": "La cartella di una conversazione, in cui parte la shell. Viene eliminata con essa, ma solo se contiene $(CHATID). $(HOME) rappresenta la cartella in cui inizia SFTP. Se è vuoto, non ce n’è una e la shell parte dove la avvia il server SSH.",
+    "newComputers": "Quando un computer è nuovo",
+    "trustNew": "Fidati della sua chiave",
+    "refuseNew": "Rifiuta la connessione",
+    "newComputersDesc": "Un computer la cui chiave non è ancora in .ssh/known_hosts. Se è ritenuto affidabile, la chiave viene annotata lì e deve restare la stessa. Se StrictHostKeyChecking è «yes» in .ssh/config, viene comunque rifiutato.",
+    "searchSkips": "Cartelle in cui non cercare",
+    "searchSkipsDesc": "I nomi delle cartelle che ssh_find e ssh_grep tralasciano, separati da spazi."
   },
   "ja": {
     "modelDecides": "接続先をモデルに決めさせる",
@@ -877,7 +931,13 @@
     "wholePathsDesc": "絶対パスの形。* は任意の文字列、? は 1 文字で、空白で区切ります。それ以外のパスは会話のフォルダー内とみなされます。",
     "sftpPathDesc": "SFTP に渡すパスの書き方。$(PATH) はフォルダーを / で区切ったパスです。",
     "sftpStartDesc": "SSH サーバーが自分で SFTP を起動できないときに使うコマンド。1 行に 1 つ、順番に試します。",
-    "chatFolderDesc": "会話ごとのフォルダー。シェルはここで起動します。$(CHATID) が含まれる場合だけ、会話と一緒に削除されます。$(HOME) は SFTP の開始フォルダーです。空ならフォルダーはなく、シェルは SSH サーバーが起動した場所で始まります。"
+    "chatFolderDesc": "会話ごとのフォルダー。シェルはここで起動します。$(CHATID) が含まれる場合だけ、会話と一緒に削除されます。$(HOME) は SFTP の開始フォルダーです。空ならフォルダーはなく、シェルは SSH サーバーが起動した場所で始まります。",
+    "newComputers": "初めて接続するコンピューター",
+    "trustNew": "鍵を信頼する",
+    "refuseNew": "接続を拒否",
+    "newComputersDesc": "鍵がまだ .ssh/known_hosts にないコンピューターです。信頼すると鍵が記録され、以後は同じでなければなりません。.ssh/config の StrictHostKeyChecking が「yes」なら常に拒否します。",
+    "searchSkips": "検索しないフォルダー",
+    "searchSkipsDesc": "ssh_find と ssh_grep が除外するフォルダーの名前。空白で区切ります。"
   },
   "ko": {
     "modelDecides": "모델이 연결할 곳을 정하도록 허용",
@@ -965,7 +1025,13 @@
     "wholePathsDesc": "절대 경로의 형태. *는 임의의 내용, ?는 한 글자이며 공백으로 구분합니다. 다른 경로는 모두 대화 폴더 안으로 봅니다.",
     "sftpPathDesc": "SFTP용 경로를 쓰는 방법. $(PATH)는 폴더 사이가 /인 경로입니다.",
     "sftpStartDesc": "SSH 서버가 스스로 SFTP를 시작하지 못할 때 쓰는 명령. 한 줄에 하나씩, 순서대로 시도합니다.",
-    "chatFolderDesc": "대화의 폴더로, 셸이 여기서 시작됩니다. $(CHATID)가 들어 있을 때만 대화와 함께 삭제됩니다. $(HOME)은 SFTP가 시작하는 폴더입니다. 비워 두면 폴더가 없고, 셸은 SSH 서버가 시작한 곳에서 시작됩니다."
+    "chatFolderDesc": "대화의 폴더로, 셸이 여기서 시작됩니다. $(CHATID)가 들어 있을 때만 대화와 함께 삭제됩니다. $(HOME)은 SFTP가 시작하는 폴더입니다. 비워 두면 폴더가 없고, 셸은 SSH 서버가 시작한 곳에서 시작됩니다.",
+    "newComputers": "처음 연결하는 컴퓨터",
+    "trustNew": "키를 신뢰",
+    "refuseNew": "연결 거부",
+    "newComputersDesc": "키가 아직 .ssh/known_hosts에 없는 컴퓨터입니다. 신뢰하면 키가 기록되고 이후에는 같아야 합니다. .ssh/config의 StrictHostKeyChecking이 “yes”이면 항상 거부합니다.",
+    "searchSkips": "검색하지 않을 폴더",
+    "searchSkipsDesc": "ssh_find와 ssh_grep이 건너뛰는 폴더 이름. 공백으로 구분합니다."
   },
   "pl": {
     "modelDecides": "Pozwól modelowi decydować, z czym się połączyć",
@@ -1053,7 +1119,13 @@
     "wholePathsDesc": "Jak wyglądają ścieżki bezwzględne, gdzie * to cokolwiek, a ? jeden znak, oddzielone spacjami. Każda inna ścieżka jest w folderze rozmowy.",
     "sftpPathDesc": "Jak zapisać ścieżkę dla SFTP. $(PATH) oznacza ścieżkę z / między folderami.",
     "sftpStartDesc": "Polecenia uruchamiające serwer SFTP, jeśli serwer SSH sam nie potrafi, po jednym w wierszu. Są próbowane w tej kolejności.",
-    "chatFolderDesc": "Folder rozmowy, w którym startuje powłoka. Jest usuwany razem z nią, ale tylko jeśli zawiera $(CHATID). $(HOME) oznacza folder, w którym zaczyna SFTP. Jeśli pole jest puste, folderu nie ma, a powłoka startuje tam, gdzie uruchomi ją serwer SSH."
+    "chatFolderDesc": "Folder rozmowy, w którym startuje powłoka. Jest usuwany razem z nią, ale tylko jeśli zawiera $(CHATID). $(HOME) oznacza folder, w którym zaczyna SFTP. Jeśli pole jest puste, folderu nie ma, a powłoka startuje tam, gdzie uruchomi ją serwer SSH.",
+    "newComputers": "Gdy komputer jest nowy",
+    "trustNew": "Zaufaj jego kluczowi",
+    "refuseNew": "Odmów połączenia",
+    "newComputersDesc": "Komputer, którego klucza nie ma jeszcze w .ssh/known_hosts. Jeśli mu zaufasz, klucz zostanie tam zapisany i musi pozostać taki sam. Jeśli StrictHostKeyChecking w .ssh/config ma wartość „yes”, zawsze następuje odmowa.",
+    "searchSkips": "Foldery, których nie przeszukiwać",
+    "searchSkipsDesc": "Nazwy folderów pomijanych przez ssh_find i ssh_grep, oddzielone spacjami."
   },
   "pt-BR": {
     "modelDecides": "Deixar o modelo decidir onde se conectar",
@@ -1141,7 +1213,13 @@
     "wholePathsDesc": "Como são os caminhos absolutos, com * para qualquer coisa e ? para um caractere, separados por espaços. Qualquer outro caminho fica na pasta da conversa.",
     "sftpPathDesc": "Como um caminho é escrito para o SFTP. $(PATH) representa o caminho com / entre as pastas.",
     "sftpStartDesc": "Comandos que iniciam o servidor SFTP se o servidor SSH não conseguir, um por linha. São tentados nesta ordem.",
-    "chatFolderDesc": "A pasta de uma conversa, onde o shell começa. É excluída com ela, mas só se contiver $(CHATID). $(HOME) representa a pasta onde o SFTP começa. Se estiver vazio, não há nenhuma, e o shell começa onde o servidor SSH o iniciar."
+    "chatFolderDesc": "A pasta de uma conversa, onde o shell começa. É excluída com ela, mas só se contiver $(CHATID). $(HOME) representa a pasta onde o SFTP começa. Se estiver vazio, não há nenhuma, e o shell começa onde o servidor SSH o iniciar.",
+    "newComputers": "Quando um computador é novo",
+    "trustNew": "Confiar na chave dele",
+    "refuseNew": "Recusar a conexão",
+    "newComputersDesc": "Um computador cuja chave ainda não está em .ssh/known_hosts. Se for confiável, a chave é anotada lá e precisa continuar a mesma. Se StrictHostKeyChecking for “yes” em .ssh/config, ele é recusado em qualquer caso.",
+    "searchSkips": "Pastas em que não procurar",
+    "searchSkipsDesc": "Os nomes das pastas que ssh_find e ssh_grep deixam de fora, separados por espaços."
   },
   "ru": {
     "modelDecides": "Разрешить модели решать, куда подключаться",
@@ -1229,7 +1307,13 @@
     "wholePathsDesc": "Как выглядят абсолютные пути: * — что угодно, ? — один символ, через пробел. Любой другой путь находится в папке беседы.",
     "sftpPathDesc": "Как писать путь для SFTP. $(PATH) — путь с / между папками.",
     "sftpStartDesc": "Команды, запускающие SFTP-сервер, если SSH-сервер не может сделать это сам, по одной в строке. Пробуются в этом порядке.",
-    "chatFolderDesc": "Папка беседы, в которой запускается оболочка. Удаляется вместе с беседой, но только если в ней есть $(CHATID). $(HOME) — папка, с которой начинает SFTP. Если пусто, папки нет, и оболочка запускается там, где её запустит SSH-сервер."
+    "chatFolderDesc": "Папка беседы, в которой запускается оболочка. Удаляется вместе с беседой, но только если в ней есть $(CHATID). $(HOME) — папка, с которой начинает SFTP. Если пусто, папки нет, и оболочка запускается там, где её запустит SSH-сервер.",
+    "newComputers": "Если компьютер новый",
+    "trustNew": "Доверять его ключу",
+    "refuseNew": "Отказать в подключении",
+    "newComputersDesc": "Компьютер, ключа которого ещё нет в .ssh/known_hosts. Если ему доверять, ключ записывается туда и дальше должен оставаться тем же. Если StrictHostKeyChecking в .ssh/config равен «yes», отказ будет в любом случае.",
+    "searchSkips": "Папки, где не искать",
+    "searchSkipsDesc": "Имена папок, которые пропускают ssh_find и ssh_grep, через пробел."
   },
   "vi": {
     "modelDecides": "Để mô hình quyết định kết nối đến đâu",
@@ -1317,7 +1401,13 @@
     "wholePathsDesc": "Đường dẫn tuyệt đối trông như thế nào, * là bất kỳ, ? là một ký tự, cách nhau bằng dấu cách. Mọi đường dẫn khác nằm trong thư mục của cuộc trò chuyện.",
     "sftpPathDesc": "Cách viết đường dẫn cho SFTP. $(PATH) là đường dẫn với / giữa các thư mục.",
     "sftpStartDesc": "Các lệnh khởi động máy chủ SFTP nếu máy chủ SSH không tự làm được, mỗi dòng một lệnh. Chúng được thử theo thứ tự này.",
-    "chatFolderDesc": "Thư mục của một cuộc trò chuyện, nơi shell bắt đầu. Nó bị xóa cùng cuộc trò chuyện, nhưng chỉ khi có $(CHATID) trong đó. $(HOME) là thư mục bắt đầu của SFTP. Nếu để trống thì không có thư mục, và shell bắt đầu ở nơi máy chủ SSH khởi động nó."
+    "chatFolderDesc": "Thư mục của một cuộc trò chuyện, nơi shell bắt đầu. Nó bị xóa cùng cuộc trò chuyện, nhưng chỉ khi có $(CHATID) trong đó. $(HOME) là thư mục bắt đầu của SFTP. Nếu để trống thì không có thư mục, và shell bắt đầu ở nơi máy chủ SSH khởi động nó.",
+    "newComputers": "Khi máy tính còn mới",
+    "trustNew": "Tin cậy khóa của nó",
+    "refuseNew": "Từ chối kết nối",
+    "newComputersDesc": "Máy tính có khóa chưa nằm trong .ssh/known_hosts. Nếu được tin cậy, khóa sẽ được ghi vào đó và từ đó phải giữ nguyên. Nếu StrictHostKeyChecking trong .ssh/config là “yes” thì luôn bị từ chối.",
+    "searchSkips": "Thư mục không tìm kiếm",
+    "searchSkipsDesc": "Tên các thư mục mà ssh_find và ssh_grep bỏ qua, cách nhau bằng dấu cách."
   },
   "zh-CN": {
     "modelDecides": "让模型自己决定连接到哪里",
@@ -1405,7 +1495,13 @@
     "wholePathsDesc": "绝对路径长什么样，* 代表任意内容，? 代表一个字符，用空格隔开。其他路径都算在对话的文件夹里。",
     "sftpPathDesc": "给 SFTP 的路径要怎么写。$(PATH) 代表路径，文件夹之间用 / 隔开。",
     "sftpStartDesc": "SSH 服务器自己启动不了 SFTP 时，用这些命令启动，每行一个，按顺序尝试。",
-    "chatFolderDesc": "每个对话的文件夹，shell 从这里启动。里面有 $(CHATID) 时，才会随对话一起删除。$(HOME) 代表 SFTP 的起始文件夹。留空就没有这个文件夹，SSH 服务器在哪里启动 shell 就在哪里。"
+    "chatFolderDesc": "每个对话的文件夹，shell 从这里启动。里面有 $(CHATID) 时，才会随对话一起删除。$(HOME) 代表 SFTP 的起始文件夹。留空就没有这个文件夹，SSH 服务器在哪里启动 shell 就在哪里。",
+    "newComputers": "第一次连接的电脑",
+    "trustNew": "信任它的密钥",
+    "refuseNew": "拒绝连接",
+    "newComputersDesc": "指密钥还不在 .ssh/known_hosts 里的电脑。选择信任的话，密钥会记下来，以后必须一直相同。如果 .ssh/config 里的 StrictHostKeyChecking 是“yes”，则一律拒绝。",
+    "searchSkips": "搜索时跳过的文件夹",
+    "searchSkipsDesc": "ssh_find 和 ssh_grep 会跳过的文件夹名称，用空格隔开。"
   },
   "zh-TW": {
     "modelDecides": "讓模型自行決定連線到哪裡",
@@ -1493,6 +1589,12 @@
     "wholePathsDesc": "絕對路徑長什麼樣，* 代表任意內容，? 代表一個字元，以空格分隔。其他路徑都算在對話的資料夾裡。",
     "sftpPathDesc": "給 SFTP 的路徑要怎麼寫。$(PATH) 代表路徑，資料夾之間以 / 分隔。",
     "sftpStartDesc": "SSH 伺服器自己無法啟動 SFTP 時，用這些命令啟動，每行一個，依序嘗試。",
-    "chatFolderDesc": "每個對話的資料夾，shell 從這裡啟動。裡面有 $(CHATID) 時，才會隨對話一起刪除。$(HOME) 代表 SFTP 的起始資料夾。留空就沒有這個資料夾，SSH 伺服器在哪裡啟動 shell 就在哪裡。"
+    "chatFolderDesc": "每個對話的資料夾，shell 從這裡啟動。裡面有 $(CHATID) 時，才會隨對話一起刪除。$(HOME) 代表 SFTP 的起始資料夾。留空就沒有這個資料夾，SSH 伺服器在哪裡啟動 shell 就在哪裡。",
+    "newComputers": "第一次連線的電腦",
+    "trustNew": "信任它的金鑰",
+    "refuseNew": "拒絕連線",
+    "newComputersDesc": "指金鑰還不在 .ssh/known_hosts 裡的電腦。選擇信任的話，金鑰會記下來，以後必須一直相同。如果 .ssh/config 裡的 StrictHostKeyChecking 是「yes」，則一律拒絕。",
+    "searchSkips": "搜尋時略過的資料夾",
+    "searchSkipsDesc": "ssh_find 和 ssh_grep 會略過的資料夾名稱，以空格分隔。"
   }
 }

@@ -26,6 +26,12 @@ export const modelDecides = () => /^(true|1|yes|on)$/i.test(setting("MODEL_DECID
 /** What a command has printed, for the model. SSH_REMOTE_MCP_OMIT_CR: whether a carriage return does there what it does in a terminal. */
 export const output = (text) => (/^(false|0|no|off)$/i.test(setting("OMIT_CR")) ? text : asShown(text));
 
+/** SSH_REMOTE_MCP_NEW_COMPUTERS: "refuse" for those whose key is not known yet. Otherwise .ssh/config says, whose StrictHostKeyChecking is `configured`. */
+export const strictness = (configured) => (setting("NEW_COMPUTERS").toLowerCase() === "refuse" ? "yes" : configured);
+
+/** SSH_REMOTE_MCP_SEARCH_SKIPS: the names of folders that are not searched. */
+export const isSkipped = (name) => (process.env.SSH_REMOTE_MCP_SEARCH_SKIPS === undefined ? ".git node_modules" : setting("SEARCH_SKIPS")).split(/[\s,;]+/).includes(name);
+
 // ----------------------------------------------------------------- limits --
 
 /** 23 days, in seconds. A timer of Node.js can take little more, and then fires at once. */

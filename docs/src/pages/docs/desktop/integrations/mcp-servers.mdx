@@ -207,9 +207,11 @@ The server also works with computers of the time of Windows 2000 and Linux 2.4:
 - The case for **Windows** has a shell that every Windows since 7 has. If it is older, choose a preset for the **Command Prompt**.
 
 The first time, JanAbliterated accepts the key the other computer shows and remembers it in `.ssh\known_hosts` in your user folder.
-From then on it refuses to connect if the key is a different one. To check the key beforehand, connect once yourself
-with `ssh me@192.168.1.10` in a terminal and compare the fingerprint it shows. If you want JanAbliterated to connect only to
-computers you have checked, put `StrictHostKeyChecking yes` into `.ssh\config`.
+From then on it refuses to connect if the key is a different one. To connect only to computers you have checked, set **When a computer
+is new** to **Refuse to connect**. Then connect once yourself with `ssh me@192.168.1.10` in a terminal and compare the
+fingerprint it shows.
+
+The tools `ssh_find` and `ssh_grep` leave out the folders under **Folders not to search**, at first `.git` and `node_modules`.
 
 A few more settings are environment variables. Click the pencil next to the server to add them:
 

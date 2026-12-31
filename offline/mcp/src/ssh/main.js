@@ -17,8 +17,9 @@ async function connect() {
 
 /** Goes on as if started with these settings: the tools depend on them, and so do the connections. */
 async function use(changes) {
-  // A text that is empty is left out, and one that is not there is as it comes. Anything else is the same then.
-  const isNew = (name, value) => (value === null ? name in process.env : typeof value === "string" && (process.env[name] === undefined && !name.startsWith(PREFIX) ? "" : process.env[name]) !== value);
+  // A text that is empty is left out, and one that is not there is as it comes. So it is with the folders not to search. Anything else is the same then.
+  const isAsItComes = (name) => process.env[name] === undefined && (name.startsWith(PREFIX) || name === "SSH_REMOTE_MCP_SEARCH_SKIPS");
+  const isNew = (name, value) => (value === null ? name in process.env : typeof value === "string" && (isAsItComes(name) || (process.env[name] || "") !== value));
   const env = Object.fromEntries(Object.entries(changes).filter(([name, value]) => /^SSH_REMOTE_MCP_[A-Z0-9_]+$/.test(name) && isNew(name, value)));
   if (Object.keys(env).length === 0) return;
   for (const [name, value] of Object.entries(env)) {

@@ -3,11 +3,10 @@
 import { createHash, randomBytes } from "crypto";
 import { pattern as wildcards } from "./cases.js";
 import { decode } from "./encoding.js";
-import { limits } from "./settings.js";
+import { isSkipped, limits } from "./settings.js";
 
 const isFolder = (attributes) => (attributes.mode & 0o170000) === 0o040000;
 const isLink = (attributes) => (attributes.mode & 0o170000) === 0o120000;
-const PASSED_OVER = [".git", "node_modules"];
 
 /** Whether a name or, if there is a slash in the pattern, a path is one of `glob`. */
 function matcher(glob) {
@@ -137,7 +136,7 @@ export class SftpFiles {
         const all = await ask("readdir", this.paths.toSftp(within ? this.paths.join(root, ...within.split("/")) : root)).catch(() => []);
         for (const { filename, attrs } of all) {
           const folder = isFolder(attrs);
-          if ([".", ".."].includes(filename) || (folder && PASSED_OVER.includes(filename))) continue;
+          if ([".", ".."].includes(filename) || (folder && isSkipped(filename))) continue;
           const relative = within ? `${within}/${filename}` : filename;
           if (await look({ relative, folder, ask })) return;
           if (folder && !isLink(attrs)) folders.push(relative);

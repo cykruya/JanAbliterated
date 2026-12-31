@@ -807,6 +807,9 @@ const tests = {
           assert.match(await server.call("ssh_exec", { command: windows ? "'one'" : "echo one" }), /^one/);
           assert.equal((await save({ [note]: null })).status, 204);
           assert.deepEqual(server.notifications.slice(4).filter(({ params }) => params).map(({ params }) => params.env), [{ [note]: "" }, { [note]: null }]);
+          // To search everything is something else than what it leaves out as it comes.
+          for (let n = 0; n < 2; n++) assert.equal((await save({ SSH_REMOTE_MCP_SEARCH_SKIPS: "", SSH_REMOTE_MCP_USER: "tester", SSH_REMOTE_MCP_FILE_TIMEOUT: "" })).status, 204);
+          assert.deepEqual(server.notifications.slice(8).filter(({ params }) => params).map(({ params }) => params.env), [{ SSH_REMOTE_MCP_SEARCH_SKIPS: "" }]);
           // The connection from before is closed, like the shell there.
           assert.match(await server.call("ssh_exec", { command: windows ? "'two'" : "echo two" }), /^\[new shell\]\r?\ntwo/);
           assert.equal((await save("{")).status, 400);
@@ -888,6 +891,11 @@ const tests = {
         knowsHost(keys.other);
         await withServer(ssh(), async (server) => assert.match(await server.callError("ssh_exec", run), /AUTH_OR_HOSTKEY_ERROR[^]*host key/i));
         knowsHost();
+        // The user can have it refused, whatever the configuration says.
+        for (const more of ["", "  StrictHostKeyChecking no\n"]) {
+          configure(more);
+          await withServer(ssh({ SSH_REMOTE_MCP_NEW_COMPUTERS: "refuse" }), async (server) => assert.match(await server.callError("ssh_exec", run), /AUTH_OR_HOSTKEY_ERROR[^]*host key/i));
+        }
         configure("  StrictHostKeyChecking yes\n");
         await withServer(ssh(), async (server) => assert.match(await server.callError("ssh_exec", run), /AUTH_OR_HOSTKEY_ERROR[^]*host key/i));
         assert.deepEqual(logins, []);
@@ -1458,6 +1466,21 @@ const tests = {
           fs.writeFileSync(file, Buffer.from("4d5a900003000000", "hex"));
           assert.match(await server.callError("ssh_read", { path: file }), /binary/);
         });
+      });
+
+      await test("leaves out of a search what the user wants", async () => {
+        const at = path.join(there, "to search");
+        for (const name of [".git", "node_modules", "mine", "build"]) {
+          fs.mkdirSync(path.join(at, name), { recursive: true });
+          fs.writeFileSync(path.join(at, name, "found.txt"), "needle");
+        }
+        for (const [skips, names] of [[undefined, ["build", "mine"]], ["build  mine", [".git", "node_modules"]], ["", [".git", "build", "mine", "node_modules"]]]) {
+          await withServer(ssh({ ...withForm(preset(system)), ...(skips !== undefined && { SSH_REMOTE_MCP_SEARCH_SKIPS: skips }) }), async (server) => {
+            const found = await server.call("ssh_find", { path: at, pattern: "*.txt" });
+            const matched = await server.call("ssh_grep", { path: at, pattern: "needle" });
+            for (const name of [".git", "node_modules", "mine", "build"]) assert.deepEqual([found.includes(`${name}/found.txt`), matched.includes(`${name}/found.txt`)], [names.includes(name), names.includes(name)], `${skips}: ${name}`);
+          });
+        }
       });
 
       await test("sends and saves files here only in the folders the user gives", async () => {
