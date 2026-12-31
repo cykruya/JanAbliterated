@@ -10,8 +10,8 @@ const windows = {
   connection: "bridge",
   bridgeFiles: "ssh-bridge-windows.exe",
   bridgeFolder: `$(HOME)\\AppData\\Local\\${FOLDER}\\${BRIDGE}`,
-  // Nobody knows which shell the server starts this with. All of them take this, in the folder of the user.
-  bridgeStart: `AppData\\\\Local\\\\${FOLDER}\\\\${BRIDGE}\\\\ssh-bridge-windows.exe`,
+  // Nobody knows which shell the server starts this with. All of them take one of these, in the folder of the user.
+  bridgeStart: [`AppData\\\\Local\\\\${FOLDER}\\\\${BRIDGE}\\\\ssh-bridge-windows.exe`, "", `./AppData/Local/${FOLDER}/${BRIDGE}/ssh-bridge-windows.exe`],
   terminalStart: "$(PROGRAM) $(PARAMETERS)",
   environmentStart: "cmd /c echo %$(NAME)%",
   separator: "\\",

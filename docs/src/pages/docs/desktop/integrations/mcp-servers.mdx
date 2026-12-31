@@ -143,7 +143,8 @@ to draw a screen. **Connection**, which each case has for itself, is how JanAbli
   for a processor that is not in the list. It only has to speak the same protocol, which the beginning of `bridge.c` explains.
 - **Bridge folder** is where they go. With `$(BRIDGEHASH)` in its name, each version has a folder of its own, and the older one is
   deleted. Some computers do not let programs run in the folder of the user: choose another one then.
-- **Bridge command** starts it. The preset for **Linux / macOS** asks `uname` for the processor and starts the program for that.
+- **Bridge command** starts it. If there are several commands with an empty line between them, they are tried in this order: not every
+  shell that a server uses for that writes paths in the same way. The preset for **Linux / macOS** asks `uname` for the processor and starts the program for that.
 - If the field for the files is empty, nothing is put there, and the command starts what you have put there yourself.
 - **Variable command** is for the connections without ssh-bridge, which cannot ask for environment variables. It prints the one
   called `$(NAME)`.

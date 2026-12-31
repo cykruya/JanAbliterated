@@ -60,7 +60,7 @@ async function forget(conn) {
   await closeShells(conn);
   // Only what this has made itself: the conversation may have had its folder there for long.
   await conn.adapter.takeBack().catch(() => {});
-  for (const name of ["janForm", "janProblem", "janShells", "janFolder", "janKeep", "janEnvironment"]) delete conn[name];
+  for (const name of ["janForm", "janProblem", "janShells", "janFolder", "janKeep", "janBridge", "janEnvironment"]) delete conn[name];
 }
 
 /** Finds out how to talk to the computer of a new connection. */

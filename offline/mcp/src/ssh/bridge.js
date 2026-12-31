@@ -70,16 +70,23 @@ async function put(conn, { files, own, folder }) {
 /** Starts it there, and gives its channel. */
 async function open(conn) {
   const place = placeFor(conn);
-  const command = expand(conn.janForm.bridgeStart.trim(), { ...place.own, BRIDGEFOLDER: place.folder });
-  if (!command) throw new Error(said("bridgeFails", { PROBLEM: "the settings do not say how to start it" }));
+  // Several of them have an empty line between them.
+  const commands = expand(conn.janForm.bridgeStart.trim(), { ...place.own, BRIDGEFOLDER: place.folder }).split(/\n\s*\n/).filter(Boolean);
+  if (commands.length === 0) throw new Error(said("bridgeFails", { PROBLEM: "the settings do not say how to start it" }));
   const problems = [];
   const start = async () => {
-    const channel = new Channel(conn, command);
-    const said = await channel.next("hello");
-    if (said) return { channel, files: said[1] };
-    channel.abort();
-    if (channel.error) throw channel.error;
-    problems.push(channel.noise.trim());
+    // The one that has worked will do so again.
+    for (const command of [...new Set([conn.janBridge, ...commands])].filter(Boolean)) {
+      const channel = new Channel(conn, command);
+      const said = await channel.next("hello");
+      if (said) {
+        conn.janBridge = command;
+        return { channel, files: said[1] };
+      }
+      channel.abort();
+      if (channel.error) throw channel.error;
+      problems.push(channel.noise.trim());
+    }
     return undefined;
   };
   // As a rule, it is there from the last time. Another version may be in the same place, unless its name says so.

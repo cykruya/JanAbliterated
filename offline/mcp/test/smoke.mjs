@@ -1037,7 +1037,7 @@ const tests = {
         const versions = () => fs.readdirSync(path.join(there, ...(windows ? ["AppData", "Local"] : [".local", "share"]), "JanAbliterated")).filter((name) => name.startsWith("ssh-bridge-"));
         await saysHello(ssh(withForm(preset(system))));
         const [before] = versions();
-        await saysHello(ssh(withForm({ ...preset(system), bridgeFiles: windows ? path.join(own, "mine.exe") : ["ssh-bridge-linux-*", path.join(own, "mine")], bridgeStart: windows ? preset(system).bridgeStart.replace("ssh-bridge-windows.exe", "mine.exe") : 'exec "$(BRIDGEFOLDER)/mine"' })));
+        await saysHello(ssh(withForm({ ...preset(system), bridgeFiles: windows ? path.join(own, "mine.exe") : ["ssh-bridge-linux-*", path.join(own, "mine")], bridgeStart: windows ? preset(system).bridgeStart.replace(/ssh-bridge-windows\.exe/g, "mine.exe") : 'exec "$(BRIDGEFOLDER)/mine"' })));
         assert.ok(versions().length === 1 && versions()[0] !== before, String(versions()));
       });
 
