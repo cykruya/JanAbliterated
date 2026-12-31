@@ -481,132 +481,6 @@ describe('llamacpp_extension', () => {
     })
   })
 
-  describe('migrateFitOff', () => {
-    beforeEach(() => {
-      vi.mocked(getBackendSetting).mockResolvedValue(null)
-    })
-
-    it('should skip migration if already migrated', async () => {
-      vi.mocked(getBackendSetting).mockResolvedValue('1')
-      extension['config'] = { fit: true } as any
-      extension['getSettings'] = vi.fn()
-
-      await extension['migrateFitOff']()
-
-      expect(extension['getSettings']).not.toHaveBeenCalled()
-    })
-
-    it('should set migration key without calling updateSettings when fit is already false', async () => {
-      extension['config'] = { fit: false } as any
-      extension['getSettings'] = vi.fn()
-      extension['updateSettings'] = vi.fn()
-
-      await extension['migrateFitOff']()
-
-      expect(extension['getSettings']).not.toHaveBeenCalled()
-      expect(extension['updateSettings']).not.toHaveBeenCalled()
-      expect(setBackendSetting).toHaveBeenCalledWith('llamacpp_fit_off_v1', '1')
-    })
-
-    it('should disable fit when it is true', async () => {
-      extension['config'] = { fit: true } as any
-      extension['getSettings'] = vi.fn().mockResolvedValue([
-        { key: 'fit', controllerProps: { value: true } },
-        { key: 'ctx_size', controllerProps: { value: 2048 } },
-      ])
-      extension['updateSettings'] = vi.fn().mockResolvedValue(undefined)
-
-      await extension['migrateFitOff']()
-
-      const updatedSettings = vi.mocked(extension['updateSettings']).mock.calls[0][0]
-      expect(updatedSettings.find((s: any) => s.key === 'fit').controllerProps.value).toBe(false)
-      expect(updatedSettings.find((s: any) => s.key === 'ctx_size').controllerProps.value).toBe(2048)
-      expect(extension['config'].fit).toBe(false)
-      expect(setBackendSetting).toHaveBeenCalledWith('llamacpp_fit_off_v1', '1')
-    })
-
-    it('should not modify other settings during fit migration', async () => {
-      extension['config'] = { fit: true } as any
-      extension['getSettings'] = vi.fn().mockResolvedValue([
-        { key: 'fit', controllerProps: { value: true } },
-        { key: 'fit_target', controllerProps: { value: '1024' } },
-        { key: 'fit_ctx', controllerProps: { value: '' } },
-      ])
-      extension['updateSettings'] = vi.fn().mockResolvedValue(undefined)
-
-      await extension['migrateFitOff']()
-
-      const updatedSettings = vi.mocked(extension['updateSettings']).mock.calls[0][0]
-      expect(updatedSettings.find((s: any) => s.key === 'fit_target').controllerProps.value).toBe('1024')
-      expect(updatedSettings.find((s: any) => s.key === 'fit_ctx').controllerProps.value).toBe('')
-    })
-  })
-
-  describe('migrateParallelToDefault', () => {
-    beforeEach(() => {
-      vi.mocked(getBackendSetting).mockResolvedValue(null)
-    })
-
-    it('should skip migration if already migrated', async () => {
-      vi.mocked(getBackendSetting).mockResolvedValue('1')
-      extension['config'] = { parallel: 1 } as any
-      extension['getSettings'] = vi.fn()
-
-      await extension['migrateParallelToDefault']()
-
-      expect(extension['getSettings']).not.toHaveBeenCalled()
-    })
-
-    it('should move the old default of 1 to 0', async () => {
-      extension['config'] = { parallel: 1 } as any
-      extension['getSettings'] = vi.fn().mockResolvedValue([
-        { key: 'parallel', controllerProps: { value: 1 } },
-        { key: 'ctx_size', controllerProps: { value: 2048 } },
-      ])
-      extension['updateSettings'] = vi.fn().mockResolvedValue(undefined)
-
-      await extension['migrateParallelToDefault']()
-
-      const updated = vi.mocked(extension['updateSettings']).mock.calls[0][0]
-      expect(
-        updated.find((s: any) => s.key === 'parallel').controllerProps.value
-      ).toBe(0)
-      expect(
-        updated.find((s: any) => s.key === 'ctx_size').controllerProps.value
-      ).toBe(2048)
-      expect(extension['config'].parallel).toBe(0)
-      expect(setBackendSetting).toHaveBeenCalledWith(
-        'llamacpp_parallel_default_v1',
-        '1'
-      )
-    })
-
-    it('should leave a deliberately raised value alone', async () => {
-      extension['config'] = { parallel: 4 } as any
-      extension['getSettings'] = vi.fn()
-      extension['updateSettings'] = vi.fn()
-
-      await extension['migrateParallelToDefault']()
-
-      expect(extension['updateSettings']).not.toHaveBeenCalled()
-      expect(extension['config'].parallel).toBe(4)
-      expect(setBackendSetting).toHaveBeenCalledWith(
-        'llamacpp_parallel_default_v1',
-        '1'
-      )
-    })
-
-    it('should leave an already-default 0 alone', async () => {
-      extension['config'] = { parallel: 0 } as any
-      extension['updateSettings'] = vi.fn()
-
-      await extension['migrateParallelToDefault']()
-
-      expect(extension['updateSettings']).not.toHaveBeenCalled()
-      expect(extension['config'].parallel).toBe(0)
-    })
-  })
-
   describe('getLoadedModels', () => {
     it('should return list of loaded models', async () => {
       const { invoke } = await import('@tauri-apps/api/core')
@@ -703,7 +577,7 @@ describe('llamacpp_extension', () => {
       expect(extension['config'].fit).toBe(false)
     })
 
-    it('leaves startup migrations to the initial engine load', async () => {
+    it('leaves what changes during the start to the first load of the engine', async () => {
       extension['backgroundInit'] = undefined
       await extension.updateSettings([{
         ...fitSetting,
@@ -900,7 +774,7 @@ describe('bootstrapDefaultEmbedder', () => {
     extension = new llamacpp_extension()
   })
 
-  it('imports the fallback embedder when none is installed, then marks the bootstrap done', async () => {
+  it('imports the bundled embedder when none is installed, then marks the bootstrap done', async () => {
     vi.mocked(getBackendSetting).mockResolvedValue(null)
     // The install is confirmed by re-listing, so the second call has to reflect
     // the import having landed.
@@ -930,6 +804,14 @@ describe('bootstrapDefaultEmbedder', () => {
     expect(setBackendSetting).toHaveBeenCalledWith(
       'llamacpp-embedder-bootstrapped',
       'true'
+    )
+    // It is the default from then on, which the settings show.
+    expect(setBackendSetting).toHaveBeenCalledWith(
+      'default-embedding-model',
+      JSON.stringify({
+        state: { defaultByProvider: { llamacpp: 'sentence-transformer-mini' } },
+        version: 0,
+      })
     )
   })
 
@@ -968,6 +850,47 @@ describe('bootstrapDefaultEmbedder', () => {
       extension['bootstrapDefaultEmbedder']()
     ).resolves.toBeUndefined()
     expect(setBackendSetting).not.toHaveBeenCalled()
+  })
+})
+
+describe('embeddingModelId', () => {
+  const chosen = (id?: string) =>
+    vi
+      .mocked(getBackendSetting)
+      .mockResolvedValue(
+        id
+          ? JSON.stringify({ state: { defaultByProvider: { llamacpp: id } } })
+          : null
+      )
+  const model = (...ids: string[]) => {
+    const extension = new llamacpp_extension()
+    vi.spyOn(extension, 'list').mockResolvedValue(
+      ids.map((id) => ({ id, embedding: true })) as never
+    )
+    return extension['embeddingModelId']()
+  }
+
+  beforeEach(() => void vi.clearAllMocks())
+
+  it('is the one the user has set', async () => {
+    chosen('b')
+    await expect(model('a', 'b')).resolves.toBe('b')
+  })
+
+  it('is the only one there is', async () => {
+    chosen()
+    await expect(model('a')).resolves.toBe('a')
+  })
+
+  it('is no other one than the one the user has set', async () => {
+    chosen('gone')
+    await expect(model('a')).rejects.toThrow(/"gone" is no longer installed/)
+  })
+
+  it('is left to the user when there are several', async () => {
+    chosen()
+    await expect(model('a', 'b')).rejects.toThrow(/several embedding models/)
+    await expect(model()).rejects.toThrow(/no embedding model/)
   })
 })
 

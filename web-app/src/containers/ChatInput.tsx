@@ -1,6 +1,5 @@
 import TextareaAutosize from 'react-textarea-autosize'
 import { cn, formatBytes } from '@/lib/utils'
-import { note } from '@/hooks/usePrompts'
 import { usePrompt } from '@/hooks/usePrompt'
 import { useThreads } from '@/hooks/useThreads'
 import { useCallback, useEffect, useRef, useState, memo } from 'react'
@@ -52,6 +51,7 @@ import {
   isThinkingBudgetLevelKey,
   type ThinkingBudgetLevelKey,
 } from '@/lib/thinkingBudget'
+import { ANTHROPIC_LEVEL_BUDGET_TOKENS } from '@/lib/reasoningProviderOptions'
 import { useReconcileVideoCapability } from '@/hooks/useReconcileVideoCapability'
 
 import { useAppState } from '@/hooks/useAppState'
@@ -119,14 +119,7 @@ import {
   withKinds,
 } from '@/lib/attachmentProcessing'
 import { activePathTokens } from '@/lib/message-branching'
-import { useAgentMode } from '@/hooks/useAgentMode'
 import { isWebSearchActive, useWebSearchConfig } from '@/hooks/useWebSearchConfig'
-import {
-  expandPromptReferences,
-  searchFiles,
-  type FilePickerEntry as FileEntry,
-} from '@/lib/path-references'
-import { FilePickerPopover } from '@/components/FilePickerPopover'
 import {
   Popover,
   PopoverContent,
@@ -280,16 +273,8 @@ const ChatInput = memo(function ChatInput({
     assistants
   } = useAssistant()
 
-  // Agent mode
-  // Use HOME_CHAT_ID as fallback key on the home screen (same pattern as attachments)
-  const agentModeKey = currentThreadId ?? HOME_CHAT_ID
-  const isAgentMode = useAgentMode((state) =>
-    state.agentThreads[agentModeKey] === true
-  )
-  // When projectId is present, treat as normal chat (disable agent mode UI)
-  const effectiveAgentMode = isAgentMode && !projectId
-  // Gate for the controls that shape which tools the model is offered.
-  const showToolControls = !effectiveAgentMode
+  // The home screen has a chat of its own until there is one.
+  const chatKey = currentThreadId ?? HOME_CHAT_ID
   const webSearchActive = useWebSearchConfig(isWebSearchActive)
   const toggleWebSearch = () => {
     const { engine, setWebSearchEnabled } = useWebSearchConfig.getState()
@@ -300,7 +285,7 @@ const ChatInput = memo(function ChatInput({
   // The switch is this conversation's own; what it switches on is set in
   // Settings > Shell.
   const shellMode = useChatShell((s) => s.mode)
-  const shellEnabled = useChatShell((s) => !s.offThreads[agentModeKey])
+  const shellEnabled = useChatShell((s) => !s.offThreads[chatKey])
   const setShellEnabled = useChatShell((s) => s.setShellEnabled)
   const shellUnconfined = isUnconfined(shellMode)
   const shellLabel = `${t('common:shell')} (${SHELL_MODES[shellMode]})`
@@ -318,112 +303,6 @@ const ChatInput = memo(function ChatInput({
     return () => {
       live = false
     }
-  }, [])
-
-  const [filePickerOpen, setFilePickerOpen] = useState(false)
-  const [filePickerQuery, setFilePickerQuery] = useState('')
-  const [filePickerEntries, setFilePickerEntries] = useState<FileEntry[]>([])
-  const [filePickerPosition, setFilePickerPosition] = useState<{
-    top: number
-    left: number
-  } | null>(null)
-  const [workingDir, setWorkingDir] = useState<string | undefined>(undefined)
-  // Textarea cursor position snapshot at the time @ was typed
-  const filePickerCursorPos = useRef<number | null>(null)
-
-  // Pre-load working directory
-  useEffect(() => {
-    const loadWorkingDir = async () => {
-      try {
-        // Try to get project home directory
-        const { homeDir } = await import('@tauri-apps/api/path')
-        const home = await homeDir()
-        setWorkingDir(home)
-      } catch {
-        setWorkingDir(undefined)
-      }
-    }
-    if (effectiveAgentMode) {
-      loadWorkingDir()
-    }
-  }, [effectiveAgentMode])
-
-  // Detect `@` in the prompt text and open the file picker
-  const handlePromptChange = useCallback(
-    (value: string) => {
-      setPrompt(value)
-
-      // Only enable in agent mode
-      if (!effectiveAgentMode) {
-        setFilePickerOpen(false)
-        return
-      }
-
-      const cursorIdx = filePickerCursorPos.current ?? value.length
-
-      // Look backwards from current cursor to find the last word starting with
-      // @ (the @ must not be glued to a preceding word char, so `user@host`
-      // never opens the picker)
-      const beforeCursor = value.slice(0, cursorIdx)
-      const atMatch = beforeCursor.match(/(?<![A-Za-z0-9_])@([\w./-]*)$/)
-
-      if (atMatch) {
-        const query = atMatch[1] ?? ''
-        setFilePickerQuery(query)
-
-        // If we have a working directory, search files
-        if (workingDir) {
-          searchFiles(workingDir, query)
-            .then((entries) => setFilePickerEntries(entries.slice(0, 50)))
-            .catch(() => setFilePickerEntries([]))
-        } else {
-          setFilePickerEntries([])
-        }
-
-        // Position the picker above the text
-        if (textareaRef.current) {
-          const lineHeight = 22
-          const lines = beforeCursor.split('\n').length
-          const pos = {
-            top: -Math.min(lines * lineHeight + 40, 300),
-            left: 0,
-          }
-          setFilePickerPosition(pos)
-        }
-        setFilePickerOpen(true)
-      } else {
-        setFilePickerOpen(false)
-      }
-    },
-    [effectiveAgentMode, workingDir, setPrompt]
-  )
-
-  // Insert a selected file reference into the prompt
-  const handleFilePickerSelect = useCallback(
-    (entry: FileEntry) => {
-      if (filePickerCursorPos.current == null) return
-
-      const beforeCursor = prompt.slice(0, filePickerCursorPos.current)
-      const afterCursor = prompt.slice(filePickerCursorPos.current)
-
-      // Replace the `@query` with `path/to/file` (the resolved reference)
-      const textBefore = beforeCursor.replace(/(?<![A-Za-z0-9_])@[\w./-]*$/, '')
-      const refText = entry.path
-      const newPrompt = textBefore + refText + afterCursor
-
-      setPrompt(newPrompt)
-      setFilePickerOpen(false)
-      filePickerCursorPos.current = null
-
-      // Focus back on textarea
-      setTimeout(() => textareaRef.current?.focus(), 0)
-    },
-    [prompt, setPrompt]
-  )
-
-  const handleFilePickerClose = useCallback(() => {
-    setFilePickerOpen(false)
-    filePickerCursorPos.current = null
   }, [])
 
   // Get current thread messages for token counting
@@ -464,7 +343,6 @@ const ChatInput = memo(function ChatInput({
 
   const tokenCounterVisible = shouldShowTokenCounter({
     hasSelectedModel: !!selectedModel,
-    isAgentMode: effectiveAgentMode,
     isInitialMessage: !!initialMessage,
     hasMessages: (threadMessages?.length ?? 0) > 0,
     hasPromptText: prompt.trim().length > 0,
@@ -589,15 +467,7 @@ const ChatInput = memo(function ChatInput({
       return
     }
 
-    // Expand @path references that resolve to a file or folder; any other
-    // `@token` (a pasted decorator) stays in the text as typed.
-    const { text: resolvedText, resolvedContents } =
-      await expandPromptReferences(prompt, workingDir)
-    const effectivePrompt = resolvedContents
-      ? `${resolvedText}\n\n${note('referencedFiles', resolvedContents)}`
-      : resolvedText
-
-    if (!effectivePrompt.trim() && !hasSendableMedia) {
+    if (!prompt.trim() && !hasSendableMedia) {
       return
     }
     if (ingestingAny) {
@@ -606,7 +476,7 @@ const ChatInput = memo(function ChatInput({
     }
 
     setMessage('')
-    addToHistory(effectivePrompt)
+    addToHistory(prompt)
 
     // Use onSubmit prop if available (AI SDK), otherwise create thread and navigate
     if (onSubmit) {
@@ -616,7 +486,7 @@ const ChatInput = memo(function ChatInput({
       if ((isStreaming || toolsRunning) && queueId) {
         useMessageQueue.getState().enqueue(queueId, {
           id: generateId(),
-          text: effectivePrompt,
+          text: prompt,
           createdAt: Date.now(),
         })
         setPrompt('')
@@ -647,7 +517,7 @@ const ChatInput = memo(function ChatInput({
       const files = [...imageFiles, ...audioFiles, ...videoFiles]
 
       onSubmit(
-        effectivePrompt,
+        prompt,
         files.length > 0 ? files : undefined,
         prompt
       )
@@ -661,7 +531,7 @@ const ChatInput = memo(function ChatInput({
       // transferred to the new thread's key on the detail page (see the
       // transferAttachments effect); processAndSendMessage reads them there.
       const messagePayload = {
-        text: effectivePrompt,
+        text: prompt,
         draft: prompt,
         files: [] as Array<{ type: string; mediaType: string; url: string }>,
       }
@@ -708,11 +578,6 @@ const ChatInput = memo(function ChatInput({
         projectMetadata
       )
 
-      // Transfer agent mode from home screen to the new thread
-      if (isAgentMode) {
-        useAgentMode.getState().setAgentMode(newThread.id, true)
-        useAgentMode.getState().removeThread(agentModeKey)
-      }
       useChatShell.getState().adoptThread(newThread.id)
 
       // Store the initial message for the new thread
@@ -1863,7 +1728,6 @@ const ChatInput = memo(function ChatInput({
 
   // No switch, no shell: the mode disables it or the model uses no tools.
   const showShellSwitch =
-    showToolControls &&
     shellMode !== 'disabled' &&
     (shellUnconfined || sandboxEnforcesShell) &&
     selectedModel?.capabilities?.includes('tools')
@@ -2060,23 +1924,7 @@ const ChatInput = memo(function ChatInput({
               data-testid={'chat-input'}
               onChange={(e) => {
                 const value = e.target.value
-                const cursorIdx = e.target.selectionStart
-
-                // Track when @ is freshly typed
-                const prevPrompt = prompt
-                handlePromptChange(value)
-
-                // Snapshot cursor position when user types @
-                if (value.includes('@') && !prevPrompt.includes('@')) {
-                  filePickerCursorPos.current = cursorIdx
-                } else if (value.endsWith('@') && cursorIdx > 0) {
-                  filePickerCursorPos.current = cursorIdx
-                } else if (!value.includes('@')) {
-                  filePickerCursorPos.current = null
-                } else if (filePickerCursorPos.current == null) {
-                  // If picker already open, keep tracking cursor
-                  filePickerCursorPos.current = cursorIdx
-                }
+                setPrompt(value)
 
                 // Count the number of newlines to estimate rows
                 const newRows = (value.match(/\n/g) || []).length + 1
@@ -2116,17 +1964,6 @@ const ChatInput = memo(function ChatInput({
                     navigateHistory('down')
                   }
                 }
-                // Tab completes the selected @path file reference
-                if (
-                  e.key === 'Tab' &&
-                  filePickerOpen &&
-                  filePickerEntries.length > 0 &&
-                  !isComposing
-                ) {
-                  e.preventDefault()
-                  // Select the first entry as the default Tab completion
-                  handleFilePickerSelect(filePickerEntries[0])
-                }
               }}
               onPaste={handlePaste}
               placeholder={t('common:placeholder.chatInput')}
@@ -2142,21 +1979,6 @@ const ChatInput = memo(function ChatInput({
               )}
             />
             </div>
-            {/* @path file reference picker popover */}
-            {filePickerOpen && effectiveAgentMode && (
-              <div className="relative">
-                <FilePickerPopover
-                  entries={filePickerEntries}
-                  query={filePickerQuery}
-                  open={filePickerOpen}
-                  position={filePickerPosition}
-                  onSelect={handleFilePickerSelect}
-                  onClose={handleFilePickerClose}
-                  textareaRef={textareaRef}
-                />
-              </div>
-            )}
-
         <div className="relative z-20 w-full p-2">
           <div
             ref={controlRowRef}
@@ -2173,8 +1995,6 @@ const ChatInput = memo(function ChatInput({
                   isStreaming && 'opacity-50 pointer-events-none'
                 )}
               >
-                {/* Dropdown for attachments — hidden in agent mode */}
-                {!effectiveAgentMode && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="secondary" size="icon-sm" className='rounded-full mr-2 mb-1'>
@@ -2255,7 +2075,6 @@ const ChatInput = memo(function ChatInput({
                     )}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                )}
                 {/* {model?.provider === 'llamacpp' && loadingModel ? (
                   <ModelLoader />
                 ) : (
@@ -2281,7 +2100,7 @@ const ChatInput = memo(function ChatInput({
                     updateCurrentThreadAssistant,
                   }}
                 />
-                {showToolControls && selectedModel?.capabilities?.includes('embeddings') && (
+                {selectedModel?.capabilities?.includes('embeddings') && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -2300,7 +2119,7 @@ const ChatInput = memo(function ChatInput({
                   </Tooltip>
                 )}
 
-                {showToolControls && selectedModel?.capabilities?.includes('tools') &&
+                {selectedModel?.capabilities?.includes('tools') &&
                   hasActiveMCPServers &&
                   (MCPToolComponent ? (
                     // Use custom MCP component
@@ -2363,7 +2182,7 @@ const ChatInput = memo(function ChatInput({
                     </Tooltip>
                   ))}
 
-                {!effectiveAgentMode && selectedModel?.capabilities?.includes('tools') && (
+                {selectedModel?.capabilities?.includes('tools') && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -2402,7 +2221,7 @@ const ChatInput = memo(function ChatInput({
                         data-testid="shell-switch"
                         className={cn(shellColor)}
                         onClick={() =>
-                          setShellEnabled(agentModeKey, !shellEnabled)
+                          setShellEnabled(chatKey, !shellEnabled)
                         }
                       >
                         <IconTerminal2
@@ -2421,13 +2240,15 @@ const ChatInput = memo(function ChatInput({
                   </Tooltip>
                 )}
 
-                {!effectiveAgentMode &&
-                  selectedModel &&
+                {selectedModel &&
                   (() => {
-                    // The token-budget submenu only applies to local llama.cpp
-                    // (budget resolved against live n_ctx). Remote endpoints
-                    // size their own budget, so on/off/auto is enough.
-                    const showThinkingBudget = selectedProvider === 'llamacpp'
+                    // A budget is a share of the context for the own engine, and a
+                    // number of tokens in the Anthropic format.
+                    const isEngine = selectedProvider === 'llamacpp'
+                    const showThinkingBudget =
+                      isEngine ||
+                      getProviderByName(selectedProvider)?.api_type ===
+                        'anthropic'
                     const reasoningValue =
                       (selectedModel?.settings?.reasoning?.controller_props
                         ?.value as 'auto' | 'on' | 'off' | undefined) ?? 'auto'
@@ -2497,11 +2318,7 @@ const ChatInput = memo(function ChatInput({
                     // no token budget). Reuse the thinking_budget_tokens level
                     // as the effort value; "Default" clears it so the model
                     // uses its own default effort.
-                    if (
-                      !showThinkingBudget &&
-                      getProviderByName(selectedProvider)?.api_type !==
-                        'anthropic'
-                    ) {
+                    if (!showThinkingBudget) {
                       const rawEffort =
                         selectedModel?.settings?.thinking_budget_tokens
                           ?.controller_props?.value
@@ -2626,9 +2443,12 @@ const ChatInput = memo(function ChatInput({
                         'dropdown',
                         level
                       )
-                    const currentBudgetLabel = THINKING_BUDGET_LEVELS.find(
-                      (l) => l.key === currentBudgetLevel
-                    )!.label
+                    const currentBudgetLabel =
+                      isEngine || currentBudgetLevel !== 'unlimited'
+                        ? THINKING_BUDGET_LEVELS.find(
+                            (l) => l.key === currentBudgetLevel
+                          )!.label
+                        : 'Up to the model'
                     // Best-effort preview only; the request-time value may
                     // differ once the model is loaded and fit settles n_ctx.
                     const approxContextSize =
@@ -2698,11 +2518,16 @@ const ChatInput = memo(function ChatInput({
                                   collisionPadding={{ bottom: 16 }}
                                 >
                                   {THINKING_BUDGET_LEVELS.map((level) => {
-                                    const approxTokens =
-                                      tokensForThinkingBudgetLevel(
-                                        level.key,
-                                        approxContextSize
-                                      )
+                                    const approxTokens = isEngine
+                                      ? tokensForThinkingBudgetLevel(
+                                          level.key,
+                                          approxContextSize
+                                        )
+                                      : level.key === 'unlimited'
+                                        ? -1
+                                        : ANTHROPIC_LEVEL_BUDGET_TOKENS[
+                                            level.key
+                                          ]
                                     return (
                                       <DropdownMenuItem
                                         key={level.key}
@@ -2712,12 +2537,14 @@ const ChatInput = memo(function ChatInput({
                                         className="gap-2"
                                       >
                                         <span className="flex-1">
-                                          {level.label}
+                                          {isEngine || approxTokens !== -1
+                                            ? level.label
+                                            : 'Up to the model'}
                                         </span>
                                         <span className="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
                                           {approxTokens === -1
                                             ? ''
-                                            : `~${approxTokens}`}
+                                            : `${isEngine ? '~' : ''}${approxTokens}`}
                                         </span>
                                         <span className="w-3 shrink-0 text-xs text-muted-foreground">
                                           {currentBudgetLevel === level.key

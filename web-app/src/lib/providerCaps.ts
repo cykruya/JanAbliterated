@@ -5,10 +5,9 @@ import {
 } from '@/lib/predefinedParams'
 
 /**
- * Sampler capabilities by wire format. A remote endpoint is whatever the user
- * configured: the Anthropic format has a known parameter set, while an
- * OpenAI-compatible one may accept anything, so it falls through to a permissive
- * set.
+ * Which sampler settings the interface offers for a model. Jan knows what its own
+ * engine does with them. Any other endpoint is whatever the user has made of it: it
+ * gets all that is set, and says so itself if it does not want that.
  */
 
 export type CapabilitySupport = 'supported' | 'maybe'
@@ -24,11 +23,6 @@ const CORE_ONLY = new Set<SamplerCap>(['core', 'client_only'])
 
 const set = (...c: SamplerCap[]) =>
   new Set<SamplerCap>([...CORE_ONLY, ...c])
-
-const ANTHROPIC: ProviderCaps = {
-  supported: set('top_k'),
-  maybe: new Set(),
-}
 
 const LLAMACPP: ProviderCaps = {
   supported: set(
@@ -52,11 +46,7 @@ const LLAMACPP: ProviderCaps = {
   maybe: new Set(),
 }
 
-/**
- * Showing all common samplers (marked "may be ignored") for an endpoint of
- * unknown shape is more useful than hiding them.
- */
-const CUSTOM_PERMISSIVE: ProviderCaps = {
+const REMOTE: ProviderCaps = {
   supported: set(),
   maybe: new Set([
     'penalties',
@@ -82,9 +72,7 @@ export function resolveProviderCaps(
   provider: Pick<ProviderObject, 'provider' | 'api_type'>
 ): ProviderCaps {
   if (provider.provider === 'llamacpp') return LLAMACPP
-  return getProviderApiType(provider) === 'anthropic'
-    ? ANTHROPIC
-    : CUSTOM_PERMISSIVE
+  return REMOTE
 }
 
 /** Wire format the provider speaks. Defaults to 'openai' when unset. */
@@ -94,21 +82,18 @@ export function getProviderApiType(
   return provider?.api_type ?? 'openai'
 }
 
-const ANTHROPIC_DEFAULT_HEADERS: Record<string, string> = {
-  'anthropic-version': '2023-06-01',
-  'anthropic-dangerous-direct-browser-access': 'true',
-}
-
 /**
- * The Anthropic format wants a version on every request, and an opt-in on those
- * carrying an `Origin`, which the webview's do. Adds both unless the caller set
- * them.
+ * Jan is no website, so its requests say nothing of where they are from. Without
+ * this, they would name the address of its window, which some servers refuse. An
+ * empty one is left out (see `@tauri-apps/plugin-http`).
  */
-export function ensureAnthropicHeaders(headers: Record<string, string>): void {
-  const present = new Set(Object.keys(headers).map((h) => h.toLowerCase()))
-  for (const [name, value] of Object.entries(ANTHROPIC_DEFAULT_HEADERS)) {
-    if (!present.has(name)) headers[name] = value
-  }
+export const NO_ORIGIN = { Origin: '' }
+
+/** The Anthropic format wants a version on every request, unless the user has set one. */
+export function ensureAnthropicVersion(headers: Record<string, string>): void {
+  const name = 'anthropic-version'
+  if (!Object.keys(headers).some((key) => key.toLowerCase() === name))
+    headers[name] = '2023-06-01'
 }
 
 /**
@@ -120,27 +105,6 @@ export function buildsOwnToolImageRequest(
   provider: Pick<ProviderObject, 'api_type'>
 ): boolean {
   return getProviderApiType(provider) === 'anthropic'
-}
-
-/**
- * Cross-param conflicts the wire format rejects (vs single-param rejections).
- * Returns the set of keys to drop from `parameters` to satisfy the rule.
- * Anthropic forbids sending `temperature` and `top_p` together. We keep
- * `temperature` (the more commonly tuned of the two) and drop `top_p`.
- */
-export function getMutualExclusionDrops(
-  parameters: Record<string, unknown>,
-  apiType: ProviderApiType
-): Set<string> {
-  const drops = new Set<string>()
-  if (
-    apiType === 'anthropic' &&
-    'temperature' in parameters &&
-    'top_p' in parameters
-  ) {
-    drops.add('top_p')
-  }
-  return drops
 }
 
 export interface ParamSupportEntry {

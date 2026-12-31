@@ -48,6 +48,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::proc::{Process, ShellConfig};
+#[cfg(windows)]
 use crate::notes::note;
 
 /// What the user lets the model's shell do.
@@ -120,29 +121,6 @@ const KILLER_FLAG: &str = "--internal-elevated-killer";
 /// helper.
 #[cfg(windows)]
 const HELPER_FAILURE: i32 = 126;
-
-/// Host variables an unconfined shell gets on top of the base allowlist: the
-/// ones Windows sets for every process, which installers and build tools rely
-/// on. API keys and the like stay out, as they do for the confined shell. So does
-/// `PSModulePath`: PowerShell makes its own, and that of another version breaks it.
-pub const UNCONFINED_ENV: &[&str] = &[
-    "ALLUSERSPROFILE",
-    "CommonProgramFiles*",
-    "CommonProgramW6432",
-    "COMPUTERNAME",
-    "HOMEDRIVE",
-    "HOMEPATH",
-    "LOGONSERVER",
-    "NUMBER_OF_PROCESSORS",
-    "OS",
-    "PROCESSOR_*",
-    "ProgramFiles(x86)",
-    "ProgramW6432",
-    "PUBLIC",
-    "SESSIONNAME",
-    "USERDOMAIN*",
-    "USERNAME",
-];
 
 /// What Jan needs to know of a killer.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -1186,14 +1164,4 @@ mod tests {
         assert!(receive(&mut &[tag::START, 255, 255, 255, 255][..]).is_err());
     }
 
-    #[test]
-    fn the_environment_for_an_unconfined_shell_carries_no_secrets() {
-        let names: Vec<String> = UNCONFINED_ENV.iter().map(|s| s.to_string()).collect();
-        let env = crate::tools::proc::ShellEnv { passthrough: &names, set: &[] };
-        let host = ["USERNAME", "ProgramFiles(x86)", "PROCESSOR_ARCHITECTURE", "OPENAI_API_KEY", "JAN_DATA_FOLDER"]
-            .map(|n| (n.to_string(), "x".to_string()));
-        let got = crate::tools::proc::resolve_env_overrides(host, env);
-        let got: Vec<_> = got.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(got, ["USERNAME", "ProgramFiles(x86)", "PROCESSOR_ARCHITECTURE"]);
-    }
 }

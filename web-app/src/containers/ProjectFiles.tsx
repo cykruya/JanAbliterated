@@ -114,144 +114,6 @@ type ProjectFile = {
   chunk_count: number
 }
 
-const SUPPORTED_EXTENSIONS = [
-  // Documents
-  'pdf',
-  'docx',
-  'txt',
-  'md',
-  'csv',
-  'xlsx',
-  'xls',
-  'ods',
-  'pptx',
-  'html',
-  'htm',
-  // JavaScript / TypeScript
-  'js',
-  'mjs',
-  'cjs',
-  'ts',
-  'mts',
-  'cts',
-  'jsx',
-  'tsx',
-  // Python
-  'py',
-  'pyw',
-  'pyi',
-  // C / C++
-  'c',
-  'h',
-  'cpp',
-  'cc',
-  'cxx',
-  'hpp',
-  'hh',
-  // Systems languages
-  'rs',
-  'go',
-  'swift',
-  'zig',
-  // JVM languages
-  'java',
-  'kt',
-  'kts',
-  'scala',
-  'groovy',
-  // Scripting languages
-  'rb',
-  'php',
-  'lua',
-  'pl',
-  'r',
-  'jl',
-  // .NET
-  'cs',
-  'fs',
-  'vb',
-  'xaml',
-  'csproj',
-  'sln',
-  // CUDA
-  'cu',
-  'cuh',
-  // Shaders
-  'hlsl',
-  'glsl',
-  'cg',
-  'shader',
-  // Shell / Scripting
-  'sh',
-  'bash',
-  'zsh',
-  'fish',
-  'ps1',
-  'bat',
-  'cmd',
-  'vbs',
-  // More languages
-  'asm',
-  's',
-  'm',
-  'mm',
-  'pas',
-  'pp',
-  'erl',
-  'hrl',
-  'ex',
-  'exs',
-  'clj',
-  'cljs',
-  'hs',
-  'lhs',
-  'ml',
-  'mli',
-  'f',
-  'f90',
-  // Web
-  'css',
-  'scss',
-  'sass',
-  'less',
-  'vue',
-  'svelte',
-  'astro',
-  'php',
-  'asp',
-  'aspx',
-  'jsp',
-  // Data / config formats
-  'json',
-  'jsonc',
-  'yaml',
-  'yml',
-  'toml',
-  'xml',
-  'ini',
-  'cfg',
-  'conf',
-  'env',
-  'properties',
-  'dockerfile',
-  'makefile',
-  'cmake',
-  'lock',
-  // Query / markup
-  'sql',
-  'graphql',
-  'gql',
-  'tex',
-  'rst',
-  'adoc',
-  'textile',
-  // Misc text
-  'log',
-  'diff',
-  'patch',
-  'gitignore',
-]
-
 async function getFilesFromPaths(paths: string[]): Promise<string[]> {
   const files: string[] = []
   const { fs } = await import('@janhq/core')
@@ -282,16 +144,12 @@ async function getFilesFromDirectory(
   try {
     const entries = await fs.readdirSync(dirPath)
     for (const entry of entries) {
-      console.log('Reading entry:', entry)
       const stat = await fs.fileStat(entry)
       if (stat?.isDirectory) {
         const nestedFiles = await getFilesFromDirectory(entry, fs)
         files.push(...nestedFiles)
       } else if (!stat?.isDirectory) {
-        const ext = entry.split('.').pop()?.toLowerCase()
-        if (ext && SUPPORTED_EXTENSIONS.includes(ext)) {
-          files.push(entry)
-        }
+        files.push(entry)
       }
     }
   } catch (e) {
@@ -356,19 +214,6 @@ export default function ProjectFiles({ projectId, lng }: ProjectFilesProps) {
       for (const p of filePaths) {
         const name = p.split(/[\\/]/).pop() || p
         const fileType = name.split('.').pop()?.toLowerCase()
-
-        // Filter unsupported file types
-        if (!fileType || !SUPPORTED_EXTENSIONS.includes(fileType)) {
-          toast.warning(
-            t('common:toast.unsupportedFileType.title'),
-            {
-              description: t('common:toast.unsupportedFileType.description', {
-                extension: fileType || 'unknown',
-              }),
-            }
-          )
-          continue
-        }
 
         let size: number | undefined = undefined
         try {
@@ -462,16 +307,6 @@ export default function ProjectFiles({ projectId, lng }: ProjectFilesProps) {
       const selection = await serviceHub.dialog().open({
         multiple: true,
         directory: false,
-        filters: [
-          {
-            name: 'Documents & Code',
-            extensions: SUPPORTED_EXTENSIONS,
-          },
-          {
-            name: 'All Files',
-            extensions: ['*'],
-          },
-        ],
       })
       if (!selection) return
       const paths = Array.isArray(selection) ? selection : [selection]

@@ -67,7 +67,7 @@ function PromptsContent() {
     ['conversations', t('common:chats')],
   ]
   // Those of MCP are on the page of the MCP servers.
-  const notes: NoteGroup[] = ['calls', 'shell', 'webSearch', 'attachments', 'agent']
+  const notes: NoteGroup[] = ['calls', 'shell', 'webSearch', 'attachments']
 
   return (
     <div className="flex flex-col h-svh w-full">

@@ -1,37 +1,11 @@
 [
   {
-    "id": "powershell",
-    "name": "Windows PowerShell 5.1",
-    "shell": "cmd.exe",
-    "parameters": "/D /C chcp 65001 & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
-    "initialize": [
-      "$ProgressPreference = 'SilentlyContinue'",
-      "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility, Microsoft.PowerShell.Security, Microsoft.PowerShell.Archive -ErrorAction SilentlyContinue",
-      "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
-      "$JanDir = [Environment]::CurrentDirectory",
-      "try { Set-Location -LiteralPath $JanDir -ErrorAction Stop } catch { $null = New-PSDrive JanWs FileSystem $JanDir -Scope Global; Set-Location JanWs:\\ }",
-      ""
-    ],
-    "writeToFile": false,
-    "commandExt": "",
-    "lineEnd": "lf",
-    "prefix": [],
-    "postfix": [
-      "",
-      "\"`nExit code: $(if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
-      "Set-PSDebug -Off",
-      "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
-    ],
-    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-    "interrupt": [],
-    "instructions": "Commands run in Windows PowerShell 5.1: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
-  },
-  {
     "id": "powershell-file",
     "name": "Windows PowerShell 5.1 with command file",
     "shell": "powershell.exe",
     "parameters": "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
     "initialize": [
+      "$env:PSModulePath = \"$([Environment]::GetFolderPath('MyDocuments'))\\WindowsPowerShell\\Modules;$env:ProgramFiles\\WindowsPowerShell\\Modules;$PSHOME\\Modules\"",
       "$ProgressPreference = 'SilentlyContinue'",
       "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility, Microsoft.PowerShell.Security, Microsoft.PowerShell.Archive -ErrorAction SilentlyContinue",
       "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
@@ -58,18 +32,14 @@
     "instructions": "Commands run in Windows PowerShell 5.1: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open."
   },
   {
-    "id": "pwsh",
-    "name": "PowerShell 7",
+    "id": "powershell",
+    "name": "Windows PowerShell 5.1",
     "shell": "cmd.exe",
-    "parameters": "/D /C chcp 65001 & pwsh.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
+    "parameters": "/D /C chcp 65001 & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
     "initialize": [
+      "$env:PSModulePath = \"$([Environment]::GetFolderPath('MyDocuments'))\\WindowsPowerShell\\Modules;$env:ProgramFiles\\WindowsPowerShell\\Modules;$PSHOME\\Modules\"",
       "$ProgressPreference = 'SilentlyContinue'",
-      "if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }",
-      "if (-not (Get-Command Write-Output -ErrorAction SilentlyContinue)) {",
-      "  foreach ($JanDll in 'Microsoft.PowerShell.Commands.Management.dll', 'Microsoft.PowerShell.Commands.Utility.dll', 'Microsoft.PowerShell.Security.dll') {",
-      "    Import-Module -Assembly ([Reflection.Assembly]::LoadFrom([IO.Path]::Combine($PSHOME, $JanDll)))",
-      "  }",
-      "}",
+      "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility, Microsoft.PowerShell.Security, Microsoft.PowerShell.Archive -ErrorAction SilentlyContinue",
       "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
       "$JanDir = [Environment]::CurrentDirectory",
       "try { Set-Location -LiteralPath $JanDir -ErrorAction Stop } catch { $null = New-PSDrive JanWs FileSystem $JanDir -Scope Global; Set-Location JanWs:\\ }",
@@ -87,7 +57,7 @@
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands run in PowerShell 7: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
+    "instructions": "Commands run in Windows PowerShell 5.1: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. It has no `&&`, `||`, `??` or `? :`; to go on only after success, use `if ($?) { ... }`. For text that is not plain ASCII, add `-Encoding UTF8` when reading or writing files. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "pwsh-file",
@@ -126,24 +96,36 @@
     "instructions": "Commands run in PowerShell 7: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open."
   },
   {
-    "id": "cmd",
-    "name": "Command Prompt",
+    "id": "pwsh",
+    "name": "PowerShell 7",
     "shell": "cmd.exe",
-    "parameters": "/D /Q",
-    "initialize": ["chcp 65001"],
+    "parameters": "/D /C chcp 65001 & pwsh.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -",
+    "initialize": [
+      "$ProgressPreference = 'SilentlyContinue'",
+      "if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }",
+      "if (-not (Get-Command Write-Output -ErrorAction SilentlyContinue)) {",
+      "  foreach ($JanDll in 'Microsoft.PowerShell.Commands.Management.dll', 'Microsoft.PowerShell.Commands.Utility.dll', 'Microsoft.PowerShell.Security.dll') {",
+      "    Import-Module -Assembly ([Reflection.Assembly]::LoadFrom([IO.Path]::Combine($PSHOME, $JanDll)))",
+      "  }",
+      "}",
+      "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)",
+      "$JanDir = [Environment]::CurrentDirectory",
+      "try { Set-Location -LiteralPath $JanDir -ErrorAction Stop } catch { $null = New-PSDrive JanWs FileSystem $JanDir -Scope Global; Set-Location JanWs:\\ }",
+      ""
+    ],
     "writeToFile": false,
     "commandExt": "",
-    "lineEnd": "crlf",
-    "prefix": ["(call )"],
+    "lineEnd": "lf",
+    "prefix": [],
     "postfix": [
-      "@echo off",
-      "echo.",
-      "echo Exit code: %errorlevel%",
-      "echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
+      "",
+      "\"`nExit code: $(if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "Set-PSDebug -Off",
+      "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands are typed into cmd.exe, line by line: write what one would type at the Command Prompt (e.g. `type`, `copy`, `set`, `%VAR%`, and `%i` in `for`), not bash/POSIX or PowerShell. Characters outside ASCII in a command are lost. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
+    "instructions": "Commands run in PowerShell 7: write PowerShell syntax (e.g. `Get-ChildItem`, `Get-Content`, `$env:VAR`, `;` between statements), not bash/POSIX. Relative paths work. For a full path, use `Convert-Path` rather than `$PWD` or `Resolve-Path`, which may show a drive other programs cannot open. Commands are typed line by line, so a here-string loses its empty lines. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "cmd-file",
@@ -169,33 +151,24 @@
     "instructions": "Commands run in cmd.exe, as a batch file: write batch syntax (e.g. `type`, `copy`, `set`, `%VAR%`, and `%%i` in `for`), not bash/POSIX or PowerShell. `setlocal` holds until the end of the command. In an app container, Windows refuses `dir` and `del`: use `for %%i in (*) do @echo %%i` there, and `md _del && move FILE _del && rd /s /q _del` to delete."
   },
   {
-    "id": "bash",
-    "name": "Git Bash",
+    "id": "cmd",
+    "name": "Command Prompt",
     "shell": "cmd.exe",
-    "parameters": "/D /C \"\"$(ProgramFiles)\\Git\\bin\\bash.exe\" --norc --noprofile --noediting -i 2<CON\"",
-    "initialize": [
-      "PS1= PS2= HISTFILE=",
-      "set +H",
-      "exec 2>&1"
-    ],
+    "parameters": "/D /Q",
+    "initialize": ["chcp 65001"],
     "writeToFile": false,
     "commandExt": "",
-    "lineEnd": "lf",
-    "prefix": [
-      "read -t 0.01 2>/dev/null </dev/tty || true"
-    ],
+    "lineEnd": "crlf",
+    "prefix": ["(call )"],
     "postfix": [
-      "{",
-      "  JAN_EXIT=$?",
-      "  set +xv",
-      "} 2>/dev/null",
-      "echo",
-      "echo \"Exit code: $JAN_EXIT\"",
+      "@echo off",
+      "echo.",
+      "echo Exit code: %errorlevel%",
       "echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands run in Git Bash: write bash syntax, not PowerShell or cmd. Windows paths need quotes or forward slashes (`C:/Users`). If a command of several lines is stopped, only the line that runs is. The lines after it still run."
+    "instructions": "Commands are typed into cmd.exe, line by line: write what one would type at the Command Prompt (e.g. `type`, `copy`, `set`, `%VAR%`, and `%i` in `for`), not bash/POSIX or PowerShell. Characters outside ASCII in a command are lost. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "bash-file",
@@ -228,27 +201,33 @@
     "instructions": "Commands run in Git Bash: write bash syntax, not PowerShell or cmd. Windows paths need quotes or forward slashes (`C:/Users`)."
   },
   {
-    "id": "python",
-    "name": "Python",
-    "shell": "python.exe",
-    "parameters": "-u -X utf8 -c \"import code, msvcrt, os; jan_in = open(msvcrt.open_osfhandle($(PIPE), os.O_RDONLY), encoding='utf-8'); code.interact('', lambda _: (jan_in.readline() or os._exit(0)).rstrip(chr(10)), exitmsg='')\"",
+    "id": "bash",
+    "name": "Git Bash",
+    "shell": "cmd.exe",
+    "parameters": "/D /C \"\"$(ProgramFiles)\\Git\\bin\\bash.exe\" --norc --noprofile --noediting -i 2<CON\"",
     "initialize": [
-      "import sys",
-      "sys.last_value = None"
+      "PS1= PS2= HISTFILE=",
+      "set +H",
+      "exec 2>&1"
     ],
     "writeToFile": false,
     "commandExt": "",
     "lineEnd": "lf",
-    "prefix": [],
+    "prefix": [
+      "read -t 0.01 2>/dev/null </dev/tty || true"
+    ],
     "postfix": [
-      "",
-      "print(f'\\nExit code: {int(sys.last_value is not None)}')",
-      "print('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
-      "sys.last_value = None"
+      "{",
+      "  JAN_EXIT=$?",
+      "  set +xv",
+      "} 2>/dev/null",
+      "echo",
+      "echo \"Exit code: $JAN_EXIT\"",
+      "echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
-    "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`. Commands are typed line by line, as at the prompt of Python: a block ends at the first empty line, so there can be none in it, and there has to be one after it. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
+    "instructions": "Commands run in Git Bash: write bash syntax, not PowerShell or cmd. Windows paths need quotes or forward slashes (`C:/Users`). If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   },
   {
     "id": "python-file",
@@ -273,5 +252,28 @@
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
     "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`. Only what you print is shown."
+  },
+  {
+    "id": "python",
+    "name": "Python",
+    "shell": "python.exe",
+    "parameters": "-u -X utf8 -c \"import code, msvcrt, os; jan_in = open(msvcrt.open_osfhandle($(PIPE), os.O_RDONLY), encoding='utf-8'); code.interact('', lambda _: (jan_in.readline() or os._exit(0)).rstrip(chr(10)), exitmsg='')\"",
+    "initialize": [
+      "import sys",
+      "sys.last_value = None"
+    ],
+    "writeToFile": false,
+    "commandExt": "",
+    "lineEnd": "lf",
+    "prefix": [],
+    "postfix": [
+      "",
+      "print(f'\\nExit code: {int(sys.last_value is not None)}')",
+      "print('JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR')",
+      "sys.last_value = None"
+    ],
+    "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
+    "interrupt": [],
+    "instructions": "Commands run in Python: write Python code, not bash/POSIX, PowerShell or cmd. To start a program, use `subprocess`. Commands are typed line by line, as at the prompt of Python: a block ends at the first empty line, so there can be none in it, and there has to be one after it. If a command of several lines is stopped, only the line that runs is. The lines after it still run."
   }
 ]

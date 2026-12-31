@@ -76,11 +76,6 @@ type ProviderObject = {
   icon?: string
   /** Wire format of a remote provider's HTTP API. Missing = 'openai'. */
   api_type?: ProviderApiType
-  /**
-   * Set while migrating settings from a stock Jan, until DataProvider has
-   * looked up whether the user ever stored a key for this provider.
-   */
-  legacy_built_in?: boolean
 }
 
 /**

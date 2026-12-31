@@ -520,16 +520,18 @@ pub fn search_collection(
     };
 
     if has_vec && prefer_ann {
-        search_ann(conn, query_embedding, limit, file_ids)
+        search_ann(conn, query_embedding, limit, threshold, file_ids)
     } else {
         search_linear(conn, query_embedding, limit, threshold, file_ids)
     }
 }
 
+/// The scores are those of [`search_linear`], and so is what `threshold` leaves out.
 fn search_ann(
     conn: &Connection,
     query_embedding: &[f32],
     limit: usize,
+    threshold: f32,
     file_ids: Option<Vec<String>>,
 ) -> Result<Vec<SearchResult>, VectorDBError> {
     let json_vec = embedding_to_json(query_embedding)?;
@@ -538,7 +540,7 @@ fn search_ann(
     let query = if let Some(ref ids) = file_ids {
         let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         format!(
-            "SELECT c.id, c.text, c.file_id, c.chunk_file_order, v.distance
+            "SELECT c.id, c.text, c.file_id, c.chunk_file_order, 1 - vec_distance_cosine(v.embedding, ?1)
              FROM chunks_vec v
              JOIN chunks c ON c.rowid = v.rowid
              WHERE v.embedding MATCH ?1 AND k = ?2 AND c.file_id IN ({})
@@ -546,7 +548,7 @@ fn search_ann(
             placeholders
         )
     } else {
-        "SELECT c.id, c.text, c.file_id, c.chunk_file_order, v.distance
+        "SELECT c.id, c.text, c.file_id, c.chunk_file_order, 1 - vec_distance_cosine(v.embedding, ?1)
          FROM chunks_vec v
          JOIN chunks c ON c.rowid = v.rowid
          WHERE v.embedding MATCH ?1 AND k = ?2
@@ -593,12 +595,16 @@ fn search_ann(
         let text: String = row.get(1)?;
         let file_id: String = row.get(2)?;
         let chunk_file_order: i64 = row.get(3)?;
-        let distance: f32 = row.get(4)?;
+        // A vector of nothing but zeros is like no other.
+        let score = row.get::<_, Option<f32>>(4)?.unwrap_or_default();
+        if score < threshold {
+            continue;
+        }
 
         results.push(SearchResult {
             id,
             text,
-            score: Some(distance),
+            score: Some(score),
             file_id,
             chunk_file_order,
         });

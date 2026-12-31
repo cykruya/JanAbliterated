@@ -2,28 +2,11 @@
 //! upstream layer: tool-schema normalization and key-rotation status checks.
 //! Tauri-free so the headless CLI build can use it without the proxy.
 
-#[cfg(not(feature = "cli"))]
 use reqwest::StatusCode;
 
 const SCHEMA_PRIMITIVE_TYPES: &[&str] = &[
     "string", "number", "integer", "boolean", "null", "array", "object",
 ];
-
-// llama.cpp's json-schema-to-grammar emits PCRE `\d` for these formats,
-// which GBNF rejects; the failed grammar silently disables tool-call JSON.
-const LLAMACPP_BROKEN_STRING_FORMATS: &[&str] = &["date", "time", "date-time"];
-
-fn pattern_has_pcre_shorthand(pattern: &str) -> bool {
-    let bytes = pattern.as_bytes();
-    let mut i = 0;
-    while i + 1 < bytes.len() {
-        if bytes[i] == b'\\' && matches!(bytes[i + 1], b'd' | b'D' | b'w' | b'W' | b's' | b'S') {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
 
 /// If `value` is a bare string naming a JSON-schema primitive type (e.g.
 /// `"string"`), expand it to `{ "type": <that> }`. Some tool generators emit
@@ -79,24 +62,6 @@ pub(crate) fn normalize_openai_tool_parameters_schema(schema: &mut serde_json::V
                 );
             }
 
-            let drop_format = map
-                .get("format")
-                .and_then(|v| v.as_str())
-                .map(|f| LLAMACPP_BROKEN_STRING_FORMATS.contains(&f))
-                .unwrap_or(false);
-            if drop_format {
-                map.remove("format");
-            }
-
-            let drop_pattern = map
-                .get("pattern")
-                .and_then(|v| v.as_str())
-                .map(pattern_has_pcre_shorthand)
-                .unwrap_or(false);
-            if drop_pattern {
-                map.remove("pattern");
-            }
-
             // Recurse, with shorthand expansion for keys whose direct children
             // are schema nodes.
             for (key, v) in map.iter_mut() {
@@ -140,10 +105,30 @@ pub(crate) fn normalize_openai_tool_parameters_schema(schema: &mut serde_json::V
     }
 }
 
-// Only the desktop proxy calls this, and its tests live in `core::server`, which
-// is itself absent from the CLI build.
-#[cfg(not(feature = "cli"))]
-pub(crate) fn normalize_openai_tools_in_chat_body(body: &mut serde_json::Value) {
+/// What a schema says about a string that llama.cpp makes a grammar of which it then
+/// refuses: these formats, and patterns with `\\d` and the like. The model still has the
+/// type and the description.
+fn without_what_the_engine_refuses(schema: &mut serde_json::Value) {
+    match schema {
+        serde_json::Value::Object(map) => {
+            if map.get("format").is_some_and(|f| matches!(f.as_str(), Some("date" | "time" | "date-time"))) {
+                map.remove("format");
+            }
+            let shorthand = |pattern: &str| {
+                pattern.as_bytes().windows(2).any(|w| w[0] == b'\\' && b"dDwWsS".contains(&w[1]))
+            };
+            if map.get("pattern").and_then(|p| p.as_str()).is_some_and(shorthand) {
+                map.remove("pattern");
+            }
+            map.values_mut().for_each(without_what_the_engine_refuses);
+        }
+        serde_json::Value::Array(all) => all.iter_mut().for_each(without_what_the_engine_refuses),
+        _ => {}
+    }
+}
+
+/// Makes the tools of a request such that the own engine takes them.
+pub(crate) fn tools_for_the_engine(body: &mut serde_json::Value) {
     let tools = match body.get_mut("tools") {
         Some(t) => t,
         None => return,
@@ -165,12 +150,11 @@ pub(crate) fn normalize_openai_tools_in_chat_body(body: &mut serde_json::Value) 
         };
 
         normalize_openai_tool_parameters_schema(parameters);
+        without_what_the_engine_refuses(parameters);
     }
 }
 
-/// Only the desktop API-server path branches on this; the agent's key
-/// rotation lives in `agent::genai_bridge`.
-#[cfg(not(feature = "cli"))]
+/// Whether the next API key is worth a try.
 pub(crate) fn http_status_indicates_api_key_retry(status: StatusCode) -> bool {
     matches!(
         status,

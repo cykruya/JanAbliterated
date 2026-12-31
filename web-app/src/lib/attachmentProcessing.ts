@@ -116,8 +116,9 @@ export const withKinds = (
   )
 
 /**
- * What is to be done with a document whose content is known. In a project,
- * documents are for all of its conversations, unless the user says otherwise.
+ * What is to be done with a document whose content is known: what the user has set or
+ * chosen for it. If that is up to Jan, those of a project are for all of its
+ * conversations.
  */
 export const routeOf = (
   doc: Attachment,
@@ -126,8 +127,9 @@ export const routeOf = (
 ): ParseMode => {
   const mode = doc.parseMode ?? parsePreference
   if (mode === 'copy' || uploadServerOf(mode) !== undefined) return mode
+  if (mode !== 'auto') return mode
   if (projectId) return 'embeddings'
-  if (mode !== 'auto' || doc.isText !== false) return mode
+  if (doc.isText !== false) return mode
   // Nothing to read for the model, but its shell may have programs that can.
   return chatShellMode(threadId) === 'disabled' ? 'embeddings' : 'copy'
 }
@@ -444,6 +446,8 @@ export const processAttachmentsForSend = async (
               useAttachments.getState().convertLineEndings
             )
         } catch (err) {
+          // Whatever the user has chosen is what is done, or it is said that it cannot be.
+          if (!decideBySize) throw err
           console.warn(`Failed to parse ${doc.name} for inline use`, err)
         }
       }
@@ -477,8 +481,6 @@ export const processAttachmentsForSend = async (
       }
 
       // Default: ingest as embeddings.
-      // Also reached when targetMode is 'inline' but parsedContent is absent
-      // (i.e. parsing failed above) — intentional: embeddings is the safe fallback.
       notifyUpdate(doc.name, 'processing')
 
       const res = projectId

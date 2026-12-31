@@ -9,7 +9,6 @@ use std::sync::LazyLock;
 use std::time::Duration;
 use url::Url;
 
-pub const FETCH_MAX_CHARS: usize = 40_000;
 const SEARCH_DEFAULT_COUNT: u32 = 5;
 const SEARCH_MAX_COUNT: u32 = 20;
 /// Far above any page worth reading, low enough not to exhaust memory.
@@ -55,12 +54,10 @@ pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
     } else {
         (String::new(), response.text)
     };
-    let truncated = content.chars().nth(FETCH_MAX_CHARS).is_some();
     Ok(FetchedPage {
         url: response.url.to_string(),
         title,
-        content: parse::clip(&content, FETCH_MAX_CHARS),
-        truncated,
+        content,
     })
 }
 

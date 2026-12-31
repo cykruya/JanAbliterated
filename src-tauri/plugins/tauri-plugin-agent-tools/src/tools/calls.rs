@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{oneshot, Notify};
 
-use super::{ImageContentPart, ShellDone, ShellDoneSink, ShellEvent};
+use super::ImageContentPart;
 use crate::notes::{note, with_note};
 
 /// What has come of a call.
@@ -51,19 +51,12 @@ pub struct Call {
 }
 
 /// Who is told that a call has ended without the model waiting for it.
-#[derive(Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tell {
     /// Nobody, so that the model has to fetch the result.
     Nobody,
     /// Whoever called [`on_ended`], who then has to take the [`reports`].
     App,
-    Sink(ShellDoneSink),
-}
-
-impl From<Option<ShellDoneSink>> for Tell {
-    fn from(sink: Option<ShellDoneSink>) -> Self {
-        sink.map_or(Tell::App, Tell::Sink)
-    }
 }
 
 struct Entry {
@@ -121,21 +114,11 @@ impl Waited {
 /// Two may have waited for it.
 const GONE: &str = "ERROR: you already have the result of this call.";
 
-/// Wait for a call for `limit`, or as long as it takes. `late` gets its number if it
-/// takes longer, before anybody is told that it has ended. If this is dropped before
-/// it has an answer, nobody wants one, and a tool is stopped.
-pub async fn attend(
-    thread: Option<&str>,
-    call: Call,
-    limit: Option<Duration>,
-    late: impl FnOnce(u64),
-) -> Waited {
+/// Wait for a call for `limit`, or as long as it takes. If this is dropped before it has an
+/// answer, nobody wants one, and a tool is stopped.
+pub async fn attend(thread: Option<&str>, call: Call, limit: Option<Duration>) -> Waited {
     let thread = thread.unwrap_or_default().to_string();
-    let reported = match call.tell {
-        Tell::Nobody => false,
-        Tell::App => ON_ENDED.get().is_some() && !thread.is_empty(),
-        Tell::Sink(_) => true,
-    };
+    let reported = call.tell == Tell::App && ON_ENDED.get().is_some() && !thread.is_empty();
     let (id, _waiting) = begin(&thread, call);
     let mut unanswered = Unanswered(Some((&thread, id)));
     let waited = wait_for(&thread, id, limit).await;
@@ -146,7 +129,6 @@ pub async fn attend(
             if let Some(entry) = entry(&mut calls(), &thread, id) {
                 entry.late = true;
             }
-            late(id);
             Waited::StillRunning(still_running(&so_far, limit, id, reported))
         }
         Some(ended) => ended,
@@ -219,34 +201,11 @@ fn remove(calls: &mut Calls, thread: &str, id: u64) -> Option<Entry> {
 
 /// Say that a call has ended, unless somebody waits for it, who then knows.
 fn ring(thread: &str, id: u64) {
-    let done = {
-        let mut calls = calls();
-        let Some(entry) = entry(&mut calls, thread, id) else { return };
-        if entry.outcome.is_none() || entry.waiting > 0 || entry.told {
-            return;
-        }
-        match entry.tell.clone() {
-            Tell::Nobody => return,
-            Tell::App => None,
-            Tell::Sink(sink) => remove(&mut calls, thread, id).map(|entry| (sink, entry)),
-        }
-    };
-    match done {
-        Some((sink, entry)) => {
-            let outcome = entry.outcome.unwrap_or_default();
-            sink(ShellEvent::Finished(ShellDone {
-                id,
-                command: entry.what,
-                elapsed_secs: entry.seconds,
-                output: outcome.text,
-                failed: outcome.failed,
-            }))
-        }
-        None => {
-            if let Some(ring) = ON_ENDED.get() {
-                ring(thread)
-            }
-        }
+    let news = entry(&mut calls(), thread, id).is_some_and(|entry| {
+        entry.outcome.is_some() && entry.waiting == 0 && !entry.told && entry.tell == Tell::App
+    });
+    if let Some(ring) = ON_ENDED.get().filter(|_| news) {
+        ring(thread)
     }
 }
 
@@ -275,9 +234,6 @@ async fn wait_for(thread: &str, id: u64, limit: Option<Duration>) -> Option<Wait
             let entry = entry(&mut calls, thread, id)?;
             if entry.outcome.is_some() {
                 let entry = remove(&mut calls, thread, id)?;
-                if let (Tell::Sink(sink), true) = (&entry.tell, entry.late) {
-                    sink(ShellEvent::Collected(id));
-                }
                 let mut outcome = entry.outcome?;
                 if let Some(before) = so_far.filter(|text| !text.is_empty()) {
                     outcome.text = format!("{before}\n{}", outcome.text);
@@ -551,9 +507,15 @@ mod tests {
         }
 
         async fn attend(&self, call: Call, limit: Option<u64>) -> (Option<u64>, String) {
-            let mut late = None;
             let limit = limit.map(Duration::from_secs);
-            let waited = attend(Some(&self.thread), call, limit, |id| late = Some(id)).await;
+            let waited = attend(Some(&self.thread), call, limit).await;
+            let late = match &waited {
+                Waited::Ended(_) => None,
+                Waited::StillRunning(text) => {
+                    let (_, rest) = text.split_once(" as call ").unwrap();
+                    rest.split('.').next().unwrap().parse().ok()
+                }
+            };
             (late, waited.outcome().text)
         }
     }
@@ -676,7 +638,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_tool_whose_first_answer_nobody_wants_any_more_is_stopped() {
         let (mut fake, call) = fake("gone");
-        let wait = attend(Some("gone"), call, None, |_| ());
+        let wait = attend(Some("gone"), call, None);
         assert!(tokio::time::timeout(Duration::from_secs(1), wait).await.is_err());
         assert_eq!(*fake.stopped.lock().unwrap(), 1);
         fake.end("late");
@@ -708,34 +670,8 @@ mod tests {
             }
             let _ = fake.end.take().unwrap().send(Outcome { text: "stopped".into(), ..Default::default() });
         };
-        let wait = attend(Some("stop"), call, None, |_| ());
+        let wait = attend(Some("stop"), call, None);
         assert_eq!(tokio::join!(wait, stop, end).0.outcome().text, "stopped");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_sink_gets_what_ends_and_is_told_what_was_fetched() {
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let sink: ShellDoneSink = {
-            let events = events.clone();
-            Arc::new(move |event| events.lock().unwrap().push(format!("{event:?}")))
-        };
-        let (mut one, mut call) = fake("sink");
-        call.tell = Tell::Sink(sink.clone());
-        let id = one.attend(call, Some(1)).await.0.unwrap();
-        one.end("x");
-        while events.lock().unwrap().is_empty() {
-            tokio::task::yield_now().await;
-        }
-        let first = events.lock().unwrap().remove(0);
-        assert!(first.starts_with("Finished") && first.contains(&format!("id: {id}")), "{first}");
-        assert!(reports("sink").is_empty());
-
-        let (mut two, mut call) = fake("sink");
-        call.tell = Tell::Sink(sink);
-        let id = two.attend(call, Some(1)).await.0.unwrap();
-        two.end("y");
-        assert_eq!(again(Some("sink"), Some(id), false, None).await.text, "y");
-        assert_eq!(*events.lock().unwrap(), [format!("Collected({id})")]);
     }
 
     #[test]

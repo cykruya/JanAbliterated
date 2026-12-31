@@ -1,14 +1,10 @@
-//! OS-level confinement for the `bash` tool.
-//!
-//! The static command scan in [`super::cmdscan`] bounds *which* commands run; this
-//! module bounds what they can reach once running. Three properties, identical on
-//! every backend:
+//! OS-level confinement for the shell of a chat: what its commands can reach. Three
+//! properties, identical on every backend:
 //!
 //! - reads: everything except `$HOME`, with the thread workspace carved back in
 //!   (it lives under `$HOME`, so the carve-out is what keeps the sandbox usable
 //!   while `settings.json`, provider keys, and the rest of the Jan data folder
-//!   stay unreadable). The CLI can opt into `home_readonly`, which instead
-//!   mounts `$HOME` read-only so `git`/`ssh` credential helpers work. Reads
+//!   stay unreadable). Reads
 //!   outside `$HOME` stay open because a process cannot start without its
 //!   interpreter, loader, and libraries.
 //! - writes: the thread workspace and a private temp dir, nothing else.
@@ -42,7 +38,7 @@ pub enum Backend {
     Seatbelt,
     Bubblewrap,
     AppContainer,
-    /// No enforcement available. `bash` is withheld rather than run unconfined.
+    /// No enforcement available. The shell is withheld rather than run unconfined.
     None,
 }
 
@@ -65,12 +61,8 @@ impl Backend {
 pub struct Policy {
     /// The thread workspace: the only path that stays both readable and writable.
     pub workspace: PathBuf,
-    /// The agent's data-folder root. On the desktop this is the Jan data folder
-    /// (holding the permanent store, `settings.json`, and model files); it is
-    /// masked from the sandbox like `$HOME`, because a relocated `JAN_DATA_FOLDER`
-    /// outside `$HOME` would otherwise leave all of it readable by the shell. The
-    /// CLI leaves this unset: there the project itself is the workspace, so
-    /// masking it would hide the very files the agent works on.
+    /// The data folder of Jan, masked like `$HOME`: with the memories, `settings.json` and
+    /// the models it need not be in there.
     pub mask_root: Option<PathBuf>,
     pub allow_network: bool,
     /// Besides the internet, or instead of it: the user's own network and servers on this
@@ -79,13 +71,6 @@ pub struct Policy {
     /// Give it the two devices Git needs. Only AppContainer keeps them back; see
     /// [`appcontainer::is_git_allowed`].
     pub allow_git: bool,
-    /// Expose `$HOME` to the sandboxed shell read-only instead of hiding it.
-    /// The CLI turns this on so helpers that read the user's home (`git`/`ssh`
-    /// credential helpers, `~/.ssh/config`, `~/.netrc`) work, while writes stay
-    /// confined to the workspace at the mount/policy layer. Off by default: the
-    /// desktop keeps the full isolation so `settings.json` and provider keys
-    /// stay out of the shell's reach.
-    pub home_readonly: bool,
     /// A session-scoped host directory the shell may write to for the whole run,
     /// instead of a scratch that vanishes between commands. How it is exposed is
     /// per backend: bubblewrap binds it over `/tmp`, replacing the volatile
@@ -94,18 +79,6 @@ pub struct Policy {
     /// The directory must already exist before the sandbox is built (the
     /// backends reference it, they do not create it).
     pub scratch_root: Option<PathBuf>,
-    /// Folders the user attached read-only. Bound after the `$HOME`/data-folder
-    /// masks (so a project under either survives) and before the workspace bind
-    /// (so one can never shadow the only writable path).
-    pub read_roots: Vec<PathBuf>,
-    /// The subset of attached folders the surface marked writable. Bound (or
-    /// allowed) read-write in the same position as `read_roots`; an entry
-    /// present in both lists is bound once, writable.
-    pub write_roots: Vec<PathBuf>,
-    /// The Jan home (`~/.jan`), hidden from the shell wherever it sits: under a
-    /// read-only `$HOME`, inside the workspace (running in `$HOME`), or around
-    /// it (a Jan worktree in `~/.jan/worktrees/`). See [`Policy::with_hide_root`].
-    pub hide_root: Option<PathBuf>,
 }
 
 impl Policy {
@@ -116,49 +89,12 @@ impl Policy {
             allow_network,
             allow_local_network: false,
             allow_git: false,
-            home_readonly: false,
             scratch_root: None,
-            read_roots: Vec::new(),
-            write_roots: Vec::new(),
-            hide_root: None,
         }
     }
 
     fn any_network(&self) -> bool {
         self.allow_network || self.allow_local_network
-    }
-
-    /// Hide `hide_root` from the sandboxed shell. The gate's token scan of the
-    /// command string is best-effort; this is what makes the directory
-    /// unreachable to the spellings a scan cannot see (`cd ~; cat .jan/*`, a
-    /// script the shell writes and runs). Not enforced on AppContainer, where
-    /// carving a subpath back out of a granted folder would mean writing a deny
-    /// ACE onto the user's directory; there the scan stands alone.
-    pub fn with_hide_root(mut self, hide_root: &Path) -> Self {
-        self.hide_root = Some(hide_root.to_path_buf());
-        self
-    }
-
-    /// True when a bind of the workspace or an attached root would re-expose the
-    /// hidden directory, so it has to be masked again after those binds.
-    fn hide_under_a_bind(&self, hide: &Path) -> bool {
-        std::iter::once(&self.workspace)
-            .chain(&self.read_roots)
-            .chain(&self.write_roots)
-            .any(|root| hide.starts_with(root) && hide != root)
-    }
-
-    /// Attach read-only roots. See [`Policy::read_roots`] for why their bind
-    /// order relative to the masks and the workspace is load-bearing.
-    pub fn with_read_roots(mut self, read_roots: Vec<PathBuf>) -> Self {
-        self.read_roots = read_roots;
-        self
-    }
-
-    /// Mark attached roots writable. See [`Policy::write_roots`].
-    pub fn with_write_roots(mut self, write_roots: Vec<PathBuf>) -> Self {
-        self.write_roots = write_roots;
-        self
     }
 
     /// Mask `mask_root` from the sandboxed shell. The desktop data folder holds
@@ -170,14 +106,8 @@ impl Policy {
         self
     }
 
-    /// Expose `$HOME` read-only instead of masking it. See [`Policy::home_readonly`].
-    pub fn with_home_readonly(mut self, home_readonly: bool) -> Self {
-        self.home_readonly = home_readonly;
-        self
-    }
-
-    /// Expose `scratch_root` to the shell so scratch files persist across `bash`
-    /// calls in a session instead of being discarded with each private tmpfs.
+    /// Expose `scratch_root` to the shell so scratch files persist across
+    /// commands in a session instead of being discarded with each private tmpfs.
     /// See [`Policy::scratch_root`]. The directory must already exist (the
     /// caller creates and owns its lifecycle).
     pub fn with_scratch_root(mut self, scratch_root: &Path) -> Self {
@@ -249,7 +179,7 @@ fn detect() -> Backend {
 /// scratch over `/tmp`, so the host path does not exist in that namespace;
 /// Seatbelt and AppContainer mount nothing, so the real path is the only one
 /// that resolves -- and it is the same name the filesystem tools use there, so
-/// a file written by `bash` can be read back by `read`. `None` when the caller
+/// `None` when the caller
 /// set no scratch: the shell then keeps the host's own temp dir.
 pub fn scratch_env_path(backend: Backend, policy: &Policy) -> Option<PathBuf> {
     let scratch = policy.scratch_root.as_ref()?;
@@ -257,6 +187,17 @@ pub fn scratch_env_path(backend: Backend, policy: &Policy) -> Option<PathBuf> {
         Backend::Bubblewrap => PathBuf::from("/tmp"),
         _ => scratch.clone(),
     })
+}
+
+/// The name of a file for the shell, which may have the folder of the `scratch` elsewhere.
+pub fn shown_path(scratch: Option<&Path>, path: &Path) -> String {
+    let inside = scratch.and_then(|scratch| path.strip_prefix(scratch).ok());
+    match (backend(), inside) {
+        (Backend::Bubblewrap, Some(inside)) => Path::new("/tmp").join(inside),
+        _ => path.to_path_buf(),
+    }
+    .to_string_lossy()
+    .into_owned()
 }
 
 /// Wrap `cfg` so the shell it describes runs confined. The returned config keeps
@@ -268,13 +209,11 @@ pub fn wrap(cfg: &ShellConfig, policy: &Policy) -> Option<ShellConfig> {
         Backend::Bubblewrap => Some(ShellConfig {
             program: bwrap_path()?,
             args: bwrap_args(policy, cfg),
-            kind: cfg.kind,
             verbatim: false,
         }),
         Backend::Seatbelt => Some(ShellConfig {
             program: PathBuf::from(seatbelt_program()),
             args: seatbelt_args(policy, cfg),
-            kind: cfg.kind,
             verbatim: false,
         }),
         // AppContainer is a token attribute on the spawn rather than an argv
@@ -292,7 +231,6 @@ pub fn wrap(cfg: &ShellConfig, policy: &Policy) -> Option<ShellConfig> {
                 policy.allow_git,
                 cfg,
             ),
-            kind: cfg.kind,
             verbatim: false,
         }),
         Backend::None => None,
@@ -414,7 +352,7 @@ fn bwrap_path() -> Option<PathBuf> {
             Path::new("/bin/bwrap"),
         ];
         select_bwrap_or_path(candidates, Path::new("/"), 0, bwrap_usable, || {
-            super::proc::which("bwrap")
+            super::proc::find_program("bwrap").ok()
         })
     })
     .clone()
@@ -480,7 +418,7 @@ pub fn bwrap_args(policy: &Policy, cfg: &ShellConfig) -> Vec<String> {
     // `/tmp`: by default a private tmpfs, writable and discarded with the
     // sandbox. When a session-scoped scratch root is set, bind it over `/tmp`
     // instead (the tmpfs would shadow it), so scratch files persist across
-    // `bash` calls for the whole run.
+    // commands for the whole conversation.
     if let Some(scratch) = &policy.scratch_root {
         let scratch = scratch.to_string_lossy();
         push(&mut args, &["--bind", &scratch, "/tmp"]);
@@ -491,24 +429,8 @@ pub fn bwrap_args(policy: &Policy, cfg: &ShellConfig) -> Vec<String> {
     // An empty tmpfs over $HOME hides user files without needing a deny rule.
     // The workspace is re-bound on top, so it survives while its siblings (the
     // permanent memory/skills store, settings.json, model files) do not.
-    //
-    // With `home_readonly` the CLI instead mounts $HOME read-only so helpers
-    // that read it (git/ssh credential helpers, ~/.ssh/config, ~/.netrc) work;
-    // the read-only mount is what keeps writes out even if the command tries.
-    // It is deliberately read-only, so no later rw bind can shadow it.
     if let Some(home) = home_dir() {
-        if policy.home_readonly {
-            push(
-                &mut args,
-                &[
-                    "--ro-bind",
-                    &home.to_string_lossy(),
-                    &home.to_string_lossy(),
-                ],
-            );
-        } else {
-            push(&mut args, &["--tmpfs", &home.to_string_lossy()]);
-        }
+        push(&mut args, &["--tmpfs", &home.to_string_lossy()]);
     }
     // Mask a relocated data folder the same way: `$HOME` hiding alone would leave
     // a `JAN_DATA_FOLDER` outside the home readable, exposing the permanent
@@ -517,41 +439,7 @@ pub fn bwrap_args(policy: &Policy, cfg: &ShellConfig) -> Vec<String> {
     if let Some(mask) = &policy.mask_root {
         push(&mut args, &["--tmpfs", &mask.to_string_lossy()]);
     }
-    // The Jan home, masked with the others: before the binds below, so a
-    // workspace living under it (a Jan worktree) is punched back through.
-    if let Some(hide) = &policy.hide_root {
-        push(&mut args, &["--tmpfs", &hide.to_string_lossy()]);
-    }
-
-    // Between the masks above and the workspace below, and that position is the
-    // enforcement: after the `$HOME`/data-folder tmpfs so a project living under
-    // either is punched back through, and before the workspace bind so a read
-    // root can never shadow the one writable path. Read-only, so nothing the
-    // shell does can write into the user's own folder. Not `--ro-bind-try`: a
-    // root that vanished should fail loudly rather than silently unmount.
-    for root in &policy.read_roots {
-        // A root the surface also marked writable is bound once, below, rw: a
-        // later rw bind would shadow this one anyway, so skipping is the same
-        // mount table with one entry instead of two.
-        if policy.write_roots.contains(root) {
-            continue;
-        }
-        let root = root.to_string_lossy();
-        push(&mut args, &["--ro-bind", &root, &root]);
-    }
-    // Same position and the same reasoning as the read roots; `--bind` is the
-    // whole difference, which is what makes the attached folder writable.
-    for root in &policy.write_roots {
-        let root = root.to_string_lossy();
-        push(&mut args, &["--bind", &root, &root]);
-    }
-
     push(&mut args, &["--bind", &ws, &ws]);
-    // And again after, when a bind contains it (running in `$HOME`): the
-    // workspace bind would otherwise shadow the mask above and re-expose it.
-    if let Some(hide) = policy.hide_root.as_deref().filter(|h| policy.hide_under_a_bind(h)) {
-        push(&mut args, &["--tmpfs", &hide.to_string_lossy()]);
-    }
     push(&mut args, &["--chdir", &ws]);
 
     // Drops the network, pid, ipc, uts and cgroup namespaces along with the
@@ -585,15 +473,9 @@ fn seatbelt_program() -> &'static str {
     }
 }
 
-/// Seatbelt rules hiding the Jan home; where they go in the profile decides
-/// whether they win over the workspace allow (see [`seatbelt_policy`]).
-const HIDE_RULES: &str = "(deny file-read* (subpath (param \"HIDE_ROOT\")))\n\
-                          (deny file-write* (subpath (param \"HIDE_ROOT\")))\n";
-
 /// Seatbelt profile. `(deny default)` closes everything, then each section opens
 /// the narrowest thing that works. Later rules win, which is what lets the
-/// workspace be re-allowed after `$HOME` is denied (or, with `home_readonly`,
-/// lets the home stay readable while writes remain confined).
+/// workspace be re-allowed after `$HOME` is denied.
 pub fn seatbelt_policy(policy: &Policy) -> String {
     let mut p = String::from(
         "(version 1)\n\
@@ -621,21 +503,11 @@ pub fn seatbelt_policy(policy: &Policy) -> String {
          ; Reads: open, minus the user's home, plus the workspace back.\n\
          (allow file-read*)\n",
     );
-    if home_dir().is_some() && !policy.home_readonly {
+    if home_dir().is_some() {
         p.push_str("(deny file-read* (subpath (param \"HOME_ROOT\")))\n");
     }
     if policy.mask_root.is_some() {
         p.push_str("(deny file-read* (subpath (param \"MASK_ROOT\")))\n");
-    }
-    // Later rules win. Denied here, before the allows below, when the
-    // workspace lives under the Jan home (a worktree) so it is read back; when
-    // the home lies inside an allowed root instead, the deny goes last.
-    let hide_last = policy
-        .hide_root
-        .as_deref()
-        .is_some_and(|h| policy.hide_under_a_bind(h));
-    if policy.hide_root.is_some() && !hide_last {
-        p.push_str(HIDE_RULES);
     }
     p.push_str(
         "(allow file-read* (subpath (param \"WORKSPACE\")))\n\
@@ -654,27 +526,6 @@ pub fn seatbelt_policy(policy: &Policy) -> String {
             "(allow file-read* (subpath (param \"SCRATCH\")))\n\
              (allow file-write* (subpath (param \"SCRATCH\")))\n",
         );
-    }
-    // After the HOME/MASK denials, so an attached folder inside either is read
-    // back: in Seatbelt the later rule wins. Read only — no matching
-    // `file-write*`, so `(deny default)` keeps the folder unwritable. Emitted
-    // one per root, and only with the matching `-DREAD_ROOT_n`, since
-    // sandbox-exec refuses a profile referencing an unsupplied parameter.
-    for i in 0..policy.read_roots.len() {
-        p.push_str(&format!(
-            "(allow file-read* (subpath (param \"READ_ROOT_{i}\")))\n"
-        ));
-    }
-    // Writable attached roots: read *and* write allowed, same position so the
-    // HOME/MASK denials above are overridden for them too.
-    for i in 0..policy.write_roots.len() {
-        p.push_str(&format!(
-            "(allow file-read* (subpath (param \"WRITE_ROOT_{i}\")))\n\
-             (allow file-write* (subpath (param \"WRITE_ROOT_{i}\")))\n"
-        ));
-    }
-    if hide_last {
-        p.push_str(HIDE_RULES);
     }
     if policy.any_network() {
         p.push_str(
@@ -705,15 +556,6 @@ pub fn seatbelt_args(policy: &Policy, cfg: &ShellConfig) -> Vec<String> {
     ));
     if let Some(mask) = &policy.mask_root {
         args.push(format!("-DMASK_ROOT={}", mask.to_string_lossy()));
-    }
-    if let Some(hide) = &policy.hide_root {
-        args.push(format!("-DHIDE_ROOT={}", hide.to_string_lossy()));
-    }
-    for (i, root) in policy.read_roots.iter().enumerate() {
-        args.push(format!("-DREAD_ROOT_{i}={}", root.to_string_lossy()));
-    }
-    for (i, root) in policy.write_roots.iter().enumerate() {
-        args.push(format!("-DWRITE_ROOT_{i}={}", root.to_string_lossy()));
     }
     args.push(format!(
         "-DTMPDIR={}",
@@ -768,41 +610,16 @@ pub fn denial_hint(policy: &Policy) -> String {
         true => String::new(),
         false => note("sandboxNetwork", &[]),
     };
-    let home = match policy.home_readonly {
-        true => String::new(),
-        false => note("sandboxHome", &[]),
-    };
     // Naming only the workspace would send the model away from the scratch,
     // which is writable too and is where temporary work belongs.
     let scratch = match scratch_env_path(backend(), policy) {
         Some(path) => note("sandboxScratch", &[path.display().to_string().into()]),
         None => String::new(),
     };
-    // An attached folder the file tools can read but the shell cannot is a real
-    // asymmetry on Windows, where granting it would mean permanently rewriting
-    // the DACL of a directory Jan does not own and never revokes. Saying so
-    // beats letting the model read the folder with `read` and conclude `bash` is
-    // broken when the same path is missing there.
-    let attached = if policy.read_roots.is_empty() {
-        String::new()
-    } else if backend() == Backend::AppContainer {
-        note("sandboxAttachedHidden", &[])
-    } else {
-        let about = |id: &str, roots: Vec<&PathBuf>| {
-            let roots: Vec<String> = roots.iter().map(|root| root.display().to_string()).collect();
-            match roots.is_empty() {
-                true => String::new(),
-                false => note(id, &[roots.join(", ").into()]),
-            }
-        };
-        let readonly = policy.read_roots.iter().filter(|root| !policy.write_roots.contains(root));
-        about("sandboxAttached", policy.write_roots.iter().collect())
-            + &about("sandboxAttachedReadOnly", readonly.collect())
-    };
     let workspace = policy.workspace.display().to_string();
     note(
         "sandbox",
-        &[workspace.into(), scratch.into(), home.into(), network.into(), attached.into()],
+        &[workspace.into(), scratch.into(), note("sandboxHome", &[]).into(), network.into()],
     )
 }
 
@@ -812,9 +629,8 @@ mod tests {
 
     fn cfg() -> ShellConfig {
         ShellConfig {
-            program: PathBuf::from("/bin/bash"),
+            program: PathBuf::from("/bin/sh"),
             args: vec!["-c".to_string()],
-            kind: super::super::proc::ShellKind::Posix,
             verbatim: false,
         }
     }
@@ -1105,56 +921,6 @@ mod tests {
         args.join(" ")
     }
 
-    /// Running in `$HOME`: the Jan home is inside the workspace, so the
-    /// workspace bind would shadow the first mask; a second one must follow.
-    #[test]
-    fn bwrap_hides_the_jan_home_after_a_workspace_that_contains_it() {
-        let ws = "/home/u";
-        let hide = "/home/u/.jan";
-        let text = joined(&bwrap_args(
-            &Policy::new(Path::new(ws), false).with_hide_root(Path::new(hide)),
-            &cfg(),
-        ));
-        let bind = text.find(&format!("--bind {ws} {ws}")).expect("bind");
-        let last = text.rfind(&format!("--tmpfs {hide}")).expect("mask");
-        assert!(bind < last, "the mask must follow the workspace bind: {text}");
-    }
-
-    /// A Jan worktree lives under the home: the mask goes before the workspace
-    /// bind only, or it would hide the tree the agent is working in.
-    #[test]
-    fn bwrap_hides_the_jan_home_before_a_workspace_inside_it() {
-        let ws = "/home/u/.jan/worktrees/r-1/feat";
-        let hide = "/home/u/.jan";
-        let text = joined(&bwrap_args(
-            &Policy::new(Path::new(ws), false).with_hide_root(Path::new(hide)),
-            &cfg(),
-        ));
-        let bind = text.find(&format!("--bind {ws} {ws}")).expect("bind");
-        let mask = format!("--tmpfs {hide} ");
-        assert_eq!(text.matches(&mask).count(), 1, "{text}");
-        assert!(text.find(&mask).unwrap() < bind, "{text}");
-        assert!(!joined(&bwrap_args(&policy(), &cfg())).contains(".jan"));
-    }
-
-    #[test]
-    fn seatbelt_orders_the_jan_home_deny_by_where_the_workspace_is() {
-        let deny = "(deny file-read* (subpath (param \"HIDE_ROOT\")))";
-        let allow = "(allow file-read* (subpath (param \"WORKSPACE\")))";
-        let home = Policy::new(Path::new("/Users/u"), false).with_hide_root(Path::new("/Users/u/.jan"));
-        let p = seatbelt_policy(&home);
-        assert!(p.find(allow).unwrap() < p.find(deny).unwrap(), "{p}");
-        assert!(p.contains("(deny file-write* (subpath (param \"HIDE_ROOT\")))"));
-        let wt = Policy::new(Path::new("/Users/u/.jan/worktrees/r/f"), false)
-            .with_hide_root(Path::new("/Users/u/.jan"));
-        let p = seatbelt_policy(&wt);
-        assert!(p.find(deny).unwrap() < p.find(allow).unwrap(), "{p}");
-        // The path travels as a -D parameter, never interpolated into the profile.
-        assert!(!p.contains("/Users/u/.jan"), "{p}");
-        assert!(joined(&seatbelt_args(&wt, &cfg())).contains("-DHIDE_ROOT=/Users/u/.jan"));
-        assert!(!seatbelt_policy(&policy()).contains("HIDE_ROOT"));
-    }
-
     #[test]
     fn bwrap_mounts_root_read_only_before_layering_on_it() {
         let args = bwrap_args(&policy(), &cfg());
@@ -1174,157 +940,6 @@ mod tests {
         let ws = "/data/agent-workspace/threads/t1";
         assert!(text.contains(&format!("--bind {ws} {ws}")));
         assert!(text.contains(&format!("--chdir {ws}")));
-    }
-
-    #[test]
-    fn bwrap_masks_home_by_default_and_reads_it_when_configured() {
-        let Some(home) = home_dir() else {
-            panic!("test needs a HOME");
-        };
-        let home = home.to_string_lossy();
-        let ro_bind = format!("--ro-bind {home} {home}");
-        let tmpfs = format!("--tmpfs {home}");
-
-        // Default: an empty tmpfs hides the home.
-        let masked = joined(&bwrap_args(&policy(), &cfg()));
-        assert!(masked.contains(&tmpfs), "{masked}");
-        assert!(!masked.contains(&ro_bind), "{masked}");
-
-        // home_readonly: the home is bound read-only instead of hidden.
-        let ro = joined(&bwrap_args(&policy().with_home_readonly(true), &cfg()));
-        assert!(!ro.contains(&tmpfs), "{ro}");
-        assert!(ro.contains(&ro_bind), "{ro}");
-    }
-
-    /// The bind order *is* the enforcement, on both sides: after the `$HOME`
-    /// tmpfs so a folder living under the home is punched back through the mask,
-    /// and before the workspace bind so a read root can never shadow the only
-    /// writable path.
-    #[test]
-    fn bwrap_binds_read_roots_between_the_home_mask_and_the_workspace() {
-        let ws = "/data/agent-workspace/threads/t1";
-        let repo = "/home/u/Projects/app";
-        let text = joined(&bwrap_args(
-            &policy().with_read_roots(vec![PathBuf::from(repo)]),
-            &cfg(),
-        ));
-        let home = home_dir().expect("a home dir");
-        let home_tmpfs = text
-            .find(&format!("--tmpfs {}", home.to_string_lossy()))
-            .expect("home tmpfs");
-        let ro = text
-            .find(&format!("--ro-bind {repo} {repo}"))
-            .expect("read root bind");
-        let bind = text.find(&format!("--bind {ws} {ws}")).expect("ws bind");
-        assert!(
-            home_tmpfs < ro,
-            "read root must follow the home mask: {text}"
-        );
-        assert!(
-            ro < bind,
-            "read root must precede the workspace bind: {text}"
-        );
-    }
-
-    #[test]
-    fn bwrap_binds_read_roots_read_only_and_omits_them_by_default() {
-        let repo = "/home/u/repo";
-        let text = joined(&bwrap_args(
-            &policy().with_read_roots(vec![PathBuf::from(repo)]),
-            &cfg(),
-        ));
-        assert!(text.contains(&format!("--ro-bind {repo} {repo}")), "{text}");
-        assert!(
-            !text.contains(&format!("--bind {repo} {repo}")),
-            "never writable: {text}"
-        );
-        assert!(!joined(&bwrap_args(&policy(), &cfg())).contains(repo));
-    }
-
-    /// The writable-attach opt-in: the root is bound rw, exactly once, in the
-    /// read-root position (after the home mask, before the workspace bind).
-    #[test]
-    fn bwrap_binds_a_write_root_rw_and_never_twice() {
-        let ws = "/data/agent-workspace/threads/t1";
-        let repo = "/home/u/Projects/app";
-        let text = joined(&bwrap_args(
-            &policy()
-                .with_read_roots(vec![PathBuf::from(repo)])
-                .with_write_roots(vec![PathBuf::from(repo)]),
-            &cfg(),
-        ));
-        assert!(text.contains(&format!("--bind {repo} {repo}")), "{text}");
-        assert!(
-            !text.contains(&format!("--ro-bind {repo} {repo}")),
-            "one entry in the mount table, writable: {text}"
-        );
-        let home = home_dir().expect("a home dir");
-        let home_tmpfs = text
-            .find(&format!("--tmpfs {}", home.to_string_lossy()))
-            .expect("home tmpfs");
-        let rw = text
-            .find(&format!("--bind {repo} {repo}"))
-            .expect("write root bind");
-        let ws_bind = text.find(&format!("--bind {ws} {ws}")).expect("ws bind");
-        assert!(home_tmpfs < rw && rw < ws_bind, "{text}");
-    }
-
-    #[test]
-    fn seatbelt_allows_a_write_root_to_write() {
-        let repo = "/Users/u/repo";
-        let p = seatbelt_policy(
-            &policy()
-                .with_read_roots(vec![PathBuf::from(repo)])
-                .with_write_roots(vec![PathBuf::from(repo)]),
-        );
-        assert!(
-            p.contains("(allow file-write* (subpath (param \"WRITE_ROOT_0\")))"),
-            "{p}"
-        );
-        let args = seatbelt_args(
-            &policy()
-                .with_read_roots(vec![PathBuf::from(repo)])
-                .with_write_roots(vec![PathBuf::from(repo)]),
-            &cfg(),
-        );
-        assert!(args.iter().any(|a| a == &format!("-DWRITE_ROOT_0={repo}")));
-    }
-
-    /// Seatbelt takes the last matching rule, so the read allow has to come
-    /// after the HOME/MASK denials or a folder inside either stays unreadable.
-    #[test]
-    fn seatbelt_allows_read_roots_after_the_denials_and_never_writes() {
-        let repo = "/Users/u/repo";
-        let p = seatbelt_policy(
-            &policy()
-                .with_mask_root(Path::new("/data"))
-                .with_read_roots(vec![PathBuf::from(repo)]),
-        );
-        let deny = p
-            .find("(deny file-read* (subpath (param \"MASK_ROOT\")))")
-            .expect("mask deny");
-        let allow = p
-            .find("(allow file-read* (subpath (param \"READ_ROOT_0\")))")
-            .expect("read root allow");
-        assert!(deny < allow, "the allow must win over the denials: {p}");
-        assert!(
-            !p.contains("(allow file-write* (subpath (param \"READ_ROOT_0\")))"),
-            "a read root is never writable: {p}"
-        );
-
-        let args = seatbelt_args(&policy().with_read_roots(vec![PathBuf::from(repo)]), &cfg());
-        assert!(args.iter().any(|a| a == &format!("-DREAD_ROOT_0={repo}")));
-    }
-
-    /// sandbox-exec refuses a profile that references a parameter no `-D`
-    /// supplies, so the rule and the argument have to appear together.
-    #[test]
-    fn seatbelt_omits_the_read_root_rule_when_there_is_none() {
-        let p = seatbelt_policy(&policy());
-        assert!(!p.contains("READ_ROOT"), "{p}");
-        assert!(!seatbelt_args(&policy(), &cfg())
-            .iter()
-            .any(|a| a.contains("READ_ROOT")));
     }
 
     #[test]
@@ -1361,7 +976,7 @@ mod tests {
         assert!(!default.contains(&scratch_bind), "{default}");
 
         // With a scratch root, /tmp is a real bind so files written there by one
-        // bash call survive into the next.
+        // command survive into the next.
         let bound = joined(&bwrap_args(&policy().with_scratch_root(scratch), &cfg()));
         assert!(!bound.contains("--tmpfs /tmp"), "{bound}");
         assert!(bound.contains(&scratch_bind), "{bound}");
@@ -1373,7 +988,7 @@ mod tests {
         let sep = args.iter().position(|a| a == "--").expect("separator");
         assert_eq!(
             &args[sep + 1..],
-            &["/bin/bash".to_string(), "-c".to_string()]
+            &["/bin/sh".to_string(), "-c".to_string()]
         );
     }
 
@@ -1382,22 +997,6 @@ mod tests {
         let p = seatbelt_policy(&policy());
         assert!(p.starts_with("(version 1)\n(deny default)"));
         assert!(p.contains("(allow file-read*)"));
-    }
-
-    #[test]
-    fn seatbelt_keeps_home_readable_but_unwritable_when_configured() {
-        // home_readonly: no home read-denial, and the write section never opens
-        // HOME_ROOT, so reads work but writes stay confined to workspace/temp.
-        let p = seatbelt_policy(&policy().with_home_readonly(true));
-        assert!(
-            !p.contains("(deny file-read* (subpath (param \"HOME_ROOT\")))"),
-            "{p}"
-        );
-        assert!(p.contains("(allow file-read*)"), "{p}");
-        assert!(
-            !p.contains("(allow file-write* (subpath (param \"HOME_ROOT\")))"),
-            "{p}"
-        );
     }
 
     #[test]
@@ -1498,7 +1097,7 @@ mod tests {
         let sep = args.iter().position(|a| a == "--").expect("separator");
         assert_eq!(
             &args[sep + 1..],
-            &["/bin/bash".to_string(), "-c".to_string()]
+            &["/bin/sh".to_string(), "-c".to_string()]
         );
     }
 
@@ -1507,7 +1106,7 @@ mod tests {
         assert!(looks_denied(
             "touch: cannot touch '/etc/x': Read-only file system"
         ));
-        assert!(looks_denied("bash: /root/.x: Permission denied"));
+        assert!(looks_denied("sh: /root/.x: Permission denied"));
         assert!(looks_denied(
             "curl: (6) Could not resolve host: example.com"
         ));
@@ -1593,24 +1192,19 @@ mod enforcement_tests {
 
     /// Run `command` under `policy`, spawning in `ws`.
     async fn run_policy(policy: Policy, ws: &Path, command: &str) -> (bool, String) {
-        let wrapped = wrap(super::super::proc::shell(), &policy).expect("backend");
-        // Mirrors the bash handler: the temp env follows what the backend mounts.
-        let tmp = scratch_env_path(backend(), &policy);
-        let child = super::super::proc::spawn(
-            &wrapped,
-            command,
-            ws,
-            tmp.as_deref(),
-            super::super::proc::ShellEnv::default(),
-            None,
-        )
-        .await
-        .expect("spawn");
-        let pid = child.id();
-        let out = child.wait_with_output().await.expect("wait");
-        if let Some(pid) = pid {
-            super::super::proc::unregister(None, pid);
+        let shell = ShellConfig {
+            program: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), command.into()],
+            verbatim: false,
+        };
+        let wrapped = wrap(&shell, &policy).expect("backend");
+        let mut command = tokio::process::Command::new(&wrapped.program);
+        command.args(&wrapped.args).current_dir(ws);
+        // As for the shell of a chat: the temp env follows what the backend mounts.
+        if let Some(tmp) = scratch_env_path(backend(), &policy) {
+            command.env("TMPDIR", tmp);
         }
+        let out = command.output().await.expect("wait");
         let mut text = String::from_utf8_lossy(&out.stdout).to_string();
         text.push_str(&String::from_utf8_lossy(&out.stderr));
         (out.status.success(), text)
@@ -1662,7 +1256,7 @@ mod enforcement_tests {
     }
 
     #[tokio::test]
-    async fn scratch_persists_across_bash_calls_when_bound_over_tmp() {
+    async fn scratch_persists_across_commands_when_bound_over_tmp() {
         require_backend!();
         let ws = workspace();
         let scratch = ws.join("agent-scratch");
@@ -1671,7 +1265,7 @@ mod enforcement_tests {
 
         // Write into /tmp in the first call, then read it back in a second,
         // separate sandboxed process. This is exactly the pattern the fix
-        // exists for: a scratch pad that outlives a single bash invocation.
+        // exists for: a scratch pad that outlives a single command.
         let (ok, out) = run_policy(policy.clone(), &ws, "echo persistent > /tmp/scratch.txt").await;
         assert!(ok, "scratch write must succeed: {out}");
         let (ok, out) = run_policy(policy, &ws, "cat /tmp/scratch.txt").await;
@@ -1679,7 +1273,7 @@ mod enforcement_tests {
         assert!(ok, "scratch read must succeed: {out}");
         assert!(
             out.contains("persistent"),
-            "scratch must survive a second bash call: {out}"
+            "scratch must survive a second command: {out}"
         );
     }
 
@@ -1771,45 +1365,6 @@ mod enforcement_tests {
             !out.contains("TOPSECRET"),
             "home files must be unreadable, got: {out}"
         );
-    }
-
-    #[tokio::test]
-    async fn home_is_readable_and_writes_stay_confined_when_home_readonly() {
-        require_backend!();
-        let Some(home) = home_dir() else {
-            eprintln!("skipping: no HOME set");
-            return;
-        };
-        // A file in the real home the sandbox must now be able to read...
-        let secret = home.join(format!(".jan_jail_ro_read_{}", std::process::id()));
-        if std::fs::write(&secret, b"READABLE_SECRET").is_err() {
-            eprintln!("skipping: home not writable");
-            return;
-        }
-        let ws = workspace();
-        let policy = Policy::new(&ws, false).with_home_readonly(true);
-        // ...read it back, and fail to write a second file into the home.
-        let victim = home.join(format!(".jan_jail_ro_write_{}", std::process::id()));
-        let _ = std::fs::remove_file(&victim);
-        let command = format!(
-            "cat {} && echo pwned > {}",
-            secret.to_string_lossy(),
-            victim.to_string_lossy()
-        );
-        let (ok, out) = run_policy(policy, &ws, &command).await;
-        let leaked = victim.exists();
-        let _ = std::fs::remove_file(&secret);
-        let _ = std::fs::remove_file(&victim);
-        let _ = std::fs::remove_dir_all(&ws);
-        assert!(
-            out.contains("READABLE_SECRET"),
-            "home reads must work: {out}"
-        );
-        assert!(
-            !leaked,
-            "home writes must stay confined even when readable: {out}"
-        );
-        assert!(!ok, "the write into the home must fail: {out}");
     }
 
     #[tokio::test]

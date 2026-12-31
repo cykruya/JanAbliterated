@@ -1,3 +1,4 @@
+import { toast } from 'sonner'
 import { create } from 'zustand'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { withChanges, type McpSettingsChanges } from '@/lib/mcpSettingsPage'
@@ -12,7 +13,6 @@ export type MCPServerConfig = {
   url?: string
   headers?: Record<string, string>
   timeout?: number
-  official?: boolean
   // Capability tags used by the orchestrator to route requests (e.g. ["web", "filesystem"])
   capabilities?: string[]
   // Short description of what the server provides, used by the intent classifier
@@ -64,6 +64,8 @@ export type MCPSettings = {
    * leaves `maxToolOutputChars` in sole charge.
    */
   maxToolOutputContextPercent: number
+  /** What runs instead of a command, one per line: `npx = $(BUN) x`. */
+  commandReplacements: string
 }
 
 export const DEFAULT_MCP_SETTINGS: MCPSettings = {
@@ -85,6 +87,7 @@ export const DEFAULT_MCP_SETTINGS: MCPSettings = {
   maxRoutedServers: 5,
   maxToolOutputChars: 40000,
   maxToolOutputContextPercent: 25,
+  commandReplacements: 'npx = $(BUN) x\nuvx = $(UV) tool run',
 }
 
 type MCPServerStoreState = {
@@ -210,20 +213,19 @@ export const useMCPServers = create<MCPServerStoreState>()((set, get) => ({
   },
   syncServers: async () => {
     const { mcpServers, settings } = get()
-    await getServiceHub().mcp().updateMCPConfig(
-      JSON.stringify({
-        mcpServers,
-        mcpSettings: settings,
-      })
-    )
+    try {
+      await getServiceHub()
+        .mcp()
+        .updateMCPConfig(
+          JSON.stringify({ mcpServers, mcpSettings: settings })
+        )
+    } catch (error) {
+      toast.error('MCP servers', { description: String(error) })
+      throw error
+    }
   },
   syncServersAndRestart: async () => {
-    const { mcpServers, settings } = get()
-    await getServiceHub().mcp().updateMCPConfig(
-      JSON.stringify({
-        mcpServers,
-        mcpSettings: settings,
-      })
-    ).then(() => getServiceHub().mcp().restartMCPServers())
+    await get().syncServers()
+    await getServiceHub().mcp().restartMCPServers()
   },
 }))

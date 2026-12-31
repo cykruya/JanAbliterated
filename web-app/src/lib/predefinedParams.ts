@@ -424,35 +424,6 @@ export function resolveSamplerValue(
     : (stored as string | number | boolean)
 }
 
-/**
- * Outbound strip list for non-llamacpp providers. Kept explicit to preserve
- * existing wire-level behavior. resolveProviderCaps owns the richer UI gating.
- */
-export const LLAMACPP_ONLY_PARAM_KEYS: ReadonlySet<string> = new Set([
-  'mirostat',
-  'mirostat_tau',
-  'mirostat_eta',
-  'grammar',
-  'json_schema',
-  'typical_p',
-  'top_n_sigma',
-  'dynatemp_range',
-  'dynatemp_exp',
-  'xtc_probability',
-  'xtc_threshold',
-  'dry_multiplier',
-  'dry_base',
-  'dry_allowed_length',
-  'dry_penalty_last_n',
-  'ignore_eos',
-  'min_p',
-  'repeat_penalty',
-  'repeat_last_n',
-  'samplers',
-  'backend_sampling',
-  'thinking_budget_tokens',
-])
-
 export function evaluateDisabled(
   def: ParamDef,
   currentValues: Record<string, unknown>

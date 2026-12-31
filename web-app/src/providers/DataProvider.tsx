@@ -1,3 +1,4 @@
+import { toast } from 'sonner'
 import { useModelProvider } from '@/hooks/useModelProvider'
 
 import { useServiceHub } from '@/hooks/useServiceHub'
@@ -13,7 +14,7 @@ import { useAppState } from '@/hooks/useAppState'
 import { AppEvent, events } from '@janhq/core'
 import { sweepThreadWorkspaces } from '@/lib/agentTools'
 import { invoke } from '@tauri-apps/api/core'
-import { providerHasRemoteApiKeys, providerRemoteApiKeyChain } from '@/lib/provider-api-keys'
+import { providerRemoteApiKeyChain } from '@/lib/provider-api-keys'
 
 type ProviderCustomHeader = {
   header: string
@@ -27,6 +28,8 @@ type RegisterProviderRequest = {
   base_url?: string
   custom_headers: ProviderCustomHeader[]
   models: string[]
+  /** The format of its API, as the user has set it. */
+  api_type?: string
 }
 
 async function registerRemoteProvider(provider: ModelProvider) {
@@ -34,10 +37,6 @@ async function registerRemoteProvider(provider: ModelProvider) {
   if (provider.provider === 'llamacpp') return
 
   const chain = providerRemoteApiKeyChain(provider)
-  if (chain.length === 0) {
-    console.log(`Provider ${provider.provider} has no API key, skipping registration`)
-    return
-  }
 
   const request: RegisterProviderRequest = {
     provider: provider.provider,
@@ -48,7 +47,8 @@ async function registerRemoteProvider(provider: ModelProvider) {
       header: h.header,
       value: h.value,
     })),
-    models: provider.models.map(e => e.id)
+    models: provider.models.map((e) => e.id),
+    api_type: provider.api_type,
   }
 
   try {
@@ -108,25 +108,6 @@ async function applyKeyringKeys(): Promise<void> {
   }
 }
 
-// Settings written by a stock Jan contain every provider it ships, used or not.
-// Keep the ones the user had set up, now as ordinary custom providers.
-async function resolveLegacyProviders(): Promise<void> {
-  const store = useModelProvider.getState()
-  for (const { provider, legacy_built_in } of store.providers) {
-    if (!legacy_built_in) continue
-    try {
-      const keys = await invoke<string[]>('get_provider_keys', { provider })
-      if (keys?.length) {
-        store.updateProvider(provider, { legacy_built_in: undefined })
-      } else {
-        store.deleteProvider(provider)
-      }
-    } catch (error) {
-      console.warn(`Failed to look up the key of ${provider}:`, error)
-    }
-  }
-}
-
 // Track which providers have been registered so we can unregister stale ones
 let registeredProviderNames = new Set<string>()
 
@@ -139,7 +120,7 @@ const syncRemoteProviders = () => {
     if (
       provider.active &&
       provider.provider !== 'llamacpp' &&
-      providerHasRemoteApiKeys(provider)
+      provider.base_url
     ) {
       registerRemoteProvider(provider)
       currentActive.add(provider.provider)
@@ -194,7 +175,6 @@ export function DataProvider() {
       setProviders(fetched)
       // Seed keyring keys into the merged store.
       await applyKeyringKeys()
-      await resolveLegacyProviders()
       // Register active remote providers with the backend, keys now in place.
       useModelProvider.getState().providers.forEach((provider) => {
         if (provider.active) {
@@ -210,6 +190,13 @@ export function DataProvider() {
         setServers(data.mcpServers ?? {})
         setSettings(data.mcpSettings ?? DEFAULT_MCP_SETTINGS)
       })
+      .catch((error) => {
+        // It is up to the user to repair the file.
+        toast.error('MCP servers', {
+          description: String(error),
+          duration: Infinity,
+        })
+      })
     void serviceHub
       .events()
       .listen<{ server: string; changes: McpSettingsChanges }>(
@@ -221,8 +208,7 @@ export function DataProvider() {
       .assistants()
       .getAssistants()
       .then((data) => {
-        // Only update assistants if we have valid data
-        if (data && Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setAssistants(data as unknown as Assistant[])
         } else {
           setAssistants(null)

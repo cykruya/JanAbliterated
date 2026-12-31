@@ -23,7 +23,7 @@ const unix = {
 };
 const unixPresets = [
   { id: "unix", name: "Linux / macOS", ...unix, instructions: `${unix.instructions} If a command is stopped, only the part that runs is. What comes after it still runs, also on the same line.`, writeToFile: false, commandExt: "", prefix: [] },
-  // In a loop, for the shells in which the trap can end nothing but that. zsh does not see the loop from within a file.
+  // In a loop, for the shells in which the trap can end nothing but that. Not all of them see the loop from within a file.
   { id: "unix-file", name: "Linux / macOS with command file", ...unix, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")"; done </dev/null'] },
 ];
 
@@ -52,31 +52,13 @@ const joined = ({ id, name, ...fields }) => {
 export const presets = [...windowsPresets, ...unixPresets].map((preset) => ({ id: preset.id, name: preset.name, form: joined(preset) }));
 const presetFor = (id) => presets.find((preset) => preset.id === id).form;
 
-const stem = (program) => program.trim().replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
-
-/** What runs the commands: some shells are started with the help of cmd. */
-const programOf = ({ shell, parameters }) => {
-  const [, quoted, plain] = (stem(shell) === "cmd" && /(?:"([^"]+\.exe)"|([^\s"]+\.exe))/i.exec(parameters)) || [];
-  return quoted || plain || shell;
-};
-
-/**
- * The form as the user has set it. Where there is no more than a shell, or what an earlier
- * version has saved, the rest is that of the preset that starts the same program.
- */
+/** The form as the user has set it, or the first of the presets as long as nothing is set. */
 export function ownForm() {
   const value = (field) => process.env[`SSH_REMOTE_MCP_${FIELDS[field]}`];
+  if (value("shell") === undefined) return presets[0].form;
   const form = {};
   for (const field of Object.keys(FIELDS)) form[field] = value(field) || "";
-  if (value("lineEnd") !== undefined) return form;
-  const shell = form.shell.trim() || "powershell.exe";
-  const known = presets.find(({ form }) => form.writeToFile === "true" && stem(programOf(form)) === stem(shell));
-  if (!known) return { ...form, shell };
-  const program = programOf(known.form);
-  if (program === known.form.shell) return { ...known.form, shell };
-  // One of the usual shells, which is not said to be on Windows.
-  if (!onlyOnWindows(shell)) return { ...presetFor("unix-file"), shell };
-  return { ...known.form, parameters: known.form.parameters.replace(program, () => shell.replace(/^"|"$/g, "")) };
+  return form;
 }
 
 /** Whether a computer without Windows cannot have this program. */
@@ -200,7 +182,7 @@ export class Terminal {
 
 /** What to call the shell where the model reads of it. */
 export const shellOn = (platform, login) => {
-  return programOf(formFor(platform)).replace(/\$\(SHELL\)/gi, login || "the login shell").replace(MACRO, "%$1%");
+  return formFor(platform).shell.replace(/\$\(SHELL\)/gi, login || "the login shell").replace(MACRO, "%$1%");
 };
 
 /** What the settings say about writing commands. A client in which the user can edit the rest needs to know, see NOTE in settings.js. */

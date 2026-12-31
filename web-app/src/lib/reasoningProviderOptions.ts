@@ -18,7 +18,7 @@ const LEVEL_TO_OPENAI_EFFORT: Partial<Record<ThinkingBudgetLevelKey, string>> = 
 
 // The AI SDK adds budget_tokens on top of max_tokens, so these are safe caps
 // regardless of the request's output limit (Anthropic minimum is 1024).
-const ANTHROPIC_LEVEL_BUDGET_TOKENS: Record<
+export const ANTHROPIC_LEVEL_BUDGET_TOKENS: Record<
   Exclude<ThinkingBudgetLevelKey, 'unlimited'>,
   number
 > = {
@@ -27,7 +27,6 @@ const ANTHROPIC_LEVEL_BUDGET_TOKENS: Record<
   high: 16384,
   xhigh: 32768,
 }
-const DEFAULT_ANTHROPIC_BUDGET_TOKENS = 8192
 
 function readReasoning(model: Model | null | undefined): ReasoningChoice {
   const v = model?.settings?.reasoning?.controller_props?.value
@@ -46,7 +45,8 @@ function readBudgetLevel(
  * budget level) into the per-request `providerOptions` the AI SDK expects for a
  * remote endpoint, by its wire format:
  *
- * - Anthropic: `thinking` adaptive (model-sized, no token guess) / disabled.
+ * - Anthropic: `thinking` with a budget if the user has chosen one, which is what older
+ *   models take, or else adaptive, for the newer ones; or disabled.
  * - OpenAI: `reasoning_effort` discrete level (no budget).
  *
  * Returns undefined when the user left reasoning at the endpoint's default.
@@ -64,35 +64,21 @@ export function buildReasoningProviderOptions(
     if (reasoning === 'off') {
       return { anthropic: { thinking: { type: 'disabled' } } }
     }
+    if (level && level !== 'unlimited') {
+      const budgetTokens = ANTHROPIC_LEVEL_BUDGET_TOKENS[level]
+      return { anthropic: { thinking: { type: 'enabled', budgetTokens } } }
+    }
     if (reasoning === 'on' || level) {
-      const id = (model?.id ?? '').toLowerCase()
-      // Adaptive thinking exists on Claude 4.6+ only; pre-4.6 models reject it
-      // with a 400 and require enabled + budget_tokens. `display` shipped with
-      // 4.7, so it is omitted on the 4.6 family. Unknown ids get the
-      // current-generation default (adaptive + summarized).
-      const isPre46 = /(opus|sonnet|haiku)-([0-3]|4-[0-5])\b/.test(id)
-      if (isPre46) {
-        const budgetTokens =
-          level && level !== 'unlimited'
-            ? ANTHROPIC_LEVEL_BUDGET_TOKENS[level]
-            : DEFAULT_ANTHROPIC_BUDGET_TOKENS
-        return { anthropic: { thinking: { type: 'enabled', budgetTokens } } }
-      }
-      const supportsDisplay = !/(opus|sonnet)-4-6\b/.test(id)
+      // Without that, some models think, but say nothing of it.
       return {
-        anthropic: {
-          thinking: supportsDisplay
-            ? { type: 'adaptive', display: 'summarized' }
-            : { type: 'adaptive' },
-        },
+        anthropic: { thinking: { type: 'adaptive', display: 'summarized' } },
       }
     }
     return undefined
   }
 
   // There is no universal 'off' here; only a concrete effort level maps
-  // ('unlimited' = model default). An endpoint that rejects the field is
-  // retried without it (withReasoningRejectionRetry in model-factory).
+  // ('unlimited' = model default).
   const effort = level ? LEVEL_TO_OPENAI_EFFORT[level] : undefined
   return effort ? { openaiCompatible: { reasoningEffort: effort } } : undefined
 }

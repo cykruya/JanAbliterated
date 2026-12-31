@@ -23,7 +23,7 @@ use crate::notes::note;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Terminal {
-    /// A program: its name, if Windows finds it by that, or its full path.
+    /// A program: its name, if it is in a folder of `PATH`, or its full path.
     pub shell: String,
     /// The rest of its command line, which it gets as it is.
     pub parameters: String,
@@ -33,7 +33,7 @@ pub struct Terminal {
     /// Whether a command goes into a file, [`COMMANDFILE`] with [`COMMANDEXT`], instead of
     /// between the next two.
     pub write_to_file: bool,
-    /// What the name of that file ends with, such as `.cmd`.
+    /// What the name of that file ends with, such as `.txt`.
     pub command_ext: String,
     /// How the lines end in all that the shell reads, there as well as in the files.
     pub line_end: LineEnd,
@@ -183,22 +183,6 @@ fn file_path(folder: &Path, file: &str) -> String {
 }
 
 impl Terminal {
-    /// What it is until the user sets something else.
-    pub fn standard() -> Terminal {
-        if cfg!(windows) {
-            return preset("powershell-file").expect("there");
-        }
-        let shell = proc::shell().program.to_string_lossy().into_owned();
-        Terminal { instructions: String::new(), ..Terminal::bash("bash-file", &shell) }
-    }
-
-    /// One of the two presets for Git Bash, with a bash at `shell` that is started without
-    /// the help of cmd.
-    pub fn bash(id: &str, shell: &str) -> Terminal {
-        let parameters = "--norc --noprofile --noediting -i".into();
-        Terminal { shell: shell.into(), parameters, ..preset(id).expect("there") }
-    }
-
     /// Whether the shell stays for the next command.
     pub fn stays(&self) -> bool {
         !self.frame(Path::new(""), Path::new(""), "0").terminator.is_empty()
@@ -219,11 +203,8 @@ impl Terminal {
             _ => None,
         };
         let shell = expand(&self.shell, &value);
-        if shell.trim().is_empty() {
-            return Err("no program is set".to_string());
-        }
-        let shell = proc::named_shell(&shell)?;
-        Ok(shell.with_command_line(expand(&self.parameters, &value).trim()))
+        let program = proc::find_program(&shell)?;
+        Ok(ShellConfig::new(program, &expand(&self.parameters, &value)))
     }
 
     /// The form for the command with this number, whose files are in `folder`.
@@ -291,15 +272,11 @@ impl Terminal {
     }
 }
 
-/// What the preset for `program` says to the model, for those who have no form.
-pub fn instructions_for(program: &Path) -> Option<&'static str> {
-    let name = proc::file_stem(program);
-    // Git Bash is started with the help of cmd.
-    let started = format!("\\{name}.exe\"");
-    let preset = presets().iter().filter(|preset| preset.write_to_file).find(|preset| {
-        proc::file_stem(Path::new(&preset.shell)) == name || preset.parameters.contains(&started)
-    })?;
-    Some(&*preset.instructions).filter(|_| cfg!(windows))
+/// One of the two presets for bash as it is on Unix, for the tests.
+#[cfg(all(test, unix))]
+pub(crate) fn unix_preset(id: &str, shell: &str) -> Terminal {
+    let parameters = "--norc --noprofile --noediting -i".into();
+    Terminal { shell: shell.into(), parameters, ..preset(id).expect("there") }
 }
 
 #[cfg(test)]
@@ -428,7 +405,7 @@ mod tests {
     #[test]
     fn the_model_is_told_what_the_user_has_written() {
         let form = |instructions: &str, terminator: &str| Terminal {
-            shell: "cmd.exe".into(),
+            shell: "x".into(),
             instructions: instructions.into(),
             terminator: terminator.into(),
             ..Default::default()

@@ -13,8 +13,6 @@ import {
   DEFAULT_TERMINAL,
   EMPTY_TERMINAL,
   isSameTerminal,
-  renamedMacros,
-  upgradedTerminal,
 } from '@/constants/shell'
 import { backendStorage } from '@/lib/backendStorage'
 
@@ -116,19 +114,11 @@ export const useChatShell = create<ChatShellState>()(
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
       version: 3,
-      migrate: (stored, version) => {
-        const saved = (stored ?? {}) as Partial<ChatShellState> & {
-          shellEnabled?: boolean
-        }
-        if (version > 0) {
-          const { terminal, ...rest } = saved
-          const upgraded = version > 1 ? renamedMacros : upgradedTerminal
-          return terminal ? { ...rest, terminal: upgraded(terminal) } : rest
-        }
-        // Before, one switch was for all conversations. Off stays off.
-        const isOff = saved.shellEnabled === false
-        return { mode: isOff ? 'disabled' : 'appcontainer', offThreads: {} }
-      },
+      // The builds before had other fields in the form.
+      migrate: (stored) => ({
+        ...((stored ?? {}) as Partial<ChatShellState>),
+        terminal: DEFAULT_TERMINAL,
+      }),
       // A field that was not there yet when the form was saved is empty.
       merge: (stored, state) => {
         const saved = (stored ?? {}) as Partial<ChatShellState>

@@ -1,19 +1,9 @@
-//! The built-in agent toolset, shared by the Jan desktop app and the headless
-//! `jan` CLI.
-//!
-//! The toolset is Tauri-free: executing a tool needs nothing but
-//! `(&BuiltinTool, &serde_json::Value, &ToolContext)`, never an `AppHandle`.
-//! `tauri` is an optional dependency behind the `tauri` feature, so the CLI
-//! builds this crate with `default-features = false` and links no GUI crates.
-//! Everything under `permissions`, `skills`, `tools` and `workspace` is
-//! available in both configurations; only `init()` and the IPC shims in
-//! `commands` are gated.
+//! What Jan offers its model by itself: the memories, and a shell for each chat. Without the
+//! feature `tauri` there are only the parts, for the tests.
 
 pub mod macros;
 pub mod memory;
 pub mod notes;
-pub mod permissions;
-pub mod skills;
 pub mod tools;
 pub mod workspace;
 

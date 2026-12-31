@@ -70,9 +70,7 @@ const getLastUsedAssistantId = (assistants: Assistant[]): string => {
     }
   }
 
-  if (lastUsedId === '') return ''
-
-  return defaultAssistant.id
+  return ''
 }
 
 const getDefaultAssistantId = (): string | null => {
@@ -158,15 +156,14 @@ export const useAssistant = create<AssistantState>((set, get) => ({
 
     set({ assistants: state.assistants.filter((a) => a.id !== id) })
 
-    // If the deleted assistant was current, fallback to default and update localStorage
+    // Without another one that the user has chosen, there is none.
     if (wasCurrentAssistant) {
-      set({ currentAssistant: state.assistants.find(a => a.id === defaultAssistant.id) })
-      setLastUsedAssistantId(defaultAssistant.id)
+      set({ currentAssistant: undefined })
+      setLastUsedAssistantId('')
     }
-
-    // If the deleted assistant was the default, reset to the built-in default
     if (wasDefaultAssistant) {
-      setDefaultAssistantId(defaultAssistant.id)
+      set({ defaultAssistantId: '' })
+      setDefaultAssistantId('')
     }
   },
   setDefaultAssistant: (id) => {

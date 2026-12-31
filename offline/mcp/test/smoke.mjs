@@ -658,7 +658,6 @@ const tests = {
       SSH_REMOTE_MCP_HOST: `127.0.0.1:${port}`,
       SSH_REMOTE_MCP_USER: "tester",
       SSH_REMOTE_MCP_PASSWORD: "",
-      SSH_REMOTE_MCP_SHELL: "powershell.exe",
       SSH_REMOTE_MCP_LOCAL_FOLDERS: "",
     };
     /** The server with the settings of a user, but for `more`. */
@@ -675,6 +674,7 @@ const tests = {
 
     // As the settings page has them.
     const presets = JSON.parse(fs.readFileSync(path.join(here, "../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json"), "utf8"));
+    const preset = (name) => presets.find(({ id }) => id === name);
     /** Settings with a form such as those have it. */
     const withForm = ({ id, name, ...form }) => Object.fromEntries(Object.entries(form).map(([field, value]) => {
       const variable = field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase();
@@ -711,7 +711,7 @@ const tests = {
             info.instructions = info.instructions
               .replace(before, "ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command. ssh_bg_start aborts if its `cwd` does not exist.")
               .replace("- All remote paths MUST be explicit absolute paths (/etc/..., C:\\...) or home-relative ~/... paths.", "- Remote paths are absolute (/etc/..., C:\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation.");
-            const shell = `in the shell the user has set. ${presets.find(({ id }) => id === "powershell-file").instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
+            const shell = `in the shell the user has set. ${preset("powershell-file").instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
               assert.equal("ssh_config" in properties, ["ssh_hosts", "ssh_connect"].includes(name), name);
@@ -940,7 +940,7 @@ const tests = {
           ["echo \"[$jan_test]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
         ];
         if (windows) {
-          await answers("powershell.exe", [
+          await answers(preset("powershell-file"), [
             ["'some é output'; cmd /c 'echo some error 1>&2 & exit 3'", new RegExp(`some é output\nsome error *${ended(3)}`)],
             [`'${"x".repeat(60_000)}'.Length`, /60000\n/],
             ["cd ..; $JanTest = 'a b'", new RegExp(ended(0))],
@@ -948,19 +948,19 @@ const tests = {
             ["exit 5", /^\[exit 5\]$/],
             ["\"[$JanTest]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
           ]);
-          await answers("cmd.exe", [
+          await answers(preset("cmd-file"), [
             ["@echo some é output\n@for %%i in (1 2) do @echo %%i ^& '%~nx0\n@echo some error 1>&2\n@exit /b 3", new RegExp(`some é output\n1 & 'jan-\\d+\\.cmd\n2 [^]*some error *${ended(3)}`)],
             ["@set JanTest=a b& cd ..", new RegExp(ended(0))],
             ["@echo %JanTest%& if exist default echo there", /a b\nthere\n/],
           ]);
-          await answers("$(ProgramFiles)\\Git\\bin\\bash.exe", posix);
+          await answers(preset("bash-file"), posix);
         } else {
-          await answers("powershell.exe", posix); // the login shell
-          await answers("bash", [...posix, ["echo ${BASH_VERSION:+is bash}", /is bash/]]);
+          await answers(preset("powershell-file"), posix); // the login shell
           // One that stays, with the command in a file, and one that is started for each.
           const end = "end $(RNG)";
           const form = { shell: "/bin/sh", writeToFile: true, commandExt: ".sh", lineEnd: "lf", prefix: 'eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")" </dev/null', postfix: `{ JAN_EXIT=$?; set +xv; } 2>/dev/null\necho\necho "Exit code: $JAN_EXIT"\necho "${end}"\n(exit $JAN_EXIT)`, terminator: end };
           await answers(form, posix.filter(([command]) => !/not closed/.test(command)));
+          await answers({ ...form, shell: "bash" }, [["echo ${BASH_VERSION:+is bash}", /is bash/]]);
           await answers("/bin/sh", [["cat; echo \"$jan_test\"; jan_test=1; exit 3", /^\n\n?\[exit 3\]$/], ["echo \"[$jan_test]\"", /^\[\]\n\n?\[exit 0\]$/]]);
         }
         // Anything that runs what it reads.
@@ -976,7 +976,7 @@ const tests = {
       await test("puts in the variables of the other computer, however many there are", async () => {
         const names = windows ? ["OS", "USERNAME", "SystemDrive", "NUMBER_OF_PROCESSORS", "NOTHING"] : ["HOME", "TMPDIR", "PATH", "LANG", "NOTHING"];
         const initialize = `${windows ? "$all" : "all"}='${names.map((name) => `$(${name})`).join("|")}'`;
-        const form = withForm({ ...presets.find(({ id }) => id === "powershell-file"), ...(windows ? {} : { shell: "/bin/sh", parameters: "", commandExt: ".sh", prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)" }), initialize });
+        const form = withForm({ ...preset("powershell-file"), ...(windows ? {} : { shell: "/bin/sh", parameters: "", commandExt: ".sh", prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)" }), initialize });
         await withServer(ssh(form), async (server) => {
           const text = await server.call("ssh_exec", { command: windows ? "$all" : 'echo "$all"' });
           const own = { ...process.env, ...(windows ? {} : { HOME: there, TMPDIR: temp }) };
@@ -1105,7 +1105,7 @@ const tests = {
           assert.ok(Date.now() - begun < 9000, `took ${Date.now() - begun} ms`);
         });
         // What is no number does not count.
-        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "900", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "much" }), async (server) => assert.deepEqual(await limitsOf(server), ["900", "900", 900, 262144, 4194304]));
+        await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "900", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "much" }), async (server) => assert.deepEqual(await limitsOf(server), ["900", "900", 900, 262144, 262144]));
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "soon" }), async (server) => assert.deepEqual((await limitsOf(server)).slice(0, 3), ["no limit", "no limit", 2000000]));
       });
 
@@ -1233,7 +1233,7 @@ const tests = {
           bare = { PATH: `${process.env.SystemRoot}\\System32`, Path: undefined, USERPROFILE: there, APPDATA: path.join(there, "Application Data \u00fc") };
           withSftp = true;
           try {
-            await withServer(ssh(withForm(presets.find(({ id }) => id === "cmd-file"))), async (server) => {
+            await withServer(ssh(withForm(preset("cmd-file"))), async (server) => {
               assert.match(await server.call("ssh_exec", { command: "@echo some \u00e9 output& cd& exit /b 3" }), /^\[new shell\]\r?\nsome \u00e9 output\r?\n.*\\ssh-workspace\\threads\\default\r?\n\r?\nExit code: 3/);
               assert.match(await server.callError("ssh_exec", { command: "@ping -n 60 127.0.0.1", timeout_seconds: 2 }), /was stopped with Ctrl\+C/);
               await server.call("ssh_write", { path: "one/\u4e8c.txt", content: "first\nsecond \u00fc\nthird\n" });

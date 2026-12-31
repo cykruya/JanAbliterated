@@ -43,7 +43,7 @@ export function useChat(
   const updateStatus = useChatSessions((state) => state.updateStatus)
 
   // Get serviceHub and model metadata from app state
-  const mcpToolNames = useAppState((state) => state.mcpToolNames)
+  const mcpTools = useAppState((state) => state.tools)
   const ragToolNames = useAppState((state) => state.ragToolNames)
 
   const existingSessionTransport = sessionId
@@ -114,7 +114,7 @@ export function useChat(
       // This ensures the transport has the latest tools when MCP server status changes
       transportRef.current.refreshTools()
     }
-  }, [mcpToolNames, ragToolNames])
+  }, [mcpTools, ragToolNames])
 
   const setContinueFromContent = useCallback(
     (content: string | ContinuationContent) => {

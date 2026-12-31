@@ -17,14 +17,8 @@ import {
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { chatShellMode, chatTerminal, useChatShell } from '@/hooks/useChatShell'
 
-/**
- * Whether a recorded tool call ran the shell, for *displaying saved history*
- * only. Turns saved before the tool was renamed carry its old name `bash`; they
- * keep their terminal view and artifacts. Nothing dispatches or allows `bash`:
- * the sets above and below name only `shell`.
- */
-export const isRecordedShellCall = (toolName: string): boolean =>
-  toolName === 'shell' || toolName === 'bash'
+/** Runs a command in the shell of Settings > Shell. */
+export const SHELL_TOOL = 'shell'
 
 /** Offered with the shell and with the tools of MCP servers, whose calls it is about. */
 export const RUNNING_CALL_TOOL = 'running_call'
@@ -34,13 +28,13 @@ export const RUNNING_CALL_TOOL = 'running_call'
  * says, and what is about its calls. `web_search` and `web_fetch` come from another
  * plugin (see `webSearchTool.ts`).
  */
-export const CHAT_AGENT_TOOL_NAMES = new Set(['shell', RUNNING_CALL_TOOL])
+export const CHAT_AGENT_TOOL_NAMES = new Set([SHELL_TOOL, RUNNING_CALL_TOOL])
 
 /**
  * Tools that only run under an enforcing OS sandbox. They are held back from the
  * advertised schemas when no backend can confine them.
  */
-const SANDBOX_REQUIRED_TOOLS = new Set(['shell'])
+const SANDBOX_REQUIRED_TOOLS = new Set([SHELL_TOOL])
 
 /** By the settings of the shell, which the description of `shell` depends on. */
 let schemaCache: Record<string, ToolSchema[]> = {}

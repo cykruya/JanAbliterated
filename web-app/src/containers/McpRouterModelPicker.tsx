@@ -9,7 +9,6 @@ import { cn, getModelDisplayName, isLocalProvider } from '@/lib/utils'
 import { IconChevronDown, IconX } from '@tabler/icons-react'
 import ProvidersAvatar from '@/containers/ProvidersAvatar'
 import Capabilities from '@/containers/Capabilities'
-import { isRouterModelSelectable } from '@/lib/mcp-router-model-filter'
 
 type Entry = {
   model: Model
@@ -58,7 +57,6 @@ export function McpRouterModelPicker({
     for (const p of providers) {
       if (!p.active) continue
       for (const m of p.models) {
-        if (!isRouterModelSelectable(p, m)) continue
         const key = `${p.provider}:${m.id}`
         if (seen.has(key)) continue
         seen.add(key)

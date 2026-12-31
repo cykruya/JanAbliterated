@@ -11,7 +11,6 @@ import { useProxyConfig } from '@/hooks/useProxyConfig'
 import { useVulkan } from '@/hooks/useVulkan'
 import { useFavoriteModel } from '@/hooks/useFavoriteModel'
 import { useDefaultEmbeddingModel } from '@/hooks/useDefaultEmbeddingModel'
-import { useAgentMode } from '@/hooks/useAgentMode'
 import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
 import { useChatShell } from '@/hooks/useChatShell'
 import { usePrompts } from '@/hooks/usePrompts'
@@ -41,7 +40,6 @@ const secondaryStores = [
   useVulkan,
   useFavoriteModel,
   useDefaultEmbeddingModel,
-  useAgentMode,
   useWebSearchConfig,
   useChatShell,
   usePrompts,

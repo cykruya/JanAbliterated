@@ -34,7 +34,6 @@ type AppState = {
   loadingModel?: boolean
   tools: MCPTool[]
   ragToolNames: Set<string>
-  mcpToolNames: Set<string>
   serverStatus: 'running' | 'stopped' | 'pending'
   abortControllers: Record<string, AbortController>
   showOutOfContextDialog?: boolean
@@ -66,7 +65,6 @@ type AppState = {
   updateLoadingModel: (loading: boolean) => void
   updateTools: (tools: MCPTool[]) => void
   updateRagToolNames: (names: string[]) => void
-  updateMcpToolNames: (names: string[]) => void
   setAbortController: (threadId: string, controller: AbortController) => void
   clearAppState: () => void
   setOutOfContextDialog: (show: boolean) => void
@@ -114,7 +112,6 @@ export const useAppState = create<AppState>()((set) => ({
   loadingModel: false,
   tools: [],
   ragToolNames: new Set<string>(),
-  mcpToolNames: new Set<string>(),
   serverStatus: 'stopped',
   abortControllers: {},
   promptProgress: undefined,
@@ -166,9 +163,6 @@ export const useAppState = create<AppState>()((set) => ({
   },
   updateRagToolNames: (names) => {
     set({ ragToolNames: new Set(names) })
-  },
-  updateMcpToolNames: (names) => {
-    set({ mcpToolNames: new Set(names) })
   },
   setServerStatus: (value) => set({ serverStatus: value }),
   setAbortController: (threadId, controller) => {

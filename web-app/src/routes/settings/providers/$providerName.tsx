@@ -48,11 +48,11 @@ import { useAppState } from '@/hooks/useAppState'
 import { useShallow } from 'zustand/shallow'
 import { DialogAddModel } from '@/containers/dialogs/AddModel'
 import {
-  providerHasRemoteApiKeys,
   providerRemoteApiKeyChain,
   API_KEY_FALLBACKS_SETTING_KEY,
   serializeApiKeyFallbacks,
 } from '@/lib/provider-api-keys'
+import { NO_ORIGIN } from '@/lib/providerCaps'
 
 // as route.threadsDetail
 export const Route = createFileRoute('/settings/providers/$providerName')({
@@ -123,8 +123,8 @@ function ProviderDetail() {
 
   useEffect(() => {
     if (!isLlamacpp) return
-    const hasMini = allModels.some((m) => m.id === 'sentence-transformer-mini')
-    if (!defaultEmbeddingModelId && embeddingModels.length === 1 && !hasMini) {
+    // With only one there is nothing to choose.
+    if (!defaultEmbeddingModelId && embeddingModels.length === 1) {
       setDefaultEmbeddingModel('llamacpp', embeddingModels[0].id)
       return
     }
@@ -143,7 +143,6 @@ function ProviderDetail() {
     isLlamacpp,
     defaultEmbeddingModelId,
     embeddingModels,
-    allModels,
     setDefaultEmbeddingModel,
     clearDefaultEmbeddingModel,
   ])
@@ -412,17 +411,11 @@ function ProviderDetail() {
         const keyIndex = i + 1
         if (!key) continue
         const headers: Record<string, string> = {
+          ...NO_ORIGIN,
           'Content-Type': 'application/json',
           'x-api-key': key,
           'Authorization': `Bearer ${key}`,
         }
-        if (
-          provider.base_url.includes('localhost:') ||
-          provider.base_url.includes('127.0.0.1:')
-        ) {
-          headers['Origin'] = 'tauri://localhost'
-        }
-
         try {
           const response = await fetchImpl(`${provider.base_url}/models`, {
             method: 'GET',
@@ -461,11 +454,7 @@ function ProviderDetail() {
   // This ensures all screens receive the event intermediately
 
   const handleRefreshModels = async () => {
-    if (
-      !provider ||
-      !provider.base_url ||
-      !providerHasRemoteApiKeys(provider)
-    ) {
+    if (!provider || !provider.base_url) {
       toast.error(t('providers:models'), {
         description: t('providers:refreshModelsError'),
       })
@@ -674,13 +663,14 @@ function ProviderDetail() {
                               ...updateObj,
                             })
 
-                            serviceHub.models().stopAllModels()
-
-                            // Refresh active models after stopping
-                            serviceHub
-                              .models()
-                              .getActiveModels()
-                              .then((models) => setActiveModels(models || []))
+                            // The engine takes its settings when it loads a model.
+                            if (isLlamacpp) {
+                              serviceHub.models().stopAllModels()
+                              serviceHub
+                                .models()
+                                .getActiveModels()
+                                .then((models) => setActiveModels(models || []))
+                            }
                           }
                         }}
                       />

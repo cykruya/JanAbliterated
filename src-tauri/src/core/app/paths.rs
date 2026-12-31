@@ -43,7 +43,6 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-#[cfg(not(feature = "cli"))]
 use tauri::{AppHandle, Manager, Runtime};
 
 /// Jan's override for the OS app-data root. See the module docs for why this is
@@ -81,7 +80,6 @@ pub fn data_dir() -> Option<PathBuf> {
 /// Use in place of `app.path().data_dir()`. Falls through to Tauri's resolver
 /// when there is no override, so the error type and the `UnknownPath` case are
 /// unchanged.
-#[cfg(not(feature = "cli"))]
 pub fn data_dir_for<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
     match env_data_dir() {
         Some(dir) => Ok(dir),
@@ -98,7 +96,6 @@ pub fn data_dir_for<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
 /// `.github/scripts/rename-tauri-app.sh` rewrites the identifier per release
 /// channel (`jan-nightly.ai.app`, ...) and a nightly build has to keep
 /// resolving to its own directory.
-#[cfg(not(feature = "cli"))]
 pub fn app_data_dir_for<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
     match env_data_dir() {
         Some(dir) => Ok(dir.join(&app.config().identifier)),

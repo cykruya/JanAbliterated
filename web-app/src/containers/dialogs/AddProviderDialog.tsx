@@ -73,7 +73,7 @@ export function AddProviderDialog({
     const trimmedName = name.trim()
     const trimmedBaseUrl = baseUrl.trim().replace(/\/+$/, '')
     const trimmedApiKey = apiKey.trim()
-    if (!trimmedName || !trimmedBaseUrl || !trimmedApiKey) return
+    if (!trimmedName || !trimmedBaseUrl) return
     if (!URL_PATTERN.test(trimmedBaseUrl)) {
       setError(t('provider:invalidBaseUrl'))
       return
@@ -89,9 +89,7 @@ export function AddProviderDialog({
   }
 
   const canSubmit =
-    name.trim().length > 0 &&
-    baseUrl.trim().length > 0 &&
-    apiKey.trim().length > 0
+    name.trim().length > 0 && baseUrl.trim().length > 0
   const baseUrlPlaceholder =
     apiType === 'anthropic'
       ? t('provider:baseUrlPlaceholderAnthropic')

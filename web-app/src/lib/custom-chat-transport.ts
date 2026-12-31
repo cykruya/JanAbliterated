@@ -48,6 +48,7 @@ import type { PromptId } from '@/lib/prompts'
 import { WEB_TOOLS } from '@/lib/webSearchTool'
 import {
   RUNNING_CALL_TOOL,
+  SHELL_TOOL,
   getAgentToolSchemas,
   memoryDigestNow,
   refreshMemoryDigest,
@@ -55,6 +56,7 @@ import {
 } from '@/lib/agentTools'
 import { routeRefusedToolCalls } from '@/lib/disabledToolCalls'
 import { useAppState, type ModelLoadProgress } from '@/hooks/useAppState'
+import { offeredName } from '@/lib/mcpToolNames'
 import { unloadLlamaModel, getLoadedModels } from '@janhq/tauri-plugin-llamacpp-api'
 import { engineFailure } from '@/lib/engineError'
 import { ExtensionManager } from '@/lib/extension'
@@ -76,18 +78,14 @@ import {
   type ContextManagerConfig,
 } from './context-manager'
 import { mcpOrchestrator } from '@/lib/mcp-orchestrator'
-import { isRouterModelSelectable } from '@/lib/mcp-router-model-filter'
 import {
   encodeAudioSentinel,
-  hasAudioSentinel,
   parseAudioDataUrl,
 } from '@/lib/audio-sentinel'
 import {
   encodeVideoSentinel,
-  hasVideoSentinel,
   parseVideoDataUrl,
 } from '@/lib/video-sentinel'
-import { PING_OPEN } from '@/lib/ping'
 import { CHAT_SLOT_ID } from '@/constants/models'
 import { createStepMetadata } from '@/lib/stepMetadata'
 
@@ -159,20 +157,6 @@ const NON_NEGATIVE_SAMPLING_KEYS = new Set<string>([
   'dry_penalty_last_n',
 ])
 
-/**
- * llama.cpp's own defaults for the sampling keys that set the
- * suppress-the-GGUF-recommendation bit. Keys absent here set no bit and are
- * always forwarded.
- */
-const UPSTREAM_SAMPLING_DEFAULTS: Record<string, number> = {
-  temperature: 0.8,
-  top_k: 40,
-  top_p: 0.95,
-  min_p: 0.05,
-  repeat_last_n: 64,
-  repeat_penalty: 1.0,
-}
-
 function extractModelSamplingDefaults(
   model: Model | null | undefined
 ): Record<string, unknown> {
@@ -199,11 +183,6 @@ function extractModelSamplingDefaults(
     ) {
       continue
     }
-    // Forwarding a value equal to llama.cpp's default is not a no-op: it sets a
-    // bit that suppresses the GGUF's own recommended sampling, so an
-    // untouched-looking default would silently override what the model asked
-    // for. Same rule preset.ts applies.
-    if (UPSTREAM_SAMPLING_DEFAULTS[key] === value) continue
     out[key] = value
   }
   return out
@@ -268,16 +247,17 @@ async function resolveThinkingBudgetTokens(
   return tokensForThinkingBudgetLevel(rawLevel, contextSize || 8192)
 }
 
+/**
+ * How much of a conversation may be sent: what the user has set, and with Context
+ * Shift no more than the model has room for, as the beginning is to go then. 0 is
+ * no limit.
+ */
 export function effectiveContextWindow(
   configuredContextTokens: number,
-  liveContextTokens: number | undefined,
-  contextShiftEnabled: boolean
+  liveContextTokens: number | undefined
 ): number {
-  return contextShiftEnabled &&
-    typeof liveContextTokens === 'number' &&
-    liveContextTokens > 0
-    ? liveContextTokens
-    : configuredContextTokens
+  const limits = [configuredContextTokens, liveContextTokens ?? 0]
+  return Math.min(...limits.filter((limit) => limit > 0), Infinity) % Infinity || 0
 }
 
 
@@ -353,30 +333,8 @@ function normalizeToolInputSchemaValue(value: unknown): unknown {
     normalized.type = 'string'
   }
 
-  // llama.cpp's json-schema-to-grammar emits PCRE `\d` for these formats,
-  // which GBNF rejects; the failed grammar silently disables tool-call JSON.
-  if (
-    typeof normalized.format === 'string' &&
-    LLAMACPP_BROKEN_STRING_FORMATS.has(normalized.format as string)
-  ) {
-    delete normalized.format
-  }
-
-  // `pattern` is the same PCRE-to-GBNF trap as `format`: any pattern that
-  // uses `\d`, `\w`, or `\s` (extremely common in date/time/uuid regexes)
-  // fails GBNF compilation. The model still has `type` and `description`.
-  if (
-    typeof normalized.pattern === 'string' &&
-    PCRE_SHORTHAND.test(normalized.pattern as string)
-  ) {
-    delete normalized.pattern
-  }
-
   return normalized
 }
-
-const LLAMACPP_BROKEN_STRING_FORMATS = new Set(['date', 'time', 'date-time'])
-const PCRE_SHORTHAND = /\\[dDwWsS]/
 
 /**
  * Returns true when an assistant message carries no content the model would
@@ -399,43 +357,6 @@ function isAssistantMessageEmpty(message: UIMessage): boolean {
 }
 
 /**
- * Parts of an unanswered user turn to keep when a newer user turn replaces it:
- * its attachments, but not its question. The UI still shows those attachments
- * in the earlier bubble, so a follow-up like "what is in it?" must still reach
- * the model with them. By this point images are `file` parts, audio and video
- * are sentinel-only text parts, and documents are an [ATTACHED_FILES] block
- * (plus any inlined contents) appended after the question text. What Jan has told
- * the model by itself is carried too.
- */
-function carryAttachmentsForward(
-  dropped: UIMessage['parts'],
-  kept: UIMessage['parts']
-): UIMessage['parts'] {
-  const attachments: UIMessage['parts'] = []
-  for (const part of Array.isArray(dropped) ? dropped : []) {
-    if (part.type === 'file') {
-      attachments.push(part)
-    } else if (part.type === 'text' && typeof part.text === 'string') {
-      // What Jan says by itself, as when a command has ended, rides as a user turn
-      // of its own; the model has not seen it yet, and it is no question.
-      if (
-        hasAudioSentinel(part.text) ||
-        hasVideoSentinel(part.text) ||
-        part.text.trimStart().startsWith(PING_OPEN)
-      ) {
-        attachments.push(part)
-        continue
-      }
-      const filesAt = part.text.indexOf('[ATTACHED_FILES]')
-      if (filesAt !== -1) {
-        attachments.push({ ...part, text: part.text.slice(filesAt) })
-      }
-    }
-  }
-  return [...attachments, ...(Array.isArray(kept) ? kept : [])]
-}
-
-/**
  * Enforce strict user/assistant alternation on the message history before it
  * goes to the model.
  *
@@ -448,10 +369,7 @@ function carryAttachmentsForward(
  * server side. We fix that here by:
  *
  * 1. Dropping assistant placeholders with no content (failed turns).
- * 2. Keeping only the last of any adjacent user messages. The earlier ones
- *    were never answered; merging their text would resend a failed question
- *    inside the next one while the UI shows them as separate bubbles. Their
- *    attachments are carried forward (see carryAttachmentsForward).
+ * 2. Making one message of adjacent ones of the user, with all that is in them.
  *
  * Adjacent assistant messages are intentionally left alone: the Anthropic
  * serial-tool-use wave-split in `sendMessages` deliberately produces them.
@@ -686,7 +604,7 @@ export function coalesceMessagesForAlternation(
     if (prev.role === 'user' && cur.role === 'user') {
       out[out.length - 1] = {
         ...cur,
-        parts: carryAttachmentsForward(prev.parts, cur.parts),
+        parts: [...prev.parts, ...cur.parts],
       }
     } else {
       out.push(cur)
@@ -1170,19 +1088,20 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
 
         if (Array.isArray(mcpTools) && mcpTools.length > 0) {
           hasMcpTools = true
-          const seenBy = new Map<string, string>()
+          const seen = new Set<string>()
+          // Jan's own go by these names, those of the servers may be called otherwise.
+          const taken = new Set([
+            ...useAppState.getState().ragToolNames,
+            ...(isWebSearchActive() ? WEB_TOOLS.map(({ name }) => name) : []),
+            ...(chatShellMode(this.threadId) === 'disabled' ? [] : [SHELL_TOOL]),
+            RUNNING_CALL_TOOL,
+          ])
           mcpTools.forEach((tool) => {
             const serverName = tool.server || 'unknown'
             if (isToolDisabled(serverName, tool.name)) return
-            const prevServer = seenBy.get(tool.name)
-            if (prevServer && prevServer !== serverName) {
-              console.warn(
-                `[tools] MCP tool name collision: "${tool.name}" exposed by both "${prevServer}" and "${serverName}". Using "${serverName}".`
-              )
-            }
-            seenBy.set(tool.name, serverName)
+            seen.add(serverName)
             const { description, note } = withoutNote(tool)
-            toolsRecord[tool.name] = toolFor(
+            toolsRecord[offeredName(tool, taken)] = toolFor(
               serverTools(serverName),
               tool.name,
               description,
@@ -1191,7 +1110,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
             )
           })
           const instructions = (await said) ?? {}
-          for (const name of [...new Set(seenBy.values())].sort())
+          for (const name of [...seen].sort())
             servers.push({ name, instructions: instructions[name] })
         }
       } catch (error) {
@@ -1219,7 +1138,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
             : await getAgentToolSchemas(isUnconfined(mode), chatTerminal())
         const hasShell =
           mode !== 'disabled' &&
-          schemas.some((schema) => schema.function.name === 'shell')
+          schemas.some((schema) => schema.function.name === SHELL_TOOL)
         const offered: Record<string, boolean> = {
           shell: hasShell,
           [RUNNING_CALL_TOOL]: hasShell || hasMcpTools,
@@ -1267,10 +1186,9 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       return null
     }
 
-    const catalogModel = provider.models.find((m) => m.id === modelId)
-    if (!catalogModel || !isRouterModelSelectable(provider, catalogModel)) {
+    if (!provider.models.some((m) => m.id === modelId)) {
       console.warn(
-        `[MCP] Router model '${key}' is not allowed for routing (use a lightweight model with API access); using chat model for routing.`
+        `[MCP] Router model '${key}' is gone; using chat model for routing.`
       )
       return null
     }
@@ -1516,8 +1434,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     }
     const maxContextTokens = effectiveContextWindow(
       configuredContextTokens,
-      liveContextTokens,
-      contextShiftEnabled
+      liveContextTokens
     )
     const autoCompact =
       inferenceParams.auto_compact === true ||
@@ -1536,7 +1453,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       const systemPromptTokens = effectiveSystem
         ? estimateTokens(effectiveSystem) + 4
         : 0
-      if (autoCompact && !contextShiftEnabled && this.model) {
+      if (autoCompact && this.model) {
         const compactResult = await compactMessages(
           messagesToConvert,
           contextConfig,
@@ -1736,7 +1653,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     return routeRefusedToolCalls(
       continuedStream,
       (toolName) =>
-        toolName === 'shell' &&
+        toolName === SHELL_TOOL &&
         !(toolName in this.tools) &&
         chatShellMode(this.threadId) === 'disabled'
     )

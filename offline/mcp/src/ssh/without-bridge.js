@@ -221,17 +221,17 @@ if ([Threading.Tasks.Task]::WaitAny($there, $back) -eq 0) { $to.Dispose(); $back
 if ($code.WaitForConnectionAsync().Wait(2000)) { say "exit $([IO.StreamReader]::new($code).ReadToEnd())" }
 [Environment]::Exit(0)`);
 
-/** cmd gives the shell the pipes. This waits beside it, and does not mind Ctrl+C. Not every version of the SSH server passes the exit code on where there is a terminal. */
+/** What Windows has for that gives the shell the pipes. This waits beside it, and does not mind Ctrl+C. Not every version of the SSH server passes the exit code on where there is a terminal. */
 const startOnWindows = (name, program, line, folder) => {
   const pipe = `\\\\.\\pipe\\${name}`;
-  const own = /\s2<CON\b/i.test(line) ? "" : " 2>&1";
+  // Unless the user has something else for its error messages.
+  const own = /\s2[<>]/.test(line) ? "" : " 2>&1";
   const all = `"${program}" ${line} <${pipe}-in >${pipe}-out${own}`;
   return powershell(`$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 ${REFLECTION}
 $info = [Diagnostics.ProcessStartInfo]::new("$([Environment]::SystemDirectory)\\cmd.exe", '/D /S /C "${all.replace(/'/g, "''")}"')
 $info.WorkingDirectory = '${folder.replace(/'/g, "''")}'
 $info.UseShellExecute = $false
-$info.EnvironmentVariables.Remove('PSModulePath')
 $shell = [Diagnostics.Process]::Start($info)
 $null = $windows::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
 $shell.WaitForExit()

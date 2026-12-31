@@ -261,6 +261,7 @@ const PATCHES = {
   "ssh-remote-mcp/dist/config/hosts-policy.js": [
     [/^/, () => `import { limits, secretsFor } from ${sshFile("settings.js")};\n`],
     ["this._config.idleTimeoutSeconds ?? 900", () => "this._config.idleTimeoutSeconds ?? limits.idleSeconds"],
+    ["Math.max(30, secs)", () => "secs"],
     ["entry?.connectTimeoutSeconds ?? 10", () => "entry?.connectTimeoutSeconds ?? limits.connectSeconds"],
     ["        if (password && password.length >= 3)\n", (all) => `        const own = secretsFor(endpoint);\n        password = password || own.password;\n        passphrase = passphrase || own.passphrase;\n${all}`],
   ],

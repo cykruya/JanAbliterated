@@ -3,10 +3,10 @@ export const modelSettings = {
     key: 'ctx_len',
     title: 'Context Size',
     description:
-      'Size of the prompt context. Leave empty to auto-fit when --fit is on.',
+      'Size of the prompt context. Leave it empty for 8192 or, with Fit, for as much as there is room for.',
     controller_type: 'input',
     controller_props: {
-      value: 8192,
+      value: '',
       placeholder: '8192',
       type: 'number',
     },

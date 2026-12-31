@@ -1,45 +1,20 @@
-//! Desktop IPC shims over the Tauri-free core.
+//! What the frontend can call: the memories, the workspaces of the chats, and their tools,
+//! which the frontend offers to the model and runs from there (`custom-chat-transport.ts`).
 //!
-//! Three surfaces:
-//!
-//! 1. **Memories** -- CRUD against the permanent store.
-//! 2. **Sandbox lifecycle** -- `thread_workspace_{delete,sweep}`. Each thread gets
-//!    its own ephemeral sandbox, so scratch files from one conversation are
-//!    invisible to the next; the store is never swept.
-//! 3. **Tool execution** -- `tool_schemas` + `execute_tool`, for the desktop
-//!    chat loop. The desktop drives its tool loop in TypeScript
-//!    (`custom-chat-transport.ts`), so unlike the CLI agent -- which calls
-//!    `tools::handlers` in process -- it has to reach execution over IPC.
-//!
-//! `execute_tool` treats the gate as the authority rather than the caller, but it
-//! answers one of the gate's prompts structurally instead of by asking: a command
-//! runs only when `jail` reports an enforcing OS sandbox, which confines its writes
-//! to the thread's ephemeral workspace. With no sandbox it is refused outright rather
-//! than run unconfined. The exception is a user who chose a [`ShellMode`] without one
-//! in the settings: the frontend then asks before each command.
-//!
-//! Everything else still refuses. The gate itself is deliberately left untouched,
-//! because the CLI agent shares it and *does* want to prompt: there, the root is the
-//! user's real project.
+//! A command runs in an OS sandbox, which confines what it can write to the workspace of its
+//! chat, or not at all if there is none. The exception is a user who chose a [`ShellMode`]
+//! without one in the settings: the frontend then asks before each command.
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::memory;
-use crate::notes::{note, with_note};
-use crate::permissions::ToolPermissions;
-use crate::tools::calls;
-use crate::tools::elevated::{ShellMode, UNCONFINED_ENV};
-use crate::tools::gate::{self, Decision, PromptKind, SessionGrants};
-use crate::tools::jail;
-use crate::tools::proc;
-use crate::tools::session;
-use crate::tools::terminal::{instructions_for, Terminal};
-use crate::tools::{
-    handlers, lookup, schema, ImageContentPart, ShellLimits, ToolContext, RUNNING_CALL_TOOL,
-    SHELL_TOOL,
-};
+use crate::tools::elevated::ShellMode;
+use crate::tools::shell::{self, Sandbox, ShellContext};
+use crate::tools::terminal::Terminal;
+use crate::tools::{calls, jail, proc, schema, session};
+use crate::tools::{ImageContentPart, ShellLimits, RUNNING_CALL_TOOL, SHELL_TOOL};
 use crate::workspace;
 
 #[derive(Debug, Clone, Serialize, thiserror::Error)]
@@ -70,23 +45,6 @@ pub struct ToolResult {
     /// Images the tool returned, for the caller to put in front of a vision model.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageContentPart>,
-}
-
-/// `content` plus, on a shell call, a line per hook matcher that still names
-/// the shell's old name. The CLI reports hook load notices once at run start;
-/// this surface has no run around a call, so they ride on the shell call
-/// itself -- exactly the call the stale hook no longer guards.
-fn with_renamed_shell_notices(
-    tool: &str,
-    mut content: String,
-    hooks: &crate::tools::hooks::HookSet,
-) -> String {
-    if tool == SHELL_TOOL {
-        for notice in hooks.renamed_shell_notices() {
-            content = with_note(content, "\n", &note("hookConfig", &[notice.as_str().into()]));
-        }
-    }
-    content
 }
 
 /// The permanent store, which holds the memories.
@@ -193,21 +151,12 @@ pub async fn memory_delete(
         .map_err(Into::into)
 }
 
-/// OpenAI-shaped function schemas for every built-in tool. The frontend picks
-/// which subset to advertise; `schema.rs` stays the single source of truth so
-/// the schemas are never re-typed in TypeScript. `terminal` is the shell the user has
+/// The tools of a chat for the model, see [`schema`]. `terminal` is the shell the user has
 /// set, in which commands are to be written.
 #[tauri::command]
-pub fn tool_schemas(
-    terminal: Option<Terminal>,
-    limits: Option<ShellLimits>,
-) -> Vec<serde_json::Value> {
+pub fn tool_schemas(terminal: Terminal, limits: Option<ShellLimits>) -> Vec<serde_json::Value> {
     let limits = limits.unwrap_or_default();
-    let (note, stays) = match &terminal {
-        Some(terminal) => (terminal.note(), terminal.stays()),
-        None => (instructions_for(&proc::shell().program).map(str::to_string), false),
-    };
-    schema::chat_tool_schemas(note.as_deref(), stays, limits)
+    schema::chat_tool_schemas(terminal.note().as_deref(), terminal.stays(), limits)
 }
 
 /// What a shell the user has set turns out to be.
@@ -237,7 +186,7 @@ pub async fn check_shell(
     let (evaluated, macros) = terminal.evaluated(&chat, &std::env::temp_dir());
     Ok(ShellCheck {
         path: program.as_ref().map(|shell| shell.program.to_string_lossy().into_owned()),
-        runs_in_container: program.is_some_and(|shell| proc::runs_in_container(&shell)),
+        runs_in_container: program.is_some_and(|shell| proc::runs_in_container(&shell.program)),
         evaluated,
         macros,
     })
@@ -252,9 +201,7 @@ pub struct SandboxStatus {
     pub enforces: bool,
 }
 
-/// Report the sandbox backend so the frontend can decide whether to advertise
-/// `bash` at all. Offering a tool that `execute_tool` will always refuse wastes a
-/// model turn and reads as a bug, so the tool list is built from this.
+/// The frontend does not offer a shell that would always be refused.
 #[tauri::command]
 pub async fn sandbox_status() -> Result<SandboxStatus, AgentToolsError> {
     // The first call probes bubblewrap in a subprocess. Cached afterwards, but
@@ -287,11 +234,8 @@ pub async fn copy_to_workspace(
     Ok(copy.to_string_lossy().into_owned())
 }
 
-/// Kill every `bash` tree this session started, running or backgrounded. Driven
-/// by the Stop button: aborting the JS run only discards a tool result, so
-/// without this a long or backgrounded shell keeps executing on the host until
-/// app shutdown. Scoped to `thread_id`, so a concurrent session's shells are
-/// untouched. A chat's shell that is not at a command stays (see [`session`]).
+/// End what runs in the shell of a chat, also what goes on in the background: the user has
+/// pressed Stop. The shell itself stays if it is not at a command (see [`session`]).
 #[tauri::command]
 pub async fn cancel_thread_bash(thread_id: String) -> Result<(), AgentToolsError> {
     session::cancel(&thread_id);
@@ -361,15 +305,11 @@ pub async fn close_shell(thread_id: Option<String>) -> Result<(), AgentToolsErro
     Ok(())
 }
 
-/// What chats have of the built-in tools, besides those of other plugins.
-const CHAT_TOOLS: [&str; 2] = [SHELL_TOOL, RUNNING_CALL_TOOL];
-
-/// Execute one of the [`CHAT_TOOLS`], in the workspace of a thread.
+/// Use one of the tools of a chat, in its workspace.
 ///
-/// The gate decides, not the caller. A command runs only under an enforcing sandbox,
-/// unless the user chose a mode without one (see the module docs). `allow_network`
-/// lets it reach the internet from in there, `allow_local_network` the user's own
-/// network and what listens on this computer, and `allow_git` lets Git work there.
+/// The settings decide, not the caller. `allow_network` lets a confined command reach the
+/// internet, `allow_local_network` the user's own network and what listens on this computer,
+/// and `allow_git` lets Git work there.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_tool(
@@ -381,111 +321,50 @@ pub async fn execute_tool(
     allow_network: Option<bool>,
     allow_local_network: Option<bool>,
     allow_git: Option<bool>,
-    terminal: Option<Terminal>,
+    terminal: Terminal,
     omit_cr: Option<bool>,
     limits: Option<ShellLimits>,
 ) -> Result<ToolResult, AgentToolsError> {
-    let tool = lookup(&name)
-        .filter(|tool| CHAT_TOOLS.contains(&tool.name))
-        .ok_or_else(|| AgentToolsError::from(format!("unknown built-in tool '{name}'")))?;
-    let shell_mode = shell_mode.filter(|_| tool.name == SHELL_TOOL).unwrap_or_default();
-    if shell_mode == ShellMode::Disabled {
-        return Err(format!("tool '{name}' is turned off in the settings").into());
-    }
-    let unconfined = shell_mode.unconfined();
-
-    let data_folder = workspace::host_data_folder(&data_folder);
-    // Created here rather than trusted to exist: nothing else does before the first
-    // call of a thread.
-    let root = workspace::ensure_thread_workspace(Path::new(&data_folder), &thread_id).await?;
-    let scratch = workspace::ensure_scratch_dir(&thread_id).await?;
-    let store = workspace::permanent_store(Path::new(&data_folder));
-    let hidden = workspace::hidden_root(!unconfined);
-
-    match gate::resolve_decision(
-        tool,
-        &args,
-        &gate::GateContext {
-            project_root: &root,
-            scratch: Some(&scratch),
-            read_roots: &[],
-            write_roots: &[],
-            hidden_root: hidden.as_deref(),
-        },
-        &ToolPermissions::default(),
-        &SessionGrants::default(),
-    ) {
-        Decision::Allow => {}
-        Decision::HardDeny(gate::DenyReason::Policy) => {
-            return Err(format!("tool '{name}' is denied by policy").into());
+    let calls::Outcome { text: content, images, failed } = match &*name {
+        RUNNING_CALL_TOOL => calls::running_call(Some(&thread_id), &args).await,
+        SHELL_TOOL => {
+            let mode = shell_mode.unwrap_or_default();
+            if mode == ShellMode::Disabled {
+                return Err(format!("tool '{name}' is turned off in the settings").into());
+            }
+            let data_folder = workspace::host_data_folder(&data_folder);
+            // Nothing else creates them before the first command of a chat.
+            let workspace = workspace::ensure_thread_workspace(&data_folder, &thread_id).await?;
+            let scratch = workspace::ensure_scratch_dir(&thread_id).await?;
+            let sandbox = Sandbox {
+                scratch: &scratch,
+                data_folder: Some(&data_folder),
+                network: allow_network.unwrap_or(false),
+                local_network: allow_local_network.unwrap_or(false),
+                git: allow_git.unwrap_or(false),
+            };
+            let ctx = ShellContext {
+                thread: &thread_id,
+                workspace: &workspace,
+                terminal,
+                sandbox: (!mode.unconfined()).then_some(sandbox),
+                elevation: mode.elevation(),
+                keep_cr: omit_cr == Some(false),
+                limits: limits.unwrap_or_default(),
+            };
+            let text = shell::run(&args, &ctx).await;
+            let failed = text.starts_with("ERROR");
+            calls::Outcome { text, failed, images: Vec::new() }
         }
-        Decision::HardDeny(gate::DenyReason::Hidden) => {
-            return Err(format!("tool '{name}' is denied: the Jan home (~/.jan) is hidden").into());
-        }
-        Decision::Prompt(PromptKind::Exec | PromptKind::Escalate) if unconfined => {}
-        // An exec prompt asks the user to vouch for a command that could reach
-        // anything. Under an enforcing sandbox it cannot: writes stay in the
-        // thread workspace and $HOME is unreadable, so the containment the prompt
-        // was protecting is already guaranteed. The gate itself is left alone,
-        // because the CLI agent *does* want to prompt here.
-        Decision::Prompt(PromptKind::Exec) if jail::backend().enforces() => {}
-        // The chat sandbox is never lifted for one command: escalation is a CLI
-        // capability, so say so rather than "not available yet".
-        Decision::Prompt(PromptKind::Escalate) => {
-            return Err(format!(
-                "tool '{name}' cannot run outside the sandbox here; the command was not run. \
-                 Run it without `escalate`."
-            )
-            .into());
-        }
-        Decision::Prompt(kind) => {
-            return Err(format!(
-                "tool '{name}' needs user approval ({kind:?}) and is not available yet"
-            )
-            .into());
-        }
-    }
-
-    // The user's global hooks, resolved through the app-installed resolver
-    // (`hooks::set_resolver`): this command is handed one tool call with no run
-    // around it, so unlike the CLI loop it has no run-start snapshot to carry.
-    // Without this the desktop would be the one surface a user's `[[hooks]]`
-    // silently did not reach.
-    let hooks = crate::tools::hooks::resolve_for(None);
-    let unconfined_env: Vec<String> = UNCONFINED_ENV.iter().map(|s| s.to_string()).collect();
-    let mut ctx = ToolContext::new(&root, &store, &[])
-        .with_hooks(&hooks, false, None)
-        .with_network(allow_network.unwrap_or(false))
-        .with_local_network(allow_local_network.unwrap_or(false))
-        .with_git(allow_git.unwrap_or(false))
-        .with_confined_writes(true)
-        .with_mask_root(Path::new(&data_folder))
-        .with_scratch_root(&scratch)
-        .with_hidden_root(hidden.as_deref())
-        .with_thread_id(Some(&thread_id))
-        .with_terminal(Some(terminal.unwrap_or_else(Terminal::standard)))
-        .with_carriage_returns(omit_cr == Some(false))
-        .with_limits(limits.unwrap_or_default());
-    if unconfined {
-        ctx = ctx
-            .with_sandbox(false)
-            // Long output still goes to where the shell can read it.
-            .with_scratch_root(&scratch)
-            .with_env_passthrough(&unconfined_env)
-            .with_elevation(shell_mode.elevation());
-    }
-    let (content, images) = handlers::execute_builtin(tool, &args, &ctx).await;
-    let content = with_renamed_shell_notices(tool.name, content, &hooks);
-    Ok(ToolResult {
-        is_error: handlers::tool_result_failed(tool, &content),
-        content,
-        images: images.unwrap_or_default(),
-    })
+        _ => return Err(format!("unknown built-in tool '{name}'").into()),
+    };
+    Ok(ToolResult { content, is_error: failed, images })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::terminal::unix_preset;
     use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -506,7 +385,8 @@ mod tests {
         mode: Option<ShellMode>,
     ) -> Result<ToolResult, AgentToolsError> {
         let data = data.to_string_lossy().to_string();
-        execute_tool(data, thread.into(), name.into(), args, mode, None, None, None, None, None, None).await
+        let terminal = unix_preset("bash-file", "bash");
+        execute_tool(data, thread.into(), name.into(), args, mode, None, None, None, terminal, None, None).await
     }
 
     const T1: &str = "thread-one";
@@ -531,7 +411,7 @@ mod tests {
     }
 
     /// The status the frontend gates on must agree with what execution actually
-    /// does, or the tool list and the executor disagree about whether bash works.
+    /// does, or the tool list and the executor disagree about whether the shell works.
     #[tokio::test]
     async fn sandbox_status_matches_the_backend_execution_uses() {
         let status = sandbox_status().await.unwrap();
@@ -541,7 +421,7 @@ mod tests {
         assert_eq!(status.enforces, status.backend != "none");
     }
 
-    /// `bash` availability tracks the sandbox, in both directions: it runs when
+    /// The shell tracks the sandbox, in both directions: it runs when
     /// the OS can confine it and is refused when it cannot. Asserting both arms
     /// keeps the fallback honest on hosts (and CI images) with no backend.
     #[tokio::test]
@@ -549,12 +429,12 @@ mod tests {
         windows,
         ignore = "re-execs the test binary as the AppContainer helper; covered by tests/sandbox_spawn.rs"
     )]
-    async fn bash_runs_only_when_the_sandbox_can_enforce() {
+    async fn the_shell_runs_only_when_the_sandbox_can_enforce() {
         let data = unique_data_folder();
         let result = execute(&data, "thread-sandbox", "shell", json!({"command": "echo hi"}), None).await;
 
         if jail::backend().enforces() {
-            let out = result.expect("sandboxed bash should run");
+            let out = result.expect("a sandboxed command should run");
             assert!(!out.is_error, "got: {}", out.content);
             assert!(out.content.contains("hi"), "got: {}", out.content);
         } else {
@@ -578,14 +458,12 @@ mod tests {
         };
         let command = json!({
             "command": format!("echo hi > '{}'; exit 3", outside.display()),
-            // What it asks for changes nothing.
-            "escalate": true,
         });
 
         let err = run(ShellMode::Disabled, "shell", command.clone()).await.unwrap_err();
         assert!(err.message.contains("turned off"), "{}", err.message);
         assert!(run(ShellMode::Disabled, "running_call", json!({})).await.is_ok());
-        assert!(run(ShellMode::AppContainer, "shell", command.clone()).await.is_err());
+        run(ShellMode::AppContainer, "shell", command.clone()).await.unwrap();
         assert!(!outside.exists());
 
         let out = run(ShellMode::Unrestricted, "shell", command.clone()).await.unwrap();
@@ -620,7 +498,7 @@ mod tests {
                 None,
                 None,
                 None,
-                Some(Terminal::bash("bash", "bash")),
+                unix_preset("bash", "bash"),
                 omit_cr,
                 None,
             )
@@ -640,7 +518,7 @@ mod tests {
         let data = unique_data_folder();
         let run = |shell: &str| {
             let df = data.to_string_lossy().to_string();
-            let terminal = Terminal::bash("bash", shell);
+            let terminal = unix_preset("bash", shell);
             execute_tool(
                 df,
                 "thread-shell-choice".into(),
@@ -650,12 +528,12 @@ mod tests {
                 None,
                 None,
                 None,
-                Some(terminal),
+                terminal,
                 None,
                 None,
             )
         };
-        let bash = proc::named_shell("bash").unwrap().program.display().to_string();
+        let bash = proc::find_program("bash").unwrap().display().to_string();
         let out = run(&bash).await.unwrap();
         assert!(out.content.contains(&format!("{bash}\n")), "{}", out.content);
         let out = run("/no/such/shell").await.unwrap();
@@ -665,7 +543,7 @@ mod tests {
         }
 
         let check = |shell: &str| {
-            let terminal = Terminal::bash("bash", shell);
+            let terminal = unix_preset("bash", shell);
             check_shell(data.to_string_lossy().to_string(), terminal)
         };
         assert_eq!(check("bash").await.unwrap().path, Some(bash));
@@ -673,7 +551,7 @@ mod tests {
         assert_eq!((found.path, found.runs_in_container), (None, false));
         assert!(found.evaluated.shell.ends_with("/threads/<chat>/"), "{:?}", found.evaluated);
         let missing = Terminal { shell: "no-such-shell".into(), ..Default::default() };
-        let of = |terminal| tool_schemas(Some(terminal), None);
+        let of = |terminal| tool_schemas(terminal, None);
         // What the user writes there, and nothing by the name of the program.
         assert!(!json!(of(missing.clone())).to_string().contains("no-such-shell"));
         let missing = Terminal { instructions: "Write $(NOTHING)Nu.".into(), ..missing };
@@ -683,33 +561,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
-    /// A hook matcher on `bash` is reported under each shell call, and only
-    /// there: the desktop has no run start to report it at.
-    #[test]
-    fn a_bash_hook_matcher_is_reported_under_shell_calls() {
-        let mut hooks = crate::tools::hooks::HookSet::new();
-        hooks.extend_from(
-            vec![crate::tools::hooks::HookEntry {
-                event: "PreToolUse".into(),
-                matcher: Some("bash".into()),
-                command: "guard".into(),
-                timeout_secs: None,
-            }],
-            Path::new("config.toml"),
-        );
-        let out = with_renamed_shell_notices("shell", "ok\n[exit 0]".into(), &hooks);
-        assert!(out.starts_with("ok\n[exit 0]\n[hook config: "), "{out}");
-        assert!(out.contains("now `shell`"), "{out}");
-        assert_eq!(with_renamed_shell_notices("read", "x".into(), &hooks), "x");
-        let none = crate::tools::hooks::HookSet::new();
-        assert_eq!(with_renamed_shell_notices("shell", "x".into(), &none), "x");
-    }
-
     /// The network flag has to survive the whole IPC -> ToolContext -> jail path.
     /// Only the closed direction is asserted: opening it would make the test
     /// depend on the host actually having connectivity.
     #[tokio::test]
-    async fn bash_has_no_network_unless_the_caller_asks() {
+    async fn a_command_has_no_network_unless_the_user_allows_it() {
         if !jail::backend().enforces() {
             eprintln!("skipping: no sandbox backend on this host");
             return;
@@ -724,15 +580,6 @@ mod tests {
             "a network refusal must explain itself, got: {}",
             out.content
         );
-        let _ = std::fs::remove_dir_all(&data);
-    }
-
-    /// The sandbox is created by `execute_tool` itself: nothing else does.
-    #[tokio::test]
-    async fn first_tool_call_creates_the_sandbox() {
-        let data = unique_data_folder();
-        execute(&data, T1, "running_call", json!({}), None).await.unwrap();
-        assert!(workspace::thread_workspace(&data, T1).unwrap().is_dir());
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -788,7 +635,7 @@ mod tests {
         let df = data.to_string_lossy().to_string();
         for bad in ["../../..", "a/b", ""] {
             assert!(
-                execute(&data, bad, "running_call", json!({}), None).await.is_err(),
+                execute(&data, bad, "shell", json!({"command": "echo"}), None).await.is_err(),
                 "expected {bad:?} to be rejected"
             );
             assert!(thread_workspace_delete(df.clone(), bad.into()).await.is_err(), "{bad:?}");

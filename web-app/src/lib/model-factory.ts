@@ -49,15 +49,11 @@ import {
 } from './sseEventTypeFilter'
 import { isPlatformTauri } from '@/lib/platform/utils'
 import { providerRemoteApiKeyChain } from '@/lib/provider-api-keys'
+import { paramsSettings } from '@/lib/predefinedParams'
 import {
-  LLAMACPP_ONLY_PARAM_KEYS,
-  paramsSettings,
-} from '@/lib/predefinedParams'
-import {
-  resolveProviderCaps,
-  getMutualExclusionDrops,
   getProviderApiType,
-  ensureAnthropicHeaders,
+  ensureAnthropicVersion,
+  NO_ORIGIN,
 } from '@/lib/providerCaps'
 import { engineFailure } from '@/lib/engineError'
 import { i18n } from '@/i18n/react-i18next-compat'
@@ -249,46 +245,6 @@ export function reconcileConstraintParams(body: Record<string, unknown>): void {
 }
 
 /**
- * Strip sampler params the wire format doesn't carry. An OpenAI-compatible
- * endpoint of unknown shape keeps everything; one that objects has the request
- * retried without them (see createCustomFetch).
- *
- * Unknown keys (not in paramsSettings) pass through untouched so non-sampler
- * fields like reasoning controls aren't affected.
- */
-function stripUnsupportedSamplers(
-  parameters: Record<string, unknown>,
-  provider: ProviderObject
-): Record<string, unknown> {
-  const caps = resolveProviderCaps(provider)
-  const exclusionDrops = getMutualExclusionDrops(
-    parameters,
-    getProviderApiType(provider)
-  )
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(parameters)) {
-    if (exclusionDrops.has(k)) continue
-    const def = paramsSettings[k]
-    if (!def) {
-      out[k] = v
-      continue
-    }
-    if (def.capability === 'client_only') {
-      out[k] = v
-      continue
-    }
-    if (def.capability === 'core') {
-      out[k] = v
-      continue
-    }
-    if (caps.supported.has(def.capability) || caps.maybe.has(def.capability)) {
-      out[k] = v
-    }
-  }
-  return out
-}
-
-/**
  * Strip Jinja-stack-trace noise and other diagnostic prelude from upstream
  * error messages so the UI shows the human-readable cause. Examples:
  *
@@ -303,27 +259,6 @@ function stripUnsupportedSamplers(
  *
  * Pure / no I/O so it can be exercised from tests.
  */
-/**
- * Heuristic: does this upstream error look like "this parameter is not
- * accepted"? Catches OpenAI's "Unsupported parameter", Anthropic's mutual
- * exclusion, Mistral/Cohere "unknown/disallowed field" shapes, etc.
- *
- * Used to gate a one-shot retry with all our injected sampling params
- * stripped — cheap recovery without parsing per-provider error grammars.
- */
-export function isSamplingParamRejection(message: string): boolean {
-  if (typeof message !== 'string') return false
-  return (
-    /unsupported parameter/i.test(message) ||
-    /is not supported with this model/i.test(message) ||
-    /cannot both be specified|use only one/i.test(message) ||
-    /unknown field/i.test(message) ||
-    /property\s+['"`][^'"`]+['"`]\s+is unsupported/i.test(message) ||
-    /field\s+['"`][^'"`]+['"`]\s+is not allowed/i.test(message) ||
-    /unrecognized arguments?/i.test(message)
-  )
-}
-
 export function cleanUpstreamErrorMessage(raw: string): string {
   if (typeof raw !== 'string') return raw
   let msg = raw.replace(/\r\n/g, '\n').trim()
@@ -340,6 +275,28 @@ export function cleanUpstreamErrorMessage(raw: string): string {
   msg = msg.replace(/^-{3,}\s*\n?/, '').trim()
   msg = msg.replace(/^While executing[\s\S]*?\n\s*\^\s*\n?/, '').trim()
   return msg
+}
+
+/**
+ * The tools of a request without what llama.cpp makes a grammar of that it then
+ * refuses: these formats, and patterns with `\\d` and the like. The model still has
+ * the type and the description.
+ */
+export function withoutBrokenFormats(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutBrokenFormats)
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([key, said]) =>
+          !(
+            typeof said === 'string' &&
+            ((key === 'format' && /^(date|time|date-time)$/.test(said)) ||
+              (key === 'pattern' && /\\[dDwWsS]/.test(said)))
+          )
+      )
+      .map(([key, child]) => [key, withoutBrokenFormats(child)])
+  )
 }
 
 /**
@@ -429,19 +386,11 @@ export function createCustomFetch(
   }
 
   const buildBody = (
-    rawBody: Record<string, unknown>,
-    includeOurParams: boolean
+    rawBody: Record<string, unknown>
   ): Record<string, unknown> => {
-    if (!includeOurParams) {
-      decodeAudioSentinelsInBody(rawBody)
-      decodeVideoSentinelsInBody(rawBody)
-      decodeToolImageSentinelsInBody(rawBody)
-      return rawBody
-    }
     const normalised: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(parameters)) {
       if (CLIENT_SIDE_PARAM_KEYS.has(key)) continue
-      if (!keepLlamacppOnly && LLAMACPP_ONLY_PARAM_KEYS.has(key)) continue
       const targetKey = WIRE_KEY_REMAP[key] ?? key
       const coerced =
         key === 'samplers'
@@ -456,6 +405,7 @@ export function createCustomFetch(
       // silently disable prompt-prefix KV reuse across turns.
       merged.cache_prompt = true
       reconcileConstraintParams(merged)
+      merged.tools = withoutBrokenFormats(merged.tools)
     }
     if (keepLlamacppOnly && merged.stream === true) {
       merged.return_progress = true
@@ -486,7 +436,7 @@ export function createCustomFetch(
           `Failed to parse request body as JSON: ${e instanceof Error ? e.message : String(e)}`
         )
       }
-      init = { ...init, body: JSON.stringify(buildBody(rawBody!, true)) }
+      init = { ...init, body: JSON.stringify(buildBody(rawBody ?? {})) }
     }
 
     let res: Response
@@ -560,31 +510,6 @@ export function createCustomFetch(
 
     if (!innerMessage) return res
 
-    // Sampling-rejection auto-retry: when the upstream complains about an
-    // injected parameter (top_k on OpenAI, temp+top_p on Anthropic, etc.),
-    // retry once with all our injected params stripped, surface a toast so
-    // the user knows their popover knob was ignored this turn, and return
-    // the bare-body response. Only attempts when we have a captured body
-    // and the request looked like a chat completion / messages POST.
-    if (
-      rawBody &&
-      res.status >= 400 &&
-      res.status < 500 &&
-      isSamplingParamRejection(innerMessage) &&
-      Object.keys(parameters).length > 0
-    ) {
-      const bareInit = {
-        ...init,
-        body: JSON.stringify(buildBody(rawBody, false)),
-      }
-      const retry = await baseFetch(input, bareInit)
-      if (retry.ok) {
-        notifySamplingStripped(innerMessage)
-        return retry
-      }
-      // Retry also failed — fall through to surface the cleaned original error.
-    }
-
     const cleaned = cleanUpstreamErrorMessage(innerMessage)
     if (cleaned === innerMessage) return res
     const nextBody = JSON.stringify({
@@ -597,22 +522,6 @@ export function createCustomFetch(
       headers: res.headers,
     })
   }
-}
-
-let lastSamplingNoticeAt = 0
-function notifySamplingStripped(reason: string): void {
-  const now = Date.now()
-  if (now - lastSamplingNoticeAt < 3000) return
-  lastSamplingNoticeAt = now
-  void import('sonner')
-    .then(({ toast }) => {
-      toast.warning('Sampling parameters dropped', {
-        description: `${cleanUpstreamErrorMessage(reason)} — request retried without your sampling overrides. Adjust in the Sampling popover.`,
-      })
-    })
-    .catch(() => {
-      console.warn('[sampling-retry]', reason)
-    })
 }
 
 /**
@@ -854,21 +763,24 @@ function createApiKeyRotatingFetch(
   }
 }
 
-// An empty apiKey still puts an empty auth header on the wire, which upstreams
-// answer with misleading 401s (e.g. Anthropic's "x-api-key header is
-// required"). Fail here with an actionable message instead.
-function requireRemoteApiKey(
-  provider: ProviderObject,
-  keyChain: string[]
-): string {
-  const key = keyChain[0] ?? provider.api_key?.trim()
-  if (!key) {
+/** Not every endpoint wants a key, but every one has an address. */
+function requireBaseUrl(provider: ProviderObject): string {
+  if (!provider.base_url?.trim()) {
     throw new Error(
-      `No API key configured for ${provider.provider}. Add one in Settings > Model Providers.`
+      `No base URL is set for ${provider.provider}. Enter one in Settings > Model Providers.`
     )
   }
-  return key
+  return provider.base_url
 }
+
+/** The SDK sends an empty header if there is no key. */
+const withoutEmptyKey =
+  (inner: typeof globalThis.fetch): typeof globalThis.fetch =>
+  (input, init) => {
+    const headers = new Headers(init?.headers)
+    if (!headers.get('x-api-key')) headers.delete('x-api-key')
+    return inner(input, { ...init, headers })
+  }
 
 /**
  * Requests to the local engine, sent so that no proxy can
@@ -908,31 +820,10 @@ function getRuntimeFetch(): typeof globalThis.fetch {
 }
 
 /**
- * Map of model keywords to their respective reasoning tags.
- * Used for models that use tags other than the default 'think'.
+ * What a model may put its thoughts in, where the endpoint does not tell them from
+ * the answer.
  */
-const REASONING_TAG_MAP: Record<string, string> = {
-  gemma: 'thought',
-}
-
-/**
- * The default tag used for reasoning extraction if no specific override is found.
- */
-const DEFAULT_REASONING_TAG = 'think'
-
-/**
- * Determines the reasoning tag name based on the model ID.
- * Defaults to 'think' if no specific override is found in the map.
- */
-function getReasoningTagName(modelId: string): string {
-  const lowerId = modelId.toLowerCase()
-  for (const [keyword, tag] of Object.entries(REASONING_TAG_MAP)) {
-    if (lowerId.includes(keyword)) {
-      return tag
-    }
-  }
-  return DEFAULT_REASONING_TAG
-}
+const REASONING_TAGS = ['think', 'thought']
 
 /**
  * Factory for creating language models: the local llama.cpp engine, or a remote
@@ -947,7 +838,6 @@ export class ModelFactory {
     provider: ProviderObject,
     parameters: Record<string, unknown> = {}
   ): Promise<LanguageModel> {
-    parameters = stripUnsupportedSamplers(parameters, provider)
     return provider.provider === 'llamacpp'
       ? this.createLlamaCppModel(modelId, provider, parameters)
       : this.createRemoteModel(modelId, provider, parameters)
@@ -1045,7 +935,8 @@ export class ModelFactory {
     provider: ProviderObject,
     parameters: Record<string, unknown> = {}
   ): LanguageModel {
-    const headers: Record<string, string> = {}
+    const baseUrl = requireBaseUrl(provider)
+    const headers: Record<string, string> = { ...NO_ORIGIN }
     for (const { header, value } of provider.custom_header ?? []) {
       headers[header] = value
     }
@@ -1073,12 +964,12 @@ export class ModelFactory {
           )
 
     if (isAnthropic) {
-      ensureAnthropicHeaders(headers)
+      ensureAnthropicVersion(headers)
       return createAnthropic({
-        apiKey: requireRemoteApiKey(provider, keyChain),
-        baseURL: provider.base_url,
+        apiKey: keyChain[0] ?? '',
+        baseURL: baseUrl,
         headers,
-        fetch: fetchImpl,
+        fetch: withoutEmptyKey(fetchImpl),
       })(modelId)
     }
 
@@ -1088,17 +979,16 @@ export class ModelFactory {
     return wrapLanguageModel({
       model: createOpenAICompatible({
         name: provider.provider,
-        baseURL: provider.base_url || 'https://api.openai.com/v1',
+        baseURL: baseUrl,
         headers,
         includeUsage: true,
         fetch: shouldStripReasoningFromContext()
           ? withAssistantReasoningStripped(fetchImpl)
           : withReasoningRejectionRetry(fetchImpl),
       }).languageModel(modelId),
-      middleware: extractReasoningMiddleware({
-        tagName: getReasoningTagName(modelId),
-        separator: '\n',
-      }),
+      middleware: REASONING_TAGS.map((tagName) =>
+        extractReasoningMiddleware({ tagName, separator: '\n' })
+      ),
     })
   }
 }

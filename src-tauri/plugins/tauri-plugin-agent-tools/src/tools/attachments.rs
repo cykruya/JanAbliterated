@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::spill::open_excl;
+use super::shell::open_new;
 
 /// Workspace subdirectory of a chat for the copies an MCP server is to deal
 /// with, and to delete once it has.
@@ -27,7 +27,7 @@ pub fn copy_file(source: &Path, dir: &Path) -> Result<PathBuf, String> {
             1 => dir.join(&*name),
             _ => dir.join(format!("{stem} ({n}){ext}")),
         };
-        let mut to = match open_excl(&path) {
+        let mut to = match open_new(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(failed(e)),

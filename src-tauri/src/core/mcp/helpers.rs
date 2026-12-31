@@ -9,7 +9,7 @@ use rmcp::{
     ServiceExt,
 };
 use serde_json::Value;
-use std::{collections::HashMap, env, process::Stdio, sync::Arc, time::Duration};
+use std::{collections::HashMap, env, ffi::OsString, process::Stdio, sync::Arc, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tokio::{
     io::AsyncReadExt,
@@ -20,7 +20,7 @@ use tokio::{
 
 use crate::core::{
     app::commands::get_jan_data_folder_path,
-    mcp::bundled::resolve as resolve_bundled,
+    mcp::program::program,
     mcp::calls::Call,
     mcp::commands::peer_of,
     mcp::headers::WithHeaders,
@@ -30,7 +30,6 @@ use crate::core::{
     mcp::sse::SseTransport,
     state::{AppState, RunningMcpService, SharedMcpServers},
 };
-use jan_utils::{can_override_npx, can_override_uvx};
 
 /// Runs MCP commands by reading configuration from a JSON file and initializing servers
 ///
@@ -401,11 +400,6 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
     config: &Value,
 ) -> Result<RunningMcpService, String> {
     let app_path = get_jan_data_folder_path(app.clone());
-    let exe_path = env::current_exe().expect("Failed to get current exe path");
-    let exe_parent_path = exe_path
-        .parent()
-        .expect("Executable must have a parent directory");
-    let bin_path = exe_parent_path.to_path_buf();
 
     let config_params = extract_command_args(config)
         .ok_or_else(|| format!("Failed to extract command args from config for {name}"))?;
@@ -483,131 +477,79 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
             }
         }
     } else {
-        let bun_x_path = if cfg!(windows) {
-            bin_path.join("bun.exe")
-        } else {
-            bin_path.join("bun")
-        };
-        let uv_path = if cfg!(windows) {
-            bin_path.join("uv.exe")
-        } else {
-            bin_path.join("uv")
-        };
+        let exe = env::current_exe().map_err(|e| e.to_string())?;
+        let replacements = app.state::<AppState>().mcp_settings.lock().await.command_replacements.clone();
+        // What is in its own environment, or else in ours.
+        let folders = config_params
+            .envs
+            .iter()
+            .find(|(name, _)| if cfg!(windows) { name.eq_ignore_ascii_case("PATH") } else { name.as_str() == "PATH" })
+            .and_then(|(_, value)| value.as_str().map(OsString::from))
+            .or_else(|| env::var_os("PATH"))
+            .unwrap_or_default();
+        let program = program(
+            &config_params.command,
+            &config_params.args,
+            &replacements,
+            exe.parent().unwrap_or(&exe),
+            &folders,
+        )
+        .map_err(|e| format!("Failed to run command {name}: {e}"))?;
 
-        // One of the servers that ship with the app, which need neither.
-        let bundled = resolve_bundled(&config_params.command, &config_params.args, &bin_path)?;
+        let mut cmd = Command::new(&program.path);
+        cmd.args(&program.args);
+        #[cfg(windows)]
+        {
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW: prevents shell window on Windows
+        }
+        // Make the child a process-group leader (pgid == pid) so teardown can
+        // signal the whole tree; MCP bridges fork grandchildren that hold the
+        // port and outlive a single-PID kill.
+        #[cfg(unix)]
+        {
+            cmd.process_group(0);
+        }
+        cmd.kill_on_drop(true);
+        for (name, value) in &config_params.envs {
+            if let Some(value) = value.as_str() {
+                cmd.env(name, value);
+            }
+        }
 
-        // Whether the configured command would be rewritten to the bundled
-        // `bun x` / `uv tool run`. If the override-based handshake fails we fall
-        // back to the system `npx`/`uvx`, whose stdio plumbing differs and is
-        // what most published MCP servers are tested against.
-        let override_available = bundled.is_none()
-            && ((config_params.command == "npx"
-                && can_override_npx(bun_x_path.display().to_string()))
-                || (config_params.command == "uvx"
-                    && can_override_uvx(uv_path.display().to_string())));
+        let (process, stderr) = TokioChildProcess::builder(cmd)
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                log::error!("Failed to run command {name}: {e}");
+                format!("Failed to run command {name}: {e}")
+            })?;
 
-        let build_cmd = |use_override: bool| -> Command {
-            let mut cmd = Command::new(config_params.command.clone());
-            if use_override
-                && config_params.command == "npx"
-                && can_override_npx(bun_x_path.display().to_string())
-            {
-                let mut cache_dir = app_path.clone();
-                cache_dir.push(".npx");
-                cmd = Command::new(bun_x_path.display().to_string());
-                cmd.arg("x");
-                cmd.env("BUN_INSTALL", cache_dir.to_str().unwrap());
-            }
-            if use_override
-                && config_params.command == "uvx"
-                && can_override_uvx(uv_path.display().to_string())
-            {
-                let mut cache_dir = app_path.clone();
-                cache_dir.push(".uvx");
-                cmd = Command::new(uv_path.clone());
-                cmd.arg("tool");
-                cmd.arg("run");
-                cmd.env("UV_CACHE_DIR", cache_dir.to_str().unwrap());
-            }
-            if let Some(server) = &bundled {
-                cmd = Command::new(&server.node);
-            }
-            #[cfg(windows)]
-            {
-                cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW: prevents shell window on Windows
-            }
-            // Make the child a process-group leader (pgid == pid) so teardown can
-            // signal the whole tree; MCP bridges fork grandchildren that hold the
-            // port and outlive a single-PID kill.
-            #[cfg(unix)]
-            {
-                cmd.process_group(0);
-            }
-            cmd.kill_on_drop(true);
-            match &bundled {
-                Some(server) => {
-                    cmd.args(&server.args);
+        if let Some(pid) = process.id() {
+            log::info!("MCP server {name} spawned with PID {pid}");
+            let app_state = app.state::<AppState>();
+            let mut pids = app_state.mcp_server_pids.lock().await;
+            pids.insert(id.to_string(), pid);
+        }
+
+        let handler = JanClientHandler::new(jan_client_info(), name.to_string(), app.clone());
+        let server = match handler.serve(process).await {
+            Ok(server) => server,
+            Err(e) => {
+                // The child often crashes here with a write EPIPE while
+                // replying to `initialize` once its pipes are torn down;
+                // capture its stderr so we report that instead of an opaque
+                // serve() error.
+                let mut buffer = String::new();
+                if let Some(mut stderr_stream) = stderr {
+                    let _ = stderr_stream.read_to_string(&mut buffer).await;
                 }
-                None => {
-                    cmd.args(config_params.args.iter().filter_map(Value::as_str));
-                }
-            }
-            config_params.envs.iter().for_each(|(k, v)| {
-                if let Some(v_str) = v.as_str() {
-                    cmd.env(k, v_str);
-                }
-            });
-            cmd
-        };
-
-        let mut use_override = true;
-        let (server, stderr) = loop {
-            let (process, stderr) = TokioChildProcess::builder(build_cmd(use_override))
-                .stderr(Stdio::piped())
-                .spawn()
-                .map_err(|e| {
-                    log::error!("Failed to run command {name}: {e}");
-                    format!("Failed to run command {name}: {e}")
-                })?;
-
-            if let Some(pid) = process.id() {
-                log::info!("MCP server {name} spawned with PID {pid}");
-                let app_state = app.state::<AppState>();
-                let mut pids = app_state.mcp_server_pids.lock().await;
-                pids.insert(id.to_string(), pid);
-            }
-
-            let handler = JanClientHandler::new(jan_client_info(), name.to_string(), app.clone());
-            match handler.serve(process).await {
-                Ok(server) => break (server, stderr),
-                Err(e) => {
-                    // The child often crashes here with a write EPIPE while
-                    // replying to `initialize` once its pipes are torn down;
-                    // capture its stderr so we report that instead of an opaque
-                    // serve() error.
-                    let mut buffer = String::new();
-                    if let Some(mut stderr_stream) = stderr {
-                        let _ = stderr_stream.read_to_string(&mut buffer).await;
-                    }
-
-                    if use_override && override_available {
-                        log::warn!(
-                            "MCP server {name} failed to start via bundled bun/uv override ({e}); retrying with system {}. stderr: {buffer}",
-                            config_params.command
-                        );
-                        use_override = false;
-                        continue;
-                    }
-
-                    let error = if buffer.trim().is_empty() {
-                        format!("Failed to start MCP server {name}: {e}")
-                    } else {
-                        format!("Failed to start MCP server {name}: {buffer}")
-                    };
-                    log::error!("{error}");
-                    return Err(error);
-                }
+                let error = if buffer.trim().is_empty() {
+                    format!("Failed to start MCP server {name}: {e}")
+                } else {
+                    format!("Failed to start MCP server {name}: {buffer}")
+                };
+                log::error!("{error}");
+                return Err(error);
             }
         };
 

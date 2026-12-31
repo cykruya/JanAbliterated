@@ -29,16 +29,12 @@ import {
   type SettingsIconHandle,
 } from '@/components/animated-icon/settings'
 import {
-  BotIcon,
-  type BotIconHandle,
 } from '@/components/animated-icon/bot'
 import AddProjectDialog from '@/containers/dialogs/AddProjectDialog'
 import { SearchDialog } from '@/containers/dialogs/SearchDialog'
 import { useThreadManagement } from '@/hooks/useThreadManagement'
 import { useSearchDialog } from '@/hooks/useSearchDialog'
 import { useProjectDialog } from '@/hooks/useProjectDialog'
-import { useAgentMode } from '@/hooks/useAgentMode'
-import { HOME_CHAT_ID } from '@/constants/chat'
 import { PlatformShortcuts, ShortcutAction } from '@/lib/shortcuts'
 
 type AnimatedIconHandle =
@@ -46,7 +42,6 @@ type AnimatedIconHandle =
   | FolderPlusIconHandle
   | MessageCircleIconHandle
   | SettingsIconHandle
-  | BotIconHandle
 
 type NavMainItem = {
   title: string
@@ -68,8 +63,7 @@ type NavMainItem = {
 const getNavMainItems = (
   onNewProject: () => void,
   onSearch: () => void,
-  onNewChat: () => void,
-  onJanClaw: () => void
+  onNewChat: () => void
 ): NavMainItem[] => [
   {
     title: 'common:newChat',
@@ -82,19 +76,6 @@ const getNavMainItems = (
           <PlatformMetaKey />
         </Kbd>
         <Kbd className="bg-transparent size-3 uppercase">{PlatformShortcuts[ShortcutAction.NEW_CHAT].key}</Kbd>
-      </KbdGroup>
-    ),
-  },
-  {
-    title: 'common:newAgentChat',
-    animatedIcon: BotIcon,
-    onClick: onJanClaw,
-    shortcut: (
-      <KbdGroup className="ml-auto scale-90 gap-0">
-        <Kbd className="bg-transparent size-3">
-          <PlatformMetaKey />
-        </Kbd>
-        <Kbd className="bg-transparent size-3 uppercase">{PlatformShortcuts[ShortcutAction.NEW_AGENT_CHAT].key}</Kbd>
       </KbdGroup>
     ),
   },
@@ -175,15 +156,8 @@ export function NavMain() {
   const navMainItems = getNavMainItems(
     () => setProjectDialogOpen(true),
     () => setSearchOpen(true),
-    () => {
-      useAgentMode.getState().removeThread(HOME_CHAT_ID)
-      navigate({ to: route.home })
-    },
-    () => {
-      useAgentMode.getState().setAgentMode(HOME_CHAT_ID, true)
-      navigate({ to: route.home })
-    }
-  ).filter((item) => item.title !== 'common:newAgentChat')
+    () => navigate({ to: route.home })
+  )
 
   const handleCreateProject = async (name: string, assistantId?: string) => {
     const newProject = await addFolder(name, assistantId)

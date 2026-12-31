@@ -47,7 +47,7 @@ export const limits = {
     return limit("COMMAND_TIMEOUT", 0, FOREVER);
   },
   get mostCommandSeconds() {
-    return Math.max(limits.commandSeconds, 600);
+    return limits.commandSeconds;
   },
   get commandText() {
     return `Stop the command after this many seconds (default: ${inWords(limits.commandSeconds)}, max: ${inWords(limits.mostCommandSeconds)})`;
@@ -57,7 +57,7 @@ export const limits = {
     return Math.ceil(limit("OUTPUT_KILOBYTES", 256, Number.MAX_SAFE_INTEGER / 1024) * 1024);
   },
   get mostOutputBytes() {
-    return Math.max(limits.outputBytes, 4 * 1024 * 1024);
+    return limits.outputBytes;
   },
   /** SSH_REMOTE_MCP_FILE_TIMEOUT: for what is done with files, instead of the `usual` seconds. */
   fileSeconds: (usual) => limit("FILE_TIMEOUT", usual, FOREVER),

@@ -27,7 +27,7 @@ use tokio::time::Instant;
 
 use super::elevated::{self, Elevation};
 use super::calls;
-use super::handlers::{Ending, Output};
+use super::shell::{open_new, Ending, Output};
 use super::proc::{self, Interrupt, Kill, Listed, Process, ShellConfig};
 use super::terminal::{self, Terminal};
 use super::ShellLimits;
@@ -110,7 +110,6 @@ pub(super) struct Wanted {
 
 /// A command that runs.
 pub(super) struct Running {
-    pub pid: u32,
     /// Presses Ctrl+C.
     pub interrupt: Interrupt,
     /// What the model gets to read, once the command has ended.
@@ -174,7 +173,7 @@ impl Turn {
             }
         };
         // From here on, Stop finds it.
-        let listed = Listed::new(Some(&self.thread), pid, command, Some(kill.clone()));
+        let listed = Listed::new(&self.thread, pid, kill.clone());
         if !self.wanted() {
             kill(true);
             return Err(TAKEN_BACK.to_string());
@@ -198,7 +197,7 @@ impl Turn {
                 let _ = shell.map(|shell| shell.give(job));
             }
         }
-        Ok(Running { pid, interrupt: stopper(interrupt, answer), result })
+        Ok(Running { interrupt: stopper(interrupt, answer), result })
     }
 
     async fn start(
@@ -223,7 +222,7 @@ fn failed(e: impl std::fmt::Display) -> String {
 }
 
 /// Run a program that takes one command and ends with it.
-pub(super) async fn run_once(mut process: Process, input: &str, output: Output) -> String {
+async fn run_once(mut process: Process, input: &str, output: Output) -> String {
     let mut writer = process.input;
     let write = async move {
         // It may well end before it has read everything.
@@ -283,7 +282,7 @@ impl Text {
 
     fn add_file(&mut self, folder: &Path, name: String, text: &str) -> std::io::Result<()> {
         let path = folder.join(name);
-        let mut file = super::spill::open_excl(&path)?;
+        let mut file = open_new(&path)?;
         self.files.push(path);
         std::io::Write::write_all(&mut file, text.as_bytes())
     }
@@ -633,7 +632,7 @@ mod tests {
     fn wanted(terminal: Terminal, folder: &Path) -> Wanted {
         Wanted {
             terminal,
-            shell: ShellConfig::new("cmd.exe".into()),
+            shell: ShellConfig::new("x.exe".into(), ""),
             elevation: None,
             cwd: folder.to_path_buf(),
             folder: folder.to_path_buf(),
@@ -689,7 +688,8 @@ mod tests {
     #[cfg(unix)]
     mod with_real_shells {
         use super::super::*;
-        use crate::tools::{handlers::execute_builtin, lookup, ToolContext};
+        use crate::tools::shell::{self, Sandbox, ShellContext};
+        use crate::tools::terminal::unix_preset;
         use serde_json::json;
 
         /// A conversation of its own for each test.
@@ -708,7 +708,7 @@ mod tests {
                 let mut terminal = terminal::preset(preset).unwrap();
                 terminal.shell = match preset.trim_end_matches("-file") {
                     "bash" => {
-                        terminal = Terminal::bash(preset, "bash");
+                        terminal = unix_preset(preset, "bash");
                         terminal.shell
                     }
                     "pwsh" => {
@@ -752,16 +752,28 @@ mod tests {
             }
 
             async fn use_tool(&self, tool: &str, args: serde_json::Value) -> String {
+                if tool == "running_call" {
+                    return calls::running_call(Some(&self.thread), &args).await.text;
+                }
                 // Otherwise .NET reserves a file larger than a shell on Linux may write.
-                let env = [("DOTNET_EnableWriteXorExecute".to_string(), "0".to_string())];
-                let ctx = ToolContext::new(&self.folder, &self.folder, &[])
-                    .with_env_set(&env)
-                    .with_sandbox(self.sandbox)
-                    .with_scratch_root(&self.folder)
-                    .with_thread_id(Some(&self.thread))
-                    .with_limits(self.limits)
-                    .with_terminal(Some(self.terminal.clone()));
-                execute_builtin(lookup(tool).unwrap(), &args, &ctx).await.0
+                std::env::set_var("DOTNET_EnableWriteXorExecute", "0");
+                let sandbox = Sandbox {
+                    scratch: &self.folder,
+                    data_folder: None,
+                    network: false,
+                    local_network: false,
+                    git: false,
+                };
+                let ctx = ShellContext {
+                    thread: &self.thread,
+                    workspace: &self.folder,
+                    terminal: self.terminal.clone(),
+                    sandbox: self.sandbox.then_some(sandbox),
+                    elevation: None,
+                    keep_cr: false,
+                    limits: self.limits,
+                };
+                shell::run(&args, &ctx).await
             }
 
             async fn run(&self, command: &str) -> String {

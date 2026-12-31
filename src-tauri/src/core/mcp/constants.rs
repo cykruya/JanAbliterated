@@ -19,11 +19,15 @@ pub const DEFAULT_MCP_BASE_RESTART_DELAY_MS: u64 = 1000; // Start with 1 second
 pub const DEFAULT_MCP_MAX_RESTART_DELAY_MS: u64 = 30000; // Cap at 30 seconds
 pub const DEFAULT_MCP_BACKOFF_MULTIPLIER: f64 = 2.0; // Double the delay each time
 
+/// What runs instead of the commands that MCP servers are usually started with, which
+/// need no Node.js or Python on this computer that way. See `program::replacement`.
+pub const DEFAULT_MCP_COMMAND_REPLACEMENTS: &str = "npx = $(BUN) x\nuvx = $(UV) tool run";
+
 pub const DEFAULT_MCP_CONFIG: &str = r#"{
   "mcpServers": {
     "fetch": {
-      "command": "uvx",
-      "args": ["mcp-server-fetch"],
+      "command": "$(NODE)",
+      "args": ["$(MCPSERVERS)fetch.js"],
       "env": {
         "FETCH_TIMEOUT_MS": "30000",
         "FETCH_ROBOTS_TIMEOUT_MS": "5000",
@@ -32,39 +36,34 @@ pub const DEFAULT_MCP_CONFIG: &str = r#"{
       "active": false
     },
     "serper": {
-      "command": "npx",
-      "args": ["-y", "serper-search-scrape-mcp-server"],
+      "command": "$(NODE)",
+      "args": ["$(MCPSERVERS)serper.js"],
       "env": { "SERPER_API_KEY": "YOUR_SERPER_API_KEY_HERE" },
       "active": false
     },
     "filesystem": {
-      "command": "npx",
+      "command": "$(NODE)",
       "args": [
-        "-y",
-        "@modelcontextprotocol/server-filesystem",
+        "$(MCPSERVERS)filesystem.js",
         "/path/to/other/allowed/dir"
       ],
       "env": {},
       "active": false
     },
     "sequential-thinking": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+      "command": "$(NODE)",
+      "args": ["$(MCPSERVERS)sequential-thinking.js"],
       "env": {},
       "active": false
     },
     "ssh": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "ssh-remote-mcp"
-      ],
+      "command": "$(NODE)",
+      "args": ["$(MCPSERVERS)ssh.js"],
       "env": {
         "SSH_REMOTE_MCP_MODEL_DECIDES": "false",
         "SSH_REMOTE_MCP_HOST": "",
         "SSH_REMOTE_MCP_USER": "",
         "SSH_REMOTE_MCP_PASSWORD": "",
-        "SSH_REMOTE_MCP_SHELL": "powershell.exe",
         "SSH_REMOTE_MCP_LOCAL_FOLDERS": ""
       },
       "active": false
@@ -79,6 +78,7 @@ pub const DEFAULT_MCP_CONFIG: &str = r#"{
     "useLightweightRouterModel": false,
     "routerModelProvider": "",
     "routerModelId": "",
-    "maxToolOutputChars": 40000
+    "maxToolOutputChars": 40000,
+    "commandReplacements": "npx = $(BUN) x\nuvx = $(UV) tool run"
   }
 }"#;

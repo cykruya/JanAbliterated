@@ -26,7 +26,6 @@ export const localStorageKey = {
   threadManagement: 'thread-management',
   modelSupportCache: 'jan_model_support_cache',
   recentSearches: 'recent-searches',
-  agentMode: 'agent-mode',
   defaultEmbeddingModel: 'default-embedding-model',
   cotDuration: 'cot-duration',
 }

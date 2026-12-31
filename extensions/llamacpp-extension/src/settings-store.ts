@@ -49,8 +49,3 @@ export async function writeSettingsFile(
   writeChain = writeChain.then(task, task)
   await writeChain
 }
-
-export async function settingsFileExists(): Promise<boolean> {
-  const { file } = await paths()
-  return await fs.existsSync(file)
-}

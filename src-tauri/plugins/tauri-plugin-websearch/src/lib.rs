@@ -12,7 +12,7 @@ mod page;
 mod parse;
 
 pub use config::{set_resolver, ProxyConfig, ResponseFormat, SearchConfig, WebAccess};
-pub use engine::{clamp_count, fetch, search, FETCH_MAX_CHARS};
+pub use engine::{clamp_count, fetch, search};
 
 use serde::Serialize;
 
@@ -30,7 +30,6 @@ pub struct FetchedPage {
     pub url: String,
     pub title: String,
     pub content: String,
-    pub truncated: bool,
 }
 
 /// Initializes the web search plugin.

@@ -1,38 +1,20 @@
-// The headless `jan` CLI and the desktop app are mutually exclusive builds: the
-// `cli` feature gates off every Tauri-dependent module, so pairing it with the
-// Tauri stack leaves the desktop entry points without their subsystems. Note
-// that `--features cli` alone still implies `default` (and therefore
-// `desktop`); the CLI must be built with `--no-default-features`.
-#[cfg(all(feature = "cli", feature = "tauri-app"))]
-compile_error!(
-    "features `cli` and `tauri-app`/`desktop` are mutually exclusive; \
-     build the CLI from the standalone crate: `cd src-tauri/jan-cli && cargo build --features cli`"
-);
-
 pub mod core;
 
-#[cfg(not(feature = "cli"))]
 use core::{
     app::commands::get_jan_data_folder_path,
     mcp::models::McpSettings,
     setup::{self, setup_mcp},
     state::AppState,
 };
-#[cfg(not(feature = "cli"))]
 use jan_utils::generate_app_token;
-#[cfg(not(feature = "cli"))]
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-#[cfg(not(feature = "cli"))]
 use tauri::{Emitter, Manager, RunEvent};
-#[cfg(not(feature = "cli"))]
 use tauri_plugin_store::StoreExt;
-#[cfg(not(feature = "cli"))]
 use tokio::sync::Mutex;
 
-#[cfg(not(feature = "cli"))]
 macro_rules! invoke_commands_with_extras {
     ($($extra:path),* $(,)?) => {
         tauri::generate_handler![
@@ -133,15 +115,11 @@ macro_rules! invoke_commands_with_extras {
     };
 }
 
-#[cfg(not(feature = "cli"))]
 static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-#[cfg(not(feature = "cli"))]
 static GRACEFUL_IN_PROGRESS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-#[cfg(not(feature = "cli"))]
 static BUSY_MODELS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-#[cfg(not(feature = "cli"))]
 #[tauri::command]
 async fn confirm_exit<R: tauri::Runtime>(_app_handle: tauri::AppHandle<R>) {
     SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -151,7 +129,6 @@ async fn confirm_exit<R: tauri::Runtime>(_app_handle: tauri::AppHandle<R>) {
     });
 }
 
-#[cfg(not(feature = "cli"))]
 /// Whether a llama.cpp engine worker is up, so the exit path knows whether it
 /// owes the user a graceful shutdown.
 ///
@@ -168,7 +145,7 @@ fn is_llamacpp_engine_running<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> b
         .unwrap_or(false)
 }
 
-#[cfg(all(not(feature = "cli"), not(target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 fn is_proxy_server_running<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     use tauri::Manager;
     app.try_state::<AppState>()
@@ -176,7 +153,6 @@ fn is_proxy_server_running<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool
         .unwrap_or(false)
 }
 
-#[cfg(not(feature = "cli"))]
 fn reemit_busy_if_any<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>) {
     let busy = BUSY_MODELS.lock().map(|g| g.clone()).unwrap_or_default();
     if !busy.is_empty() {
@@ -184,7 +160,6 @@ fn reemit_busy_if_any<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>) {
     }
 }
 
-#[cfg(not(feature = "cli"))]
 async fn handle_graceful_exit<R: tauri::Runtime>(
     app_handle: tauri::AppHandle<R>,
     source: &'static str,
@@ -234,22 +209,12 @@ async fn handle_graceful_exit<R: tauri::Runtime>(
     }
 }
 
-#[cfg(not(feature = "cli"))]
 #[cfg_attr(
     all(mobile, any(target_os = "android", target_os = "ios")),
     tauri::mobile_entry_point
 )]
 pub fn run() {
     core::app::notes::install();
-    // Installed before any plugin: the toolset crate owns no config format, so
-    // the `execute_tool` IPC command can only reach a user's `[[hooks]]`
-    // through a resolver the app hands it. Without this the desktop is the one
-    // surface where a configured hook silently never fires, since the webview
-    // drives its own tool loop and never builds the CLI's invoker.
-    tauri_plugin_agent_tools::tools::hooks::set_resolver(std::sync::Arc::new(|project| {
-        crate::core::agent::hooks_config::resolve_hooks_for(project)
-    }));
-
     core::app::web_access::install();
 
     let builder = tauri::Builder::default();

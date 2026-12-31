@@ -28,7 +28,6 @@ const MIGRATED_KEYS: string[] = [
   localStorageKey.settingVulkan,
   localStorageKey.favoriteModels,
   localStorageKey.defaultEmbeddingModel,
-  localStorageKey.agentMode,
 ]
 
 type Invoke = <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>

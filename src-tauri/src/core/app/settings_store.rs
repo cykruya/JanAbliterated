@@ -99,10 +99,23 @@ fn settings_file_path() -> PathBuf {
     resolve_jan_data_folder().join(CONFIGURATION_FILE_NAME)
 }
 
+/// In seconds.
+fn now() -> u64 {
+    std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs()
+}
+
 fn read_map(path: &PathBuf) -> BTreeMap<String, String> {
     match fs::read_to_string(path) {
         Ok(content) if !content.trim().is_empty() => {
-            serde_json::from_str(&content).unwrap_or_default()
+            serde_json::from_str(&content).unwrap_or_else(|e| {
+                // It is written again soon, and what is in it would be lost.
+                let copy = path.with_extension(format!("unreadable-{}.json", now()));
+                log::error!("{} is not valid: {e}. A copy is in {}", path.display(), copy.display());
+                if let Err(e) = fs::copy(path, &copy) {
+                    log::error!("Failed to copy it: {e}");
+                }
+                BTreeMap::new()
+            })
         }
         _ => BTreeMap::new(),
     }

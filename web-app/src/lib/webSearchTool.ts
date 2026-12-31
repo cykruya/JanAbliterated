@@ -1,8 +1,13 @@
 import { webSearch, webFetch } from '@janhq/tauri-plugin-websearch-api'
 import { useMCPServers } from '@/hooks/useMCPServers'
 import { note } from '@/hooks/usePrompts'
+import { isWebSearchActive } from '@/hooks/useWebSearchConfig'
 
-export const WEB_TOOL_NAMES = new Set(['web_search', 'web_fetch'])
+const WEB_TOOL_NAMES = new Set(['web_search', 'web_fetch'])
+
+/** Whether a call is one for Jan's own web tools: an MCP server may have such names, too. */
+export const isWebTool = (toolName: string) =>
+  isWebSearchActive() && WEB_TOOL_NAMES.has(toolName)
 
 export const WEB_SEARCH_DESCRIPTION =
   'Search the web and return a ranked list of results (title, URL, snippet, and optional publish date). Use this to find current information, documentation, or sources you can then read with web_fetch. Cite the URLs you rely on.'
@@ -54,7 +59,6 @@ type WebToolResult = { content?: unknown; error?: string }
  * is held to: `contextCap`, the budget the model's window affords, and the
  * user's "Max tool output characters" setting - the tighter of the two, and no
  * cap at all when that setting is `0`, which means "keep results whole".
- * Without either, the websearch plugin's own bound still applies.
  */
 export function webOutputCap(contextCap?: number): number | undefined {
   const configured = useMCPServers.getState().settings?.maxToolOutputChars
@@ -109,7 +113,7 @@ export async function executeWebTool(
       let title = page.title
       let address = page.url
       let content = page.content
-      let truncated = page.truncated
+      let truncated = false
       const said = note('contentTruncated')
       const marker = said && `\n\n${said}`
       const render = () =>

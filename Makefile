@@ -132,10 +132,7 @@ lint: install-and-build
 
 # Testing
 #
-# `test` is the full local suite: it also builds the real CLI binary. `test-ci` runs the same suites without those release builds -- neither
-# is a declared Tauri resource or externalBin (bundle.resources is only
-# resources/LICENSE) and no test executes them, so in CI they were just
-# duplicating what `make build` already does on the release path.
+# `test` also installs the targets for Rust, which CI has already.
 #
 # Both go through `test-rust`, which owns `stub-resources`: the app's build
 # script fails on any missing bundle.resources path, and neither entry point
@@ -156,25 +153,7 @@ test-rust: stub-resources
 	# sandbox_spawn covers them (it needs its own main to host the helper re-exec).
 	cargo test --manifest-path src-tauri/plugins/tauri-plugin-agent-tools/Cargo.toml --no-default-features --lib --test sandbox_spawn
 
-# protocol/schema.json is committed, and core::cli::protocol_schema fails when it
-# no longer matches the types that define the channel. This is the fix for that
-# failure, not an optional extra: change a protocol type, run this, commit both.
-# `cd` rather than `--manifest-path` because jan-cli is its own workspace and its
-# .cargo/config.toml is what points the build at src-tauri/target. The feature
-# set matches build-cli, so this does not compile a second configuration.
-protocol-schema:
-	cd src-tauri/jan-cli && cargo run --quiet --locked --no-default-features --features cli --bin jan -- cli agent schema --out ../../protocol/schema.json
-
-# The same guard for the RPC surface: protocol/rpc-schema.json is committed, and
-# core::cli::rpc_schema fails when it no longer matches the types that define the
-# envelope. It covers this surface only - stream-json records are in
-# protocol/schema.json, and ACP (`jan acp`) uses the upstream
-# ACP schema.
-protocol-rpc-schema:
-	cd src-tauri/jan-cli && cargo run --quiet --locked --no-default-features --features cli --bin jan -- cli agent rpc-schema --out ../../protocol/rpc-schema.json
-
 test: test-prepare install-rust-targets
-	$(MAKE) build-cli
 	$(MAKE) test-rust
 
 # Placeholders for the binaries no test target builds. Each platform's
@@ -194,55 +173,6 @@ stub-resources:
 
 test-ci: test-prepare
 	$(MAKE) test-rust
-
-# Compile and test guard for the CLI feature set. The `jan` CLI is no longer
-# bundled with the app; `make test` still builds the real binary via build-cli.
-#
-# jan-cli is a standalone crate and not a dependency of src-tauri, so the
-# rust-check `cli` app entry never reaches it (that entry's --all-targets covers
-# app_lib's own cfg(feature = "cli") test modules, a different crate). This
-# target runs its tests; the CI lint guarantee is the jan-cli entry of the
-# rust-check `crates` matrix, which `lint-cli` reproduces locally. A bare
-# `cargo check` here once built the bin but not the #[cfg(test)] module, which
-# is how the fixture in `compact_plugin_list_omits_long_metadata` silently rotted.
-check-cli:
-	cd src-tauri/jan-cli && cargo test --locked --no-default-features --features cli
-
-# The same clippy invocation as the rust-check `crates` matrix jan-cli entry.
-# Kept out of check-cli so the linter workflow does not lint it a second time.
-lint-cli:
-	cd src-tauri/jan-cli && cargo clippy --locked --no-default-features --features cli --all-targets -- -D warnings
-
-# Build jan CLI (release, platform-aware) → src-tauri/resources/bin/jan[.exe]
-build-cli:
-ifeq ($(DETECTED_OS),Darwin)
-	cd src-tauri/jan-cli && cargo build --release --no-default-features --features cli --target aarch64-apple-darwin
-	cd src-tauri/jan-cli && cargo build --release --no-default-features --features cli --target x86_64-apple-darwin
-	lipo -create \
-		src-tauri/target/aarch64-apple-darwin/release/jan \
-		src-tauri/target/x86_64-apple-darwin/release/jan \
-		-output src-tauri/resources/bin/jan
-	chmod +x src-tauri/resources/bin/jan
-	$(call MKDIR,'src-tauri/target/universal-apple-darwin/release')
-
-	echo "Checking for code signing identity..."; \
-	SIGNING_IDENTITY=$$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -1 | sed 's/.*"\(.*\)".*/\1/'); \
-	if [ -n "$$SIGNING_IDENTITY" ]; then \
-		echo "Signing jan with identity: $$SIGNING_IDENTITY"; \
-		codesign --force --options runtime --timestamp --sign "$$SIGNING_IDENTITY" src-tauri/resources/bin/jan; \
-		echo "Code signing completed successfully"; \
-	else \
-		echo "Warning: No Developer ID Application identity found. Skipping code signing (notarization will fail)."; \
-	fi
-
-	cp src-tauri/resources/bin/jan src-tauri/target/universal-apple-darwin/release/jan
-else ifeq ($(DETECTED_OS),Windows)
-	cd src-tauri/jan-cli && cargo build --release --no-default-features --features cli
-	cp src-tauri/target/release/jan.exe src-tauri/resources/bin/jan.exe
-else
-	cd src-tauri/jan-cli && cargo build --release --no-default-features --features cli
-	cp src-tauri/target/release/jan src-tauri/resources/bin/jan
-endif
 
 # ---------------------------------------------------------------------------
 # llama.cpp engine worker
@@ -494,30 +424,6 @@ ifeq ($(DETECTED_OS),Windows)
 else
 	$(call with_engine_log,cd $(ENGINE_PLUGIN_DIR) && $(ENGINE_CARGO_JOBS) cargo build --features $(ENGINE_FEATURES) --bin jan-llama-worker)
 	bash src-tauri/build-utils/stage-engine.sh debug
-endif
-
-# Build the Jan agent CLI (the `jan` binary with the `cli` feature)
-# The compiled binary lives at two locations after build:
-#   1. src-tauri/resources/bin/jan[.exe] (bundled copy)
-#   2. src-tauri/target/<triple>/release/jan[.exe] (Cargo output)
-agent: build-agent
-
-# Build the jan agent CLI binary (release, platform-aware)
-# The binary is compiled into src-tauri/target/<triple>/release/jan[.exe]
-# and then installed to src-tauri/resources/bin/jan[.exe] for bundling.
-build-agent:
-ifeq ($(DETECTED_OS),Windows)
-	cd src-tauri/jan-cli && cargo build --release --no-default-features --features cli
-	copy src-tauri\target\release\jan.exe src-tauri\resources\bin\jan.exe
-	@echo "Jan agent built at:"
-	@echo "  src-tauri/resources/bin/jan.exe"
-	@echo "  src-tauri/target/release/jan.exe"
-else
-	cd src-tauri/jan-cli && cargo build --release --no-default-features --features cli
-	install -m755 src-tauri/target/release/jan src-tauri/resources/bin/jan
-	@echo "Jan agent built at:"
-	@echo "  src-tauri/resources/bin/jan"
-	@echo "  src-tauri/target/release/jan"
 endif
 
 # Build

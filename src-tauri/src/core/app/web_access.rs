@@ -60,23 +60,10 @@ pub fn install() {
 }
 
 /// The app holds the settings file in memory; the CLI has only the file.
-#[cfg(not(feature = "cli"))]
 pub(super) fn setting(key: &str) -> Option<String> {
     super::settings_store::settings_get(key.to_string())
 }
 
-#[cfg(feature = "cli")]
-pub(super) fn setting(key: &str) -> Option<String> {
-    let path =
-        super::commands::resolve_jan_data_folder().join(super::constants::CONFIGURATION_FILE_NAME);
-    let body = std::fs::read_to_string(path).ok()?;
-    let mut settings: std::collections::HashMap<String, serde_json::Value> =
-        serde_json::from_str(&body).ok()?;
-    match settings.remove(key)? {
-        serde_json::Value::String(blob) => Some(blob),
-        _ => None,
-    }
-}
 
 fn from_settings(read: impl Fn(&str) -> Option<String>) -> WebAccess {
     let search: SearchState = parse(read(SEARCH_SETTING));

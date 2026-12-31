@@ -19,14 +19,19 @@ mod windows {
     use serde_json::json;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
-    use tauri_plugin_agent_tools::tools::elevated::{Elevation, ShellMode, UNCONFINED_ENV};
+    use tauri_plugin_agent_tools::tools::elevated::{Elevation, ShellMode};
+    use tauri_plugin_agent_tools::tools::shell::{self, ShellContext};
     use tauri_plugin_agent_tools::tools::terminal::{preset, Terminal};
-    use tauri_plugin_agent_tools::tools::{handlers, lookup, proc, session, ToolContext};
+    use tauri_plugin_agent_tools::tools::{calls, proc, session, ShellLimits};
 
     const TRUSTED_INSTALLER: &str =
         "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
     const INTEGRITY_HIGH: &str = "S-1-16-12288";
     const INTEGRITY_SYSTEM: &str = "S-1-16-16384";
+
+    fn standard() -> Terminal {
+        preset("powershell-file").unwrap()
+    }
 
     struct Shell {
         name: &'static str,
@@ -45,7 +50,7 @@ mod windows {
         }
 
         fn run_in(&self, thread: &str, command: &str, timeout: u64) -> String {
-            self.run_with(Terminal::standard(), thread, command, timeout)
+            self.run_with(standard(), thread, command, timeout)
         }
 
         fn run_with(
@@ -56,38 +61,26 @@ mod windows {
             timeout: u64,
         ) -> String {
             let args = json!({ "command": command, "timeout": timeout });
-            self.use_tool("shell", terminal, thread, args)
+            let ws = self.ws();
+            let ctx = ShellContext {
+                thread,
+                workspace: &ws,
+                terminal,
+                sandbox: None,
+                elevation: self.elevation.clone(),
+                keep_cr: false,
+                limits: ShellLimits::default(),
+            };
+            let started = Instant::now();
+            let out = self.rt.block_on(shell::run(&args, &ctx));
+            let what = command.lines().next().unwrap_or_default();
+            eprintln!("  {:.1} s  {what}", started.elapsed().as_secs_f32());
+            out
         }
 
         fn stop(&self, thread: &str) -> String {
             let args = json!({ "action": "stop", "timeout": 40 });
-            self.use_tool("running_call", Terminal::standard(), thread, args)
-        }
-
-        fn use_tool(
-            &self,
-            tool: &str,
-            terminal: Terminal,
-            thread: &str,
-            args: serde_json::Value,
-        ) -> String {
-            let ws = self.ws();
-            let store =
-                tauri_plugin_agent_tools::workspace::project_store_in(&self.base.join("home"), &ws);
-            let env: Vec<String> = UNCONFINED_ENV.iter().map(|s| s.to_string()).collect();
-            let ctx = ToolContext::new(&ws, &store, &[])
-                .with_sandbox(false)
-                .with_env_passthrough(&env)
-                .with_thread_id(Some(thread))
-                .with_terminal(Some(terminal))
-                .with_elevation(self.elevation.clone());
-            let started = Instant::now();
-            let tool = lookup(tool).unwrap();
-            let out = self.rt.block_on(handlers::execute_builtin(tool, &args, &ctx)).0;
-            let what = args.get("command").and_then(|command| command.as_str()?.lines().next());
-            let what = what.unwrap_or("stop");
-            eprintln!("  {:.1} s  {what}", started.elapsed().as_secs_f32());
-            out
+            self.rt.block_on(calls::running_call(Some(thread), &args)).text
         }
     }
 
@@ -103,7 +96,7 @@ mod windows {
             let base = std::env::temp_dir().join(format!("jan_{name}_{}", std::process::id()));
             let shell = Shell { name, elevation, base, rt: tokio::runtime::Runtime::new().unwrap() };
             std::fs::create_dir_all(shell.ws()).expect("create workspace");
-            eprintln!("{name}: {}", proc::shell().program.display());
+            eprintln!("{name}");
             shell
         };
         if has_all_rights() {
@@ -393,7 +386,11 @@ mod windows {
     /// simplest one for cmd.
     fn check_programs(shell: &Shell) {
         let run = |terminal: Terminal, command: &str| shell.run_with(terminal, shell.name, command, 90);
-        let bash = Terminal::bash("bash-file", r"C:\Program Files\Git\bin\bash");
+        let bash = Terminal {
+            shell: r"C:\Program Files\Git\bin\bash".into(),
+            parameters: "--norc --noprofile --noediting -i".into(),
+            ..preset("bash-file").unwrap()
+        };
         let command = "printf '%s|' 'a \"b\" \\\\ \\\"' \"$((1+1)) \\\\\" '中文' # it's\n\
                        cat; pwd -W; exit 5";
         let out = run(bash, command);
@@ -427,7 +424,7 @@ mod windows {
         let out = run(shows, "echo [%x%]");
         assert!(out.starts_with("echo [%x%]\n[5]\n") && out.ends_with(">rem"), "{out}");
 
-        let standard = Terminal::standard();
+        let standard = standard();
         let there = Terminal { prefix: format!("cd \"$(CHATDIR)\"\n{}", standard.prefix), ..standard };
         assert_eq!(run(there.clone(), "cd C:\\"), "[new shell]\n\nExit code: 0");
         let out = run(there, "(Get-Item $PWD.Path).Name; exit 5");

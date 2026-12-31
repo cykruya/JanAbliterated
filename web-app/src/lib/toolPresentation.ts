@@ -1,7 +1,7 @@
 import type { ToolUIPart } from 'ai'
 import type { ToolOrigin } from './toolOrigin'
 import { takeNote } from '@/hooks/usePrompts'
-import { isRecordedShellCall } from '@/lib/agentTools'
+import { SHELL_TOOL } from '@/lib/agentTools'
 import type { NoteId } from '@/lib/notes'
 
 /** The call is still being written or executed: no result yet. */
@@ -64,13 +64,13 @@ export function describeNativeToolCall(
         : undefined,
     }
   }
-  if (origin.kind === 'agent' && isRecordedShellCall(toolName)) {
+  if (origin.kind === 'agent' && toolName === SHELL_TOOL) {
     return { variant: 'terminal', command: asString(args.command) }
   }
   return undefined
 }
 
-export type BashOutput = {
+export type ShellOutput = {
   /** Combined stdout/stderr with the status and notice lines removed. */
   text: string
   exit?: number
@@ -80,27 +80,13 @@ export type BashOutput = {
   truncated: boolean
   /** The OS sandbox refused something; explains the limits that applied. */
   sandboxNote?: string
-  /** Config problems the call surfaced, e.g. a hook matcher on a renamed tool. */
-  configNotes: string[]
 }
 
 /**
- * The exit code as the shells of a chat print it themselves (`shell-presets.json`).
- * Only the end of the output, or it is something the command has printed.
+ * What Jan itself has added to the output of a command, taken off it, so that the
+ * terminal can show it in a way of its own. The rest is what the shell has printed.
  */
-const SAID_EXIT_LINE = /(?:^|\n)\s*Exit code: (-?\d+)\s*$/
-
-/**
- * Split `shell`'s `[exit N]`, `Exit code: N` or `[terminated by signal]` status and its trailing
- * notices off its output (see the tool description in `schema.rs`), so the
- * terminal can show a status of its own instead of leaving markers in the
- * scrollback. Absent or partial markers are normal: the run may still be going.
- *
- * The exit marker is deliberately not anchored to the end of the string. Rust
- * appends the truncation notice and the sandbox hint *after* it, so anchoring
- * would silently lose the exit code exactly when something went wrong.
- */
-export function parseBashOutput(output: unknown): BashOutput {
+export function parseShellOutput(output: unknown): ShellOutput {
   const text =
     typeof output === 'string'
       ? output
@@ -114,22 +100,13 @@ export function parseBashOutput(output: unknown): BashOutput {
     body = taken.text
     return taken
   }
-  const configNotes: string[] = []
-  for (let last = take('hookConfig'); last.note; last = take('hookConfig')) {
-    configNotes.unshift(last.value ?? last.note)
-  }
   const sandboxNote = take('sandbox').note
   const truncated = [take('outputTruncatedSaved'), take('outputTruncated')].some(
     (taken) => taken.note
   )
   const signaled = !!take('terminated').note
   // The last marker is the real one: a command can echo `[exit 0]` itself.
-  let exit = take('exitCode').value
-  if (exit === undefined) {
-    const said = body.match(SAID_EXIT_LINE)
-    if (said) body = body.slice(0, said.index)
-    exit = said?.[1]
-  }
+  const exit = take('exitCode').value
 
   return {
     text: body.replace(/\s+$/, ''),
@@ -137,7 +114,6 @@ export function parseBashOutput(output: unknown): BashOutput {
     signaled,
     truncated,
     sandboxNote,
-    configNotes,
   }
 }
 

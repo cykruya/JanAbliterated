@@ -16,29 +16,19 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tauri_plugin_agent_tools::tools::schema::running_call_schema;
 use tauri_plugin_llamacpp::state::LlamacppState;
 use tokio::sync::Mutex;
 
-use crate::core::mcp::calls::Conversation;
-use crate::core::server::converters::{converter_for, SseAccumulator, StreamState, UpstreamConverter};
+use crate::core::openai_schema::{
+    tools_for_the_engine,
+};
+use crate::core::server::converters::{Anthropic, StreamState, ANTHROPIC_PATH};
+use crate::core::server::tools::WithTools;
+use crate::core::server::upstream::upstream_for;
+use crate::core::sse::Events;
 use crate::core::{
     mcp::models::McpSettings,
     state::{ProviderConfig, ServerHandle, SharedMcpServers},
-};
-
-// Orchestration + upstream plumbing moved to `core/agent`. Re-exported so the
-// in-file inline-orchestration call sites and the `proxy::` test references
-// keep resolving unchanged.
-pub(crate) use crate::core::agent::r#loop::run_server_side_openai_orchestration;
-pub(crate) use crate::core::agent::upstream::{
-    call_openai_chat_completions, collect_mcp_openai_tools, copy_optional_chat_params,
-    drop_orphaned_tool_results, execute_mcp_tool_calls, extract_choice_message, extract_tool_calls,
-    load_assistant_config, parse_openai_messages, repair_dangling_tool_calls,
-    replace_system_prompt, resolve_upstream_for_model,
-};
-use crate::core::openai_schema::{
-    http_status_indicates_api_key_retry, normalize_openai_tools_in_chat_body,
 };
 
 type ResBody = BoxBody<Bytes, Infallible>;
@@ -121,7 +111,7 @@ pub(crate) fn transform_anthropic_to_openai(body: &serde_json::Value) -> Option<
 
     // Pass through common parameters
     for key in &[
-        // "max_tokens",
+        "max_tokens",
         "temperature",
         "top_p",
         "top_k",
@@ -137,85 +127,6 @@ pub(crate) fn transform_anthropic_to_openai(body: &serde_json::Value) -> Option<
     }
 
     Some(result)
-}
-
-/// Strips the `x-anthropic-billing-header:` attribution that Claude Code
-/// prepends to the system prompt / first message. Its values (cc_version, cch,
-/// …) are dynamic, so leaving them in the content busts Anthropic prompt
-/// caching and leaks CLI metadata to the model. Handles both observed shapes:
-///   inline:  "x-anthropic-billing-header: cc_version=…;\n<prompt>"
-///   wrapped: "x-anthropic-billing-header:\n   cc_version=…;\n<prompt>"
-pub(crate) fn strip_anthropic_billing_header(text: &str) -> &str {
-    const KEY: &str = "x-anthropic-billing-header:";
-    if text.len() < KEY.len() || !text[..KEY.len()].eq_ignore_ascii_case(KEY) {
-        return text;
-    }
-    let first_nl = match text.find('\n') {
-        Some(i) => i,
-        None => return text,
-    };
-    let after_first = &text[first_nl + 1..];
-
-    // Inline form: metadata sits on the header line itself.
-    if text[..first_nl].contains("cc_version=") || text[..first_nl].contains("cc_entrypoint=") {
-        return after_first;
-    }
-    // Wrapped form: metadata is the continuation line.
-    if let Some(rel) = after_first.find('\n') {
-        let cont = &after_first[..rel];
-        if cont.contains("cc_version=") || cont.contains("cc_entrypoint=") || cont.contains("cch=")
-        {
-            return &after_first[rel + 1..];
-        }
-    }
-    text
-}
-
-/// Applies `strip_anthropic_billing_header` to a message/system `content` value
-/// (a bare string or an array of content blocks — only the first text block can
-/// carry the header).
-fn strip_billing_header_in_content(content: &mut serde_json::Value) {
-    match content {
-        serde_json::Value::String(s) => {
-            let stripped = strip_anthropic_billing_header(s);
-            if stripped.len() != s.len() {
-                *s = stripped.to_string();
-            }
-        }
-        serde_json::Value::Array(blocks) => {
-            for block in blocks.iter_mut() {
-                if let Some(text_val) = block.get_mut("text") {
-                    if let Some(orig) = text_val.as_str() {
-                        let stripped = strip_anthropic_billing_header(orig);
-                        if stripped.len() != orig.len() {
-                            let owned = stripped.to_string();
-                            *text_val = serde_json::Value::String(owned);
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Strips the Claude Code billing header from an in-flight request body, in
-/// place, before it is forwarded upstream. Covers the Anthropic `system` field
-/// and the first message's content (the only places Claude Code injects it).
-pub(crate) fn strip_billing_header_in_body(body: &mut serde_json::Value) {
-    if let Some(system) = body.get_mut("system") {
-        strip_billing_header_in_content(system);
-    }
-    if let Some(first) = body
-        .get_mut("messages")
-        .and_then(|v| v.as_array_mut())
-        .and_then(|arr| arr.first_mut())
-    {
-        if let Some(content) = first.get_mut("content") {
-            strip_billing_header_in_content(content);
-        }
-    }
 }
 
 /// Convert Anthropic message format to OpenAI format
@@ -754,60 +665,10 @@ async fn proxy_request(
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
 
-        let allowed_headers = [
-            "accept",
-            "accept-language",
-            "authorization",
-            "cache-control",
-            "connection",
-            "content-type",
-            "dnt",
-            "host",
-            "if-modified-since",
-            "keep-alive",
-            "origin",
-            "user-agent",
-            "x-api-key",
-            "x-csrf-token",
-            "x-forwarded-for",
-            "x-forwarded-host",
-            "x-forwarded-proto",
-            "x-requested-with",
-            "x-stainless-arch",
-            "x-stainless-lang",
-            "x-stainless-os",
-            "x-stainless-package-version",
-            "x-stainless-retry-count",
-            "x-stainless-runtime",
-            "x-stainless-runtime-version",
-            "x-stainless-timeout",
-        ];
-
-        let headers_valid = if requested_headers.is_empty() {
-            true
-        } else {
-            requested_headers
-                .split(',')
-                .map(|h| h.trim())
-                .all(|header| {
-                    allowed_headers
-                        .iter()
-                        .any(|&allowed| allowed.eq_ignore_ascii_case(header))
-                })
-        };
-
-        if !headers_valid {
-            log::warn!("CORS preflight: Some requested headers not allowed: {requested_headers}");
-            return Ok(Response::builder()
-                .status(StatusCode::FORBIDDEN)
-                .body(full("Headers not allowed"))
-                .unwrap());
-        }
-
         let mut response = Response::builder()
             .status(StatusCode::OK)
             .header("Access-Control-Allow-Methods", allowed_methods.join(", "))
-            .header("Access-Control-Allow-Headers", allowed_headers.join(", "))
+            .header("Access-Control-Allow-Headers", requested_headers)
             .header("Access-Control-Max-Age", "86400")
             .header(
                 "Vary",
@@ -952,798 +813,157 @@ async fn proxy_request(
     let original_path = parts.uri.path();
     let destination_path = get_destination_path(original_path, &config.prefix);
 
-    // Initialize variables that will be set in the match
-    let mut session_api_keys: Vec<String> = Vec::new();
-    #[allow(unused_assignments)]
-    let mut buffered_body: Option<Bytes> = None;
-    let mut target_base_url: Option<String> = None;
-    let mut is_anthropic_messages = false;
-    // Set when the resolved remote provider fronts a non-chat/completions native
-    // API; drives request rewrite + response translation back to chat shape.
-    let mut upstream_converter: Option<Box<dyn UpstreamConverter>> = None;
-
     match (method.clone(), destination_path.as_str()) {
-        // Anthropic /messages endpoint - tries /messages first, falls back to /chat/completions on error
-        (hyper::Method::POST, "/messages") => {
-            is_anthropic_messages = true;
-            log::info!(
-                "Handling POST request to /messages with chat/completions fallback on error",
-            );
-            let body_bytes = match body.collect().await {
-                Ok(c) => c.to_bytes(),
-                Err(_) => {
-                    let mut error_response =
-                        Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response
-                        .body(full("Failed to read request body"))
-                        .unwrap());
-                }
-            };
-            buffered_body = Some(body_bytes.clone());
-
-            // Parse body to get model_id for routing (don't transform yet)
-            match serde_json::from_slice::<serde_json::Value>(&body_bytes) {
-                Ok(mut json_body) => {
-                    // Drop Claude Code's billing-header attribution before it is
-                    // forwarded (passthrough) or transformed, so it can't bust
-                    // upstream prompt caching or reach the model.
-                    strip_billing_header_in_body(&mut json_body);
-                    if let Ok(cleaned) = serde_json::to_vec(&json_body) {
-                        buffered_body = Some(cleaned.into());
-                    }
-
-                    if config.enable_server_tool_execution
-                        && !json_body
-                            .get("stream")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(false)
-                    {
-                        let openai_body = match transform_anthropic_to_openai(&json_body) {
-                            Some(v) => v,
-                            None => {
-                                let mut error_response =
-                                    Response::builder().status(StatusCode::BAD_REQUEST);
-                                error_response = add_cors_headers_with_host_and_origin(
-                                    error_response,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(error_response
-                                    .body(full("Invalid /messages payload for orchestration mode"))
-                                    .unwrap());
-                            }
-                        };
-
-                        match run_server_side_openai_orchestration(
-                            &openai_body,
-                            // The agent loop runs on genai (reqwest 0.13); the
-                            // proxy's own passthrough stays on 0.12.
-                            &crate::core::agent::upstream::agent_http_client(),
-                            provider_configs.clone(),
-                            llama_state.clone(),
-                            mcp_servers.clone(),
-                            mcp_settings.clone(),
-                            &jan_data_folder,
-                        )
-                        .await
-                        {
-                            Ok(openai_response) => {
-                                let anthropic_response =
-                                    transform_openai_response_to_anthropic(&openai_response);
-                                let body_str = serde_json::to_string(&anthropic_response)
-                                    .unwrap_or_else(|_| "{}".to_string());
-                                let mut response_builder = Response::builder()
-                                    .status(StatusCode::OK)
-                                    .header(hyper::header::CONTENT_TYPE, "application/json");
-                                response_builder = add_cors_headers_with_host_and_origin(
-                                    response_builder,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(response_builder.body(full(body_str)).unwrap());
-                            }
-                            Err(e) => {
-                                let mut error_response =
-                                    Response::builder().status(StatusCode::BAD_GATEWAY);
-                                error_response = add_cors_headers_with_host_and_origin(
-                                    error_response,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(error_response.body(full(e)).unwrap());
-                            }
-                        }
-                    }
-
-                    if let Some(model_id) = json_body.get("model").and_then(|v| v.as_str()) {
-                        let pc = provider_configs.lock().await;
-
-                        // Try to find a provider for this model
-                        let provider_name: Option<String> = pc
-                            .iter()
-                            .find(|(_, config)| config.models.iter().any(|m| m == model_id))
-                            .map(|(_, config)| config.provider.clone())
-                            .or_else(|| {
-                                if let Some(sep_pos) = model_id.find('/') {
-                                    let potential_provider: &str = &model_id[..sep_pos];
-                                    if pc.contains_key(potential_provider) {
-                                        return Some(potential_provider.to_string());
-                                    }
-                                }
-                                pc.get(model_id).map(|c| c.provider.clone())
-                            });
-
-                        drop(pc);
-
-                        if let Some(ref p) = provider_name {
-                            log::info!("Using remote provider '{p}' for model '{model_id}'");
-                            let pc2 = provider_configs.lock().await;
-                            let provider_config = pc2.get(p.as_str()).cloned();
-                            drop(pc2);
-
-                            if let Some(provider_cfg) = provider_config {
-                                target_base_url = provider_cfg.base_url.clone().map(|url| {
-                                    format!("{}{}", url.trim_end_matches('/'), "/messages")
-                                });
-                                session_api_keys = provider_cfg.bearer_key_chain();
-                            }
-                        } else {
-                            if let Some((url, key)) =
-                                engine_upstream(&llama_state, "/messages").await
-                            {
-                                session_api_keys = vec![key];
-                                target_base_url = Some(url);
-                            } else {
-                                log::warn!("No running session found for model_id: {model_id}");
-                                let mut error_response =
-                                    Response::builder().status(StatusCode::NOT_FOUND);
-                                error_response = add_cors_headers_with_host_and_origin(
-                                    error_response,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(error_response
-                                    .body(full(format!(
-                                        "No running session found for model '{model_id}'"
-                                    )))
-                                    .unwrap());
-                            }
-                        }
-                    } else {
-                        let error_msg = "Request body must contain a 'model' field";
-                        log::warn!("POST body for /messages missing 'model' field");
-                        let mut error_response =
-                            Response::builder().status(StatusCode::BAD_REQUEST);
-                        error_response = add_cors_headers_with_host_and_origin(
-                            error_response,
-                            &host_header,
-                            &origin_header,
-                            &config.trusted_hosts,
-                        );
-                        return Ok(error_response.body(full(error_msg)).unwrap());
-                    }
-                }
-                Err(e) => {
-                    log::warn!("Failed to parse POST body for /messages as JSON: {e}");
-                    let mut error_response = Response::builder().status(StatusCode::BAD_REQUEST);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    let error_msg = format!("Invalid JSON body: {}", e);
-                    return Ok(error_response.body(full(error_msg)).unwrap());
-                }
-            }
-        }
-        (hyper::Method::POST, "/orchestrations") => {
-            // Headless orchestration endpoint:
-            // - Load assistant system prompt + assistant model hint
-            // - Ask the model for tool_calls
-            // - Execute MCP tools server-side
-            // - Feed tool results back and continue until completion
-            log::info!(
-                "Handling POST request to {destination_path} for assistant tool orchestration"
-            );
-
-            if !orchestrations_allowed(&config) {
-                let mut error_response = Response::builder().status(StatusCode::FORBIDDEN);
-                error_response = add_cors_headers_with_host_and_origin(
-                    error_response,
+        (
+            hyper::Method::POST,
+            "/chat/completions" | "/completions" | "/embeddings" | "/messages"
+            | "/messages/count_tokens" | "/orchestrations",
+        ) => {
+            log::info!("Handling POST request to {destination_path}");
+            let answer = |status: StatusCode| {
+                let builder = Response::builder().status(status);
+                add_cors_headers_with_host_and_origin(
+                    builder,
                     &host_header,
                     &origin_header,
                     &config.trusted_hosts,
-                );
-                return Ok(error_response
-                    .body(full(
-                        "/orchestrations requires server-side tool execution to be enabled in Settings > Local API Server",
-                    ))
-                    .unwrap());
-            }
+                )
+            };
+            let refused = |status: StatusCode, text: String| {
+                log::warn!("{destination_path}: HTTP {status}: {text}");
+                Ok(answer(status).body(full(text)).unwrap())
+            };
 
-            let body_bytes = match body.collect().await {
-                Ok(c) => c.to_bytes(),
+            let json = match body.collect().await {
+                Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes.to_bytes()),
                 Err(_) => {
-                    let mut error_response =
-                        Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response
-                        .body(full("Failed to read request body"))
-                        .unwrap());
+                    let text = "Failed to read request body".to_string();
+                    return refused(StatusCode::INTERNAL_SERVER_ERROR, text);
                 }
             };
-
-            let json_body: serde_json::Value = match serde_json::from_slice(&body_bytes) {
-                Ok(v) => v,
-                Err(e) => {
-                    let mut error_response = Response::builder().status(StatusCode::BAD_REQUEST);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response
-                        .body(full(format!("Invalid JSON body: {e}")))
-                        .unwrap());
-                }
+            let mut json = match json {
+                Ok(json) => json,
+                Err(e) => return refused(StatusCode::BAD_REQUEST, format!("Invalid JSON body: {e}")),
             };
+            let stream = json.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+            let is_messages = destination_path == "/messages";
+            let no_messages = || (StatusCode::BAD_REQUEST, "Invalid /messages payload".to_string());
 
-            let assistant_id = json_body
-                .get("assistant_id")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(|v| v.to_string());
-
-            let stream = json_body
-                .get("stream")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            if stream {
-                let mut error_response = Response::builder().status(StatusCode::BAD_REQUEST);
-                error_response = add_cors_headers_with_host_and_origin(
-                    error_response,
-                    &host_header,
-                    &origin_header,
-                    &config.trusted_hosts,
-                );
-                return Ok(error_response
-                    .body(full("stream=true is not supported for /orchestrations"))
-                    .unwrap());
+            // The tools of the MCP servers run without anybody being asked, so only where
+            // the user has allowed it.
+            let orchestrate = destination_path == "/orchestrations";
+            if orchestrate && !orchestrations_allowed(&config) {
+                let text = "/orchestrations requires server-side tool execution to be enabled in Settings > Local API Server";
+                return refused(StatusCode::FORBIDDEN, text.to_string());
             }
-
-            let messages_value = match json_body.get("messages") {
-                Some(v) => v,
-                None => {
-                    let mut error_response = Response::builder().status(StatusCode::BAD_REQUEST);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response
-                        .body(full("Missing required field 'messages'"))
-                        .unwrap());
-                }
-            };
-
-            let mut conversation_messages = match parse_openai_messages(messages_value) {
-                Ok(msgs) => msgs,
-                Err(e) => {
-                    let mut error_response = Response::builder().status(StatusCode::BAD_REQUEST);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response.body(full(e)).unwrap());
-                }
-            };
-            // Self-heal a client-supplied conversation: a `role: "tool"`
-            // result whose call is not in the request, or a `tool_calls` turn
-            // missing one of its results, is rejected outright by some
-            // providers (notably Anthropic), so both shapes are fixed before
-            // the request goes on.
-            let orphaned = drop_orphaned_tool_results(&mut conversation_messages);
-            if orphaned > 0 {
-                log::warn!(
-                    "proxy: dropped {orphaned} tool result(s) whose call is not in the request"
-                );
+            if orchestrate && stream {
+                let text = "stream=true is not supported for /orchestrations";
+                return refused(StatusCode::BAD_REQUEST, text.to_string());
             }
-            let repaired = repair_dangling_tool_calls(&mut conversation_messages);
-            if repaired > 0 {
-                log::warn!("proxy: repaired {repaired} dangling tool call(s) with no prior result");
-            }
-
-            // Load assistant config for system prompt + model hint when assistant_id is provided.
-            let (assistant_instructions, assistant_model_hint) =
-                if let Some(assistant_id) = assistant_id.as_deref() {
-                    match load_assistant_config(&jan_data_folder, assistant_id) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            let mut error_response =
-                                Response::builder().status(StatusCode::BAD_REQUEST);
-                            error_response = add_cors_headers_with_host_and_origin(
-                                error_response,
-                                &host_header,
-                                &origin_header,
-                                &config.trusted_hosts,
-                            );
-                            return Ok(error_response.body(full(e)).unwrap());
-                        }
-                    }
-                } else {
-                    (None, None)
+            let is_chat = is_messages || destination_path == "/chat/completions";
+            if orchestrate || (config.enable_server_tool_execution && is_chat && !stream) {
+                let with_tools = WithTools {
+                    client: &client,
+                    providers: &provider_configs,
+                    engine: &llama_state,
+                    mcp_servers: &mcp_servers,
+                    mcp_settings: &mcp_settings,
+                    data_folder: &jan_data_folder,
                 };
-
-            if let Some(sys) = assistant_instructions {
-                // The caller's own `system` message is the one this replaces:
-                // the request is stateless, so there is no earlier request to
-                // keep byte-stable.
-                replace_system_prompt(&mut conversation_messages, &sys);
+                let request = match is_messages {
+                    true => transform_anthropic_to_openai(&json).ok_or_else(no_messages),
+                    false => Ok(json),
+                };
+                let completion = match request {
+                    Ok(request) => with_tools.answer(request, &headers).await,
+                    Err(refusal) => Err(refusal),
+                };
+                return match completion {
+                    Ok(completion) => {
+                        let completion = match is_messages {
+                            true => transform_openai_response_to_anthropic(&completion),
+                            false => completion,
+                        };
+                        Ok(answer(StatusCode::OK)
+                            .header(hyper::header::CONTENT_TYPE, "application/json")
+                            .body(full(completion.to_string()))
+                            .unwrap())
+                    }
+                    Err((status, text)) => refused(status, text),
+                };
             }
 
-            // Resolve model to use for orchestration.
-            let model_override = json_body.get("model").and_then(|v| v.as_str());
-            let model_id: Option<String>;
+            let Some(model) = json.get("model").and_then(|v| v.as_str()) else {
+                let text = "Request body must contain a 'model' field".to_string();
+                return refused(StatusCode::BAD_REQUEST, text);
+            };
+            let Some(upstream) = upstream_for(model, &provider_configs, &llama_state).await else {
+                let text = format!("No provider has the model '{model}', and the engine is not running");
+                return refused(StatusCode::SERVICE_UNAVAILABLE, text);
+            };
+            json["model"] = serde_json::Value::String(upstream.model.clone());
+            if upstream.engine {
+                tools_for_the_engine(&mut json);
+            }
 
-            if let Some(ov) = model_override {
-                model_id = Some(ov.to_string());
-            } else if let Some(h) = assistant_model_hint {
-                let trimmed = h.trim();
-                if !trimmed.is_empty() && trimmed != "*" {
-                    model_id = Some(trimmed.to_string());
-                } else {
-                    model_id = router_first_model(&llama_state, &client).await;
+            // The formats of the client and of the provider may not be the same.
+            let to_anthropic = upstream.anthropic && destination_path == "/chat/completions";
+            let from_anthropic = is_messages && !upstream.anthropic && !upstream.engine;
+            let (path, request) = if to_anthropic {
+                (ANTHROPIC_PATH, Anthropic.convert_request(&json))
+            } else if from_anthropic {
+                match transform_anthropic_to_openai(&json) {
+                    Some(json) => ("/chat/completions", json),
+                    None => {
+                        let (status, text) = no_messages();
+                        return refused(status, text);
+                    }
                 }
             } else {
-                model_id = router_first_model(&llama_state, &client).await;
-            }
-
-            let model_id = match model_id {
-                Some(v) => v,
-                None => {
-                    let mut error_response =
-                        Response::builder().status(StatusCode::SERVICE_UNAVAILABLE);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response
-                        .body(full("No running model sessions available"))
-                        .unwrap());
-                }
+                (destination_path.as_str(), json)
             };
 
-            // Tool execution support (MCP only for now).
-            let (mut openai_tools, tool_to_server) =
-                match collect_mcp_openai_tools(&mcp_servers, &mcp_settings).await {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let mut error_response =
-                            Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR);
-                        error_response = add_cors_headers_with_host_and_origin(
-                            error_response,
-                            &host_header,
-                            &origin_header,
-                            &config.trusted_hosts,
-                        );
-                        return Ok(error_response.body(full(e)).unwrap());
-                    }
-                };
-
-            let (upstream_url, session_api_keys) = match resolve_upstream_for_model(
-                &model_id,
-                provider_configs.clone(),
-                llama_state.clone(),
-            )
-            .await
-            {
-                Ok(v) => v,
-                Err(e) => {
-                    let mut error_response = Response::builder().status(StatusCode::NOT_FOUND);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response.body(full(e)).unwrap());
-                }
+            let response = match upstream.send(&client, path, &request, &headers).await {
+                Ok(response) => response,
+                Err(e) => return refused(StatusCode::BAD_GATEWAY, e),
             };
-            // `provider/model` records the provider qualifier used to resolve
-            // the upstream above; the request body must carry the bare model id.
-            let body_model_id = {
-                let pc = provider_configs.lock().await;
-                crate::core::agent::upstream::strip_provider_prefix(&model_id, &pc)
-            };
-
-
-            let max_turns = json_body
-                .get("max_turns")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(8)
-                .clamp(1, 20) as usize;
-
-            let mut last_response: Option<serde_json::Value> = None;
-            // A call that takes long goes on until the answer to this request is there.
-            let conversation = Conversation::new();
-            if !openai_tools.is_empty() {
-                openai_tools.push(running_call_schema());
-            }
-
-            for _turn in 0..max_turns {
-                // Build upstream request body for each turn so messages are updated.
-                let mut completion_map = serde_json::Map::new();
-                completion_map.insert("model".to_string(), serde_json::json!(body_model_id));
-                completion_map.insert(
-                    "messages".to_string(),
-                    serde_json::Value::Array(conversation_messages.clone()),
-                );
-                completion_map.insert("stream".to_string(), serde_json::json!(false));
-                completion_map.insert("tool_choice".to_string(), serde_json::json!("auto"));
-
-                if !openai_tools.is_empty() {
-                    completion_map.insert(
-                        "tools".to_string(),
-                        serde_json::Value::Array(openai_tools.clone()),
-                    );
-                }
-
-                copy_optional_chat_params(&json_body, &mut completion_map);
-
-                let request_value = serde_json::Value::Object(completion_map);
-
-                let completion = match call_openai_chat_completions(
-                    &client,
-                    &upstream_url,
-                    &session_api_keys,
-                    &request_value,
-                )
-                .await
-                {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let mut error_response =
-                            Response::builder().status(StatusCode::BAD_GATEWAY);
-                        error_response = add_cors_headers_with_host_and_origin(
-                            error_response,
-                            &host_header,
-                            &origin_header,
-                            &config.trusted_hosts,
-                        );
-                        return Ok(error_response.body(full(e)).unwrap());
-                    }
-                };
-
-                let tool_calls = extract_tool_calls(&completion);
-                last_response = Some(completion.clone());
-
-                if tool_calls.is_empty() {
-                    let body_str =
-                        serde_json::to_string(&completion).unwrap_or_else(|_| "{}".to_string());
-                    let mut response_builder = Response::builder()
-                        .status(StatusCode::OK)
-                        .header(hyper::header::CONTENT_TYPE, "application/json");
-                    response_builder = add_cors_headers_with_host_and_origin(
-                        response_builder,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(response_builder.body(full(body_str)).unwrap());
-                }
-
-                // Append assistant tool call message, then execute tool calls.
-                if let Some(choice_message) = extract_choice_message(&completion) {
-                    let assistant_content = choice_message
-                        .get("content")
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null);
-                    conversation_messages.push(serde_json::json!({
-                        "role": "assistant",
-                        "content": assistant_content,
-                        "tool_calls": tool_calls.clone()
-                    }));
-                } else {
-                    conversation_messages.push(serde_json::json!({
-                        "role": "assistant",
-                        "content": serde_json::Value::Null,
-                        "tool_calls": tool_calls.clone()
-                    }));
-                }
-
-                let tool_results = execute_mcp_tool_calls(
-                    &tool_calls,
-                    &tool_to_server,
-                    &mcp_servers,
-                    &mcp_settings,
-                    conversation.caller(),
-                )
-                .await;
-
-                for (tool_call_id, result_text) in tool_results {
-                    conversation_messages.push(serde_json::json!({
-                        "role": "tool",
-                        "tool_call_id": tool_call_id,
-                        "content": result_text
-                    }));
+            let status = response.status();
+            let mut builder = answer(status);
+            for (name, value) in response.headers() {
+                let of_the_connection = [
+                    hyper::header::CONTENT_LENGTH,
+                    hyper::header::TRANSFER_ENCODING,
+                    hyper::header::CONNECTION,
+                ];
+                if !is_cors_header(name.as_str()) && !of_the_connection.contains(name) {
+                    builder = builder.header(name, value);
                 }
             }
-
-            // Safety catch: model kept requesting tools beyond max_turns.
-            let body_json = last_response.unwrap_or_else(|| serde_json::json!({}));
-            let body_str = serde_json::to_string(&body_json).unwrap_or_else(|_| "{}".to_string());
-            let mut error_response = Response::builder().status(StatusCode::UNPROCESSABLE_ENTITY);
-            error_response = add_cors_headers_with_host_and_origin(
-                error_response,
-                &host_header,
-                &origin_header,
-                &config.trusted_hosts,
-            );
-            let payload = format!(
-                "{{\"error\":\"max_turns reached while resolving tool calls\",\"last_response\":{body_str}}}"
-            );
-            let response = error_response.body(full(payload)).unwrap();
-            return Ok(response);
-        }
-        (hyper::Method::POST, "/chat/completions")
-        | (hyper::Method::POST, "/completions")
-        | (hyper::Method::POST, "/embeddings")
-        | (hyper::Method::POST, "/messages/count_tokens") => {
-            log::info!(
-                "Handling POST request to {destination_path} requiring model lookup in body",
-            );
-            let body_bytes = match body.collect().await {
-                Ok(c) => c.to_bytes(),
-                Err(_) => {
-                    let mut error_response =
-                        Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response
-                        .body(full("Failed to read request body"))
-                        .unwrap());
-                }
-            };
-            buffered_body = Some(body_bytes.clone());
-
-            match serde_json::from_slice::<serde_json::Value>(&body_bytes) {
-                Ok(mut json_body) => {
-                    // Work around strict JSON-schema converters that reject property schemas
-                    // of the form `{ "description": "..." }` (missing `type`).
-                    // This happens for OpenAI-style tool schemas used with /chat/completions.
-                    if destination_path == "/chat/completions" {
-                        normalize_openai_tools_in_chat_body(&mut json_body);
+            let is_stream = response
+                .headers()
+                .get(hyper::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|kind| kind.contains("event-stream"));
+            let (sender, body) = body_channel();
+            tokio::spawn(async move {
+                match status.is_success() && (to_anthropic || from_anthropic) {
+                    false => forward(response.bytes_stream(), sender).await,
+                    true if to_anthropic && is_stream => {
+                        forward_converted_stream(response.bytes_stream(), sender).await
                     }
-                    // Strip Claude Code's billing header from chat/token-count
-                    // bodies too (it lands in the first message content here).
-                    strip_billing_header_in_body(&mut json_body);
-                    if let Ok(cleaned) = serde_json::to_vec(&json_body) {
-                        buffered_body = Some(cleaned.into());
+                    true if to_anthropic => {
+                        forward_translated(response, sender, |v| Anthropic.convert_response(v)).await
                     }
-
-                    if config.enable_server_tool_execution
-                        && destination_path == "/chat/completions"
-                        && !json_body
-                            .get("stream")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(false)
-                    {
-                        match run_server_side_openai_orchestration(
-                            &json_body,
-                            &crate::core::agent::upstream::agent_http_client(),
-                            provider_configs.clone(),
-                            llama_state.clone(),
-                            mcp_servers.clone(),
-                            mcp_settings.clone(),
-                            &jan_data_folder,
-                        )
-                        .await
-                        {
-                            Ok(openai_response) => {
-                                let body_str = serde_json::to_string(&openai_response)
-                                    .unwrap_or_else(|_| "{}".to_string());
-                                let mut response_builder = Response::builder()
-                                    .status(StatusCode::OK)
-                                    .header(hyper::header::CONTENT_TYPE, "application/json");
-                                response_builder = add_cors_headers_with_host_and_origin(
-                                    response_builder,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(response_builder.body(full(body_str)).unwrap());
-                            }
-                            Err(e) => {
-                                let mut error_response =
-                                    Response::builder().status(StatusCode::BAD_GATEWAY);
-                                error_response = add_cors_headers_with_host_and_origin(
-                                    error_response,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(error_response.body(full(e)).unwrap());
-                            }
-                        }
+                    true if is_stream => {
+                        transform_and_forward_stream(response.bytes_stream(), sender).await
                     }
-
-                    if let Some(model_id) = json_body.get("model").and_then(|v| v.as_str()) {
-                        log::debug!("Extracted model_id: {model_id}");
-
-                        // First, check if there's a registered remote provider for this model
-                        let pc = provider_configs.lock().await;
-
-                        // Try to find a provider that has this model configured
-                        let provider_name = pc
-                            .iter()
-                            .find(|(_, config)| {
-                                // Check if any model in this provider matches
-                                config.models.iter().any(|m| m == model_id)
-                            })
-                            .map(|(_, config)| config.provider.clone())
-                            .or_else(|| {
-                                // Try to find by provider name in model_id (e.g., "anthropic/claude-3-opus")
-                                if let Some(sep_pos) = model_id.find('/') {
-                                    let potential_provider: &str = &model_id[..sep_pos];
-                                    if pc.contains_key(potential_provider) {
-                                        return Some(potential_provider.to_string());
-                                    }
-                                }
-                                // Also check if the model_id itself matches a provider name
-                                pc.get(model_id).map(|c| c.provider.clone())
-                            });
-
-                        drop(pc);
-
-                        if let Some(ref provider) = provider_name {
-                            // Found a remote provider, stream the response directly
-                            log::info!("Found remote provider '{provider}' for model '{model_id}'");
-
-                            // Get the provider config
-                            let pc2 = provider_configs.lock().await;
-                            let provider_config = pc2.get(provider.as_str()).cloned();
-
-                            // Log registered providers for debugging
-                            log::debug!(
-                                "Registered providers: {:?}",
-                                pc2.keys().collect::<Vec<_>>()
-                            );
-
-                            drop(pc2);
-
-                            if let Some(provider_cfg) = provider_config {
-                                // A converter only applies to chat/completions; other
-                                // paths keep verbatim forwarding. The OAuth auth
-                                // scheme applies only when the provider is actually
-                                // authenticated with an OAuth account token, not
-                                // merely because openai/anthropic also support
-                                // account login (an API-key sign-in must stay on
-                                // its plain key scheme).
-                                let converter = if destination_path == "/chat/completions" {
-                                    // OAuth account login is a `cli` feature; the
-                                    // desktop has no OAuth account token here, so it
-                                    // must keep the plain API-key scheme rather than
-                                    // treat every anthropic provider as an account.
-                                    #[cfg(feature = "cli")]
-                                    let oauth = crate::core::cli::auth::account::
-                                        has_oauth_credential(&provider_cfg.provider);
-                                    #[cfg(not(feature = "cli"))]
-                                    let oauth = false;
-                                    converter_for(provider_cfg.api_type.as_deref(), oauth)
-                                } else {
-                                    None
-                                };
-                                if let Some(api_url) = provider_cfg.base_url.clone() {
-                                    let path = converter
-                                        .as_ref()
-                                        .map(|c| c.upstream_path(&json_body))
-                                        .unwrap_or_else(|| destination_path.clone());
-                                    target_base_url = Some(format!("{api_url}{path}"));
-                                } else {
-                                    target_base_url = None;
-                                }
-                                upstream_converter = converter;
-                                session_api_keys = provider_cfg.bearer_key_chain();
-                            } else {
-                                log::error!("Provider config not found for '{provider}'");
-                            }
-                        } else {
-                            let router_up = engine_upstream(&llama_state, &destination_path).await;
-
-                            if router_up.is_none() {
-                                log::warn!(
-                                    "Request for model '{model_id}' but no models are running."
-                                );
-                                let mut error_response =
-                                    Response::builder().status(StatusCode::SERVICE_UNAVAILABLE);
-                                error_response = add_cors_headers_with_host_and_origin(
-                                    error_response,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(error_response
-                                    .body(full("No models are available"))
-                                    .unwrap());
-                            }
-
-                            if let Some((url, key)) = router_up {
-                                log::debug!("Routing model_id {model_id} via llamacpp router");
-                                session_api_keys = vec![key];
-                                target_base_url = Some(url);
-                            } else {
-                                log::warn!("No running session found for model_id: {model_id}");
-                                let mut error_response =
-                                    Response::builder().status(StatusCode::NOT_FOUND);
-                                error_response = add_cors_headers_with_host_and_origin(
-                                    error_response,
-                                    &host_header,
-                                    &origin_header,
-                                    &config.trusted_hosts,
-                                );
-                                return Ok(error_response
-                                    .body(full(format!(
-                                        "No running session found for model '{model_id}'"
-                                    )))
-                                    .unwrap());
-                            }
-                        }
-                    } else {
-                        let error_msg = "Request body must contain a 'model' field";
-                        log::warn!(
-                            "POST body for {destination_path} is missing 'model' field or it's not a string"
-                        );
-                        let mut error_response =
-                            Response::builder().status(StatusCode::BAD_REQUEST);
-                        error_response = add_cors_headers_with_host_and_origin(
-                            error_response,
-                            &host_header,
-                            &origin_header,
-                            &config.trusted_hosts,
-                        );
-                        return Ok(error_response.body(full(error_msg)).unwrap());
+                    true => {
+                        forward_translated(response, sender, transform_openai_response_to_anthropic)
+                            .await
                     }
                 }
-                Err(e) => {
-                    log::warn!("Failed to parse POST body for {destination_path} as JSON: {e}");
-                    let mut error_response = Response::builder().status(StatusCode::BAD_REQUEST);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    let error_msg = format!("Invalid JSON body: {}", e);
-                    return Ok(error_response.body(full(error_msg)).unwrap());
-                }
-            }
+            });
+            Ok(builder.body(body).unwrap())
         }
         (hyper::Method::GET, "/models") => {
             log::debug!("Handling GET /v1/models request");
@@ -1950,356 +1170,6 @@ async fn proxy_request(
         }
     }
 
-    let upstream_url = match target_base_url.clone() {
-        Some(p) => p,
-        None => {
-            log::error!(
-                "Internal API server routing error: target is None after successful lookup"
-            );
-            let mut error_response = Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR);
-            error_response = add_cors_headers_with_host_and_origin(
-                error_response,
-                &host_header,
-                &origin_header,
-                &config.trusted_hosts,
-            );
-            return Ok(error_response.body(full("Internal routing error")).unwrap());
-        }
-    };
-    log::info!(
-        "Proxying request to model server at base URL {upstream_url}, path: {destination_path}"
-    );
-
-    let mut body_bytes_for_proxy = match buffered_body.clone() {
-        Some(b) => b,
-        None => {
-            log::error!(
-                "Internal logic error: Request reached proxy stage without a buffered body."
-            );
-            let mut error_response = Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR);
-            error_response = add_cors_headers_with_host_and_origin(
-                error_response,
-                &host_header,
-                &origin_header,
-                &config.trusted_hosts,
-            );
-            return Ok(error_response
-                .body(full("Internal server error: unhandled request path"))
-                .unwrap());
-        }
-    };
-
-    // Rewrite the chat/completions body into the provider's native request shape.
-    if let Some(converter) = &upstream_converter {
-        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body_bytes_for_proxy) {
-            let native = converter.convert_request(&v);
-            if let Ok(bytes) = serde_json::to_vec(&native) {
-                body_bytes_for_proxy = Bytes::from(bytes);
-            }
-        }
-    }
-
-    let key_attempts: Vec<Option<String>> = if session_api_keys.is_empty() {
-        vec![None]
-    } else {
-        session_api_keys.iter().cloned().map(Some).collect()
-    };
-
-    // For Anthropic /messages, we need to track if we should transform the response
-    let destination_path = path.clone();
-
-    for (key_idx, key_opt) in key_attempts.iter().enumerate() {
-        let mut outbound_req = client.request(method.clone(), upstream_url.clone());
-
-        // Body is re-buffered/rewritten, so a stale inbound Content-Length would
-        // mismatch the bytes we send and stall the upstream; reqwest re-derives it.
-        for (name, value) in headers.iter() {
-            if name != hyper::header::HOST
-                && name != hyper::header::AUTHORIZATION
-                && name != hyper::header::CONTENT_LENGTH
-                && name != hyper::header::TRANSFER_ENCODING
-            {
-                outbound_req = outbound_req.header(name, value);
-            }
-        }
-
-        if let Some(key) = key_opt {
-            // The converter decides the auth scheme (Google uses x-goog-api-key).
-            let (auth_name, auth_value) = match &upstream_converter {
-                Some(conv) => conv.auth_header(key),
-                None => ("authorization", format!("Bearer {key}")),
-            };
-            outbound_req = outbound_req.header(auth_name, auth_value);
-            if let Some(conv) = &upstream_converter {
-                for (name, value) in conv.credential_headers(key) {
-                    outbound_req = outbound_req.header(name, value);
-                }
-            }
-        } else {
-            log::debug!("No session API key for this attempt");
-        }
-
-        // Fixed headers the native API requires (Anthropic: anthropic-version).
-        if let Some(conv) = &upstream_converter {
-            for (name, value) in conv.extra_headers() {
-                outbound_req = outbound_req.header(name, value);
-            }
-        }
-
-        let outbound_req_with_body = outbound_req.body(body_bytes_for_proxy.clone());
-
-        match outbound_req_with_body.send().await {
-            Ok(response) => {
-                let status = response.status();
-
-                let is_error = !status.is_success();
-
-                if is_error
-                    && http_status_indicates_api_key_retry(status)
-                    && key_idx + 1 < key_attempts.len()
-                {
-                    let _ = response.text().await;
-                    log::warn!("Upstream {status} for API key index {key_idx}, trying next key");
-                    continue;
-                }
-
-                // For Anthropic /messages requests with errors, try /chat/completions
-                if is_error && is_anthropic_messages {
-                    log::warn!("Request failed for /messages with status {status}, trying /chat/completions...");
-
-                    // Read the error body to return to client if fallback fails
-                    let error_body = response
-                        .text()
-                        .await
-                        .unwrap_or_else(|e| format!("Failed to read error body: {}", e));
-
-                    // Clone what we need for the fallback request
-                    let fallback_url = target_base_url.clone().map(|url| {
-                        url.trim_end_matches("/messages")
-                            .trim_end_matches('/')
-                            .to_string()
-                    });
-                    let fallback_api_key = key_opt.clone();
-                    let fallback_body = Some(body_bytes_for_proxy.clone());
-
-                    // Transform body to OpenAI format for fallback
-                    if let Some((url, openai_body)) = fallback_url.zip(fallback_body).and_then(|(url, body)| {
-                    let json_body = serde_json::from_slice::<serde_json::Value>(&body).ok()?;
-                    match transform_anthropic_to_openai(&json_body) {
-                        Some(transformed) => Some((url, transformed)),
-                        None => {
-                            log::error!("transform_anthropic_to_openai returned None for body: {json_body}");
-                            None
-                        }
-                    }
-                }) {
-                    let chat_url = format!("{}/chat/completions", url);
-                    log::info!("Fallback to chat completions: {chat_url}");
-
-                    // Create a fresh client for the fallback to avoid connection pool issues
-                    let fallback_client = Client::builder()
-                        .build()
-                        .expect("Failed to create fallback client");
-
-                    let mut fallback_req = fallback_client.post(&chat_url);
-
-                    // Ensure Content-Type is set and prevent compression
-                    fallback_req = fallback_req.header("Content-Type", "application/json");
-                    fallback_req = fallback_req.header("Accept-Encoding", "identity");
-
-                    for (name, value) in headers.iter() {
-                        if name != hyper::header::HOST
-                            && name != hyper::header::AUTHORIZATION
-                            && name != "content-type"
-                            && name != hyper::header::CONTENT_LENGTH
-                            && name != hyper::header::ACCEPT_ENCODING
-                        {
-                            fallback_req = fallback_req.header(name, value);
-                        }
-                    }
-                    if let Some(key) = fallback_api_key {
-                        fallback_req = fallback_req.header("Authorization", format!("Bearer {key}"));
-                    }
-
-                    let fallback_body_str = openai_body.to_string();
-
-                    let fallback_response = fallback_req.body(fallback_body_str).send().await;
-
-                    if let Ok(res) = fallback_response {
-                        let fallback_status = res.status();
-
-                        if !fallback_status.is_success() {
-                            // Return fallback error to client
-                            let fallback_error = res.text().await.unwrap_or_else(|e| format!("Failed to read error: {}", e));
-
-                            // Return the error to client
-                            let mut error_response = Response::builder().status(fallback_status);
-                            error_response = add_cors_headers_with_host_and_origin(
-                                error_response,
-                                &host_header,
-                                &origin_header,
-                                &config.trusted_hosts,
-                            );
-                            return Ok(error_response
-                                .body(full(fallback_error))
-                                .unwrap());
-                        }
-
-                        let mut builder = Response::builder().status(fallback_status);
-                        for (name, value) in res.headers() {
-                            if !is_cors_header(name.as_str()) && name != hyper::header::CONTENT_LENGTH {
-                                builder = builder.header(name, value);
-                            }
-                        }
-                        builder = add_cors_headers_with_host_and_origin(
-                            builder,
-                            &host_header,
-                            &origin_header,
-                            &config.trusted_hosts,
-                        );
-
-                        let is_streaming = openai_body
-                            .get("stream")
-                            .and_then(|s| s.as_bool())
-                            .unwrap_or(false);
-
-                        let (sender, body) = body_channel();
-                        let dest_path = destination_path.clone();
-
-                        tokio::spawn(async move {
-                            if is_streaming {
-                                let stream = res.bytes_stream();
-                                transform_and_forward_stream(stream, sender, &dest_path).await;
-                            } else {
-                                let response_body = res.bytes().await;
-                                forward_non_streaming(
-                                    response_body,
-                                    sender,
-                                    &dest_path,
-                                )
-                                .await;
-                            }
-                        });
-
-                        return Ok(builder.body(body).unwrap());
-                    } else if let Err(ref err) = fallback_response {
-                        log::error!("Chat completions fallback failed: {}", err);
-                    }
-                }
-
-                    // If fallback failed or wasn't attempted, return error to client
-                    let mut error_response = Response::builder().status(status);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response.body(full(error_body)).unwrap());
-                } else if is_error {
-                    // Non-/messages error - return error response with body
-                    let error_body = response
-                        .text()
-                        .await
-                        .unwrap_or_else(|e| format!("Failed to read error body: {}", e));
-
-                    let mut error_response = Response::builder().status(status);
-                    error_response = add_cors_headers_with_host_and_origin(
-                        error_response,
-                        &host_header,
-                        &origin_header,
-                        &config.trusted_hosts,
-                    );
-                    return Ok(error_response.body(full(error_body)).unwrap());
-                }
-
-                // Success case - stream the response
-                let mut builder = Response::builder().status(status);
-
-                for (name, value) in response.headers() {
-                    if !is_cors_header(name.as_str()) && name != hyper::header::CONTENT_LENGTH {
-                        builder = builder.header(name, value);
-                    }
-                }
-
-                builder = add_cors_headers_with_host_and_origin(
-                    builder,
-                    &host_header,
-                    &origin_header,
-                    &config.trusted_hosts,
-                );
-
-                // When the provider fronts a non-chat/completions API, translate the
-                // response back to chat shape; otherwise forward bytes verbatim.
-                if let Some(converter) = upstream_converter.take() {
-                    let is_sse = response
-                        .headers()
-                        .get(hyper::header::CONTENT_TYPE)
-                        .and_then(|v| v.to_str().ok())
-                        .map(|ct| ct.contains("event-stream"))
-                        .unwrap_or(false);
-                    let (sender, body) = body_channel();
-                    tokio::spawn(async move {
-                        if is_sse {
-                            forward_converted_stream(response.bytes_stream(), sender, converter)
-                                .await;
-                        } else {
-                            forward_converted_non_streaming(response.bytes().await, sender, converter)
-                                .await;
-                        }
-                    });
-                    return Ok(builder.body(body).unwrap());
-                }
-
-                let mut stream = response.bytes_stream();
-                let (mut sender, body) = body_channel();
-
-                tokio::spawn(async move {
-                    // Regular passthrough - when /messages succeeds directly,
-                    // the response is already in the correct format
-                    while let Some(chunk_result) = stream.next().await {
-                        match chunk_result {
-                            Ok(chunk) => {
-                                if sender.send_data(chunk).await.is_err() {
-                                    log::debug!("Client disconnected during streaming");
-                                    break;
-                                }
-                            }
-                            Err(e) => {
-                                log::error!("Stream error: {e}");
-                                break;
-                            }
-                        }
-                    }
-                    log::debug!("Streaming complete to client");
-                });
-
-                return Ok(builder.body(body).unwrap());
-            }
-            Err(e) => {
-                let error_msg = format!("Proxy request to model failed: {e}");
-                log::error!("{error_msg}");
-                let mut error_response = Response::builder().status(StatusCode::BAD_GATEWAY);
-                error_response = add_cors_headers_with_host_and_origin(
-                    error_response,
-                    &host_header,
-                    &origin_header,
-                    &config.trusted_hosts,
-                );
-                return Ok(error_response.body(full(error_msg)).unwrap());
-            }
-        }
-    }
-
-    log::error!("Internal error: proxy key loop exited without a response");
-    let mut error_response = Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR);
-    error_response = add_cors_headers_with_host_and_origin(
-        error_response,
-        &host_header,
-        &origin_header,
-        &config.trusted_hosts,
-    );
-    Ok(error_response.body(full("Internal proxy error")).unwrap())
 }
 
 /// True when this bind exposes the API to the network with no authentication:
@@ -2452,8 +1322,12 @@ async fn start_server_internal(
         cors_enabled,
     };
 
-    let client = Client::builder()
-        .timeout(std::time::Duration::from_secs(proxy_timeout))
+    let mut client = Client::builder();
+    // As everywhere, 0 is no limit.
+    if proxy_timeout > 0 {
+        client = client.timeout(std::time::Duration::from_secs(proxy_timeout));
+    }
+    let client = client
         .pool_max_idle_per_host(10)
         .pool_idle_timeout(std::time::Duration::from_secs(30))
         .build()?;
@@ -2553,73 +1427,64 @@ pub(crate) fn sse_event(data: &serde_json::Value) -> Bytes {
     Bytes::from(format!("event: {event_type}\ndata: {data}\n\n"))
 }
 
-/// Transform and forward streaming OpenAI response as Anthropic /messages chunks.
-/// Handles both text content and tool_calls streaming.
-/// Stream a native upstream response through an [`UpstreamConverter`], emitting
-/// chat/completions SSE chunks. Uses [`SseAccumulator`] so events split across
-/// network chunks are reassembled before translation.
-async fn forward_converted_stream<S>(
-    mut stream: S,
-    mut sender: BodySender,
-    converter: Box<dyn UpstreamConverter>,
-) where
+/// Passes an answer on as it is.
+async fn forward<S>(mut stream: S, mut sender: BodySender)
+where
     S: futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Unpin,
 {
-    let mut acc = SseAccumulator::new();
-    let mut state = StreamState::default();
-    'outer: while let Some(chunk_result) = stream.next().await {
-        match chunk_result {
+    while let Some(chunk) = stream.next().await {
+        match chunk {
             Ok(chunk) => {
-                let text = String::from_utf8_lossy(&chunk);
-                for event in acc.push(&text) {
-                    for payload in converter.convert_stream_event(&event, &mut state) {
-                        let framed = Bytes::from(format!("data: {payload}\n\n"));
-                        if sender.send_data(framed).await.is_err() {
-                            break 'outer;
-                        }
-                    }
+                if sender.send_data(chunk).await.is_err() {
+                    return log::debug!("Client disconnected during streaming");
                 }
             }
-            Err(e) => {
-                log::error!("Converter stream error: {e}");
-                break;
-            }
-        }
-    }
-    if let Some(event) = acc.finish() {
-        for payload in converter.convert_stream_event(&event, &mut state) {
-            let framed = Bytes::from(format!("data: {payload}\n\n"));
-            if sender.send_data(framed).await.is_err() {
-                return;
-            }
+            Err(e) => return log::error!("Stream error: {e}"),
         }
     }
 }
 
-/// Translate a non-streaming native upstream response into a chat.completion
-/// object and forward it as a single body frame.
-async fn forward_converted_non_streaming(
-    body: Result<Bytes, reqwest::Error>,
+/// Passes an answer that comes in one piece on in the other format.
+async fn forward_translated(
+    response: reqwest::Response,
     mut sender: BodySender,
-    converter: Box<dyn UpstreamConverter>,
+    translate: impl Fn(&serde_json::Value) -> serde_json::Value,
 ) {
-    match body {
+    match response.bytes().await {
         Ok(bytes) => {
-            let out = match serde_json::from_slice::<serde_json::Value>(&bytes) {
-                Ok(v) => serde_json::to_vec(&converter.convert_response(&v))
-                    .unwrap_or_else(|_| bytes.to_vec()),
-                Err(_) => bytes.to_vec(),
-            };
-            let _ = sender.send_data(Bytes::from(out)).await;
+            let translated = serde_json::from_slice(&bytes).map(|v| translate(&v).to_string());
+            let _ = sender.send_data(translated.map(Bytes::from).unwrap_or(bytes)).await;
         }
-        Err(e) => log::error!("Converter non-streaming error: {e}"),
+        Err(e) => log::error!("Failed to get response body: {e}"),
     }
 }
 
+/// Passes a stream in Anthropic's format on as one of chat/completions.
+async fn forward_converted_stream<S>(mut stream: S, mut sender: BodySender)
+where
+    S: futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Unpin,
+{
+    let mut events = Events::default();
+    let mut state = StreamState::default();
+    while let Some(chunk) = stream.next().await {
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(e) => return log::error!("Stream error: {e}"),
+        };
+        for event in events.add(&chunk) {
+            for data in Anthropic.convert_stream_event(&event, &mut state) {
+                if sender.send_data(Bytes::from(format!("data: {data}\n\n"))).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Passes a stream of chat/completions on in Anthropic's format, text and tool calls.
 async fn transform_and_forward_stream<S>(
     mut stream: S,
     mut sender: BodySender,
-    _destination_path: &str,
 ) where
     S: futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Unpin,
 {
@@ -2631,16 +1496,16 @@ async fn transform_and_forward_stream<S>(
     let mut tool_blocks: HashMap<usize, usize> = HashMap::new(); // OAI tool index -> Anthropic block index
     let mut next_block_index: usize = 0;
 
+    let mut events = Events::default();
     while let Some(chunk_result) = stream.next().await {
         match chunk_result {
             Ok(chunk) => {
-                let chunk_str = String::from_utf8_lossy(&chunk);
-
-                for line in chunk_str.lines() {
-                    if !line.starts_with("data:") {
+                for event in events.add(&chunk) {
+                    // One of another kind is none of chat/completions.
+                    if event.kind != "message" {
                         continue;
                     }
-                    let data = line.trim_start_matches("data:").trim();
+                    let data = event.data.trim();
 
                     if data == "[DONE]" {
                         // Close any remaining open blocks
@@ -2903,45 +1768,6 @@ async fn transform_and_forward_stream<S>(
         }
     }
     log::debug!("Streaming complete (Anthropic format)");
-}
-
-/// Forward non-streaming OpenAI response as Anthropic /messages response
-async fn forward_non_streaming(
-    response_body: Result<Bytes, reqwest::Error>,
-    mut sender: BodySender,
-    destination_path: &str,
-) {
-    let bytes = match response_body {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            log::error!("Failed to get response body: {e}");
-            return;
-        }
-    };
-
-    if let Ok(json_response) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-        if destination_path == "/messages" {
-            // Transform to Anthropic format
-            let anthropic_response = transform_openai_response_to_anthropic(&json_response);
-            if sender
-                .send_data(Bytes::from(anthropic_response.to_string()))
-                .await
-                .is_err()
-            {
-                log::debug!("Client disconnected");
-            }
-        } else {
-            // Pass through as-is
-            if sender.send_data(bytes).await.is_err() {
-                log::debug!("Client disconnected");
-            }
-        }
-    } else {
-        // Pass through raw response
-        if sender.send_data(bytes).await.is_err() {
-            log::debug!("Client disconnected");
-        }
-    }
 }
 
 #[cfg(test)]

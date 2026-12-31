@@ -198,47 +198,6 @@ fn test_add_server_config_missing_config_file() {
     assert!(result.unwrap_err().contains("Failed to read config file"));
 }
 
-#[cfg(not(target_os = "windows"))]
-#[test]
-fn test_bin_path_construction_with_join() {
-    // Test that PathBuf::join properly constructs paths
-    let bin_path = PathBuf::from("/usr/local/bin");
-    let bun_path = bin_path.join("bun");
-
-    assert_eq!(bun_path.to_string_lossy(), "/usr/local/bin/bun");
-
-    // Test conversion to String via display()
-    let bun_path_str = bun_path.display().to_string();
-    assert_eq!(bun_path_str, "/usr/local/bin/bun");
-}
-
-#[cfg(not(target_os = "windows"))]
-#[test]
-fn test_uv_path_construction_with_join() {
-    // Test that PathBuf::join properly constructs paths for uv
-    let bin_path = PathBuf::from("/usr/local/bin");
-    let uv_path = bin_path.join("uv");
-
-    assert_eq!(uv_path.to_string_lossy(), "/usr/local/bin/uv");
-
-    // Test conversion to String via display()
-    let uv_path_str = uv_path.display().to_string();
-    assert_eq!(uv_path_str, "/usr/local/bin/uv");
-}
-
-#[cfg(target_os = "windows")]
-#[test]
-fn test_bin_path_construction_windows() {
-    // Test Windows-style paths
-    let bin_path = PathBuf::from(r"C:\Program Files\bin");
-    let bun_path = bin_path.join("bun.exe");
-
-    assert_eq!(bun_path.to_string_lossy(), r"C:\Program Files\bin\bun.exe");
-
-    let bun_path_str = bun_path.display().to_string();
-    assert_eq!(bun_path_str, r"C:\Program Files\bin\bun.exe");
-}
-
 // ============================================================================
 // get_server_summaries Tests
 // ============================================================================
@@ -506,10 +465,14 @@ fn test_default_mcp_config_parses_as_valid_json() {
     assert!(value["mcpSettings"].is_object());
     // Spot-check known servers
     assert!(value["mcpServers"]["fetch"].is_object());
-    assert_eq!(value["mcpServers"]["fetch"]["command"], "uvx");
+    assert_eq!(value["mcpServers"]["fetch"]["command"], "$(NODE)");
     assert_eq!(
         value["mcpSettings"]["toolCallTimeoutSeconds"],
         super::constants::DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS
+    );
+    assert_eq!(
+        value["mcpSettings"]["commandReplacements"],
+        super::constants::DEFAULT_MCP_COMMAND_REPLACEMENTS
     );
 }
 

@@ -588,6 +588,15 @@ describe('generatePreset embedding ctx-size', () => {
     expect(ini).toContain('ctx-size = 0')
   })
 
+  it('leaves the pooling to the model unless model.yml names one', async () => {
+    setupModel('minilm', { embedding: true })
+    await generatePreset('/p', '/jan', { fit: false } as any)
+    expect(writtenFiles['/p/router.preset.ini']).not.toContain('pooling')
+    setupModel('minilm', { embedding: true, pooling: 'cls' })
+    await generatePreset('/p', '/jan', { fit: false } as any)
+    expect(writtenFiles['/p/router.preset.ini']).toContain('pooling = cls')
+  })
+
   it('keeps a positive per-model embedder ctx-size instead of forcing native', async () => {
     setupModel('minilm', { embedding: true, ctx_size: 2048 })
     await generatePreset('/p', '/jan', { fit: false } as any)
@@ -672,7 +681,7 @@ describe('generatePreset upstream-default skipping', () => {
   // Passing any of these sets a bit that suppresses the GGUF's own
   // general.sampling.* recommendations, so an identical-looking default
   // silently overrode what the model asked for.
-  it('omits sampling values equal to llama.cpp defaults', async () => {
+  it('emits what the user has set, even if it is the default of llama.cpp', async () => {
     setupModel('m', {
       temperature: 0.8,
       top_k: 40,
@@ -683,9 +692,12 @@ describe('generatePreset upstream-default skipping', () => {
     })
     await generatePreset('/p', '/jan', {} as any)
     const sec = modelSection('m')
-    for (const k of ['temperature', 'top-k', 'top-p', 'min-p', 'repeat-last-n', 'repeat-penalty']) {
-      expect(sec, k).not.toContain(`${k} = `)
-    }
+    expect(sec).toContain('temperature = 0.8')
+    expect(sec).toContain('top-k = 40')
+    expect(sec).toContain('top-p = 0.95')
+    expect(sec).toContain('min-p = 0.05')
+    expect(sec).toContain('repeat-last-n = 64')
+    expect(sec).toContain('repeat-penalty = 1')
   })
 
   it('still emits a sampling value that differs from the default', async () => {

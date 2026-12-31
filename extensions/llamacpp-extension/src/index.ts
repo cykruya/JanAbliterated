@@ -30,7 +30,6 @@ import {
 import {
   readSettingsFile,
   writeSettingsFile,
-  settingsFileExists,
 } from './settings-store'
 
 import { invoke } from '@tauri-apps/api/core'
@@ -38,6 +37,7 @@ import {
   buildEmbedBatches,
   mergeEmbedResponses,
   detectEmbeddingFromGgufMeta,
+  ggufNamesPooling,
   detectMtpLayersFromGgufMeta,
  detectExpertCountFromGgufMeta,
   resolveSpecDraftKind,
@@ -63,9 +63,7 @@ import {
 import {
   getBackendSetting,
   setBackendSetting,
-  removeBackendSetting,
 } from './backend-settings'
-import { basename } from '@tauri-apps/api/path'
 import {
   asI32,
   loadLlamaModel,
@@ -160,31 +158,10 @@ const PRESET_AFFECTING_KEYS = new Set<string>([
 
 type YamlSettingValue = string | number | boolean | null
 
-type PersistedProviderSetting = {
-  controller_props?: {
-    value?: unknown
-  }
-}
-
-type PersistedModelState = {
-  id?: unknown
-  settings?: Record<string, PersistedProviderSetting>
-}
-
-const MODEL_PROVIDER_STORE_KEY = 'model-provider'
 const EMBEDDER_BOOTSTRAP_KEY = 'llamacpp-embedder-bootstrapped'
 /** Set once the user has been through first-run setup. */
 const SETUP_CONSENT_KEY = 'llamacpp-first-run-setup-started'
-const FALLBACK_EMBEDDING_MODEL_ID = 'sentence-transformer-mini'
-const LLAMACPP_MODEL_SETTINGS_BACKFILL_KEY =
-  'llamacpp_model_yaml_backfill_v2'
-
-/// The GPU-layers value the old UI shipped as its default. v1 of the backfill
-/// copied it into every model.yml, which pins offload to 100 layers and defeats
-/// llama.cpp's own -1 (auto, VRAM-aware) -- an OOM on a small GPU. v2 removes it
-/// again. A user who deliberately chose exactly 100 loses that choice, which is
-/// the right trade: 100 was never a considered value, it was the default.
-const LEGACY_NGL_DEFAULT = 100
+const BUNDLED_EMBEDDING_MODEL_ID = 'sentence-transformer-mini'
 
 /// Matches the `timeout` default in settings.json.
 const DEFAULT_TIMEOUT = 600
@@ -356,65 +333,6 @@ const MODEL_SETTINGS_YAML_MAPPING: Record<
   },
 }
 
-async function readPersistedLlamacppModels(): Promise<PersistedModelState[]> {
-  try {
-    const raw = await getBackendSetting(MODEL_PROVIDER_STORE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    const providers = parsed?.state?.providers
-    if (!Array.isArray(providers)) return []
-    const llamacpp = providers.find(
-      (provider: { provider?: unknown }) => provider?.provider === 'llamacpp'
-    )
-    return Array.isArray(llamacpp?.models) ? llamacpp.models : []
-  } catch (error) {
-    logger.warn('Failed to read persisted llamacpp model settings:', error)
-    return []
-  }
-}
-
-/**
- * Breadth-first search of `rootDir` for the directory directly containing
- * a file named `serverName`. Returns the absolute path of that directory,
- * or null if not found. Used by manual backend install to tolerate
- * different archive layouts (Jan-built `build/bin/...` vs upstream
- * llama.cpp's flat `llama-bXXXX/...`).
- */
-async function findLlamaServerDir(
-  rootDir: string,
-  serverName: string
-): Promise<string | null> {
-  // Note: fs.readdirSync returns absolute child paths (see
-  // src-tauri/src/core/filesystem/commands.rs::readdir_sync), not basenames.
-  const queue: string[] = [rootDir]
-  while (queue.length > 0) {
-    const current = queue.shift() as string
-    let entries: string[]
-    try {
-      entries = await fs.readdirSync(current)
-    } catch {
-      continue
-    }
-    for (const entryPath of entries) {
-      let stat
-      try {
-        stat = await fs.fileStat(entryPath)
-      } catch {
-        continue
-      }
-      if (!stat) continue
-      const entryName = await basename(entryPath)
-      if (!stat.isDirectory && entryName === serverName) {
-        return current
-      }
-      if (stat.isDirectory) {
-        queue.push(entryPath)
-      }
-    }
-  }
-  return null
-}
-
 // Folder structure for llamacpp extension:
 // <Jan's data folder>/llamacpp
 //  - models/<modelId>/
@@ -465,8 +383,6 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
   override async onLoad(): Promise<void> {
     super.onLoad() // Calls registerEngine() from AIEngine
 
-    await this.migrateLocalStorageToFile()
-
     // The engine is bundled at a pinned version, so there is no backend or
     // version to migrate or select. `registerSettings` drops the keys that no
     // longer exist in SETTINGS (llamacpp_version, llamacpp_backend,
@@ -486,21 +402,11 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     }
     this.config = loadedConfig as LlamacppConfig
 
-    // Auto-fit is disabled by default on all platforms; ctx-size owns context
-    // sizing. Force off for users a prior build left with fit enabled.
-    await this.migrateFitOff()
-
-    await this.migrateAutoUnloadToModelsMax()
-
-    await this.migrateParallelToDefault()
-
     this.timeout = seconds(this.config.timeout, DEFAULT_TIMEOUT)
     this.llamacpp_env = this.config.llamacpp_env
 
     // This sets the base directory where model files for this provider are stored.
     await this.getProviderPath()
-
-    await this.migratePersistedModelSettingsToYaml()
 
     // Deferred off onLoad so the UI unblocks; performLoad awaits it via
     // ensureEngineReady(). Engine and fallback embedder both ship with the app.
@@ -554,7 +460,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
   }
 
   /**
-   * One-shot startup install of the fallback embedder so the router reserves
+   * One-shot startup install of the bundled embedder so the router reserves
    * the +1 embedding slot from its first start instead of importing the model
    * mid-session on the first RAG call. Runs after the router is up so it never
    * delays chat availability; the import's preset refresh then resizes
@@ -571,7 +477,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
         this.embedderBootstrapping = true
         await this.installBundledEmbedder()
         logger.info(
-          `Pre-installed fallback embedding model "${FALLBACK_EMBEDDING_MODEL_ID}" at startup`
+          `Installed the embedding model "${BUNDLED_EMBEDDING_MODEL_ID}" at startup`
         )
       }
       await setBackendSetting(EMBEDDER_BOOTSTRAP_KEY, 'true')
@@ -579,7 +485,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     } catch (e) {
       this.embedderBootstrapError = e instanceof Error ? e.message : String(e)
       logger.warn(
-        'Fallback embedder bootstrap failed (will import on demand):',
+        'The embedding model could not be installed; the next start tries again:',
         e
       )
     } finally {
@@ -592,9 +498,11 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
   /** Copies the embedding model shipped with the app next to the others. */
   private async installBundledEmbedder(): Promise<void> {
     const modelPath = await invoke<string>('install_bundled_embedder', {
-      modelId: FALLBACK_EMBEDDING_MODEL_ID,
+      modelId: BUNDLED_EMBEDDING_MODEL_ID,
     })
-    await this.import(FALLBACK_EMBEDDING_MODEL_ID, { modelPath })
+    await this.import(BUNDLED_EMBEDDING_MODEL_ID, { modelPath })
+    if (!(await getDefaultEmbeddingModelId('llamacpp')))
+      await setDefaultEmbeddingModelId('llamacpp', BUNDLED_EMBEDDING_MODEL_ID)
   }
 
   private async hasEmbedderInstalled(): Promise<boolean> {
@@ -805,39 +713,6 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
       })
     }
     await writeSettingsFile(settings)
-  }
-
-  // The ONLY sanctioned localStorage use in this extension: a one-time read +
-  // clear migrating pre-backend llamacpp settings into the file store. All
-  // other persistence goes through backend-settings.ts. Guarded by
-  // no-localstorage.test.ts via the `localstorage-migration-allowed` markers.
-  private async migrateLocalStorageToFile(): Promise<void> {
-    if (await settingsFileExists()) return
-    if (!this.name) return
-    let raw: string | null = null
-    try {
-      raw = localStorage.getItem(this.name) // localstorage-migration-allowed
-    } catch {
-      raw = null
-    }
-    if (!raw) return
-    try {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) {
-        await writeSettingsFile(parsed as SettingComponentProps[])
-        logger.info(
-          `Migrated llamacpp settings from localStorage → file (${parsed.length} entries)`
-        )
-      }
-    } catch (e) {
-      logger.warn('Failed to migrate localStorage settings to file:', e)
-      return
-    }
-    try {
-      localStorage.removeItem(this.name) // localstorage-migration-allowed
-    } catch (e) {
-      logger.warn('Failed to clear migrated localStorage entry:', e)
-    }
   }
 
   /**
@@ -1103,201 +978,6 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     }
   }
 
-  private async migrateAutoUnloadToModelsMax(): Promise<void> {
-    const MIGRATION_KEY = 'llamacpp_models_max_migrated_v1'
-    if (await getBackendSetting(MIGRATION_KEY)) return
-
-    try {
-      const old = await this.getSetting<boolean | undefined>(
-        'auto_unload',
-        undefined
-      )
-      if (old !== undefined) {
-        const targetValue = old ? '1' : '0'
-        const settings = await this.getSettings()
-        await this.updateSettings(
-          settings.map((item) => {
-            if (item.key === 'models_max') {
-              item.controllerProps.value = targetValue
-            }
-            return item
-          })
-        )
-        ;(this.config as any).models_max = targetValue
-        logger.info(
-          `Migrated auto_unload=${old} -> models_max=${targetValue}`
-        )
-      }
-    } catch (e) {
-      logger.warn('migrateAutoUnloadToModelsMax failed:', e)
-      return
-    }
-
-    await setBackendSetting(MIGRATION_KEY, '1')
-  }
-
-  // The old default was 1 plus two slots Jan reserved for work besides the chats;
-  // all of it now shares slot 0, so the reservation is gone and a persisted
-  // 1 would pin the engine to a single slot rather than letting it resolve its
-  // own count. Only the old default value is moved.
-  private async migrateParallelToDefault(): Promise<void> {
-    const MIGRATION_KEY = 'llamacpp_parallel_default_v1'
-    if (await getBackendSetting(MIGRATION_KEY)) return
-
-    try {
-      if (asI32(this.config.parallel, 0) === 1) {
-        const settings = await this.getSettings()
-        await this.updateSettings(
-          settings.map((item) => {
-            if (item.key === 'parallel') {
-              item.controllerProps.value = 0
-            }
-            return item
-          })
-        )
-        this.config.parallel = 0
-        logger.info('Migrated parallel: 1 -> 0 (llama.cpp default)')
-      }
-    } catch (e) {
-      logger.warn('migrateParallelToDefault failed:', e)
-      return
-    }
-
-    await setBackendSetting(MIGRATION_KEY, '1')
-  }
-
-  private async migrateFitOff(): Promise<void> {
-    const MIGRATION_KEY = 'llamacpp_fit_off_v1'
-    if (await getBackendSetting(MIGRATION_KEY)) return
-
-    if (this.config.fit === true) {
-      const settings = await this.getSettings()
-      await this.updateSettings(
-        settings.map((item) => {
-          if (item.key === 'fit') {
-            item.controllerProps.value = false
-          }
-          return item
-        })
-      )
-      this.config.fit = false
-      logger.info('Migrated fit setting: disabled')
-    }
-
-    await setBackendSetting(MIGRATION_KEY, '1')
-  }
-
-  private async migratePersistedModelSettingsToYaml(): Promise<void> {
-    if (await getBackendSetting(LLAMACPP_MODEL_SETTINGS_BACKFILL_KEY)) return
-
-    const persistedModels = await readPersistedLlamacppModels()
-    const providerPath = await this.getProviderPath()
-
-    // v1's n_gpu_layers stamp lives in model.yml, not in the persisted
-    // settings, so it has to be swept even when nothing is persisted.
-    await this.stripLegacyNglFromModelYaml(providerPath)
-
-    if (persistedModels.length === 0) {
-      await setBackendSetting(LLAMACPP_MODEL_SETTINGS_BACKFILL_KEY, '1')
-      return
-    }
-
-    for (const persistedModel of persistedModels) {
-      const modelId =
-        typeof persistedModel.id === 'string' ? persistedModel.id : undefined
-      if (!modelId || !persistedModel.settings) continue
-
-      const configPath = await joinPath([
-        providerPath,
-        'models',
-        modelId,
-        'model.yml',
-      ])
-      if (!(await fs.existsSync(configPath))) continue
-
-      const cfg = (await invoke<ModelConfig>('read_yaml', {
-        path: configPath,
-      })) as ModelConfig & Record<string, unknown>
-
-      let touched = false
-
-      // Undo v1's n_gpu_layers stamp so upstream's auto offload applies again.
-      if (cfg.n_gpu_layers === LEGACY_NGL_DEFAULT) {
-        delete (cfg as Record<string, unknown>).n_gpu_layers
-        touched = true
-        logger.info(
-          `Removed legacy n_gpu_layers=${LEGACY_NGL_DEFAULT} from ${modelId}; GPU offload is auto again`
-        )
-      }
-
-      for (const [sidebarKey, persistedSetting] of Object.entries(
-        persistedModel.settings
-      )) {
-        const mapping = MODEL_SETTINGS_YAML_MAPPING[sidebarKey]
-        if (!mapping) continue
-
-        if (mapping.yamlKey in cfg) continue
-
-        const value = persistedSetting?.controller_props?.value
-        // Never re-copy the legacy default; that is what v1 did.
-        if (sidebarKey === 'ngl' && Number(value) === LEGACY_NGL_DEFAULT) {
-          continue
-        }
-
-        const next = mapping.coerce(value)
-        if (next === null) continue
-
-        ;(cfg as Record<string, unknown>)[mapping.yamlKey] = next
-        touched = true
-      }
-
-      if (touched) {
-        await invoke<void>('write_yaml', { data: cfg, savePath: configPath })
-      }
-    }
-
-    await setBackendSetting(LLAMACPP_MODEL_SETTINGS_BACKFILL_KEY, '1')
-  }
-
-  /**
-   * Removes v1's `n_gpu_layers: 100` stamp from every model.yml.
-   *
-   * Separate from the settings backfill because the stamp is in the yaml even
-   * for models that no longer appear in the persisted provider settings, so
-   * iterating the persisted list would miss them.
-   */
-  private async stripLegacyNglFromModelYaml(providerPath: string): Promise<void> {
-    const modelsDir = await joinPath([providerPath, 'models'])
-    if (!(await fs.existsSync(modelsDir))) return
-
-    let entries: string[] = []
-    try {
-      entries = await fs.readdirSync(modelsDir)
-    } catch (e) {
-      logger.warn('Could not list models while sweeping legacy ngl:', e)
-      return
-    }
-
-    for (const entry of entries) {
-      const configPath = await joinPath([entry, 'model.yml'])
-      try {
-        if (!(await fs.existsSync(configPath))) continue
-        // Read as a bag rather than ModelConfig: that type covers the
-        // plugin's own fields, not every per-model key the sidebar writes.
-        const cfg = await fs.readYaml<Record<string, unknown>>(configPath)
-        if (cfg?.n_gpu_layers !== LEGACY_NGL_DEFAULT) continue
-        delete cfg.n_gpu_layers
-        await fs.writeYaml(configPath, cfg)
-        logger.info(
-          `Removed legacy n_gpu_layers=${LEGACY_NGL_DEFAULT} from ${configPath}`
-        )
-      } catch (e) {
-        // Per-model isolation: one unreadable yaml must not block the sweep.
-        logger.warn(`Legacy ngl sweep skipped ${configPath}:`, e)
-      }
-    }
-  }
-
   async getProviderPath(): Promise<string> {
     if (!this.providerPath) {
       this.providerPath = await joinPath([
@@ -1422,6 +1102,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     }
 
     let isEmbedding = false
+    let namesPooling = false
     try {
       const janDataFolderPath = await getJanDataFolderPath()
       const fullModelPath = await joinPath([
@@ -1431,6 +1112,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
 
       if (await fs.existsSync(fullModelPath)) {
         const metadata = await readGgufMetadata(fullModelPath)
+        namesPooling = ggufNamesPooling(metadata.metadata)
         if (detectEmbeddingFromGgufMeta(metadata.metadata)) {
           isEmbedding = true
         }
@@ -1456,7 +1138,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
           ubatch_size?: number
           batch_size?: number
         }
-        if (!c.pooling) c.pooling = 'mean'
+        if (!c.pooling && !namesPooling) c.pooling = 'mean'
         if (!c.ubatch_size) c.ubatch_size = 2048
         if (!c.batch_size) c.batch_size = 2048
       }
@@ -1645,15 +1327,6 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
       await fs.mkdir(modelsDir)
     }
 
-    // Legacy migration is best-effort: a failure here must never blank the
-    // model list. Pre-router users without anything to migrate would never
-    // notice, but a single throw used to bubble out of list() and return [].
-    try {
-      await this.migrateLegacyModels()
-    } catch (err) {
-      logger.warn(`list: migrateLegacyModels failed, continuing: ${String(err)}`)
-    }
-
     let modelIds: string[] = []
 
     // DFS. Mirror the defensive pattern in preset.ts: an unreadable entry
@@ -1741,111 +1414,6 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     }
 
     return modelInfos
-  }
-
-  private async migrateLegacyModels() {
-    // Attempt to migrate only once
-    if ((await getBackendSetting('cortex_models_migrated')) === 'true') return
-
-    const janDataFolderPath = await getJanDataFolderPath()
-    const modelsDir = await joinPath([janDataFolderPath, 'models'])
-    if (!(await fs.existsSync(modelsDir))) return
-
-    // DFS
-    let stack = [modelsDir]
-    while (stack.length > 0) {
-      const currentDir = stack.pop()
-
-      const files = await fs.readdirSync(currentDir)
-      for (const child of files) {
-        try {
-          const childPath = await joinPath([currentDir, child])
-          const stat = await fs.fileStat(childPath)
-          if (
-            files.some((e) => e.endsWith('model.yml')) &&
-            !child.endsWith('model.yml')
-          )
-            continue
-          if (!stat.isDirectory && child.endsWith('.yml')) {
-            // check if model.yml exists
-            const modelConfigPath = child
-            if (await fs.existsSync(modelConfigPath)) {
-              const legacyModelConfig = await invoke<{
-                files: string[]
-                model: string
-              }>('read_yaml', {
-                path: modelConfigPath,
-              })
-              const legacyModelPath = legacyModelConfig.files?.[0]
-              if (!legacyModelPath) continue
-              // +1 to remove the leading slash
-              // NOTE: this does not handle Windows path \\
-              let modelId = currentDir.slice(modelsDir.length + 1)
-
-              modelId =
-                modelId !== 'imported'
-                  ? modelId.replace(/^(cortex\.so|huggingface\.co)[\/\\]/, '')
-                  : (await basename(child)).replace('.yml', '')
-
-              const modelName = legacyModelConfig.model ?? modelId
-              const configPath = await joinPath([
-                await this.getProviderPath(),
-                'models',
-                modelId,
-                'model.yml',
-              ])
-              if (await fs.existsSync(configPath)) continue // Don't reimport
-
-              // this is relative to Jan's data folder
-              const modelDir = `${this.providerId}/models/${modelId}`
-
-              let size_bytes = (
-                await fs.fileStat(
-                  await joinPath([janDataFolderPath, legacyModelPath])
-                )
-              ).size
-
-              const modelConfig = {
-                model_path: legacyModelPath,
-                mmproj_path: undefined, // legacy models do not have mmproj
-                name: modelName,
-                size_bytes,
-              } as ModelConfig
-              await fs.mkdir(await joinPath([janDataFolderPath, modelDir]))
-              await invoke<void>('write_yaml', {
-                data: modelConfig,
-                savePath: configPath,
-              })
-              continue
-            }
-          }
-        } catch (error) {
-          logger.error(`Error migrating model ${child}:`, error)
-        }
-      }
-
-      let subdirs: string[] = []
-      try {
-        subdirs = await fs.readdirSync(currentDir)
-      } catch (err) {
-        logger.warn(
-          `migrateLegacyModels: readdir failed for ${currentDir}: ${String(err)}`
-        )
-        continue
-      }
-      for (const child of subdirs) {
-        try {
-          const dirInfo = await fs.fileStat(child)
-          if (!dirInfo?.isDirectory) continue
-          stack.push(child)
-        } catch (err) {
-          logger.warn(
-            `migrateLegacyModels: stat failed for ${child}: ${String(err)}`
-          )
-        }
-      }
-    }
-    await setBackendSetting('cortex_models_migrated', 'true')
   }
 
   /**
@@ -1966,6 +1534,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     // Validate GGUF files
     const fullModelPath = await joinPath([janDataFolderPath, modelPath])
     let isEmbedding = false
+    let namesPooling = false
     let mtpLayers = 0
   let expertCount = 0
     let specKind: SpecDraftKind = 'mtp'
@@ -1982,6 +1551,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
       if (detectEmbeddingFromGgufMeta(modelMetadata.metadata)) {
         isEmbedding = true
       }
+      namesPooling = ggufNamesPooling(modelMetadata.metadata)
       mtpLayers = detectMtpLayersFromGgufMeta(modelMetadata.metadata)
    expertCount = detectExpertCountFromGgufMeta(modelMetadata.metadata)
       templateKwargs = detectTemplateKwargsFromChatTemplate(
@@ -2077,7 +1647,12 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
           }
         : {}),
       ...(isEmbedding
-        ? { pooling: 'mean', ubatch_size: 2048, batch_size: 2048 }
+        ? {
+            // The model says itself how its vectors are made, if it can.
+            ...(namesPooling ? {} : { pooling: 'mean' }),
+            ubatch_size: 2048,
+            batch_size: 2048,
+          }
         : {}),
     } as ModelConfig
     await fs.mkdir(await joinPath([janDataFolderPath, modelDir]))
@@ -2117,8 +1692,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
 
         if (
           cleanKey &&
-          valueParts.length > 0 &&
-          !cleanKey.startsWith('LLAMA')
+          valueParts.length > 0
         ) {
           target[cleanKey] = valueParts.join('=').trim()
         }
@@ -2732,50 +2306,37 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
   }
 
   /**
-   * Resolves the default/preferred embedding model, importing and loading
-   * sentence-transformer-mini as the fallback, then ensures a session exists.
-   * Shared by embed() and getEmbeddingContextSize() so both agree on which
-   * model is "the" embedding model.
+   * The model for documents: the one the user has set, or the only one there is.
+   * Shared by embed() and getEmbeddingContextSize() so both agree on it.
    */
+  private async embeddingModelId(): Promise<string> {
+    const installed = (await this.list()).filter(
+      (m) => (m as { embedding?: boolean }).embedding === true
+    )
+    const chosen = await getDefaultEmbeddingModelId('llamacpp')
+    if (chosen) {
+      if (installed.some((m) => m.id === chosen)) return chosen
+      throw new Error(
+        `The embedding model "${chosen}" is no longer installed. Choose another one in Settings > llama.cpp.`
+      )
+    }
+    if (installed.length === 1) {
+      await setDefaultEmbeddingModelId('llamacpp', installed[0].id)
+      return installed[0].id
+    }
+    throw new Error(
+      installed.length > 1
+        ? 'There are several embedding models. Choose the default one in Settings > llama.cpp.'
+        : 'There is no embedding model. Import one in Settings > llama.cpp.'
+    )
+  }
+
   private async ensureEmbeddingModelLoaded(): Promise<SessionInfo> {
-    const downloadedModelList = await this.list()
-    const installedEmbedding = downloadedModelList.filter(
-      (m) => (m as any).embedding === true
+    const id = await this.embeddingModelId()
+    return (
+      (await this.findSessionByModel(id)) ??
+      ((await this.load(id, undefined, true)) as SessionInfo)
     )
-    const hasMini = downloadedModelList.some(
-      (m) => m.id === FALLBACK_EMBEDDING_MODEL_ID
-    )
-    let preferred = await getDefaultEmbeddingModelId('llamacpp')
-
-    if (!preferred && installedEmbedding.length === 1 && !hasMini) {
-      preferred = installedEmbedding[0].id
-      await setDefaultEmbeddingModelId('llamacpp', preferred)
-      logger.info(
-        `Auto-promoted "${preferred}" as default embedding model (single installed model, sentence-transformer-mini not present)`
-      )
-    }
-
-    const preferredMatch =
-      preferred && installedEmbedding.find((m) => m.id === preferred)
-
-    if (preferred && !preferredMatch) {
-      logger.warn(
-        `Default embedding model "${preferred}" not installed; falling back to sentence-transformer-mini`
-      )
-    }
-
-    const targetModelId = preferredMatch
-      ? (preferred as string)
-      : FALLBACK_EMBEDDING_MODEL_ID
-
-    let sInfo = await this.findSessionByModel(targetModelId)
-    if (!sInfo) {
-      if (targetModelId === FALLBACK_EMBEDDING_MODEL_ID && !hasMini) {
-        await this.installBundledEmbedder()
-      }
-      sInfo = await this.load(targetModelId, undefined, true)
-    }
-    return sInfo as SessionInfo
   }
 
   /**

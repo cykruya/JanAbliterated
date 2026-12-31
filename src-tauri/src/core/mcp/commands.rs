@@ -639,32 +639,31 @@ pub async fn clear_mcp_auth<R: Runtime>(
     oauth::clear(&folder, &name)
 }
 
+/// What `mcp_config.json` has, if it can be read. Otherwise, it stays as it is, for the user
+/// to repair.
+fn read_config(path: &std::path::Path) -> Result<Value, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+    if text.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    let text = text.trim_start_matches('\u{feff}');
+    match serde_json::from_str::<Value>(text) {
+        Ok(config) if config.is_object() => Ok(config),
+        Ok(_) => Err(format!("{} is not a JSON object. Repair or delete it.", path.display())),
+        Err(e) => Err(format!("{} is not valid JSON: {e}. Repair or delete it.", path.display())),
+    }
+}
+
 #[tauri::command]
 pub async fn get_mcp_configs<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
     let mut path = get_jan_data_folder_path(app.clone());
     path.push("mcp_config.json");
 
-    // Create default empty config if file doesn't exist
     if !path.exists() {
-        log::info!("mcp_config.json not found, creating default empty config");
         fs::write(&path, DEFAULT_MCP_CONFIG)
             .map_err(|e| format!("Failed to create default MCP config: {e}"))?;
     }
-
-    let config_string = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-
-    let mut config_value: Value = if config_string.trim().is_empty() {
-        json!({})
-    } else {
-        serde_json::from_str(&config_string).unwrap_or_else(|error| {
-            log::error!("Failed to parse existing MCP config, regenerating defaults: {error}");
-            json!({})
-        })
-    };
-
-    if !config_value.is_object() {
-        config_value = json!({});
-    }
+    let mut config_value = read_config(&path)?;
 
     let mut mutated = false;
     let config_object = config_value.as_object_mut().unwrap();
@@ -719,6 +718,10 @@ pub async fn save_mcp_configs<R: Runtime>(
 
     if !config_value.is_object() {
         return Err("MCP config must be a JSON object".to_string());
+    }
+    // What the user has written there, with an error in it, is not lost.
+    if path.exists() {
+        read_config(&path)?;
     }
 
     let config_object = config_value.as_object_mut().unwrap();

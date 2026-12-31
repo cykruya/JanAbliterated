@@ -162,10 +162,10 @@ static int make_folder(void) {
 
 /** Where the program is, if it is anywhere: a path, or in one of the folders for programs. */
 static WCHAR *find(const char *name) {
-  static WCHAR all[LONG], wanted[MAX_PATH * 2], given[MAX_PATH * 2], found[MAX_PATH * 2];
+  static WCHAR all[LONG], given[MAX_PATH * 2], found[MAX_PATH * 2];
   WCHAR *begin = given, *c;
   int is_path = 0;
-  ExpandEnvironmentStringsW(wide(name, wanted, COUNT(wanted)), given, COUNT(given));
+  wide(name, given, COUNT(given));
   while (*begin == '"' || *begin == ' ') begin++;
   for (c = begin; *c; c++) if (*c == '\\' || *c == '/') is_path = 1;
   while (c > begin && (c[-1] == '"' || c[-1] == ' ')) *--c = 0;
@@ -175,15 +175,8 @@ static WCHAR *find(const char *name) {
     if (what == INVALID_FILE_ATTRIBUTES) what = GetFileAttributesW((append(begin, MAX_PATH, L".exe"), begin));
     return what == INVALID_FILE_ATTRIBUTES || what & FILE_ATTRIBUTE_DIRECTORY ? 0 : begin;
   }
-  /* What comes with Windows first, so that nothing else can take its place. */
-  GetSystemDirectoryW(all, MAX_PATH);
-  append(all, LONG, L"\\WindowsPowerShell\\v1.0;");
-  GetSystemDirectoryW(all + lstrlenW(all), MAX_PATH);
-  append(all, LONG, L";");
-  GetEnvironmentVariableW(L"PATH", all + lstrlenW(all), LONG - 1024);
-  append(all, LONG, L";");
-  GetEnvironmentVariableW(L"ProgramFiles", all + lstrlenW(all), MAX_PATH);
-  append(all, LONG, L"\\PowerShell\\7");
+  /* In the folders of PATH, in their order, and nowhere else. */
+  GetEnvironmentVariableW(L"PATH", all, LONG);
   return SearchPathW(all, begin, L".exe", COUNT(found), found, &c) ? found : 0;
 }
 
@@ -299,8 +292,6 @@ static int start_shell(const char *name, struct part line, const char *where) {
   SetHandleInformation(from, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
   SetHandleInformation(nothing, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
   SetHandleInformation(channel_out, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-  /* Another PowerShell has other modules. */
-  SetEnvironmentVariableW(L"PSModulePath", 0);
   /* Whatever has started this may ignore Ctrl+C, and that is inherited. */
   SetConsoleCtrlHandler(0, FALSE);
   if (!CreateProcessW(program, whole, 0, 0, TRUE, CREATE_SUSPENDED, 0, wide(where, dir, MAX_PATH), &how, &it)) {

@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod server_tests {
-    use crate::core::server::proxy;
-    use serde_json::json;
+    use crate::core::server::{proxy, upstream};
+    use serde_json::{json, Value};
 
     #[test]
     fn test_get_destination_path_basic() {
@@ -513,9 +513,19 @@ mod server_tests {
         assert_eq!(schema["properties"]["metadata"]["properties"], json!({}));
     }
 
+    /// `parameters` of a tool as the engine of the app gets them.
+    fn for_the_engine(parameters: Value) -> Value {
+        let mut body = json!({ "tools": [{
+            "type": "function",
+            "function": { "name": "t", "parameters": parameters }
+        }] });
+        crate::core::openai_schema::tools_for_the_engine(&mut body);
+        body["tools"][0]["function"]["parameters"].take()
+    }
+
     #[test]
     fn strips_broken_string_formats_for_llamacpp_grammar() {
-        let mut schema = json!({
+        let schema = json!({
             "type": "object",
             "properties": {
                 "start": { "type": "string", "format": "date-time" },
@@ -524,7 +534,7 @@ mod server_tests {
             }
         });
 
-        crate::core::openai_schema::normalize_openai_tool_parameters_schema(&mut schema);
+        let schema = for_the_engine(schema);
 
         assert!(schema["properties"]["start"].get("format").is_none());
         assert!(schema["properties"]["stop"].get("format").is_none());
@@ -550,7 +560,7 @@ mod server_tests {
 
     #[test]
     fn strips_pcre_shorthand_patterns() {
-        let mut schema = json!({
+        let schema = json!({
             "type": "object",
             "properties": {
                 "when":  { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -558,7 +568,7 @@ mod server_tests {
             }
         });
 
-        crate::core::openai_schema::normalize_openai_tool_parameters_schema(&mut schema);
+        let schema = for_the_engine(schema);
 
         assert!(schema["properties"]["when"].get("pattern").is_none());
         assert_eq!(schema["properties"]["alpha"]["pattern"], json!("^[A-Z]+$"));
@@ -566,7 +576,7 @@ mod server_tests {
 
     #[test]
     fn strips_broken_format_when_type_missing_or_non_string() {
-        let mut schema = json!({
+        let schema = json!({
             "type": "object",
             "properties": {
                 "until":    { "format": "date-time", "description": "iso end" },
@@ -574,7 +584,7 @@ mod server_tests {
             }
         });
 
-        crate::core::openai_schema::normalize_openai_tool_parameters_schema(&mut schema);
+        let schema = for_the_engine(schema);
 
         assert!(schema["properties"]["until"].get("format").is_none());
         assert_eq!(schema["properties"]["until"]["type"], json!("string"));
@@ -880,51 +890,12 @@ mod server_tests {
     }
 
     #[test]
-    fn parse_openai_messages_ok() {
-        let msgs = json!([
-            {"role": "user", "content": "hi"},
-            {"role": "assistant", "content": "hello"}
-        ]);
-        let out = proxy::parse_openai_messages(&msgs).unwrap();
-        assert_eq!(out.len(), 2);
-        assert_eq!(out[0]["role"], "user");
-    }
-
-    #[test]
-    fn parse_openai_messages_not_array_errors() {
-        let msgs = json!({"role": "user"});
-        assert!(proxy::parse_openai_messages(&msgs).is_err());
-    }
-
-    #[test]
-    fn parse_openai_messages_missing_role_errors() {
-        let msgs = json!([{"content": "hi"}]);
-        assert!(proxy::parse_openai_messages(&msgs).is_err());
-    }
-
-    #[test]
-    fn parse_openai_messages_passes_multimodal_array_through() {
-        let msgs = json!([{"role": "user", "content": [
-            {"type": "text", "text": "hi"},
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}},
-        ]}]);
-        let out = proxy::parse_openai_messages(&msgs).unwrap();
-        assert_eq!(out[0]["content"], msgs[0]["content"]);
-    }
-
-    #[test]
-    fn parse_openai_messages_non_string_non_array_content_errors() {
-        let msgs = json!([{"role": "user", "content": 42}]);
-        assert!(proxy::parse_openai_messages(&msgs).is_err());
-    }
-
-    #[test]
     fn replace_system_prompt_replaces_existing_system() {
         let mut messages = vec![
             json!({"role": "system", "content": "old"}),
             json!({"role": "user", "content": "hi"}),
         ];
-        proxy::replace_system_prompt(&mut messages, "new");
+        upstream::replace_system_prompt(&mut messages, "new");
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["role"], "system");
         assert_eq!(messages[0]["content"], "new");
@@ -934,7 +905,7 @@ mod server_tests {
     #[test]
     fn replace_system_prompt_inserts_when_absent() {
         let mut messages = vec![json!({"role": "user", "content": "hi"})];
-        proxy::replace_system_prompt(&mut messages, "system!");
+        upstream::replace_system_prompt(&mut messages, "system!");
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["role"], "system");
         assert_eq!(messages[0]["content"], "system!");
@@ -943,7 +914,7 @@ mod server_tests {
     #[test]
     fn extract_tool_calls_returns_empty_when_absent() {
         let resp = json!({"choices": [{"message": {"content": "x"}}]});
-        assert!(proxy::extract_tool_calls(&resp).is_empty());
+        assert!(upstream::extract_tool_calls(&resp).is_empty());
     }
 
     #[test]
@@ -955,7 +926,7 @@ mod server_tests {
                 }
             }]
         });
-        let calls = proxy::extract_tool_calls(&resp);
+        let calls = upstream::extract_tool_calls(&resp);
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0]["id"], "c1");
     }
@@ -963,30 +934,14 @@ mod server_tests {
     #[test]
     fn extract_choice_message_returns_first_message() {
         let resp = json!({"choices": [{"message": {"role": "assistant", "content": "x"}}]});
-        let msg = proxy::extract_choice_message(&resp).unwrap();
+        let msg = upstream::extract_choice_message(&resp).unwrap();
         assert_eq!(msg["role"], "assistant");
     }
 
     #[test]
     fn extract_choice_message_none_when_no_choices() {
         let resp = json!({});
-        assert!(proxy::extract_choice_message(&resp).is_none());
-    }
-
-    #[test]
-    fn copy_optional_chat_params_copies_only_known_keys() {
-        let from = json!({
-            "temperature": 0.7,
-            "top_p": 0.9,
-            "max_tokens": 128,
-            "ignored_field": true
-        });
-        let mut into = serde_json::Map::new();
-        proxy::copy_optional_chat_params(&from, &mut into);
-        assert_eq!(into.get("temperature").unwrap(), &json!(0.7));
-        assert_eq!(into.get("top_p").unwrap(), &json!(0.9));
-        assert_eq!(into.get("max_tokens").unwrap(), &json!(128));
-        assert!(into.get("ignored_field").is_none());
+        assert!(upstream::extract_choice_message(&resp).is_none());
     }
 
     #[test]
@@ -1008,7 +963,7 @@ mod server_tests {
     }
 
     #[test]
-    fn normalize_openai_tools_in_chat_body_patches_parameters() {
+    fn tools_for_the_engine_patches_parameters() {
         let mut body = json!({
             "messages": [],
             "tools": [{
@@ -1024,7 +979,7 @@ mod server_tests {
                 }
             }]
         });
-        crate::core::openai_schema::normalize_openai_tools_in_chat_body(&mut body);
+        crate::core::openai_schema::tools_for_the_engine(&mut body);
         assert_eq!(
             body["tools"][0]["function"]["parameters"]["properties"]["url"]["type"],
             json!("string")
@@ -1032,10 +987,10 @@ mod server_tests {
     }
 
     #[test]
-    fn normalize_openai_tools_in_chat_body_no_tools_is_noop() {
+    fn tools_for_the_engine_no_tools_is_noop() {
         let mut body = json!({"messages": []});
         let original = body.clone();
-        crate::core::openai_schema::normalize_openai_tools_in_chat_body(&mut body);
+        crate::core::openai_schema::tools_for_the_engine(&mut body);
         assert_eq!(body, original);
     }
 
@@ -1175,64 +1130,6 @@ mod server_tests {
         assert_eq!(schema["allOf"][0]["type"], json!("string"));
     }
 
-    const PROMPT: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
-
-    #[test]
-    fn strip_billing_header_inline_form() {
-        let text = format!(
-            "x-anthropic-billing-header: cc_version=2.1.150.d66; cc_entrypoint=cli; cch=b378b;\n{PROMPT}"
-        );
-        assert_eq!(proxy::strip_anthropic_billing_header(&text), PROMPT);
-    }
-
-    #[test]
-    fn strip_billing_header_wrapped_form() {
-        let text = format!(
-            "x-anthropic-billing-header:\n   cc_version=2.1.150.d66; cc_entrypoint=cli; cch=934c8;\n{PROMPT}"
-        );
-        assert_eq!(proxy::strip_anthropic_billing_header(&text), PROMPT);
-    }
-
-    #[test]
-    fn strip_billing_header_leaves_regular_content() {
-        assert_eq!(proxy::strip_anthropic_billing_header(PROMPT), PROMPT);
-        // A header-like word that isn't the billing prefix is untouched.
-        let other = "x-anthropic-version: 2023-06-01\nhello";
-        assert_eq!(proxy::strip_anthropic_billing_header(other), other);
-    }
-
-    #[test]
-    fn strip_billing_header_in_body_covers_system_and_first_message() {
-        let header = "x-anthropic-billing-header: cc_version=1; cch=z;\n";
-        let mut body = json!({
-            "system": format!("{header}{PROMPT}"),
-            "messages": [
-                { "role": "user", "content": format!("{header}first") },
-                { "role": "user", "content": format!("{header}second") }
-            ]
-        });
-        proxy::strip_billing_header_in_body(&mut body);
-        assert_eq!(body["system"], json!(PROMPT));
-        assert_eq!(body["messages"][0]["content"], json!("first"));
-        // Only the first message is touched.
-        assert_eq!(
-            body["messages"][1]["content"],
-            json!(format!("{header}second"))
-        );
-    }
-
-    #[test]
-    fn strip_billing_header_in_body_handles_block_content() {
-        let header = "x-anthropic-billing-header: cc_version=1;\n";
-        let mut body = json!({
-            "messages": [
-                { "role": "user", "content": [ { "type": "text", "text": format!("{header}{PROMPT}") } ] }
-            ]
-        });
-        proxy::strip_billing_header_in_body(&mut body);
-        assert_eq!(body["messages"][0]["content"][0]["text"], json!(PROMPT));
-    }
-
     // ---- Origin gate and /orchestrations opt-in, against a running server ----
 
     fn trusted(hosts: &[&str]) -> Vec<Vec<String>> {
@@ -1315,10 +1212,21 @@ mod server_tests {
         assert!(proxy::orchestrations_allowed(&cfg));
     }
 
+    type Handle = std::sync::Arc<tokio::sync::Mutex<Option<crate::core::state::ServerHandle>>>;
+    type Providers = std::collections::HashMap<String, crate::core::state::ProviderConfig>;
+
     async fn start_test_server(
         enable_server_tool_execution: bool,
         cors_enabled: bool,
-    ) -> (u16, std::sync::Arc<tokio::sync::Mutex<Option<crate::core::state::ServerHandle>>>) {
+    ) -> (u16, Handle) {
+        start_with(enable_server_tool_execution, cors_enabled, Providers::new()).await
+    }
+
+    async fn start_with(
+        enable_server_tool_execution: bool,
+        cors_enabled: bool,
+        providers: Providers,
+    ) -> (u16, Handle) {
         use std::collections::HashMap;
         use std::sync::Arc;
         use tokio::sync::Mutex;
@@ -1339,7 +1247,7 @@ mod server_tests {
             String::new(),
             vec![vec![]],
             30,
-            Arc::new(Mutex::new(HashMap::new())),
+            Arc::new(Mutex::new(providers)),
             Arc::new(Mutex::new(HashMap::new())),
             Arc::new(Mutex::new(crate::core::mcp::models::McpSettings::default())),
             data,
@@ -1390,6 +1298,174 @@ mod server_tests {
             assert_ne!(status, reqwest::StatusCode::FORBIDDEN, "{origin:?}");
         }
 
+        proxy::stop_server(handle).await.unwrap();
+    }
+
+    /// A provider that gives one of `answers` after the other, each its status, kind and
+    /// text, and what it was asked, each with its headers in small letters.
+    async fn provider(
+        answers: Vec<(u16, &'static str, String)>,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = asked.clone();
+        tokio::spawn(async move {
+            for (status, kind, text) in answers {
+                let (mut connection, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let (head, body) = loop {
+                    let mut piece = [0; 4096];
+                    let n = connection.read(&mut piece).await.unwrap();
+                    request.extend_from_slice(&piece[..n]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                        if let Ok(body) = serde_json::from_str(body) {
+                            break (head.to_ascii_lowercase(), body);
+                        }
+                    }
+                };
+                kept.lock().unwrap().push((head, body));
+                let length = text.len();
+                let answer = format!("HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{text}");
+                connection.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        (url, asked)
+    }
+
+    fn config(url: &str, models: &[&str], api_type: Option<&str>) -> crate::core::state::ProviderConfig {
+        crate::core::state::ProviderConfig {
+            provider: "p".into(),
+            api_key: Some("one".into()),
+            api_keys: vec!["one".into(), "two".into()],
+            base_url: Some(url.into()),
+            custom_headers: vec![crate::core::state::ProviderCustomHeader {
+                header: "X-Own".into(),
+                value: "mine".into(),
+            }],
+            models: models.iter().map(|m| m.to_string()).collect(),
+            api_type: api_type.map(str::to_string),
+        }
+    }
+
+    async fn ask(port: u16, path: &str, body: serde_json::Value) -> (u16, String) {
+        let answer = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{port}/v1{path}"))
+            .header("Authorization", "Bearer of-this-server")
+            .header("X-Api-Key", "of-this-server")
+            .header("X-Client", "kept")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        (answer.status().as_u16(), answer.text().await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_request_reaches_the_provider_as_the_user_has_set_it() {
+        let completion = r#"{"choices":[{"message":{"content":"hi"}}]}"#;
+        let (url, asked) = provider(vec![
+            (429, "application/json", "{}".into()),
+            (200, "application/json", completion.into()),
+            (400, "application/json", r#"{"error":"no"}"#.into()),
+        ])
+        .await;
+        let providers = Providers::from([
+            ("b".into(), config(&url, &["m"], None)),
+            ("c".into(), config("http://127.0.0.1:1", &["m"], None)),
+        ]);
+        let (port, handle) = start_with(false, true, providers).await;
+
+        let body = json!({"model": "m", "messages": [], "seed": 7, "anything": {"at": "all"},
+            "tools": [{"type": "function", "function": {"name": "f", "parameters": {
+                "type": "object", "properties": {"day": {"type": "string", "format": "date"}}}}}]});
+        assert_eq!(ask(port, "/chat/completions", body.clone()).await, (200, completion.to_string()));
+        // An error is the answer, and nothing is tried behind the client's back.
+        let named = json!({"model": "b/m", "messages": []});
+        assert_eq!(ask(port, "/chat/completions", named).await, (400, r#"{"error":"no"}"#.into()));
+
+        let asked = asked.lock().unwrap();
+        assert!(asked[0].0.starts_with("post /v1/chat/completions "), "{}", asked[0].0);
+        assert!(asked[0].0.contains("authorization: bearer one"), "{}", asked[0].0);
+        assert!(asked[1].0.contains("authorization: bearer two"), "{}", asked[1].0);
+        for (head, _) in asked.iter() {
+            assert!(head.contains("x-own: mine") && head.contains("x-client: kept"), "{head}");
+            assert!(!head.contains("of-this-server"), "{head}");
+        }
+        assert_eq!(asked[1].1, body);
+        assert_eq!(asked[2].1["model"], "m");
+        proxy::stop_server(handle).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_format_is_the_one_of_the_provider_whatever_the_client_has() {
+        let events = [
+            r#"event: message_start\ndata: {"type":"message_start","message":{"id":"i","model":"m"}}"#,
+            r#"event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}"#,
+            r#"event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hé"}}"#,
+            r#"event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#,
+        ];
+        let events = events.map(|e| e.replace("\\n", "\r\n") + "\r\n\r\n").concat();
+        let message = r#"{"id":"i","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn"}"#;
+        let (anthropic, asked) = provider(vec![
+            (200, "text/event-stream", events),
+            (200, "application/json", message.into()),
+        ])
+        .await;
+        let completion = r#"{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}"#;
+        let (openai, asked_openai) = provider(vec![(200, "application/json", completion.into())]).await;
+        let providers = Providers::from([
+            ("a".into(), config(&anthropic, &["a"], Some("anthropic"))),
+            ("o".into(), config(&openai, &["o"], Some("openai"))),
+        ]);
+        let (port, handle) = start_with(false, true, providers).await;
+
+        let chat = json!({"model": "a", "stream": true, "stop": "x", "top_k": 3,
+            "messages": [{"role": "user", "content": "?"}]});
+        let (status, text) = ask(port, "/chat/completions", chat).await;
+        assert_eq!(status, 200);
+        assert!(text.contains(r#""content":"hé""#) && text.ends_with("data: [DONE]\n\n"), "{text}");
+        let messages = json!({"model": "a", "max_tokens": 5, "messages": [{"role": "user", "content": "?"}]});
+        assert_eq!(ask(port, "/messages", messages.clone()).await, (200, message.to_string()));
+        {
+            let asked = asked.lock().unwrap();
+            for (head, _) in asked.iter() {
+                assert!(head.starts_with("post /v1/messages "), "{head}");
+                assert!(head.contains("x-api-key: one") && head.contains("anthropic-version:"), "{head}");
+                assert!(!head.contains("authorization"), "{head}");
+            }
+            assert_eq!((&asked[0].1["stop_sequences"], &asked[0].1["top_k"]), (&json!(["x"]), &json!(3)));
+            assert_eq!(asked[1].1, messages);
+        }
+
+        let mut to_openai = messages;
+        to_openai["model"] = json!("o");
+        let (status, text) = ask(port, "/messages", to_openai).await;
+        let answer: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((status, &answer["content"][0]["text"]), (200, &json!("hi")), "{text}");
+        let asked = asked_openai.lock().unwrap();
+        assert!(asked[0].0.starts_with("post /v1/chat/completions "), "{}", asked[0].0);
+        assert_eq!(asked[0].1["max_tokens"], 5);
+        proxy::stop_server(handle).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn with_tools_the_rest_of_the_request_stays_and_the_clients_own_tools_are_its() {
+        let call = r#"{"choices":[{"message":{"content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"mine","arguments":"{}"}}]}}]}"#;
+        let (url, asked) = provider(vec![(200, "application/json", call.into())]).await;
+        let providers = Providers::from([("p".into(), config(&url, &["m"], None))]);
+        let (port, handle) = start_with(true, true, providers).await;
+        let body = json!({"model": "m", "messages": [{"role": "user", "content": "?"}], "seed": 7,
+            "max_turns": 50, "tool_choice": "required", "response_format": {"type": "json_object"},
+            "tools": [{"type": "function", "function": {"name": "mine", "parameters": {}}}]});
+        let (status, text) = ask(port, "/chat/completions", body.clone()).await;
+        assert_eq!(status, 200, "{text}");
+        assert_eq!(text.parse::<serde_json::Value>().unwrap(), call.parse::<serde_json::Value>().unwrap());
+        let mut expected = body;
+        expected.as_object_mut().unwrap().remove("max_turns");
+        assert_eq!(asked.lock().unwrap()[0].1, expected);
         proxy::stop_server(handle).await.unwrap();
     }
 

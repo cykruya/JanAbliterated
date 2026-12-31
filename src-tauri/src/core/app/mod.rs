@@ -1,6 +1,5 @@
 pub mod commands;
 pub mod constants;
-#[cfg(not(feature = "cli"))]
 pub mod helpers;
 pub mod models;
 pub mod notes;
@@ -8,7 +7,6 @@ pub mod notes;
 // call in the app goes through here so Windows has an env lever at all.
 pub mod paths;
 // Desktop settings.json store, driven by Tauri commands + a flush thread.
-#[cfg(not(feature = "cli"))]
 pub mod settings_store;
 // What the web tools read from the settings.
 pub mod web_access;

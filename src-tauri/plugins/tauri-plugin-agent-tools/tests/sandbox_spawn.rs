@@ -15,21 +15,82 @@
 fn main() {
     tauri_plugin_agent_tools::run_sandbox_helper_if_requested();
     #[cfg(windows)]
-    windows::run();
-    #[cfg(windows)]
-    shell_tool::run();
+    {
+        let rt = tokio::runtime::Runtime::new().expect("runtime");
+        network::run(&rt);
+        shell_tool::run(&rt);
+    }
     #[cfg(not(windows))]
     eprintln!("sandbox_spawn: AppContainer only, nothing to run on this platform");
 }
 
+/// A chat that runs its commands in there.
 #[cfg(windows)]
-mod windows {
-    use std::path::{Path, PathBuf};
-    use tauri_plugin_agent_tools::tools::appcontainer;
-    use tauri_plugin_agent_tools::tools::jail::{self, Backend, Policy};
-    use tauri_plugin_agent_tools::tools::proc::{self, ShellConfig, ShellEnv, ShellKind};
+mod chat {
+    use serde_json::{json, Value};
+    use std::path::Path;
+    use tauri_plugin_agent_tools::tools::shell::{self, Sandbox, ShellContext};
+    use tauri_plugin_agent_tools::tools::terminal::{preset, Terminal};
+    use tauri_plugin_agent_tools::tools::{calls, session, ShellLimits};
 
-    pub fn run() {
+    #[derive(Clone)]
+    pub struct Chat<'a> {
+        pub rt: &'a tokio::runtime::Runtime,
+        pub thread: String,
+        pub terminal: Terminal,
+        pub workspace: &'a Path,
+        pub sandbox: Sandbox<'a>,
+        pub keep_cr: bool,
+    }
+
+    impl<'a> Chat<'a> {
+        /// With one of the presets, which also gives it its name.
+        pub fn new(rt: &'a tokio::runtime::Runtime, id: &str, workspace: &'a Path, scratch: &'a Path) -> Self {
+            let sandbox =
+                Sandbox { scratch, data_folder: None, network: false, local_network: false, git: false };
+            let terminal = preset(id).unwrap_or_else(|| panic!("no preset {id}"));
+            Chat { rt, thread: id.into(), terminal, workspace, sandbox, keep_cr: false }
+        }
+
+        pub fn call(&self, args: Value) -> String {
+            let ctx = ShellContext {
+                thread: &self.thread,
+                workspace: self.workspace,
+                terminal: self.terminal.clone(),
+                sandbox: Some(self.sandbox),
+                elevation: None,
+                keep_cr: self.keep_cr,
+                limits: ShellLimits::default(),
+            };
+            let started = std::time::Instant::now();
+            let out = self.rt.block_on(shell::run(&args, &ctx));
+            eprintln!("  {} {:.2} s: {out:?}", self.thread, started.elapsed().as_secs_f32());
+            out
+        }
+
+        pub fn run(&self, command: &str) -> String {
+            self.call(json!({ "command": command, "timeout": 90 }))
+        }
+
+        pub fn running_call(&self, args: Value) -> String {
+            self.rt.block_on(calls::running_call(Some(&self.thread), &args)).text
+        }
+
+        pub fn close(&self) {
+            session::close(Some(&self.thread));
+        }
+    }
+}
+
+/// What the switches in the settings open and what they leave closed.
+#[cfg(windows)]
+mod network {
+    use super::chat::Chat;
+    use std::path::Path;
+    use tauri_plugin_agent_tools::tools::appcontainer;
+    use tauri_plugin_agent_tools::tools::jail::{self, Backend};
+
+    pub fn run(rt: &tokio::runtime::Runtime) {
         assert_eq!(
             jail::backend(),
             Backend::AppContainer,
@@ -38,84 +99,23 @@ mod windows {
         // Deliberately the raw `TEMP` path: on a runner it is the 8.3
         // `RUNNER~1` form, as it is for any user with a long name, and the
         // helper must still give the shell a working directory it can use.
-        let ws = std::env::temp_dir().join(format!("jan_sandbox_spawn_{}", std::process::id()));
-        std::fs::create_dir_all(&ws).expect("create workspace");
-        let rt = tokio::runtime::Runtime::new().expect("runtime");
-
-        let system = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
-            .join("System32");
-        let inbox = system.join(r"WindowsPowerShell\v1.0\powershell.exe");
-        assert_eq!(proc::shell().program, inbox, "5.1 is the default, whatever else is installed");
-        let shells = ["pwsh.exe", "powershell.exe"].map(|name| {
-            (name, proc::named_shell(name).unwrap_or_else(|e| panic!("{name}: {e}")))
-        });
-        assert_ne!(
-            proc::shell().kind,
-            ShellKind::Posix,
-            "Windows must resolve a native shell, not bash: {}",
-            proc::shell().program.display()
-        );
-        for (label, shell) in &shells {
-            let (ok, out) = rt.block_on(spawn(shell, &ws, "echo ok"));
-            assert!(ok, "{label}: a command must start and succeed in the sandbox: {out}");
-            assert!(out.contains("ok"), "{label}: output lost: {out}");
-            let (ok, out) = rt.block_on(spawn(shell, &ws, "exit 3"));
-            assert!(!ok, "{label}: a failing command must report failure: {out}");
-            eprintln!("sandbox_spawn: {label} ({}) ok", shell.program.display());
+        let base = std::env::temp_dir().join(format!("jan_sandbox_spawn_{}", std::process::id()));
+        let (ws, other, scratch) = (base.join("ws"), base.join("other"), base.join("scratch"));
+        for folder in [&ws, &other, &scratch] {
+            std::fs::create_dir_all(folder).expect("create folder");
         }
-        // Windows PowerShell 5.1 cannot autoload modules in the container, so
-        // cmdlets from each imported inbox module must still resolve.
-        let (ok, out) = rt.block_on(spawn(
-            &shells[1].1,
-            &ws,
-            "Get-ChildItem | Out-Null; 'x' | ConvertTo-Json; echo ok",
-        ));
-        assert!(ok && out.contains("ok"), "powershell 5.1 core cmdlets: {out}");
-        // Each shell works *in* the workspace: a relative write lands there, a
-        // listing reads it back, and an external program starts. PowerShell
-        // otherwise begins at `C:\`, which the container cannot use, and on
-        // 5.1 then fails every external program ("Cannot find drive").
-        for (label, shell, command) in [
-            (
-                "powershell 7",
-                &shells[0].1,
-                "Set-Content -Path rel-a.txt -Value hi; Get-ChildItem rel-a.txt | Out-Null; \
-                 Get-Content rel-a.txt; whoami | Out-Null; cmd /c exit 5",
-            ),
-            (
-                "powershell 5.1",
-                &shells[1].1,
-                "Set-Content -Path rel-b.txt -Value hi; Get-ChildItem rel-b.txt | Out-Null; \
-                 Get-Content rel-b.txt; whoami | Out-Null; cmd /c exit 5",
-            ),
-        ] {
-            let (code, out) = rt.block_on(spawn_code(shell, &ws, command));
-            assert_eq!(code, Some(5), "{label}: the external program's code comes back: {out}");
-            assert!(out.contains("hi"), "{label}: relative read failed: {out}");
+        let shells = ["pwsh-file", "powershell-file"].map(|id| Chat::new(rt, id, &ws, &scratch));
+        // Works *in* the workspace, reads back what it has written, starts programs there, and
+        // has the cmdlets of each inbox module.
+        for shell in &shells {
+            let out = shell.run(
+                "Set-Content -Path rel.txt -Value hi; Get-ChildItem rel.txt | Out-Null; \
+                 Get-Content rel.txt; 'x' | ConvertTo-Json; whoami | Out-Null; Write-Error boom; cmd /c exit 5",
+            );
+            assert!(out.contains("hi") && out.contains("boom"), "{}: {out}", shell.thread);
+            assert!(out.ends_with("\n\nExit code: 5"), "{}: {out}", shell.thread);
+            std::fs::remove_file(ws.join("rel.txt")).expect("written inside the workspace");
         }
-        for name in ["rel-a.txt", "rel-b.txt"] {
-            assert!(ws.join(name).is_file(), "{name} must be written inside the workspace");
-        }
-        // An error names the command, never the wrapper script around it.
-        for (label, shell) in &shells {
-            let (ok, out) = rt.block_on(spawn(shell, &ws, "Write-Error boom; exit 2"));
-            assert!(!ok && out.contains("boom"), "{label}: {out}");
-            assert!(!out.contains("SetShouldExit"), "{label}: wrapper leaked: {out}");
-        }
-        // All of the command arrives as written, whatever it is made of, and what
-        // it starts finds nothing to read.
-        for (label, shell) in &shells {
-            let command = "$s = \"a \"\"b\"\" 'c' \\\\ ü中文\"\n$s\ncmd /c sort\n\
-                           if ($false) {\n  'in 1'\n}\nelse {\n  'in 2'\n}\ncmd /c exit 6";
-            let (code, out) = rt.block_on(spawn_code(shell, &ws, command));
-            assert_eq!(code, Some(6), "{label}: {out}");
-            assert!(out.contains("a \"b\" 'c' \\\\ ü中文\r\nin 2"), "{label}: {out:?}");
-        }
-        // Git's bash cannot start in there. Should it ever, the help has to say so.
-        let bash = proc::named_shell(r"C:\Program Files\Git\bin\bash").expect("the runner has Git");
-        let (ok, out) = rt.block_on(spawn(&bash, &ws, "echo it runs"));
-        assert!(!ok && !out.contains("it runs"), "Git's bash works in the container: {out}");
-        eprintln!("sandbox_spawn: Git's bash does not start: {}", out.trim());
 
         // The internet is there if the policy says so, and this computer with the local
         // network likewise, once Windows was told to let it.
@@ -128,186 +128,87 @@ mod windows {
                  if ($c.ConnectAsync('{host}', {port}).Wait(15000)) {{ 'conn' + 'ected' }}"
             )
         };
-        for (label, shell) in &shells {
+        let with = |shell: &Chat<'_>, workspace: &'_ Path, network: bool, local: bool, command: &str| {
+            let mut chat = Chat { workspace, ..shell.clone() };
+            (chat.sandbox.network, chat.sandbox.local_network) = (network, local);
+            let out = chat.run(command);
+            chat.close();
+            out
+        };
+        for shell in &shells {
             for network in [true, false] {
-                let run = |command: &str| {
-                    rt.block_on(spawn_with(shell, &ws, command, (network, false))).1
-                };
+                let run = |command: &str| with(shell, &ws, network, false, command);
                 let out = run(&connect("github.com", 443));
-                eprintln!("sandbox_spawn: {label}, network {network}: {}", out.trim());
-                assert_eq!(out.contains("connected"), network, "{label}: {out}");
+                assert_eq!(out.contains("connected"), network, "{}: {out}", shell.thread);
                 let out = run("curl.exe -sS -o NUL -w 'status %{http_code}' https://github.com");
-                assert_eq!(out.contains("status 200"), network, "{label}: {out}");
+                assert_eq!(out.contains("status 200"), network, "{}: {out}", shell.thread);
                 let out = run(&connect("127.0.0.1", here));
-                assert!(!out.contains("connected"), "{label}: {out}");
+                assert!(!out.contains("connected"), "{}: {out}", shell.thread);
             }
         }
         assert_eq!(appcontainer::is_localhost_allowed(), Ok(false));
-        let (label, shell) = &shells[1];
-        let local = |ws: &Path, internet: bool, command: &str| {
-            rt.block_on(spawn_with(shell, ws, command, (internet, true))).1
-        };
-        let out = local(&ws, true, &connect("127.0.0.1", here));
-        assert!(!out.contains("connected"), "{label}, not allowed yet: {out}");
+        let shell = &shells[1];
+        let out = with(shell, &ws, true, true, &connect("127.0.0.1", here));
+        assert!(!out.contains("connected"), "not allowed yet: {out}");
         // The runner has the rights already, so that no prompt comes up.
         assert_eq!(appcontainer::allow_localhost(), Ok(true));
         assert_eq!(appcontainer::is_localhost_allowed(), Ok(true));
         for internet in [true, false] {
             for host in ["127.0.0.1", "localhost"] {
-                let out = local(&ws, internet, &connect(host, here));
-                eprintln!("sandbox_spawn: {host}, internet {internet}: {}", out.trim());
-                assert!(out.contains("connected"), "{label}, {host}: {out}");
+                let out = with(shell, &ws, internet, true, &connect(host, here));
+                assert!(out.contains("connected"), "{host}: {out}");
             }
-            let out = local(&ws, internet, &connect("github.com", 443));
-            assert_eq!(out.contains("connected"), internet, "{label}: {out}");
+            let out = with(shell, &ws, internet, true, &connect("github.com", 443));
+            assert_eq!(out.contains("connected"), internet, "{out}");
         }
         // Without the switch, it stays as it was.
-        let out = rt.block_on(spawn_with(shell, &ws, &connect("127.0.0.1", here), (true, false))).1;
-        assert!(!out.contains("connected"), "{label}: {out}");
+        let out = with(shell, &ws, true, false, &connect("127.0.0.1", here));
+        assert!(!out.contains("connected"), "{out}");
         // The chats that may do this share a container, but not their folders.
-        let other = ws.with_extension("other");
-        std::fs::create_dir_all(&other).expect("create workspace");
         let write = |text: &str| format!("Set-Content local.txt {text}; Get-Content local.txt");
-        let out = local(&ws, true, &write("theirs"));
-        assert!(out.contains("theirs"), "{label}: {out}");
+        let out = with(shell, &ws, true, true, &write("theirs"));
+        assert!(out.contains("theirs"), "{out}");
         let theirs = ws.join("local.txt");
-        let out = local(&other, true, &format!("{}; Get-Content '{}'", write("mine"), theirs.display()));
+        let command = format!("{}; Get-Content '{}'", write("mine"), theirs.display());
+        let out = with(shell, &other, true, true, &command);
         // An error shows the command, but not what is in the file.
         let printed: Vec<&str> = out.lines().map(str::trim).collect();
-        assert!(printed.contains(&"mine") && !printed.contains(&"theirs"), "{label}: {out}");
-        let _ = std::fs::remove_dir_all(scratch(&other));
-        let _ = std::fs::remove_dir_all(&other);
+        assert!(printed.contains(&"mine") && !printed.contains(&"theirs"), "{out}");
 
-        let _ = std::fs::remove_dir_all(scratch(&ws));
-        let _ = std::fs::remove_dir_all(&ws);
-    }
-
-    /// Spawn `command` through the sandbox exactly as the shell tool does:
-    /// `jail::wrap` turns the shell into the helper re-exec, and `proc::spawn`
-    /// clears the environment down to the allowlist before starting it.
-    async fn spawn(shell: &ShellConfig, ws: &Path, command: &str) -> (bool, String) {
-        let (code, text) = spawn_code(shell, ws, command).await;
-        (code == Some(0), text)
-    }
-
-    /// The folder for temporary files, as every conversation has one.
-    fn scratch(ws: &Path) -> PathBuf {
-        let folder = ws.with_extension("scratch");
-        std::fs::create_dir_all(&folder).expect("create scratch");
-        folder
-    }
-
-    /// [`spawn`] with the exit code itself.
-    async fn spawn_code(shell: &ShellConfig, ws: &Path, command: &str) -> (Option<i32>, String) {
-        spawn_with(shell, ws, command, (false, false)).await
-    }
-
-    /// The same, with the internet and the local network or without.
-    async fn spawn_with(
-        shell: &ShellConfig,
-        ws: &Path,
-        command: &str,
-        (internet, local): (bool, bool),
-    ) -> (Option<i32>, String) {
-        let scratch = scratch(ws);
-        let mut policy = Policy::new(ws, internet).with_scratch_root(&scratch);
-        policy.allow_local_network = local;
-        let wrapped = jail::wrap(shell, &policy).expect("AppContainer wrapper");
-        let child = proc::spawn(&wrapped, command, ws, Some(&scratch), ShellEnv::default(), None)
-            .await
-            .expect("spawn the helper");
-        let pid = child.id();
-        let out = child.wait_with_output().await.expect("wait");
-        if let Some(pid) = pid {
-            proc::unregister(None, pid);
-        }
-        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-        text.push_str(&String::from_utf8_lossy(&out.stderr));
-        (out.status.code(), text)
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
 
-/// The `shell` tool end to end on Windows: the gate, the sandbox wrap, the spawn
-/// and the result formatting. Mirrors the lib unit tests that are ignored on
+/// The `shell` tool end to end on Windows: the sandbox, the shell and what the model gets. Mirrors the lib unit tests that are ignored on
 /// Windows because they would re-exec libtest as the helper.
 #[cfg(windows)]
 mod shell_tool {
+    use super::chat::Chat;
     use serde_json::json;
     use std::path::Path;
-    use tauri_plugin_agent_tools::tools::terminal::{self, Terminal};
-    use tauri_plugin_agent_tools::tools::{
-        appcontainer, handlers, jail, lookup, session, ToolContext,
-    };
+    use tauri_plugin_agent_tools::tools::terminal::Terminal;
+    use tauri_plugin_agent_tools::tools::{appcontainer, session};
 
-    pub fn run() {
+    pub fn run(rt: &tokio::runtime::Runtime) {
         let base = std::env::temp_dir().join(format!("jan_shell_tool_{}", std::process::id()));
         let ws = base.join("ws");
         let scratch = base.join("scratch");
         std::fs::create_dir_all(&ws).expect("create workspace");
         std::fs::create_dir_all(&scratch).expect("create scratch");
-        // A store under the test's own dir, so nothing lands in the real Jan home.
-        let store = tauri_plugin_agent_tools::workspace::project_store_in(&base.join("home"), &ws);
-        let rt = tokio::runtime::Runtime::new().expect("runtime");
-        let shell = |command: &str, extra: serde_json::Value| {
-            let mut args = json!({ "command": command });
-            if let (Some(args), Some(extra)) = (args.as_object_mut(), extra.as_object()) {
-                args.extend(extra.clone());
-            }
-            let ctx = ToolContext::new(&ws, &store, &[]).with_scratch_root(&scratch);
-            rt.block_on(handlers::execute_builtin(
-                lookup("shell").unwrap(),
-                &args,
-                &ctx,
-            ))
-            .0
-        };
+        let chat = |id: &str| Chat::new(rt, id, &ws, &scratch);
 
-        // commands::tests::bash_runs_only_when_the_sandbox_can_enforce
-        let out = shell("echo hi", json!({}));
-        if jail::backend().enforces() {
-            assert!(
-                !out.starts_with("ERROR"),
-                "sandboxed shell should run: {out}"
-            );
-            assert!(out.contains("hi"), "got: {out}");
-        } else {
-            assert!(
-                out.contains("no OS sandbox"),
-                "the model must be told why: {out}"
-            );
-        }
-
-        // handlers::tests::bash_success_emits_exit_0_marker
-        let out = shell("echo done", json!({}));
-        assert!(!out.starts_with("ERROR"), "unexpected: {out}");
-        assert!(
-            out.contains("done") && out.contains("[exit 0]"),
-            "unexpected: {out}"
-        );
-
-        // handlers::tests::bash_nonzero_exit_is_not_error
-        let out = shell("echo hi; exit 3", json!({}));
-        assert!(!out.starts_with("ERROR"), "unexpected: {out}");
-        assert!(
-            out.contains("hi") && out.contains("[exit 3]"),
-            "unexpected: {out}"
-        );
-
-        // handlers::tests::a_command_that_outruns_its_timeout_is_fetched_with_another_call
-        let started = shell("echo one; sleep 2; echo two", json!({ "timeout": 0 }));
+        // A program that takes one command and ends with it, of which nothing else is known.
+        let one = Terminal { shell: "cmd".into(), parameters: "/Q /K @echo off".into(), ..Default::default() };
+        let one = Chat { terminal: one, thread: "one".into(), ..chat("cmd") };
+        let out = one.run("echo hi\nexit 3");
+        assert!(out.contains("hi") && out.contains("[exit 3]"), "{out}");
+        let started = one.call(json!({ "command": "echo one\nping -n 3 localhost > nul\necho two\nexit 0", "timeout": 0 }));
         assert!(started.contains("Get the rest, or stop it, with `running_call`"), "{started}");
-        let ctx = ToolContext::new(&ws, &store, &[]).with_scratch_root(&scratch);
-        let running_call = |args: serde_json::Value, ctx: &ToolContext| {
-            rt.block_on(handlers::execute_builtin(lookup("running_call").unwrap(), &args, ctx)).0
-        };
-        let rest = running_call(json!({ "timeout": 60 }), &ctx);
-        assert!(rest.contains("two") && rest.contains("[exit 0]"), "unexpected: {rest}");
+        let rest = one.running_call(json!({ "timeout": 60 }));
+        assert!(rest.contains("two") && rest.contains("[exit 0]"), "{rest}");
 
         // The shells the user can choose, which stay.
-        let run = |preset: &str, command: &str| {
-            let terminal = terminal::preset(preset).unwrap();
-            run_in(&rt, &ws, &store, &scratch, terminal, preset, command)
-        };
+        let run = |preset: &str, command: &str| chat(preset).run(command);
         for (name, set, get, forbidden) in [
             ("powershell-file", "$x = 'ünï 中文'; md sub | Out-Null; cd sub", "$x; Set-Content here.txt $x; cmd /c exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
             ("pwsh-file", "$x = 'ünï 中文'; md sub2 | Out-Null; cd sub2", "$x; Set-Content here.txt $x; cmd /c exit 3", "Set-Content C:\\Users\\Public\\jan.txt x"),
@@ -335,16 +236,10 @@ mod shell_tool {
             ("pwsh-file", "$x = 5", "'on'; Start-Sleep 60; Set-Content no.txt x", "$x"),
             ("cmd-file", "set x=5", "echo(on\npowershell -Command Start-Sleep 60\necho x> no.txt", "echo %x%"),
         ] {
-            let ctx = ToolContext::new(&ws, &store, &[])
-                .with_scratch_root(&scratch)
-                .with_thread_id(Some(name))
-                .with_terminal(terminal::preset(name));
             assert_eq!(run(name, set), "[new shell]\n\nExit code: 0", "{name}");
-            let args = json!({ "command": command, "timeout": 3 });
-            let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
+            let out = chat(name).call(json!({ "command": command, "timeout": 3 }));
             let started = out.starts_with("on\n\n[Still running after 3 seconds");
-            eprintln!("  {name}: {out:?}");
-            let out = running_call(json!({ "action": "stop", "timeout": 40 }), &ctx);
+            let out = chat(name).running_call(json!({ "action": "stop", "timeout": 40 }));
             let next = run(name, get);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
             let stopped = !out.contains("still running") && !ws.join("no.txt").exists();
@@ -396,34 +291,26 @@ mod shell_tool {
             terminator: "$(RNG)".into(),
             ..Default::default()
         };
-        let run = |command: &str| run_in(&rt, &ws, &store, &scratch, simple.clone(), "simple", command);
+        let with = |terminal: Terminal| Chat { terminal, thread: "simple".into(), ..chat("cmd") };
+        let run = |command: &str| with(simple.clone()).run(command);
         assert_eq!(run("echo a b"), "[new shell]\na b");
         // Overwritten as in a console, or left to the model.
         std::fs::write(ws.join("cr.txt"), "Hello\r1\r2\r3\r\nwmic\r\r\n").unwrap();
         for (keep, expected) in [(false, "3ello\nwmic"), (true, "Hello\r1\r2\r3\r\nwmic")] {
-            let ctx = ToolContext::new(&ws, &store, &[])
-                .with_scratch_root(&scratch)
-                .with_thread_id(Some("cr"))
-                .with_terminal(terminal::preset("cmd-file"))
-                .with_carriage_returns(keep);
-            let args = json!({ "command": "type cr.txt" });
-            let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
+            let out = Chat { keep_cr: keep, thread: "cr".into(), ..chat("cmd-file") }.run("type cr.txt");
             assert!(out.contains(expected), "{out:?}");
             assert_eq!(out.contains('\r'), keep, "{out:?}");
         }
         let out = run("set y=5\necho [%y%]");
         assert_eq!(out, "[5]");
         let there = Terminal { prefix: "cd /d \"$(CHATDIR)\"".into(), ..simple.clone() };
-        let out = run_in(&rt, &ws, &store, &scratch, there, "simple", "echo x> chatdir.txt");
+        let out = with(there).run("echo x> chatdir.txt");
         assert!(ws.join("chatdir.txt").is_file(), "{out}");
 
         // Windows does not let it have the NUL device in there, which Git opens at once, unless
         // it was told to. This is how the model finds out whether files can go back with the
         // chat.
-        let git = |command: &str| {
-            let shell = terminal::preset("powershell-file").unwrap();
-            run_in(&rt, &ws, &store, &scratch, shell, "git", command)
-        };
+        let git = |command: &str| chat("powershell-file").run(command);
         let out = git("git --version");
         assert!(out.contains("/dev/null") && !out.contains("git version"), "Git works in there: {out}");
         session::close(None);
@@ -433,16 +320,9 @@ mod shell_tool {
         assert!(!out.contains("git version"), "without being asked for: {out}");
         session::close(None);
         let git = |command: &str| {
-            let ctx = ToolContext::new(&ws, &store, &[])
-                .with_scratch_root(&scratch)
-                .with_thread_id(Some("git"))
-                .with_git(true)
-                .with_network(true)
-                .with_terminal(terminal::preset("powershell-file"));
-            let args = json!({ "command": command, "timeout": 90 });
-            let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
-            eprintln!("  {command}: {out:?}");
-            out
+            let mut chat = chat("powershell-file");
+            (chat.sandbox.git, chat.sandbox.network) = (true, true);
+            chat.run(command)
         };
         let commit = "git add -A; git commit --allow-empty -m x; git rev-parse HEAD";
         let out = git(&format!(
@@ -466,8 +346,7 @@ mod shell_tool {
         std::fs::remove_dir_all(ws.join(".git")).expect("the repository can be deleted");
 
         // What is said if the shell cannot start in there.
-        let bash = terminal::preset("bash-file").unwrap();
-        let out = run_in(&rt, &ws, &store, &scratch, bash, "bash", "echo hi");
+        let out = chat("bash-file").run("echo hi");
         assert!(
             out.starts_with("ERROR: the command was not run, because the shell ") && !out.contains("\nhi"),
             "unexpected: {out}"
@@ -475,30 +354,9 @@ mod shell_tool {
         eprintln!("sandbox_spawn: Git's bash in there: {out}");
 
         let left: Vec<_> = std::fs::read_dir(&scratch).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert!(!left.iter().any(|name| name.to_string_lossy().starts_with("jan-") && name != "jan-bash"), "{left:?}");
+        assert!(!left.iter().any(|name| name.to_string_lossy().starts_with("jan-") && name != "jan-output"), "{left:?}");
 
         eprintln!("sandbox_spawn: shell tool ok");
         let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// Run `command` in the shell a conversation keeps.
-    fn run_in(
-        rt: &tokio::runtime::Runtime,
-        ws: &Path,
-        store: &Path,
-        scratch: &Path,
-        terminal: Terminal,
-        thread: &str,
-        command: &str,
-    ) -> String {
-        let ctx = ToolContext::new(ws, store, &[])
-            .with_scratch_root(scratch)
-            .with_thread_id(Some(thread))
-            .with_terminal(Some(terminal));
-        let args = json!({ "command": command, "timeout": 90 });
-        let started = std::time::Instant::now();
-        let out = rt.block_on(handlers::execute_builtin(lookup("shell").unwrap(), &args, &ctx)).0;
-        eprintln!("  {thread} {:.2} s: {out:?}", started.elapsed().as_secs_f32());
-        out
     }
 }

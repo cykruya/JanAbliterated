@@ -781,28 +781,22 @@ export async function generatePreset(
     // a per-request JSON field still overrides them. INI keys are the CLI
     // long-form names minus dashes.
     //
-    // Skipping a value equal to llama.cpp's default is not just tidiness here:
-    // passing any of the first six sets a `user_sampling_config` bit that
-    // suppresses the GGUF's own `general.sampling.*` recommendations, so writing
-    // an identical-looking default silently overrode what the model asked for.
-    // `null` means "no default, always emit" -- the two penalties set no bit.
-    const samplingIniKeys: Array<[keyof ModelYaml, string, number | null]> = [
-      ['temperature', 'temperature', 0.8],
-      ['top_k', 'top-k', 40],
-      ['top_p', 'top-p', 0.95],
-      ['min_p', 'min-p', 0.05],
-      ['repeat_last_n', 'repeat-last-n', 64],
-      ['repeat_penalty', 'repeat-penalty', 1.0],
-      ['presence_penalty', 'presence-penalty', null],
-      ['frequency_penalty', 'frequency-penalty', null],
+    // model.yml has only what the user has set, so all of it is passed on, also what is
+    // llama.cpp's own default: the model may recommend something else.
+    const samplingIniKeys: Array<[keyof ModelYaml, string]> = [
+      ['temperature', 'temperature'],
+      ['top_k', 'top-k'],
+      ['top_p', 'top-p'],
+      ['min_p', 'min-p'],
+      ['repeat_last_n', 'repeat-last-n'],
+      ['repeat_penalty', 'repeat-penalty'],
+      ['presence_penalty', 'presence-penalty'],
+      ['frequency_penalty', 'frequency-penalty'],
     ]
-    for (const [yamlKey, iniKey, upstreamDefault] of samplingIniKeys) {
+    for (const [yamlKey, iniKey] of samplingIniKeys) {
       const v = mc[yamlKey]
       if (typeof v !== 'number' || !Number.isFinite(v)) continue
-      if (upstreamDefault !== null && v === upstreamDefault) continue
-      // Upstream throws on a negative window rather than clamping, which aborts
-      // the load; a legacy -1 from the old "-1 = full context" UI must not reach
-      // the preset.
+      // Upstream throws on a negative window, which aborts the load.
       if (iniKey === 'repeat-last-n' && v < 0) continue
       lines.push(`${iniKey} = ${v}`)
     }
@@ -817,11 +811,8 @@ export async function generatePreset(
       if (!ctxEmitted) {
         lines.push('ctx-size = 0')
       }
-      const pooling =
-        typeof mc.pooling === 'string' && mc.pooling.length > 0
-          ? mc.pooling
-          : 'mean'
-      lines.push(`pooling = ${escapeIniValue(pooling)}`)
+      if (typeof mc.pooling === 'string' && mc.pooling.length > 0)
+        lines.push(`pooling = ${escapeIniValue(mc.pooling)}`)
       const ubatch =
         typeof mc.ubatch_size === 'number' && mc.ubatch_size > 0
           ? mc.ubatch_size

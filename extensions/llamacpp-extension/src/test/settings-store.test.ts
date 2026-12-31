@@ -26,7 +26,6 @@ vi.mock('@janhq/core', () => ({
 import {
   readSettingsFile,
   writeSettingsFile,
-  settingsFileExists,
 } from '../settings-store'
 
 beforeEach(() => {
@@ -59,12 +58,6 @@ describe('settings-store', () => {
     expect(result).toEqual([])
   })
 
-  it('settingsFileExists reflects fs.existsSync', async () => {
-    fsMock.existsSync.mockResolvedValueOnce(true)
-    expect(await settingsFileExists()).toBe(true)
-    fsMock.existsSync.mockResolvedValueOnce(false)
-    expect(await settingsFileExists()).toBe(false)
-  })
 
   it('writes via tmp + mv (atomic-ish) and creates the dir if missing', async () => {
     fsMock.existsSync.mockResolvedValue(false)

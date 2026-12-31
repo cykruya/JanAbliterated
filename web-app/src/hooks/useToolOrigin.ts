@@ -1,9 +1,13 @@
 import { useMemo } from 'react'
 import { useAppState } from '@/hooks/useAppState'
-import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
+import {
+  isWebSearchActive,
+  useWebSearchConfig,
+} from '@/hooks/useWebSearchConfig'
 import { hostOf } from '@/lib/webUrl'
+import { mcpToolOf } from '@/lib/mcpToolNames'
 import { resolveToolOrigin, type ToolOrigin } from '@/lib/toolOrigin'
-import { CHAT_AGENT_TOOL_NAMES, isRecordedShellCall } from '@/lib/agentTools'
+import { CHAT_AGENT_TOOL_NAMES } from '@/lib/agentTools'
 
 /**
  * Resolve which family a tool call belongs to. Each selector returns a
@@ -11,13 +15,11 @@ import { CHAT_AGENT_TOOL_NAMES, isRecordedShellCall } from '@/lib/agentTools'
  * card on screen.
  */
 export const useToolOrigin = (toolName: string): ToolOrigin | undefined => {
-  const mcpServer = useAppState(
-    (s) => s.tools.find((tool) => tool.name === toolName)?.server
-  )
+  const mcpServer = useAppState((s) => mcpToolOf(toolName, s.tools)?.server)
   const isRagTool = useAppState((s) => s.ragToolNames.has(toolName))
-  const isAgentTool =
-    CHAT_AGENT_TOOL_NAMES.has(toolName) || isRecordedShellCall(toolName)
+  const isAgentTool = CHAT_AGENT_TOOL_NAMES.has(toolName)
   const searchEngine = useWebSearchConfig((s) => hostOf(s.engine.url))
+  const webSearch = useWebSearchConfig(isWebSearchActive)
 
   return useMemo(
     () =>
@@ -25,8 +27,9 @@ export const useToolOrigin = (toolName: string): ToolOrigin | undefined => {
         mcpServer,
         isRagTool,
         isAgentTool,
+        webSearch,
         searchEngine,
       }),
-    [toolName, mcpServer, isRagTool, isAgentTool, searchEngine]
+    [toolName, mcpServer, isRagTool, isAgentTool, webSearch, searchEngine]
   )
 }

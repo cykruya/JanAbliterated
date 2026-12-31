@@ -14,7 +14,11 @@ import {
   API_KEY_FALLBACKS_SETTING_KEY,
   providerRemoteApiKeyChain,
 } from '@/lib/provider-api-keys'
-import { ensureAnthropicHeaders, getProviderApiType } from '@/lib/providerCaps'
+import {
+  ensureAnthropicVersion,
+  getProviderApiType,
+  NO_ORIGIN,
+} from '@/lib/providerCaps'
 import { describeTransportError } from '@/lib/model-factory'
 import { localNetworkHint } from '@/lib/local-network'
 import { isMac } from '@/lib/shortcuts/platform'
@@ -137,14 +141,8 @@ export class TauriProvidersService extends DefaultProvidersService {
       for (let ki = 0; ki < keyAttempts.length; ki++) {
         const key = keyAttempts[ki]
         const headers: Record<string, string> = {
+          ...NO_ORIGIN,
           'Content-Type': 'application/json',
-        }
-
-        if (
-          provider.base_url.includes('localhost:') ||
-          provider.base_url.includes('127.0.0.1:')
-        ) {
-          headers['Origin'] = 'tauri://localhost'
         }
 
         if (key) {
@@ -159,7 +157,7 @@ export class TauriProvidersService extends DefaultProvidersService {
         }
 
         if (getProviderApiType(provider) === 'anthropic')
-          ensureAnthropicHeaders(headers)
+          ensureAnthropicVersion(headers)
 
         const response = await fetchTauri(`${provider.base_url}/models`, {
           method: 'GET',

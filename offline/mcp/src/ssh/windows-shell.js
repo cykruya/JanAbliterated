@@ -19,16 +19,14 @@ function jan_ascii($folder) {
 `;
 
 /**
- * Finds the program `$name` where Windows looks for it, first where it comes with Windows,
- * and starts it with the arguments `$line` in the folder `$cwd`, at the console this is at
+ * Finds the program `$name`, in the folders of PATH if it is no path, and starts it with the arguments `$line` in the folder `$cwd`, at the console this is at
  * or, unless `$here`, at one of its own. Gives the process and what to write its input to.
- * PSModulePath goes, as another PowerShell has other modules.
  */
 export const START = `${ASCII}
 function jan_start($name, $line, $cwd, $here) {
   $files = if ($name -match '[\\\\/]') { @($name, "$name.exe") } else {
     $exe = ($name -replace '\\.exe$', '') + '.exe'
-    @("$([Environment]::SystemDirectory)\\WindowsPowerShell\\v1.0", [Environment]::SystemDirectory) + $env:PATH.Split(';') + "$env:ProgramFiles\\PowerShell\\7" | Where-Object { $_ } | ForEach-Object { $_.Trim('"').TrimEnd('\\') + '\\' + $exe }
+    $env:PATH.Split(';') | Where-Object { $_ } | ForEach-Object { $_.Trim('"').TrimEnd('\\') + '\\' + $exe }
   }
   $file = $files | Where-Object { [IO.Path]::IsPathRooted($_) -and [IO.File]::Exists($_) } | Select-Object -First 1
   if (-not $file) { throw "The shell the user has set for SSH, $name, is not on that computer." }
@@ -43,7 +41,6 @@ function jan_start($name, $line, $cwd, $here) {
   $start.UseShellExecute = $false
   $start.CreateNoWindow = -not $here
   $start.RedirectStandardInput = $true
-  $start.EnvironmentVariables.Remove('PSModulePath')
   # Otherwise, .NET begins the input with a byte order mark if the console has UTF-8.
   try { if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) } } catch { }
   $shell = [Diagnostics.Process]::Start($start)

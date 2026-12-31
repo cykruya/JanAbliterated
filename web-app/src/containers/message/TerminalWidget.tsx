@@ -1,10 +1,10 @@
 import { memo, useMemo } from 'react'
 import type { ToolUIPart } from 'ai'
-import { IconAlertTriangle, IconLock, IconTerminal2 } from '@tabler/icons-react'
+import { IconLock, IconTerminal2 } from '@tabler/icons-react'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import {
   isToolRunning,
-  parseBashOutput,
+  parseShellOutput,
   type ToolCallBar,
 } from '@/lib/toolPresentation'
 import { cn } from '@/lib/utils'
@@ -38,7 +38,7 @@ export const TerminalWidget = memo(
     const { t } = useTranslation()
     const running = isToolRunning(state)
     const result = useMemo(
-      () => (output ? parseBashOutput(output) : undefined),
+      () => (output ? parseShellOutput(output) : undefined),
       [output]
     )
     // A non-zero exit is reported in-band, so the body is the failure detail and
@@ -99,17 +99,6 @@ export const TerminalWidget = memo(
               <span>{result.sandboxNote}</span>
             </p>
           )}
-          {/* A stale hook matcher no longer guards this very call, so the user
-              hears it here rather than only through the model. */}
-          {result?.configNotes.map((note) => (
-            <p
-              key={note}
-              className="mt-1 flex items-start gap-1.5 text-muted-foreground/70"
-            >
-              <IconAlertTriangle size={13} className="mt-0.5 shrink-0" />
-              <span>{note}</span>
-            </p>
-          ))}
         </div>
       </div>
     )

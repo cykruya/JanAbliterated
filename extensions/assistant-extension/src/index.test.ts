@@ -66,20 +66,9 @@ beforeEach(() => {
 })
 
 describe('getAssistants', () => {
-  it('returns the default assistant when the assistants dir does not exist', async () => {
-    const ext = makeExt()
-    const result = await ext.getAssistants()
-    expect(result).toHaveLength(1)
-    expect(result[0].id).toBe('jan')
-    expect(result[0].name).toBe('JanAbliterated')
-  })
-
-  it('falls back to the default assistant when the dir exists but is empty', async () => {
-    dirs.add(ROOT)
-    const ext = makeExt()
-    const result = await ext.getAssistants()
-    expect(result).toHaveLength(1)
-    expect(result[0].id).toBe('jan')
+  it('waits for the first one', async () => {
+    const result = await makeExt().getAssistants()
+    expect(result.map((a) => a.name)).toEqual(['JanAbliterated'])
   })
 
   it('reads and parses stored assistants', async () => {
@@ -149,116 +138,29 @@ describe('deleteAssistant', () => {
 })
 
 describe('onLoad', () => {
-  it('creates the assistants dir when missing', async () => {
+  it('creates one assistant at the first start, which sets no parameters', async () => {
     const ext = makeExt()
     await ext.onLoad()
-    expect(fs.mkdir).toHaveBeenCalledWith(ROOT)
-    expect(dirs.has(ROOT)).toBe(true)
+    const { defaultAssistant } = ext as any
+    expect(readAssistant(defaultAssistant.id)).toEqual(
+      JSON.parse(JSON.stringify(defaultAssistant))
+    )
+    expect(defaultAssistant.parameters).toBeUndefined()
+    expect(files.size).toBe(1)
   })
 
-  it('records the current migration version', async () => {
-    const ext = makeExt()
-    await ext.onLoad()
-    expect(files.get(`${ROOT}/.migration_version`)).toBe('3')
-  })
-
-  it('seeds the default assistant with parameters when none are persisted', async () => {
-    const ext = makeExt()
-    await ext.onLoad()
-    const seeded = readAssistant((ext as any).defaultAssistant.id)
-    expect(seeded.id).toBe((ext as any).defaultAssistant.id)
-    expect(seeded.parameters).toEqual({
-      temperature: 0.7,
-      top_k: 20,
-      top_p: 0.8,
-      repeat_penalty: 1.12,
-    })
-  })
-
-  it('does not overwrite an existing persisted assistant on load', async () => {
+  it('changes nothing afterwards', async () => {
     seedAssistant('jan', { id: 'jan', name: 'Custom', instructions: 'mine' })
-    const ext = makeExt()
-    await ext.onLoad()
-    expect(readAssistant('jan').name).toBe('Custom')
-  })
-})
-
-describe('migrations', () => {
-  const getVersion = () => files.get(`${ROOT}/.migration_version`)
-
-  it('migration v1 rewrites the legacy instruction prefix in isolation, preserving the tail', async () => {
-    seedAssistant('a', {
-      id: 'a',
-      instructions: 'You are a helpful AI assistant. Be concise.',
-    })
-    const ext = makeExt()
-    await (ext as any).migrateAssistantInstructions()
-    expect(readAssistant('a').instructions).toBe(
-      'You are Jan, a helpful AI assistant. Be concise.'
-    )
+    const before = new Map(files)
+    await makeExt().onLoad()
+    expect(files).toEqual(before)
   })
 
-  it('migration v2 adds default parameters; v3 then strips the identity preamble it added', async () => {
-    seedAssistant('b', {
-      id: 'b',
-      instructions: 'You are Jan, a helpful AI assistant. old body',
-    })
+  it('does not bring back assistants the user has deleted', async () => {
     const ext = makeExt()
     await ext.onLoad()
-    const migrated = readAssistant('b')
-    // v2 rewrites to the Menlo instructions (identity line + default body) and
-    // adds parameters; v3 recognizes the verbatim v2 default and removes the
-    // identity preamble, leaving the plain default instructions.
-    expect(migrated.instructions).toBe((ext as any).defaultAssistant.instructions)
-    expect(migrated.instructions).not.toContain('Menlo Research')
-    expect(migrated.parameters).toEqual({
-      temperature: 0.7,
-      top_k: 20,
-      top_p: 0.8,
-      repeat_penalty: 1.12,
-    })
-  })
-
-  it('migration v3 strips the identity preamble when instructions match the verbatim v2 default', async () => {
-    const ext = makeExt()
-    const identityLine =
-      'You are Jan, a helpful AI assistant who assists users with their requests. Jan is trained by Menlo Research (https://www.menlo.ai).'
-    const defaultInstructions = (ext as any).defaultAssistant.instructions
-    seedAssistant('c', {
-      id: 'c',
-      instructions: `${identityLine}\n\n${defaultInstructions}`,
-    })
-    await ext.onLoad()
-    expect(readAssistant('c').instructions).toBe(defaultInstructions)
-  })
-
-  it('leaves user-customized instructions untouched across all migrations', async () => {
-    const custom = 'My totally custom system prompt.'
-    seedAssistant('d', { id: 'd', instructions: custom })
-    const ext = makeExt()
-    await ext.onLoad()
-    expect(readAssistant('d').instructions).toBe(custom)
-  })
-
-  it('does not re-run migrations when already at the current version', async () => {
-    dirs.add(ROOT)
-    files.set(`${ROOT}/.migration_version`, '3')
-    seedAssistant('e', {
-      id: 'e',
-      instructions: 'You are a helpful AI assistant. legacy',
-    })
-    const ext = makeExt()
-    await ext.onLoad()
-    expect(readAssistant('e').instructions).toBe(
-      'You are a helpful AI assistant. legacy'
-    )
-  })
-
-  it('treats an unparseable migration version file as version 0 and runs migrations', async () => {
-    dirs.add(ROOT)
-    files.set(`${ROOT}/.migration_version`, 'garbage')
-    const ext = makeExt()
-    await ext.onLoad()
-    expect(getVersion()).toBe('3')
+    await ext.deleteAssistant((ext as any).defaultAssistant)
+    await makeExt().onLoad()
+    expect(await ext.getAssistants()).toEqual([])
   })
 })

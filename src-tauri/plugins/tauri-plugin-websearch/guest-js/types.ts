@@ -9,5 +9,4 @@ export interface FetchedPage {
   url: string
   title: string
   content: string
-  truncated: boolean
 }

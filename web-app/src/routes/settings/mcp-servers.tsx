@@ -24,6 +24,7 @@ import { McpServerSettings } from '@/containers/dialogs/McpServerSettings'
 import { serverTools, usePrompts } from '@/hooks/usePrompts'
 import { moveUploads } from '@/lib/mcpUploads'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { LimitInput } from '@/containers/LimitInput'
 import { NotesCard } from '@/containers/PromptEditor'
 import { twMerge } from 'tailwind-merge'
@@ -38,7 +39,6 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { McpRouterModelPicker } from '@/containers/McpRouterModelPicker'
-import { isRouterModelSelectable } from '@/lib/mcp-router-model-filter'
 import { normalizeAppError } from '@/utils/appError'
 import { McpServerAuth } from '@/containers/McpServerAuth'
 import { useMcpAuth, needsAuthDetail } from '@/hooks/useMcpAuth'
@@ -241,11 +241,7 @@ function MCPServersDesktop() {
     )
     const model = provider?.models.find((m) => m.id === settings.routerModelId)
 
-    if (
-      !provider ||
-      !model ||
-      !isRouterModelSelectable(provider, model)
-    ) {
+    if (!provider || !model) {
       updateSettings({ routerModelProvider: '', routerModelId: '' })
     }
   }, [
@@ -271,23 +267,23 @@ function MCPServersDesktop() {
 
   const handleSaveServer = async (name: string, config: MCPServerConfig) => {
     if (editingKey) {
-      // If server name changed, rename it while preserving position
+      const wasActive = mcpServers[editingKey]?.active === true
+      if (wasActive) toggleServer(editingKey, false)
       if (editingKey !== name) {
-        toggleServer(editingKey, false)
+        // Under another name, but in the same place.
         renameServer(editingKey, name, config)
         usePrompts
           .getState()
           .renameScope(serverTools(editingKey), serverTools(name))
         moveUploads(editingKey, name)
-        toggleServer(name, true)
-        // Restart servers to update tool references with new server name
-        syncServersAndRestart()
       } else {
-        toggleServer(editingKey, false)
         editServer(editingKey, config)
-        toggleServer(editingKey, true)
-        syncServers()
       }
+      // One that was off stays off.
+      if (wasActive) toggleServer(name, true)
+      // The tools go by the name of their server.
+      if (editingKey !== name) syncServersAndRestart()
+      else syncServers()
     } else {
       // Add new server
       toggleServer(name, false)
@@ -600,6 +596,26 @@ function MCPServersDesktop() {
                 />
                 {LIMITS.map(limitItem)}
                 <CardItem
+                  title={t('mcp-servers:runtimeSettings.commandReplacements')}
+                  description={t(
+                    'mcp-servers:runtimeSettings.commandReplacementsDesc'
+                  )}
+                  descriptionOutside={
+                    <Textarea
+                      className="font-mono text-xs"
+                      aria-label={t(
+                        'mcp-servers:runtimeSettings.commandReplacements'
+                      )}
+                      spellCheck={false}
+                      value={settings.commandReplacements}
+                      onChange={(e) =>
+                        updateSettings({ commandReplacements: e.target.value })
+                      }
+                      onBlur={() => void syncServers()}
+                    />
+                  }
+                />
+                <CardItem
                   title={t('mcp-servers:runtimeSettings.smartToolRouting')}
                   description={t(
                     'mcp-servers:runtimeSettings.smartToolRoutingDesc'
@@ -710,16 +726,6 @@ function MCPServersDesktop() {
                           <h1 className="text-foreground text-base capitalize font-studio">
                             {key}
                           </h1>
-                          {config.official && (
-                            <div className="flex items-center gap-1.5 px-2 py-0.5 text-xs bg-secondary border rounded-sm">
-                              <img
-                                src="/images/jan-logo.png"
-                                alt="Jan"
-                                className="w-3 h-3 object-contain"
-                              />
-                              <span>Official</span>
-                            </div>
-                          )}
                         </div>
                       }
                       descriptionOutside={

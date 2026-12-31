@@ -6,8 +6,7 @@
     "packages": [
       "core",
       "web-app",
-      "extensions/*",
-      "packages/*"
+      "extensions/*"
     ]
   },
   "scripts": {

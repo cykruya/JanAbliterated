@@ -11,19 +11,14 @@ use tauri::{
 use tauri_plugin_store::Store;
 
 use crate::core::app::commands::get_jan_data_folder_path;
-use crate::core::mcp::constants::DEFAULT_MCP_CONFIG;
+use crate::core::mcp::{constants::DEFAULT_MCP_CONFIG, program::upgraded};
 
 use super::{mcp::helpers::run_mcp_commands, state::AppState};
 
-/// The MCP store schema this build writes. `migrate_mcp_servers` walks every
-/// store older than this through the gates below, then pins this value. The
-/// upgrade-compat fixture test (tests/upgrade_compat.rs) asserts committed
-/// past-release stores sit below it, so bumping this constant without adding
-/// that release's store fixture breaks the build instead of skipping a
-/// migration silently.
-pub const CURRENT_MCP_SCHEMA_VERSION: i64 = 7;
+/// The form of `mcp_config.json` this build writes.
+pub const CURRENT_MCP_SCHEMA_VERSION: i64 = 8;
 
-// Migrate MCP servers configuration
+/// Brings the configuration of the MCP servers up to date.
 pub fn migrate_mcp_servers(
     app_handle: tauri::AppHandle,
     store: Arc<Store<Wry>>,
@@ -39,183 +34,31 @@ pub fn migrate_mcp_servers(
 }
 
 /// Brings a config written at schema `from` up to date, and returns the version
-/// to record: the current one, or the last that was reached. A step that fails
-/// - a config that could not be read or written just then - is tried again at
-/// the next startup instead of being skipped for good.
-///
-/// Versions 1 to 3 added servers that are fetched from or run on the internet,
-/// and nothing replaces them here.
+/// to record. If that fails, because the file could not be read or written just then, it
+/// is tried again at the next start.
 ///
 /// `pub` for the upgrade-compat fixture test.
 pub fn migrate_mcp_config(config_path: &std::path::Path, from: i64) -> i64 {
-    type Step = fn(&std::path::Path) -> Result<bool, String>;
-    let steps: [(i64, &str, Step); 5] = [
-        (4, "removing an unused Exa MCP server", |path| {
-            remove_server(path, "exa", is_default_exa_server)
-        }),
-        (
-            5,
-            "removing the hosted Exa MCP default 0.8.3 wrote",
-            remove_default_exa_from_config,
-        ),
-        // The browser extension it talks to is a separate download.
-        (6, "removing Jan Browser MCP", |path| {
-            remove_server(path, "Jan Browser MCP", |_| true)
-        }),
-        // It no longer ships, so npx would download it.
-        (7, "removing the default Browser MCP", |path| {
-            remove_server(path, "browsermcp", is_default_browser_server)
-        }),
-        (7, "adding the SSH server", |path| {
-            add_default_server(path, "ssh")
-        }),
-    ];
-    for (version, what, step) in steps {
-        if from < version {
-            log::info!("Migrating MCP schema version {version}: {what}");
-            if let Err(e) = step(config_path) {
-                log::error!("Failed {what}: {e}");
-                return version - 1;
+    if from >= CURRENT_MCP_SCHEMA_VERSION {
+        return from;
+    }
+    let upgraded = edit_servers(config_path, |servers| {
+        let mut changed = false;
+        for server in servers.values_mut() {
+            if let Some(upgraded) = upgraded(server) {
+                *server = upgraded;
+                changed = true;
             }
         }
-    }
-    CURRENT_MCP_SCHEMA_VERSION
-}
-
-/// Whether an `exa` MCP server entry is one the version 4 cutover removes: not
-/// currently active, and carrying no API key.
-///
-/// Note what `active: false` does *not* mean here. It is not evidence that the
-/// user never turned the server on: 0.8.3's own `migrate_exa_to_http` wrote
-/// the entry with `active: true` and an empty `env` for everybody, so a 0.8.3
-/// upgrader fails the `inactive` half and keeps the entry. The entries this
-/// actually removes are the ones a user deactivated themselves; version 5
-/// (`is_hosted_default_exa_server`) is what reaches the rest.
-///
-/// It inspects `active` and `env` only -- not `url` or `type` -- so an inactive
-/// *custom* exa entry with an empty env also matches. Callers must reject
-/// non-object values before calling (see `remove_server`).
-///
-/// `pub` for the upgrade-compat fixture test, which pins the decision against
-/// real 0.8.3 bytes.
-pub fn is_default_exa_server(exa: &serde_json::Value) -> bool {
-    let inactive = exa.get("active").and_then(|v| v.as_bool()) != Some(true);
-    let no_key = exa
-        .get("env")
-        .and_then(|env| env.as_object())
-        .map(|env| env.is_empty())
-        .unwrap_or(true);
-    inactive && no_key
-}
-
-/// The hosted Exa endpoint 0.8.3 registered as an MCP server.
-const HOSTED_EXA_URL: &str = "https://mcp.exa.ai/mcp";
-
-/// Whether an `exa` entry is the default 0.8.3's `migrate_exa_to_http` wrote:
-/// the hosted endpoint over http, with no command, no args, no key and no
-/// headers, whether or not it is active (0.8.3 wrote it active for everyone, so
-/// `active` says nothing about what the user wants).
-///
-/// Narrow on purpose, because a match deletes the entry and whatever the user
-/// put in it. It is the six fields 0.8.3 wrote and nothing else: a key in `env`,
-/// any `headers` (they carry authentication), any other field, and any other
-/// url, transport, command or args keep the entry. A proxy, a self-hosted Exa,
-/// or a server the user set up by hand under the name `exa` is not the default
-/// and is never removed. Non-object values do not match.
-///
-/// `pub` for the upgrade-compat fixture test.
-pub fn is_hosted_default_exa_server(exa: &serde_json::Value) -> bool {
-    let Some(exa) = exa.as_object() else {
-        return false;
-    };
-    // Whatever this migration does not know is the user's, and is kept.
-    let only_known_fields = exa.keys().all(|key| {
-        matches!(
-            key.as_str(),
-            "type" | "url" | "command" | "args" | "env" | "active" | "headers"
-        )
+        changed
     });
-    let is = |key: &str, want: &str| exa.get(key).and_then(|v| v.as_str()) == Some(want);
-    let empty_str = |key: &str| exa.get(key).is_none_or(|v| v.as_str() == Some(""));
-    let empty_list = |key: &str| {
-        exa.get(key)
-            .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()))
-    };
-    let empty_map = |key: &str| {
-        exa.get(key)
-            .is_none_or(|v| v.as_object().is_some_and(|m| m.is_empty()))
-    };
-    only_known_fields
-        && is("type", "http")
-        && is("url", HOSTED_EXA_URL)
-        && empty_str("command")
-        && empty_list("args")
-        && empty_map("env")
-        && empty_map("headers")
-}
-
-/// Version 5's removal against a config file. `Ok(true)` when it removed the
-/// entry. `pub` for the upgrade-compat fixture test.
-pub fn remove_default_exa_from_config(config_path: &std::path::Path) -> Result<bool, String> {
-    remove_server(config_path, "exa", is_hosted_default_exa_server)
-}
-
-/// Whether a `browsermcp` entry is the one Jan used to write: that package, in
-/// whatever version ships, and nothing set up around it. A pinned version or
-/// anything in `env` is the user's own.
-fn is_default_browser_server(server: &serde_json::Value) -> bool {
-    let args: Vec<_> = server
-        .get("args")
-        .and_then(|args| args.as_array())
-        .map(|args| args.iter().filter_map(|arg| arg.as_str()).collect())
-        .unwrap_or_default();
-    let no_env = server
-        .get("env")
-        .and_then(|env| env.as_object())
-        .is_none_or(|env| env.is_empty());
-    server.get("command").and_then(|v| v.as_str()) == Some("npx")
-        && matches!(args[..], ["@browsermcp/mcp"] | ["-y", "@browsermcp/mcp"])
-        && no_env
-}
-
-/// Add the entry `name` of the default config, switched off, to a config that
-/// was written before Jan had that server. An entry the user gave that name stays.
-fn add_default_server(config_path: &std::path::Path, name: &str) -> Result<bool, String> {
-    edit_servers(config_path, |servers| {
-        if servers.contains_key(name) {
-            return false;
+    match upgraded {
+        Ok(_) => CURRENT_MCP_SCHEMA_VERSION,
+        Err(e) => {
+            log::error!("Failed to bring the MCP servers up to date: {e}");
+            from
         }
-        let defaults: serde_json::Value =
-            serde_json::from_str(DEFAULT_MCP_CONFIG).expect("the default MCP config is valid");
-        servers.insert(name.to_string(), defaults["mcpServers"][name].clone());
-        true
-    })
-}
-
-/// Remove the entry `name` of an `mcp_config.json` when `matches` says it is the
-/// one to remove. A missing file, a missing `mcpServers`, or no such entry is
-/// nothing to do.
-fn remove_server(
-    config_path: &std::path::Path,
-    name: &str,
-    matches: fn(&serde_json::Value) -> bool,
-) -> Result<bool, String> {
-    // `is_object()` is load-bearing, not defensive noise: serde_json's `get`
-    // returns None on a non-object, so without it a malformed `exa` (a string,
-    // a number, null) would read as "inactive, no key" and be deleted. Before
-    // this predicate was extracted the guard was an `.and_then(as_object)` that
-    // left such an entry alone, and this migration runs once against every
-    // user's config at startup -- it must not start deleting things it used to
-    // skip.
-    edit_servers(config_path, |servers| {
-        let remove = servers
-            .get(name)
-            .is_some_and(|server| server.is_object() && matches(server));
-        if remove {
-            servers.remove(name);
-        }
-        remove
-    })
+    }
 }
 
 /// Let `edit` change the `mcpServers` of an `mcp_config.json`. `Ok(true)` when it
@@ -266,7 +109,7 @@ pub fn setup_mcp<R: Runtime>(app: &App<R>) {
     let servers = state.mcp_servers.clone();
     let app_handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
-        // Defer past first paint so npx/uvx spawns don't starve cold start.
+        // Defer past first paint so the servers don't starve cold start.
         wait_for_app_ready(&app_handle, Duration::from_secs(30)).await;
 
         // Create default mcp_config.json if it doesn't exist

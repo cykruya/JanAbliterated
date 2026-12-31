@@ -94,6 +94,11 @@ export function detectEmbeddingFromGgufMeta(
   return Number.isFinite(n) && n > 0
 }
 
+/** Whether a GGUF says how the vectors of its tokens become one. */
+export const ggufNamesPooling = (
+  meta: Record<string, unknown> | undefined
+): boolean => meta?.[`${meta['general.architecture']}.pooling_type`] !== undefined
+
 /**
  * Which speculative-decoding flavour a draft gguf implements.
  *
@@ -215,17 +220,6 @@ export function estimateTokensFromText(text: string, charsPerToken = DEFAULT_CHA
   return Math.max(1, Math.ceil(text.length / Math.max(charsPerToken, 1)))
 }
 
-export function truncateToTokenBudget(
-  text: string,
-  maxTokens: number,
-  charsPerToken = DEFAULT_CHARS_PER_TOKEN
-): string {
-  const cpt = Math.max(charsPerToken, 1)
-  const maxChars = Math.max(1, maxTokens) * cpt
-  if (text.length <= maxChars) return text
-  return text.slice(0, maxChars)
-}
-
 export function buildEmbedBatches(
   inputs: string[],
   ubatchSize: number,
@@ -254,11 +248,9 @@ export function buildEmbedBatches(
     }
   }
 
-  for (const raw of inputs) {
-    const text =
-      estimateTokensFromText(raw, charsPerToken) > safeLimit
-        ? truncateToTokenBudget(raw, safeLimit, charsPerToken)
-        : raw
+  // None is ever cut: one that is longer goes alone, and the engine says if it is too
+  // long.
+  for (const text of inputs) {
     const estTokens = estimateTokensFromText(text, charsPerToken)
 
     if (currentTokens + estTokens > safeLimit && current.length) {

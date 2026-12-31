@@ -18,13 +18,8 @@ export const SHELL_PRESETS = presets.map(({ id, name, ...preset }) => ({
   } satisfies Terminal,
 }))
 
-/**
- * Windows PowerShell 5.1, which every Windows has. With the command in a file: all of it
- * arrives as it was written, and Ctrl+C stops all of it.
- */
-export const DEFAULT_TERMINAL: Terminal = SHELL_PRESETS.find(
-  ({ id }) => id === 'powershell-file'
-)!.terminal
+/** What the settings have until the user sets something else: the first of these. */
+export const DEFAULT_TERMINAL: Terminal = SHELL_PRESETS[0].terminal
 
 /** The form with nothing in it. */
 export const EMPTY_TERMINAL: Terminal = {
@@ -63,55 +58,3 @@ export const isSameTerminal = (a: Terminal, b: Terminal) =>
   (Object.keys(EMPTY_TERMINAL) as (keyof Terminal)[]).every(
     (field) => a[field] === b[field]
   )
-
-/** The name of a program without its folder and `.exe`. */
-const nameOf = (program: string) =>
-  program
-    .trim()
-    .replace(/^"|"$/g, '')
-    .split(/[\\/]/)
-    .pop()!
-    .toLowerCase()
-    .replace(/\.exe$/, '')
-
-/** What runs the commands: some shells are started with the help of cmd. */
-const programOf = ({ shell, parameters }: Terminal) =>
-  (nameOf(shell) === 'cmd' &&
-    /(?:"([^"]+\.exe)"|([^\s"]+\.exe))/i
-      .exec(parameters)
-      ?.slice(1)
-      .find(Boolean)) ||
-  shell
-
-/** A form with a macro as it was called before. */
-export const renamedMacros = (old: Terminal): Terminal =>
-  Object.fromEntries(
-    Object.entries(old).map(([field, value]) => [
-      field,
-      typeof value === 'string'
-        ? value.replace(/\$\(EMPTYFILE\)/gi, () => '$(TERMINATERESPONSE)')
-        : value,
-    ])
-  ) as Terminal
-
-/**
- * A form that an earlier version has saved, when a command in a file was up to
- * `$(BATCHFILE)` and nobody could say what the model is told. That is now in the preset
- * that starts the same program, if there is one.
- */
-export function upgradedTerminal(old: Partial<Terminal>): Terminal {
-  const shell = old.shell ?? ''
-  const preset = SHELL_PRESETS.find(
-    ({ terminal }) =>
-      terminal.writeToFile && nameOf(programOf(terminal)) === nameOf(shell)
-  )
-  if (!preset) return { ...EMPTY_TERMINAL, ...old }
-  const { terminal } = preset
-  const program = programOf(terminal)
-  if (program === terminal.shell) return { ...terminal, shell }
-  const own = shell.trim().replace(/^"|"$/g, '')
-  return {
-    ...terminal,
-    parameters: terminal.parameters.replace(program, () => own),
-  }
-}

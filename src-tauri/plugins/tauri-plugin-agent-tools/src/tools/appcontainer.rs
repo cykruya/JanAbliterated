@@ -1111,7 +1111,7 @@ mod tests {
 
     fn shell(program: &str, args: &[&str]) -> ShellConfig {
         let args = args.iter().map(|arg| arg.to_string()).collect();
-        ShellConfig { args, ..ShellConfig::new(program.into()) }
+        ShellConfig { program: program.into(), args, verbatim: false }
     }
 
     #[test]

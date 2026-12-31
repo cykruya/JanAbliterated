@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tauri_plugin_agent_tools::notes::{note, with_note};
 use tauri_plugin_agent_tools::tools::calls::{self as running, Outcome, Tell, Waited};
-use tauri_plugin_agent_tools::tools::{ImageContentPart, ShellBackgrounded, ShellEvent};
+use tauri_plugin_agent_tools::tools::ImageContentPart;
 use tokio::sync::{oneshot, Notify};
 use tokio::time::{error::Elapsed, timeout};
 
@@ -120,7 +120,6 @@ impl Drop for Call {
 }
 
 /// Keep what a server says of a call by itself, until the model is to be told.
-#[cfg(not(feature = "cli"))]
 pub(super) fn reported(server: &str, progress: &rmcp::model::ProgressNotificationParam) {
     if let Some(server) = BUSY.lock().unwrap().get_mut(server) {
         let said = Progress {
@@ -461,15 +460,9 @@ pub(crate) async fn call_tool(
         },
         stop: Arc::new(move || stop.notify_one()),
         result: result_of_it,
-        tell: caller.tell.clone(),
+        tell: caller.tell,
     };
-    let late = |id| {
-        if let Tell::Sink(sink) = &caller.tell {
-            let timeout_secs = limits.wait.unwrap_or_default().as_secs();
-            sink(ShellEvent::Backgrounded(ShellBackgrounded { id, timeout_secs }));
-        }
-    };
-    match running::attend(caller.thread, call, limits.wait, late).await {
+    match running::attend(caller.thread, call, limits.wait).await {
         Waited::StillRunning(text) => Ok(CallToolResult::success(vec![ContentBlock::text(text)])),
         Waited::Ended(outcome) => match whole.lock().unwrap().take() {
             Some((answer, same)) if same == outcome => answer,
@@ -479,7 +472,6 @@ pub(crate) async fn call_tool(
 }
 
 #[cfg(test)]
-#[cfg(not(feature = "cli"))]
 mod tests {
     use super::super::progress::JanClientHandler;
     use super::*;

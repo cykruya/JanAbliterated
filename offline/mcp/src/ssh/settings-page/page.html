@@ -210,17 +210,13 @@ function change(values) {
 }
 const set = (id, value) => change({ [`SSH_REMOTE_MCP_${NAMES[id]}`]: value });
 
-// The form, which is that of Settings > Shell. Without all of its fields, the rest is what
-// ownForm in ../terminal.js makes of it.
+// The form, which is that of Settings > Shell. See ownForm in ../terminal.js.
 const variable = (field) => `SSH_REMOTE_MCP_${field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase()}`;
-const stem = (program) => program.trim().replace(/^"|"$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
 function form() {
+  if (env[variable("shell")] === undefined) return PRESETS[0].form;
   const own = {};
   for (const field in FIELDS) own[field] = env[variable(field)] || "";
-  if (env[variable("lineEnd")] !== undefined) return own;
-  const shell = own.shell.trim() || "powershell.exe";
-  const preset = PRESETS.find(({ form }) => form.writeToFile === "true" && stem(form.shell) === stem(shell));
-  return { ...own, ...(preset && preset.form), shell };
+  return own;
 }
 /** All of them, since they belong together. */
 const fill = (fields) => change(Object.fromEntries(Object.entries({ ...form(), ...fields }).map(([field, value]) => [variable(field), value])));

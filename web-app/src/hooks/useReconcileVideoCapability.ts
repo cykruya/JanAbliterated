@@ -57,6 +57,13 @@ export function useReconcileVideoCapability(
         const model = provider?.models.find((m) => m.id === modelId)
         if (!provider || !model) return
 
+        // What the user has switched on or off stays so.
+        if (
+          (model as { _userConfiguredCapabilities?: boolean })
+            ._userConfiguredCapabilities
+        )
+          return
+
         const caps = model.capabilities ?? []
         const hasVideo = caps.includes('video')
         if (hasVideo === supportsVideo) return // already correct

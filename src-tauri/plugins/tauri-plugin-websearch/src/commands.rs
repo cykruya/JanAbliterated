@@ -34,7 +34,7 @@ pub async fn web_search(
     Ok(search(query, clamp_count(count)).await?)
 }
 
-/// Reads a web page as bounded text.
+/// Reads a web page as text.
 #[tauri::command]
 pub async fn web_fetch(url: String) -> Result<FetchedPage, WebSearchError> {
     let url = url.trim();

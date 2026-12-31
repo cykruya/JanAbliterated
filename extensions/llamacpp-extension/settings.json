@@ -14,7 +14,7 @@
   {
     "key": "models_max",
     "title": "Max Concurrently Loaded Models",
-    "description": "Maximum number of models the router will keep loaded at once. 0 = unlimited.",
+    "description": "Maximum number of models that stay loaded at once. 0 = unlimited. If an embedding model is installed, it does not count: it is loaded in addition when it is needed.",
     "controllerType": "input",
     "controllerProps": {
       "value": 1,

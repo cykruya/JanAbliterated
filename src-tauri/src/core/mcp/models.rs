@@ -123,6 +123,10 @@ fn default_max_tool_output_chars() -> u64 {
     super::constants::DEFAULT_MCP_MAX_TOOL_OUTPUT_CHARS
 }
 
+fn default_command_replacements() -> String {
+    super::constants::DEFAULT_MCP_COMMAND_REPLACEMENTS.to_string()
+}
+
 /// Runtime MCP settings that can be adjusted via UI
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,6 +169,9 @@ pub struct McpSettings {
     /// Per-tool-result character cap; `0` disables it.
     #[serde(default = "default_max_tool_output_chars")]
     pub max_tool_output_chars: u64,
+    /// What to run instead of a command. See `program::program`.
+    #[serde(default = "default_command_replacements")]
+    pub command_replacements: String,
 }
 
 impl Default for McpSettings {
@@ -187,6 +194,7 @@ impl Default for McpSettings {
             router_model_provider: String::new(),
             router_model_id: String::new(),
             max_tool_output_chars: super::constants::DEFAULT_MCP_MAX_TOOL_OUTPUT_CHARS,
+            command_replacements: default_command_replacements(),
         }
     }
 }
@@ -280,7 +288,6 @@ pub struct ToolWithServer {
     pub meta: Option<serde_json::Value>,
 }
 
-#[cfg(not(feature = "cli"))]
 impl ToolWithServer {
     pub fn new(tool: rmcp::model::Tool, server: &str) -> Self {
         Self {

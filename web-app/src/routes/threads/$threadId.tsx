@@ -107,7 +107,8 @@ import { IconAlertCircle, IconRefresh, IconLoader2 } from '@tabler/icons-react'
 import { useToolApproval } from '@/hooks/useToolApproval'
 import { useToolApprovalRequests } from '@/hooks/useToolApprovalRequests'
 import { useToolCallRuntime } from '@/hooks/useToolCallRuntime'
-import { WEB_TOOL_NAMES, executeWebTool } from '@/lib/webSearchTool'
+import { isWebTool, executeWebTool } from '@/lib/webSearchTool'
+import { mcpToolOf } from '@/lib/mcpToolNames'
 import {
   CHAT_AGENT_TOOL_NAMES,
   executeAgentTool,
@@ -221,7 +222,7 @@ function chatShellRoute(
   if (toolName === RUNNING_CALL_TOOL) return 'builtin'
   if (!CHAT_AGENT_TOOL_NAMES.has(toolName)) return 'other'
   if (chatShellMode(threadId) !== 'disabled') return 'builtin'
-  return useAppState.getState().mcpToolNames.has(toolName) ? 'other' : 'disabled'
+  return mcpToolOf(toolName) ? 'other' : 'disabled'
 }
 
 function isDisabledChatAgentTool(toolName: string, threadId: string): boolean {
@@ -234,7 +235,7 @@ function isDisabledChatAgentTool(toolName: string, threadId: string): boolean {
 function isAutoAllowedTool(toolName: string, threadId: string): boolean {
   return (
     useAppState.getState().ragToolNames.has(toolName) ||
-    WEB_TOOL_NAMES.has(toolName) ||
+    isWebTool(toolName) ||
     toolName === RUNNING_CALL_TOOL ||
     (chatShellRoute(toolName, threadId) === 'builtin' &&
       !isUnconfined(chatShellMode(threadId)))
@@ -681,7 +682,6 @@ function ThreadDetail() {
       }
 
       const ragToolNames = useAppState.getState().ragToolNames
-      const mcpToolNames = useAppState.getState().mcpToolNames
 
       // Keep the thread marked busy while awaiting approval and executing tools,
       // since streaming has already ended and isSessionBusy's tools-array read isn't reactive.
@@ -766,7 +766,7 @@ function ThreadDetail() {
             const ctxLen = useModelProvider.getState().selectedModel?.settings
               ?.ctx_len?.controller_props?.value
             const maxOutputChars = deriveToolOutputCap(
-              typeof ctxLen === 'number' ? ctxLen : undefined,
+              readCtxLen(ctxLen) ?? readCtxLen(launchedCtxLenRef.current),
               useMCPServers.getState().settings.maxToolOutputContextPercent
             )
 
@@ -774,7 +774,7 @@ function ThreadDetail() {
             // a hung MCP server) must not hold the loop, and the thread, busy.
             const result = await untilAborted<ToolRunResult>(
               (async () => {
-                if (WEB_TOOL_NAMES.has(toolName)) {
+                if (isWebTool(toolName)) {
                   return await executeWebTool(toolName, toolCall.input, {
                     maxOutputChars,
                   })
@@ -792,12 +792,15 @@ function ThreadDetail() {
                     projectId: projectId,
                     scope: projectId ? 'project' : 'thread',
                   })
-                } else if (mcpToolNames.has(toolName)) {
+                }
+                const tool = mcpToolOf(toolName)
+                if (tool) {
                   // Give the backend the budget scaled to the window; it narrows
                   // that against the user's configured ceiling. Cancellable, so
                   // Stop ends the call on the backend as well as in this loop.
                   const call = serviceHub.mcp().callToolWithCancellation({
-                    toolName,
+                    toolName: tool.name,
+                    serverName: tool.server,
                     arguments: toolCall.input,
                     maxOutputChars,
                     threadId,
@@ -1892,7 +1895,9 @@ function ThreadDetail() {
 
     // Increase context length in steps: <8192 -> 8192 -> 32768 -> x1.5
     const currentCtxLen =
-      (model.settings?.ctx_len?.controller_props?.value as number) ?? 8192
+      readCtxLen(model.settings?.ctx_len?.controller_props?.value) ??
+      readCtxLen(launchedCtxLenRef.current) ??
+      8192
     const maxCtxLen =
       (model.settings?.ctx_len?.controller_props?.max as number) || 131072
 
@@ -2045,13 +2050,6 @@ function ThreadDetail() {
     hasBannerError,
   ])
 
-  // If streaming errors out, discard any queued messages so they don't sit there stuck
-  useEffect(() => {
-    if (status === 'error') {
-      useMessageQueue.getState().clearQueue(threadId)
-    }
-  }, [status, threadId])
-
   // Attach the error to the assistant turn it belongs to so the banner renders
   // alongside any tool-call parts the model already produced. Falls back to the
   // last user message if no assistant message exists yet (e.g. provider 4xx
@@ -2120,13 +2118,6 @@ function ThreadDetail() {
       })
     }
   }, [localThreadMessages, errorEntries, updateMessage])
-
-  // Clear the queue when navigating away from this thread
-  useEffect(() => {
-    return () => {
-      useMessageQueue.getState().clearQueue(threadId)
-    }
-  }, [threadId])
 
   const threadModel = useMemo(
     () => searchThreadModel ?? thread?.model,
