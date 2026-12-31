@@ -93,8 +93,10 @@ export class Channel {
     const found = new Promise((resolve) => {
       look = () => {
         const at = this.said.findIndex(([word]) => words.includes(word));
-        if (at >= 0) resolve(this.said.splice(at, 1)[0]);
-        else if (this.isClosed) resolve(undefined);
+        if (at < 0 && !this.isClosed) return;
+        // The next one, which may come at the same time, is for somebody else.
+        this.listening.delete(look);
+        resolve(at < 0 ? undefined : this.said.splice(at, 1)[0]);
       };
       this.listening.add(look);
       look();

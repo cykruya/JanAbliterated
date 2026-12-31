@@ -953,6 +953,17 @@ const tests = {
         });
       });
 
+      await test("puts in the variables of the other computer, however many there are", async () => {
+        const names = windows ? ["OS", "USERNAME", "SystemDrive", "NUMBER_OF_PROCESSORS", "NOTHING"] : ["HOME", "TMPDIR", "PATH", "LANG", "NOTHING"];
+        const initialize = `${windows ? "$all" : "all"}='${names.map((name) => `$(${name})`).join("|")}'`;
+        const form = withForm({ ...presets.find(({ id }) => id === "powershell-file"), ...(windows ? {} : { shell: "/bin/sh", parameters: "", commandExt: ".sh", prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)" }), initialize });
+        await withServer(ssh(form), async (server) => {
+          const text = await server.call("ssh_exec", { command: windows ? "$all" : 'echo "$all"' });
+          const own = { ...process.env, ...(windows ? {} : { HOME: there, TMPDIR: temp }) };
+          assert.equal(text.split(/\r?\n/)[1], names.map((name) => own[name] || "").join("|"));
+        });
+      });
+
       // On Windows, windows-host.mjs does that.
       for (const way of windows ? [] : ["two-channels", "terminal"]) {
         await test(`can do without ssh-bridge: ${way}`, async () => {
