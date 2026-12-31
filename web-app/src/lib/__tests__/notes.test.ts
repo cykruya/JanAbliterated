@@ -1,17 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { note, takeNote, usePrompts } from '@/hooks/usePrompts'
 import { macrosOf } from '../macros'
-import { fromPrintf, NOTES, notePattern, type NoteId } from '../notes'
-
-describe('fromPrintf', () => {
-  it.each([
-    ['%d seconds, %s', '$(SECONDS) seconds, $(NAME)'],
-    ['%2$s %1$d %1$03lld', '$(NAME) $(SECONDS) $(SECONDS)'],
-    ['100%% %5d %-6.2s %d', '100% $(SECONDS) $(NAME) %d'],
-  ])('understands %j', (format, expected) => {
-    expect(fromPrintf(format, ['SECONDS', 'NAME'])).toBe(expected)
-  })
-})
+import { NOTES, notePattern, type NoteId } from '../notes'
 
 describe('notes', () => {
   beforeEach(() => usePrompts.setState({ texts: {}, tools: {} }))

@@ -7,8 +7,6 @@ import { backendStorage } from '@/lib/backendStorage'
 export const createToolKey = (serverName: string, toolName: string) =>
   `${serverName}::${toolName}`
 
-const isOldFormatKey = (key: string): boolean => !key.includes('::')
-
 type ToolDisabledState = {
   // Global set of disabled tools (server::tool keys), shared across every chat.
   // A tool absent from this list is enabled.
@@ -65,28 +63,6 @@ export const useToolAvailable = create<ToolDisabledState>()(
         disabledTools: state.disabledTools,
         defaultsInitialized: state.defaultsInitialized,
       }),
-      // v2: tool availability is global, not per-thread. Collapse the old
-      // { disabledTools: threadId->keys, defaultDisabledTools } shape onto the
-      // previous global default; per-thread overrides are dropped. Any old
-      // pre-`::` keys force a re-seed from the extension on next boot.
-      migrate: (persistedState: unknown, version: number) => {
-        const state = (persistedState ?? {}) as Record<string, unknown>
-        if (version < 2) {
-          const prevDefault = Array.isArray(state.defaultDisabledTools)
-            ? (state.defaultDisabledTools as string[])
-            : []
-          const clean = prevDefault.filter((k) => !isOldFormatKey(k))
-          return {
-            disabledTools: clean,
-            defaultsInitialized:
-              clean.length === prevDefault.length
-                ? Boolean(state.defaultsInitialized)
-                : false,
-          }
-        }
-        return state
-      },
-      version: 2,
     }
   )
 )

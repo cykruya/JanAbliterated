@@ -1,10 +1,6 @@
 // App Configuration Constants
 pub const CONFIGURATION_FILE_NAME: &str = "settings.json";
 
-/// Tauri bundle `identifier` from `tauri.conf.json`. Used only as a fallback
-/// source for legacy config recovery.
-pub const TAURI_BUNDLE_IDENTIFIER: &str = "jan.abliterated";
-
 // Categorised lists of Jan data directories and files.
 // The factory-reset logic selectively deletes by category based on user choices.
 // Add new entries to the appropriate category so they are picked up automatically.
@@ -59,11 +55,6 @@ mod tests {
     fn configuration_file_name_matches_settings_entry() {
         assert_eq!(CONFIGURATION_FILE_NAME, "settings.json");
         assert!(JAN_DATA_FILES_SETTINGS.contains(&CONFIGURATION_FILE_NAME));
-    }
-
-    #[test]
-    fn tauri_bundle_identifier_is_stable() {
-        assert_eq!(TAURI_BUNDLE_IDENTIFIER, "jan.abliterated");
     }
 
     #[test]

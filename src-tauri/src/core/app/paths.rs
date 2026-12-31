@@ -90,12 +90,7 @@ pub fn data_dir_for<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
 /// The bundle-identifier subdirectory of [`data_dir_for`], e.g.
 /// `<root>/jan.abliterated`.
 ///
-/// Use in place of `app.path().app_data_dir()`. Mirrors Tauri's own definition
-/// (`data_dir()` joined with `config.identifier`) rather than the
-/// `TAURI_BUNDLE_IDENTIFIER` constant, because
-/// `.github/scripts/rename-tauri-app.sh` rewrites the identifier per release
-/// channel (`jan-nightly.ai.app`, ...) and a nightly build has to keep
-/// resolving to its own directory.
+/// Use in place of `app.path().app_data_dir()`, whose definition this mirrors.
 pub fn app_data_dir_for<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
     match env_data_dir() {
         Some(dir) => Ok(dir.join(&app.config().identifier)),

@@ -30,24 +30,6 @@ describe('usePrompts', () => {
     expect(prompt('title', { conversation: 'Hi' })).toContain('Hi')
   })
 
-  it('converts what an earlier version has saved', async () => {
-    const { migrate } = usePrompts.persist.getOptions()
-    const texts = {
-      title: 'Name it: {{conversation}} {{ x }}',
-      oldProgress: 'vor %d s, 100%%',
-      memory: '',
-    }
-    const tools = { chat: { read: { '': 'Mine {{x}} %d' } } }
-    expect(migrate!({ texts, tools }, 0)).toEqual({
-      texts: {
-        title: 'Name it: $(CONVERSATION) {{ x }}',
-        oldProgress: 'vor $(SECONDS) s, 100%',
-        memory: '',
-      },
-      tools,
-    })
-  })
-
   it("follows a tool's own texts except for those the user has changed", () => {
     const scope = serverTools('files')
     setToolText(scope, 'read', 'files[].name', 'Its name')

@@ -19,8 +19,7 @@ export class TauriAppService extends DefaultAppService {
    * and `provider_secrets.enc` based on the keep flags — no frontend
    * snapshot/restore is needed.
    *
-   * localStorage still holds a frozen pre-migration snapshot (kept so a
-   * downgraded build can read it). The reliable clear happens on next startup
+   * The reliable clear of localStorage happens on next startup
    * via a Rust sentinel (see `main.tsx`) — renderer-side removal here is a
    * best-effort supplement that races the restart flush.
    */

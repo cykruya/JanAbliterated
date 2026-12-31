@@ -56,13 +56,14 @@ export default class RagExtension extends RAGExtension {
       'retrieval_threshold',
       this.config.retrievalThreshold
     )
-    // Prefer char-based keys; fall back to legacy token keys for backward compatibility
-    this.config.chunkSizeChars =
-      (await this.getSetting('chunk_size_chars', this.config.chunkSizeChars)) ||
-      (await this.getSetting('chunk_size_tokens', this.config.chunkSizeChars))
-    this.config.overlapChars =
-      (await this.getSetting('overlap_chars', this.config.overlapChars)) ||
-      (await this.getSetting('overlap_tokens', this.config.overlapChars))
+    this.config.chunkSizeChars = await this.getSetting(
+      'chunk_size_chars',
+      this.config.chunkSizeChars
+    )
+    this.config.overlapChars = await this.getSetting(
+      'overlap_chars',
+      this.config.overlapChars
+    )
     this.config.searchMode = await this.getSetting(
       'search_mode',
       this.config.searchMode

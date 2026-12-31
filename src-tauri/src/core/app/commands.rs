@@ -4,7 +4,7 @@ use std::{
 };
 use tauri::{AppHandle, Runtime, State};
 
-use super::constants::{CONFIGURATION_FILE_NAME, TAURI_BUNDLE_IDENTIFIER};
+use super::constants::CONFIGURATION_FILE_NAME;
 use super::models::AppConfiguration;
 use super::paths;
 use super::helpers::copy_dir_recursive;
@@ -13,68 +13,6 @@ use crate::core::state::AppState;
 /// Canonical Jan app support directory (`%APPDATA%/JanAbliterated` on Windows).
 fn resolve_human_readable_app_data_dir() -> Option<PathBuf> {
     paths::data_dir().map(|d| d.join(env!("CARGO_PKG_NAME")))
-}
-
-/// Tauri bundle-id app support directory (e.g. `%APPDATA%/jan.abliterated` on Windows).
-fn resolve_bundle_app_data_dir() -> Option<PathBuf> {
-    paths::data_dir().map(|d| d.join(TAURI_BUNDLE_IDENTIFIER))
-}
-
-/// Keep `%APPDATA%/JanAbliterated/settings.json` as canonical, but recover from legacy or
-/// alternate locations if users removed one directory (#7898).
-fn migrate_legacy_app_configuration(app_data_dir: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(app_data_dir)?;
-    let canonical = app_data_dir.join(CONFIGURATION_FILE_NAME);
-    if canonical.exists() {
-        return Ok(());
-    }
-
-    migrate_from_candidates(&canonical, legacy_app_config_candidate_paths(app_data_dir))
-}
-
-fn migrate_from_candidates(canonical: &Path, candidates: Vec<PathBuf>) -> std::io::Result<()> {
-    if let Some(parent) = canonical.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    for legacy in candidates {
-        if legacy.is_file() {
-            log::info!(
-                "Recovering app configuration from {} to {}",
-                legacy.display(),
-                canonical.display()
-            );
-            fs::copy(&legacy, canonical)?;
-            // Remove the stale copy in the bundle-id folder so the canonical
-            // product-name location is the single source of truth (#7898).
-            if let Err(err) = fs::remove_file(&legacy) {
-                log::warn!("Failed to remove legacy config {}: {err}", legacy.display());
-            }
-            return Ok(());
-        }
-    }
-    Ok(())
-}
-
-fn legacy_app_config_candidate_paths(_app_data_dir: &Path) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-
-    if let Some(bundle_dir) = resolve_bundle_app_data_dir() {
-        paths.push(bundle_dir.join(CONFIGURATION_FILE_NAME));
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        let package_name = env!("CARGO_PKG_NAME");
-        if let Some(config_dir) = dirs::config_dir() {
-            let legacy = config_dir.join(package_name).join(CONFIGURATION_FILE_NAME);
-            if legacy != _app_data_dir.join(CONFIGURATION_FILE_NAME) {
-                paths.push(legacy);
-            }
-        }
-    }
-
-    paths
 }
 
 fn app_data_dir_with_fallback<R: Runtime>(app_handle: &tauri::AppHandle<R>) -> PathBuf {
@@ -96,8 +34,7 @@ fn app_data_dir_with_fallback<R: Runtime>(app_handle: &tauri::AppHandle<R>) -> P
 }
 
 /// Resolve the Jan config file path without an AppHandle (for CLI use).
-/// Canonical location is `%APPDATA%/JanAbliterated/settings.json` (or OS equivalent),
-/// with fallback recovery from bundle-id location when needed.
+/// It is `%APPDATA%/JanAbliterated/settings.json` (or OS equivalent).
 pub fn resolve_config_file_path() -> PathBuf {
     let app_data = resolve_human_readable_app_data_dir().unwrap_or_else(|| {
         let package_name = env!("CARGO_PKG_NAME");
@@ -106,10 +43,6 @@ pub fn resolve_config_file_path() -> PathBuf {
             .unwrap_or_default();
         PathBuf::from(home).join(package_name)
     });
-
-    if let Err(err) = migrate_legacy_app_configuration(&app_data) {
-        log::warn!("Legacy app config migration (CLI) skipped: {err}");
-    }
 
     app_data.join(CONFIGURATION_FILE_NAME)
 }
@@ -157,8 +90,8 @@ pub fn get_app_configurations<R: Runtime>(app_handle: tauri::AppHandle<R>) -> Ap
     }
 
     let app_path = app_data_dir_with_fallback(&app_handle);
-    if let Err(err) = migrate_legacy_app_configuration(&app_path) {
-        log::warn!("Legacy app config migration skipped: {err}");
+    if let Err(err) = fs::create_dir_all(&app_path) {
+        log::warn!("Failed to create {}: {err}", app_path.display());
     }
 
     let configuration_file = app_path.join(CONFIGURATION_FILE_NAME);
@@ -266,8 +199,8 @@ pub fn get_jan_data_folder_path<R: Runtime>(app_handle: tauri::AppHandle<R>) -> 
 #[tauri::command]
 pub fn get_configuration_file_path<R: Runtime>(app_handle: tauri::AppHandle<R>) -> PathBuf {
     let app_path = app_data_dir_with_fallback(&app_handle);
-    if let Err(err) = migrate_legacy_app_configuration(&app_path) {
-        log::warn!("Legacy app config migration skipped: {err}");
+    if let Err(err) = fs::create_dir_all(&app_path) {
+        log::warn!("Failed to create {}: {err}", app_path.display());
     }
     app_path.join(CONFIGURATION_FILE_NAME)
 }
@@ -444,7 +377,6 @@ pub fn app_token(state: State<'_, AppState>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
     use tempfile::tempdir;
 
     #[test]
@@ -487,72 +419,5 @@ mod tests {
         std::os::unix::fs::symlink(&home, &link).unwrap();
         assert!(validate_new_data_folder(&link, Some(&home)).is_err());
         assert!(validate_new_data_folder(&link.join("jan"), Some(&home)).is_ok());
-    }
-
-    #[test]
-    fn migration_recovers_legacy_then_removes_stale_copy() {
-        let tmp = tempdir().expect("temp dir");
-        let canonical_dir = tmp.path().join("Jan");
-        let canonical = canonical_dir.join(CONFIGURATION_FILE_NAME);
-        let legacy = tmp.path().join("jan.ai.app").join(CONFIGURATION_FILE_NAME);
-
-        fs::create_dir_all(legacy.parent().unwrap()).expect("create legacy dir");
-        fs::write(&legacy, r#"{"data_folder":"D:\\jan.ai"}"#).expect("write legacy config");
-
-        migrate_from_candidates(&canonical, vec![legacy.clone()]).expect("migration succeeds");
-
-        let recovered = fs::read_to_string(&canonical).expect("read canonical");
-        assert!(
-            recovered.contains(r#""data_folder":"D:\\jan.ai""#),
-            "settings must be preserved in the canonical location"
-        );
-        assert!(
-            !legacy.exists(),
-            "stale legacy copy must be removed after recovery"
-        );
-    }
-
-    #[test]
-    fn migration_skips_when_canonical_exists() {
-        let tmp = tempdir().expect("temp dir");
-        let canonical_dir = tmp.path().join("Jan");
-        let canonical = canonical_dir.join(CONFIGURATION_FILE_NAME);
-        let legacy = tmp.path().join("jan.ai.app").join(CONFIGURATION_FILE_NAME);
-
-        fs::create_dir_all(canonical.parent().unwrap()).expect("create canonical dir");
-        fs::create_dir_all(legacy.parent().unwrap()).expect("create legacy dir");
-        fs::write(&canonical, r#"{"data_folder":"D:\\kept"}"#).expect("write canonical config");
-        fs::write(&legacy, r#"{"data_folder":"D:\\legacy"}"#).expect("write legacy config");
-
-        migrate_legacy_app_configuration(&canonical_dir).expect("migration succeeds");
-
-        let current = fs::read_to_string(&canonical).expect("read canonical");
-        assert!(current.contains(r#""data_folder":"D:\\kept""#));
-    }
-
-    #[test]
-    fn migration_handles_missing_legacy_files() {
-        let tmp = tempdir().expect("temp dir");
-        let canonical = tmp.path().join("Jan").join(CONFIGURATION_FILE_NAME);
-        let missing = tmp.path().join("missing").join(CONFIGURATION_FILE_NAME);
-
-        migrate_from_candidates(&canonical, vec![missing]).expect("migration succeeds");
-        assert!(!canonical.exists(), "canonical should remain absent");
-    }
-
-    #[test]
-    fn bundle_identifier_matches_tauri_conf() {
-        let conf_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
-        let content = fs::read_to_string(conf_path).expect("read tauri.conf.json");
-        let json: Value = serde_json::from_str(&content).expect("parse tauri.conf.json");
-        let identifier = json
-            .get("identifier")
-            .and_then(|v| v.as_str())
-            .expect("identifier field exists");
-
-        assert_eq!(
-            identifier, TAURI_BUNDLE_IDENTIFIER,
-            "TAURI_BUNDLE_IDENTIFIER must stay synced with tauri.conf.json"
-        );
     }
 }

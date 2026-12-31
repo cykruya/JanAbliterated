@@ -311,9 +311,6 @@ export const useModelProvider = create<ModelProviderState>()(
         ...state,
         providers: state.providers.map(stripProviderSecrets),
       }),
-      // Earlier builds had the same fields.
-      migrate: (stored) => stored as ModelProviderState,
-      version: 22,
     }
   )
 )

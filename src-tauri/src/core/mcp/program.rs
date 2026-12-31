@@ -140,31 +140,6 @@ fn decode(bytes: &[u8]) -> String {
     }
 }
 
-/// `server` as it is configured since the servers that come with the app are named by
-/// their files, if it is one of them in the form of before: `npx -y <package>`, for which
-/// those files ran although it said something else. Only for [`crate::core::setup`].
-pub fn upgraded(server: &Value) -> Option<Value> {
-    const FILES: [(&str, &str, &str); 5] = [
-        ("npx", "@modelcontextprotocol/server-filesystem", "filesystem"),
-        ("npx", "@modelcontextprotocol/server-sequential-thinking", "sequential-thinking"),
-        ("npx", "serper-search-scrape-mcp-server", "serper"),
-        ("npx", "ssh-remote-mcp", "ssh"),
-        ("uvx", "mcp-server-fetch", "fetch"),
-    ];
-    let command = server.get("command")?.as_str()?;
-    let args = server.get("args")?.as_array()?;
-    let at = args.iter().position(|arg| !matches!(arg.as_str(), Some("-y" | "--yes")))?;
-    let (_, _, file) = FILES
-        .iter()
-        .find(|(runner, package, _)| *runner == command && args[at] == *package)?;
-    let mut server = server.clone();
-    server["command"] = "$(NODE)".into();
-    server["args"] = std::iter::once(Value::from(format!("$(MCPSERVERS){file}.js")))
-        .chain(args[at + 1..].iter().cloned())
-        .collect();
-    Some(server)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,23 +241,5 @@ mod tests {
         assert!(node().is_err());
         // Others do without.
         assert!(run(app.path(), "/bin/other", json!([]), "").is_ok());
-    }
-
-    #[test]
-    fn what_was_configured_before_is_what_ran() {
-        let before = json!({ "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\a b", "-y"], "active": true });
-        let after = json!({ "command": "$(NODE)", "args": ["$(MCPSERVERS)filesystem.js", "C:\\a b", "-y"], "active": true });
-        assert_eq!(upgraded(&before), Some(after.clone()));
-        assert_eq!(upgraded(&after), None);
-        for other in [
-            json!({ "command": "npx", "args": ["some-other-server"] }),
-            json!({ "command": "npx", "args": ["ssh-remote-mcp@0.2.4"] }),
-            json!({ "command": "uvx", "args": ["ssh-remote-mcp"] }),
-            json!({ "command": "npx", "args": [] }),
-            json!({ "type": "http", "url": "http://a" }),
-            json!("no"),
-        ] {
-            assert_eq!(upgraded(&other), None);
-        }
     }
 }

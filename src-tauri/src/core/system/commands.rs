@@ -68,10 +68,10 @@ fn delete_common_data(data_folder: &std::path::Path) {
     }
 }
 
-/// Delete cross-category settings (store.json) — only during a full wipe
+/// Delete cross-category settings — only during a full wipe
 /// when the user is not keeping any data.
 fn delete_settings(data_folder: &std::path::Path) {
-    log::info!("Deleting cross-category settings (store.json)");
+    log::info!("Deleting cross-category settings");
     for file in JAN_DATA_FILES_SETTINGS {
         remove_file(data_folder, file);
     }
@@ -240,7 +240,7 @@ pub fn factory_reset<R: Runtime>(
                 delete_models_and_configs(&data_folder);
             }
 
-            // store.json spans all categories; only wipe it when nothing is kept
+            // They span all categories; only wipe it when nothing is kept
             if !keep_app_data && !keep_models_and_configs {
                 delete_settings(&data_folder);
             }

@@ -17,7 +17,6 @@
     "log:default",
     "core:webview:allow-create-webview-window",
     "opener:allow-open-url",
-    "store:default",
     {
       "identifier": "http:default",
       "allow": [

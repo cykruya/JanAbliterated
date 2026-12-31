@@ -127,7 +127,7 @@ describe('useChatShell', () => {
           limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },
           offThreads: { t1: true },
         },
-        version: 3,
+        version: 0,
       })
     )
     const record = disk.get('setting-chat-shell')!
@@ -145,7 +145,7 @@ describe('useChatShell', () => {
   it('has the usual limits after an update that brings new ones', async () => {
     disk.set(
       'setting-chat-shell',
-      JSON.stringify({ state: { limits: { outputLines: 7 } }, version: 1 })
+      JSON.stringify({ state: { limits: { outputLines: 7 } }, version: 0 })
     )
     await useChatShell.persist.rehydrate()
     expect(useChatShell.getState().limits).toEqual({
@@ -175,33 +175,4 @@ describe('useChatShell', () => {
   })
 
   // The form had other fields, or other names for what is in there.
-  it('begins anew with the form that an earlier version has saved', async () => {
-    const restored = async (version: number) => {
-      disk.set(
-        'setting-chat-shell',
-        JSON.stringify({
-          state: { mode: 'unrestricted', offThreads: {}, terminal: own },
-          version,
-        })
-      )
-      await useChatShell.persist.rehydrate()
-      expect(useChatShell.getState().mode).toBe('unrestricted')
-      return useChatShell.getState().terminal
-    }
-    const own = { ...DEFAULT_TERMINAL, shell: 'other' }
-    expect(await restored(2)).toEqual(DEFAULT_TERMINAL)
-    expect(await restored(3)).toEqual(own)
-  })
-
-  it('has the default shell with settings saved before there was a choice', async () => {
-    disk.set(
-      'setting-chat-shell',
-      JSON.stringify({ state: { mode: 'unrestricted', offThreads: {} }, version: 1 })
-    )
-    await useChatShell.persist.rehydrate()
-    expect(useChatShell.getState()).toMatchObject({
-      mode: 'unrestricted',
-      terminal: DEFAULT_TERMINAL,
-    })
-  })
 })

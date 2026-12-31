@@ -25,11 +25,4 @@ describe('renderInstructions', () => {
     expect(out.endsWith(' C')).toBe(true)
   })
 
-  it('still knows how the date was written before', () => {
-    const [now, before] = ['$(CurrentDate)', '{{ current_date }}'].map((date) =>
-      renderInstructions(`Today is ${date}. $(date) {{other}}`)
-    )
-    expect(before).toBe(now)
-    expect(now).toMatch(/^Today is \w+ \d+, \d+\. \$\(date\) \{\{other\}\}$/)
-  })
 })

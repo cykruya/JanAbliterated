@@ -175,7 +175,6 @@ export const useHardware = create<HardwareStore>()(
             ...data,
             cpu: {
               ...data.cpu,
-              // Cortex migration - ensure instructions data ready
               instructions: [],
             },
             ram: {

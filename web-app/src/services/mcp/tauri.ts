@@ -49,14 +49,7 @@ export class TauriMCPService extends DefaultMCPService {
       return defaultResponse()
     }
 
-    const { mcpServers, mcpSettings, ...legacyServers } = parsed
-    const hasLegacyServers = Object.keys(legacyServers).length > 0
-
-    const normalizedServers: MCPServers =
-      (isPlainObject(mcpServers) ? (mcpServers as MCPServers) : undefined) ??
-      (hasLegacyServers && isPlainObject(legacyServers)
-        ? (legacyServers as MCPServers)
-        : ({} as MCPServers))
+    const { mcpServers, mcpSettings } = parsed
 
     const normalizedSettings: MCPSettings = {
       ...DEFAULT_MCP_SETTINGS,
@@ -64,7 +57,7 @@ export class TauriMCPService extends DefaultMCPService {
     }
 
     return {
-      mcpServers: normalizedServers,
+      mcpServers: isPlainObject(mcpServers) ? (mcpServers as MCPServers) : {},
       mcpSettings: normalizedSettings,
     }
   }

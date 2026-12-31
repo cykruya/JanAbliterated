@@ -85,11 +85,9 @@ export const useAttachments = create<AttachmentsStore>()((set) => ({
           prev.retrievalThreshold,
         chunkSizeChars:
           (map.get('chunk_size_chars') as number | undefined) ??
-          (map.get('chunk_size_tokens') as number | undefined) ??
           prev.chunkSizeChars,
         overlapChars:
           (map.get('overlap_chars') as number | undefined) ??
-          (map.get('overlap_tokens') as number | undefined) ??
           prev.overlapChars,
         searchMode:
           (map.get('search_mode') as 'auto' | 'ann' | 'linear' | undefined) ??

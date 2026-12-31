@@ -113,12 +113,6 @@ export const useChatShell = create<ChatShellState>()(
       name: localStorageKey.settingChatShell,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
-      version: 3,
-      // The builds before had other fields in the form.
-      migrate: (stored) => ({
-        ...((stored ?? {}) as Partial<ChatShellState>),
-        terminal: DEFAULT_TERMINAL,
-      }),
       // A field that was not there yet when the form was saved is empty.
       merge: (stored, state) => {
         const saved = (stored ?? {}) as Partial<ChatShellState>

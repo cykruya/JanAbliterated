@@ -86,19 +86,6 @@ export const useWebSearchConfig = create<WebSearchConfigState>()(
       name: localStorageKey.settingWebSearch,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
-      version: 1,
-      // Before, there were `{query}`, `{count}` and `{api_key}`.
-      migrate: (stored) => {
-        const state = stored as WebSearchConfigState
-        const engine = { ...EMPTY_SEARCH_ENGINE, ...state.engine }
-        for (const field of ['url', 'headers', 'body'] as const) {
-          engine[field] = engine[field]
-            .split('{query}').join('$(QUERY)')
-            .split('{count}').join('$(COUNT)')
-            .split('{api_key}').join('$(APIKEY)')
-        }
-        return { ...state, engine }
-      },
       partialize: (state) => ({
         webSearchEnabled: state.webSearchEnabled,
         engine: state.engine,

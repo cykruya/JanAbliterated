@@ -4,7 +4,6 @@ import { localStorageKey } from '@/constants/localStorage'
 import { backendStorage } from '@/lib/backendStorage'
 import {
   fillNote,
-  fromPrintf,
   notePattern,
   NOTES,
   type NoteId,
@@ -96,21 +95,6 @@ export const usePrompts = create<PromptsState>()(
       name: localStorageKey.settingPrompts,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
-      version: 1,
-      // Before, there were `{{name}}` in the prompts and `%d` in the notes.
-      migrate: (stored) => {
-        const state = stored as PromptsState
-        const texts = Object.entries(state.texts ?? {}).map(([id, text]) => [
-          id,
-          id in NOTES
-            ? fromPrintf(text, NOTES[id as NoteId].values)
-            : text.replace(
-                /\{\{(\w+)\}\}/g,
-                (_, name: string) => `$(${name.toUpperCase()})`
-              ),
-        ])
-        return { ...state, texts: Object.fromEntries(texts) }
-      },
     }
   )
 )

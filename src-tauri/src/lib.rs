@@ -12,7 +12,6 @@ use std::{
     sync::Arc,
 };
 use tauri::{Emitter, Manager, RunEvent};
-use tauri_plugin_store::StoreExt;
 use tokio::sync::Mutex;
 
 macro_rules! invoke_commands_with_extras {
@@ -238,7 +237,6 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_http::init())
-        .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_llamacpp::init())
         .plugin(tauri_plugin_vector_db::init(
@@ -310,38 +308,6 @@ pub fn run() {
                     ])
                     .build(),
             )?;
-            // Reap the llama-server router a 0.8.4 that was updated in place left
-            // running. It cannot be stopped by the version that started it.
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            {
-                let data_folder = get_jan_data_folder_path(app.handle().clone());
-                tauri::async_runtime::spawn_blocking(move || {
-                    let killed = core::system::orphans::sweep_orphaned_engines(&data_folder);
-                    if killed > 0 {
-                        log::warn!("Reaped {killed} engine process(es) left by a previous Jan");
-                    }
-                });
-            }
-
-            // Start migration
-            let mut store_path = get_jan_data_folder_path(app.handle().clone());
-            store_path.push("store.json");
-            let store = app
-                .handle()
-                .store(store_path)
-                .expect("Store not initialized");
-            let app_version = app.config().version.clone().unwrap_or_default();
-
-            // Migrate MCP servers
-            if let Err(e) = setup::migrate_mcp_servers(app.handle().clone(), store.clone()) {
-                log::error!("Failed to migrate MCP servers: {e}");
-            }
-
-            // Store the new app version
-            store.set("version", serde_json::json!(app_version));
-            store.save().expect("Failed to save store");
-            // Migration completed
-
             #[cfg(feature = "desktop")]
             if setup::tray_always_visible() {
                 log::info!("Enabling system tray icon");

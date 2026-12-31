@@ -1,95 +1,18 @@
-use std::{fs, sync::Arc, time::Duration};
+use std::{fs, time::Duration};
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
-use tauri::{App, AppHandle, Emitter, Listener, Manager, Runtime, WindowEvent, Wry};
+use tauri::{App, AppHandle, Emitter, Listener, Manager, Runtime, WindowEvent};
 
 #[cfg(feature = "desktop")]
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
 };
-use tauri_plugin_store::Store;
 
 use crate::core::app::commands::get_jan_data_folder_path;
-use crate::core::mcp::{constants::DEFAULT_MCP_CONFIG, program::upgraded};
+use crate::core::mcp::constants::DEFAULT_MCP_CONFIG;
 
 use super::{mcp::helpers::run_mcp_commands, state::AppState};
-
-/// The form of `mcp_config.json` this build writes.
-pub const CURRENT_MCP_SCHEMA_VERSION: i64 = 8;
-
-/// Brings the configuration of the MCP servers up to date.
-pub fn migrate_mcp_servers(
-    app_handle: tauri::AppHandle,
-    store: Arc<Store<Wry>>,
-) -> Result<(), String> {
-    let mcp_version = store
-        .get("mcp_version")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    let config_path = get_jan_data_folder_path(app_handle).join("mcp_config.json");
-    store.set("mcp_version", migrate_mcp_config(&config_path, mcp_version));
-    store.save().expect("Failed to save store");
-    Ok(())
-}
-
-/// Brings a config written at schema `from` up to date, and returns the version
-/// to record. If that fails, because the file could not be read or written just then, it
-/// is tried again at the next start.
-///
-/// `pub` for the upgrade-compat fixture test.
-pub fn migrate_mcp_config(config_path: &std::path::Path, from: i64) -> i64 {
-    if from >= CURRENT_MCP_SCHEMA_VERSION {
-        return from;
-    }
-    let upgraded = edit_servers(config_path, |servers| {
-        let mut changed = false;
-        for server in servers.values_mut() {
-            if let Some(upgraded) = upgraded(server) {
-                *server = upgraded;
-                changed = true;
-            }
-        }
-        changed
-    });
-    match upgraded {
-        Ok(_) => CURRENT_MCP_SCHEMA_VERSION,
-        Err(e) => {
-            log::error!("Failed to bring the MCP servers up to date: {e}");
-            from
-        }
-    }
-}
-
-/// Let `edit` change the `mcpServers` of an `mcp_config.json`. `Ok(true)` when it
-/// says it did, after writing the file; without such an object, or without a
-/// file, there is nothing to change.
-fn edit_servers(
-    config_path: &std::path::Path,
-    edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> bool,
-) -> Result<bool, String> {
-    if !config_path.exists() {
-        return Ok(false);
-    }
-    let config_str =
-        fs::read_to_string(config_path).map_err(|e| format!("Failed to read MCP config: {e}"))?;
-    let mut config: serde_json::Value = serde_json::from_str(&config_str)
-        .map_err(|e| format!("Failed to parse MCP config: {e}"))?;
-
-    let Some(servers) = config.get_mut("mcpServers").and_then(|s| s.as_object_mut()) else {
-        return Ok(false);
-    };
-    let changed = edit(servers);
-    if changed {
-        fs::write(
-            config_path,
-            serde_json::to_string_pretty(&config)
-                .map_err(|e| format!("Failed to serialize MCP config: {e}"))?,
-        )
-        .map_err(|e| format!("Failed to write MCP config: {e}"))?;
-    }
-    Ok(changed)
-}
 
 /// Resolve when the frontend emits `app-ready`, or after `timeout` (so a window
 /// that never signals still proceeds).

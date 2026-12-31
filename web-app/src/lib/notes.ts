@@ -60,16 +60,3 @@ export function notePattern(
     ? new RegExp(`\\n*^${pattern.join('')}\\s*$`, 'gm')
     : undefined
 }
-
-/** A note that was written for `printf`, as in earlier versions. */
-export function fromPrintf(format: string, names: string[] = []): string {
-  let next = 0
-  return format.replace(
-    /%(?:(\d+)\$)?[-+ #0]*\d*(?:\.\d*)?(?:hh|h|ll|l|j|z|t|L|I64|I32)?([diuxXocs%])/g,
-    (all, position, kind: string) => {
-      if (kind === '%') return '%'
-      const name = names[position ? Number(position) - 1 : next++]
-      return name ? `$(${name})` : all
-    }
-  )
-}
