@@ -113,6 +113,7 @@ const h = vi.hoisted(() => {
   useToolAvailableMock.getState = () => toolAvailableState
 
   const toolApprovalState: any = {
+    asksFirst: {},
     approveToolForThread: vi.fn(),
     clearPendingForThread: vi.fn(),
     requestApproval: vi.fn().mockResolvedValue(true),
@@ -1371,7 +1372,9 @@ describe('ThreadDetail route', () => {
         'fetch',
         'thread-1',
         // The prompt offers to trust the whole server, so it needs to know which.
-        'fetch-server'
+        'fetch-server',
+        undefined,
+        false
       )
     })
 

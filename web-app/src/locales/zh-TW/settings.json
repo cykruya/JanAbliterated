@@ -219,8 +219,6 @@
     "description": "讓模型使用 JanAbliterated 內建的工具搜尋和閱讀網頁。",
     "enable": "啟用網頁搜尋",
     "enableDesc": "向支援工具呼叫的模型提供 web_search 和 web_fetch 工具。需要先在下方填寫搜尋引擎。",
-    "timeout": "等待回應的時間（秒）",
-    "timeoutDesc": "搜尋或讀取網頁最多可以花多久。設為 0 則一直等待。",
     "preset": "預設",
     "presetDesc": "用已知的搜尋引擎填入下面的欄位。填入後所有內容仍可編輯。",
     "request": "搜尋請求",
@@ -256,7 +254,20 @@
     "test": "測試",
     "testDesc": "用上面的設定執行一次搜尋。",
     "testRun": "搜尋",
-    "testEmpty": "搜尋引擎有回應，但在上面填寫的位置沒有找到結果。"
+    "testEmpty": "搜尋引擎有回應，但在上面填寫的位置沒有找到結果。",
+    "limits": "限制",
+    "defaultResults": "一次搜尋的結果數",
+    "defaultResultsDesc": "模型沒說要多少筆時用這個數。0 代表能給多少給多少。",
+    "mostResults": "一次搜尋最多的結果數",
+    "mostResultsDesc": "不管模型要多少，都不會超過這個數。0 代表不限制。",
+    "snippetCharacters": "每筆結果的文字（字元）",
+    "snippetCharactersDesc": "結果裡的網頁摘要超過這個長度就截斷。0 代表不限制。",
+    "pageMegabytes": "一次回應的大小（MB）",
+    "pageMegabytesDesc": "網頁或搜尋引擎的回應超過這個大小就算出錯。0 代表不限制。",
+    "userAgent": "瀏覽器名稱",
+    "userAgentDesc": "向網站自稱是什麼瀏覽器。很多網站會拒絕不像瀏覽器的程式。對搜尋引擎來說，標頭裡的 User-Agent 一行優先。",
+    "timeoutSeconds": "等待回應的時間（秒）",
+    "timeoutSecondsDesc": "搜尋或讀取網頁最多可以花多久。設為 0 則一直等待。"
   },
   "shell": {
     "description": "模型在對話中執行命令時可以做什麼。輸入框旁的 Shell 按鈕只控制目前對話是否開啟 Shell。",
@@ -324,7 +335,9 @@
     "terminatorMilliseconds": "Terminator 之後的等待（毫秒）",
     "terminatorMillisecondsDesc": "等待 Shell 在此之後還會輸出的內容（例如提示字元），以免算進下一條命令的輸出。如果 Shell 在那裡不輸出任何內容，從第二條命令起就不再等待。設為 0 則完全不等待。",
     "endMilliseconds": "Shell 結束後的等待（毫秒）",
-    "endMillisecondsDesc": "Shell 結束時（例如執行了 exit）可能還有輸出在路上，等它到達。設為 0 則不等待。"
+    "endMillisecondsDesc": "Shell 結束時（例如執行了 exit）可能還有輸出在路上，等它到達。設為 0 則不等待。",
+    "variables": "環境變數",
+    "variablesDesc": "AppContainer 裡的命令能看到本程式的哪些環境變數，以空格分隔。* 代表全部，裡面可能有金鑰和密碼。暫存資料夾始終用 AppContainer 自己的。"
   },
   "prompts": {
     "description": "JanAbliterated 自己告訴模型的所有內容。沒有在這裡改過的文字會一直跟隨預設值。",
@@ -368,5 +381,12 @@
     "saveFailed": "無法儲存",
     "deleteFailed": "無法刪除",
     "revealFailed": "無法開啟資料夾"
+  },
+  "askFirst": {
+    "web_search": "搜尋前先問我",
+    "web_fetch": "讀取網頁前先問我",
+    "shell": "執行命令前先問我",
+    "documents": "查找附件內容前先問我",
+    "desc": "關閉時，模型不問你就直接執行。"
   }
 }

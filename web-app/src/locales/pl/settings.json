@@ -280,7 +280,9 @@
     "terminatorMilliseconds": "Czekanie po Terminatorze (milisekundy)",
     "terminatorMillisecondsDesc": "Na to, co powłoka jeszcze potem wypisuje, na przykład znak zachęty, aby nie liczyło się to do wyniku następnego polecenia. Jeśli powłoka nic tam nie wypisuje, od drugiego polecenia czekania już nie ma. Przy 0 nie ma go wcale.",
     "endMilliseconds": "Czekanie po zakończeniu powłoki (milisekundy)",
-    "endMillisecondsDesc": "Na wynik, który jest jeszcze w drodze, gdy powłoka się kończy, na przykład przez exit. Przy 0 nie ma czekania."
+    "endMillisecondsDesc": "Na wynik, który jest jeszcze w drodze, gdy powłoka się kończy, na przykład przez exit. Przy 0 nie ma czekania.",
+    "variables": "Zmienne środowiskowe",
+    "variablesDesc": "Zmienne środowiskowe tej aplikacji, które dostają polecenia w AppContainer, oddzielone spacjami. * oznacza wszystkie, a mogą wśród nich być klucze i hasła. Foldery tymczasowe są zawsze te z AppContainer."
   },
   "prompts": {
     "description": "Wszystko, co JanAbliterated sam mówi modelowi. Tekst pozostaje domyślny, dopóki go tu nie zmienisz.",
@@ -324,5 +326,12 @@
     "saveFailed": "Nie udało się zapisać",
     "deleteFailed": "Nie udało się usunąć",
     "revealFailed": "Nie udało się otworzyć folderu"
+  },
+  "askFirst": {
+    "web_search": "Pytaj przed wyszukiwaniem",
+    "web_fetch": "Pytaj przed czytaniem strony",
+    "shell": "Pytaj przed poleceniem",
+    "documents": "Pytaj przed zajrzeniem do załączników",
+    "desc": "Gdy to wyłączone, model robi to bez pytania."
   }
 }

@@ -239,6 +239,8 @@ export async function executeTool(
     allowNetwork?: boolean
     allowLocalNetwork?: boolean
     allowGit?: boolean
+    /** The environment variables of the app it gets, `*` for all; the usual ones if omitted. */
+    variables?: string[]
     terminal?: Terminal
     omitCr?: boolean
     limits?: ShellLimits

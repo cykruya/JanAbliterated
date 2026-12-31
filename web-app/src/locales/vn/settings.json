@@ -280,7 +280,9 @@
     "terminatorMilliseconds": "Chờ sau Terminator (mili giây)",
     "terminatorMillisecondsDesc": "Cho những gì shell còn in ra sau đó, như dấu nhắc lệnh, để không bị tính vào kết quả của lệnh tiếp theo. Nếu shell không in gì ở đó, từ lệnh thứ hai sẽ không chờ nữa. Với 0 thì hoàn toàn không chờ.",
     "endMilliseconds": "Chờ sau khi shell kết thúc (mili giây)",
-    "endMillisecondsDesc": "Cho phần kết quả còn đang trên đường khi shell kết thúc, ví dụ bằng exit. Với 0 thì không chờ."
+    "endMillisecondsDesc": "Cho phần kết quả còn đang trên đường khi shell kết thúc, ví dụ bằng exit. Với 0 thì không chờ.",
+    "variables": "Biến môi trường",
+    "variablesDesc": "Các biến môi trường của ứng dụng mà lệnh trong AppContainer nhận được, cách nhau bằng dấu cách. * là tất cả, có thể gồm cả khóa và mật khẩu. Thư mục tạm luôn là của AppContainer."
   },
   "prompts": {
     "description": "Mọi điều chính JanAbliterated nói với mô hình. Văn bản theo mặc định cho đến khi bạn thay đổi ở đây.",
@@ -324,5 +326,12 @@
     "saveFailed": "Không lưu được",
     "deleteFailed": "Không xóa được",
     "revealFailed": "Không mở được thư mục"
+  },
+  "askFirst": {
+    "web_search": "Hỏi trước khi tìm kiếm",
+    "web_fetch": "Hỏi trước khi đọc trang",
+    "shell": "Hỏi trước khi chạy lệnh",
+    "documents": "Hỏi trước khi xem tệp đính kèm",
+    "desc": "Khi tắt, mô hình thực hiện mà không hỏi."
   }
 }

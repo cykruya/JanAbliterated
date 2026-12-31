@@ -3,7 +3,7 @@
 
 use crate::core::server::provider_secrets::load_provider_keys;
 use serde::Deserialize;
-use tauri_plugin_websearch::{ProxyConfig, SearchConfig, WebAccess};
+use tauri_plugin_websearch::{ProxyConfig, SearchConfig, WebAccess, WebLimits};
 
 /// Names shared with the web app (`constants/localStorage.ts`,
 /// `hooks/useWebSearchConfig.ts`).
@@ -22,13 +22,14 @@ struct Persisted<T> {
 #[serde(rename_all = "camelCase", default)]
 struct SearchState {
     engine: SearchConfig,
-    timeout_seconds: u64,
+    limits: WebLimits,
+    user_agent: String,
 }
 
 impl Default for SearchState {
     fn default() -> Self {
-        let WebAccess { search: engine, timeout_seconds, .. } = WebAccess::default();
-        Self { engine, timeout_seconds }
+        let WebAccess { search: engine, limits, user_agent, .. } = WebAccess::default();
+        Self { engine, limits, user_agent }
     }
 }
 
@@ -71,7 +72,8 @@ fn from_settings(read: impl Fn(&str) -> Option<String>) -> WebAccess {
     let use_proxy = proxy.proxy_enabled && !proxy.proxy_url.trim().is_empty();
     WebAccess {
         search: search.engine,
-        timeout_seconds: search.timeout_seconds,
+        limits: search.limits,
+        user_agent: search.user_agent,
         proxy: use_proxy.then(|| ProxyConfig {
             url: proxy.proxy_url,
             username: proxy.proxy_username,
@@ -107,12 +109,12 @@ mod tests {
     fn reads_what_the_web_app_stores() {
         let access = from_settings(|key| {
             Some(match key {
-                SEARCH_SETTING => r#"{"state":{"webSearchEnabled":true,"engine":{"url":"http://localhost:8090/?q=$(QUERY)","method":"GET","format":"xml","results":"item","link":"link"},"timeoutSeconds":90},"version":0}"#.into(),
+                SEARCH_SETTING => r#"{"state":{"webSearchEnabled":true,"engine":{"url":"http://localhost:8090/?q=$(QUERY)","method":"GET","format":"xml","results":"item","link":"link"},"limits":{"timeoutSeconds":90,"mostResults":0}},"version":0}"#.into(),
                 _ => r#"{"state":{"proxyEnabled":true,"proxyUrl":"http://proxy:3128","proxyIgnoreSSL":true,"noProxy":"localhost, .local","verifyHostSSL":true},"version":0}"#.to_string(),
             })
         });
         assert_eq!(access.search.url, "http://localhost:8090/?q=$(QUERY)");
-        assert_eq!(access.timeout_seconds, 90);
+        assert_eq!((access.limits.timeout_seconds, access.limits.most_results, access.limits.default_results), (90, 0, 5));
         assert_eq!(
             access.search.format,
             tauri_plugin_websearch::ResponseFormat::Xml

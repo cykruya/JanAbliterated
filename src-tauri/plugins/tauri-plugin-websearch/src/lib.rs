@@ -11,8 +11,8 @@ mod engine;
 mod page;
 mod parse;
 
-pub use config::{set_resolver, ProxyConfig, ResponseFormat, SearchConfig, WebAccess};
-pub use engine::{clamp_count, fetch, search};
+pub use config::{set_resolver, ProxyConfig, ResponseFormat, SearchConfig, WebAccess, WebLimits};
+pub use engine::{fetch, search};
 
 use serde::Serialize;
 

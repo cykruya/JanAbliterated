@@ -280,7 +280,9 @@
     "terminatorMilliseconds": "Warten nach dem Terminator (Millisekunden)",
     "terminatorMillisecondsDesc": "Auf das, was die Shell danach noch ausgibt, etwa eine Eingabeaufforderung, damit es nicht zur Ausgabe des nächsten Befehls zählt. Gibt die Shell dort nichts aus, entfällt das Warten ab dem zweiten Befehl. Mit 0 entfällt es ganz.",
     "endMilliseconds": "Warten nach dem Ende der Shell (Millisekunden)",
-    "endMillisecondsDesc": "Auf Ausgaben, die noch unterwegs sind, wenn die Shell endet, zum Beispiel mit exit. Mit 0 wird nicht gewartet."
+    "endMillisecondsDesc": "Auf Ausgaben, die noch unterwegs sind, wenn die Shell endet, zum Beispiel mit exit. Mit 0 wird nicht gewartet.",
+    "variables": "Umgebungsvariablen",
+    "variablesDesc": "Welche Umgebungsvariablen dieser App Befehle im AppContainer bekommen, durch Leerzeichen getrennt. * steht für alle, worunter Schlüssel und Passwörter sein können. Die Ordner für temporäre Dateien sind immer die des AppContainers."
   },
   "prompts": {
     "description": "Alles, was JanAbliterated selbst dem Modell mitteilt. Ein Text folgt seiner Vorgabe, bis du ihn hier änderst.",
@@ -324,5 +326,12 @@
     "saveFailed": "Speichern fehlgeschlagen",
     "deleteFailed": "Löschen fehlgeschlagen",
     "revealFailed": "Der Ordner konnte nicht geöffnet werden"
+  },
+  "askFirst": {
+    "web_search": "Vor einer Suche fragen",
+    "web_fetch": "Vor dem Lesen einer Seite fragen",
+    "shell": "Vor einem Befehl fragen",
+    "documents": "Vor dem Nachsehen in Anhängen fragen",
+    "desc": "Ist das aus, tut das Modell es, ohne zu fragen."
   }
 }

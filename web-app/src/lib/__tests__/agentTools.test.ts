@@ -130,7 +130,9 @@ describe('agentTools', () => {
     executeTool.mockResolvedValue({ content: 'hello', isError: false })
     const { executeAgentTool } = await import('../agentTools')
     const { useChatShell } = await import('@/hooks/useChatShell')
-    const { DEFAULT_TERMINAL } = await import('@/constants/shell')
+    const { DEFAULT_SANDBOX_VARIABLES, DEFAULT_TERMINAL } = await import(
+      '@/constants/shell'
+    )
     await expect(
       executeAgentTool('shell', { command: 'dir' }, 'thread-1')
     ).resolves.toEqual({ content: 'hello' })
@@ -144,6 +146,7 @@ describe('agentTools', () => {
         allowNetwork: true,
         allowLocalNetwork: false,
         allowGit: true,
+        variables: DEFAULT_SANDBOX_VARIABLES.split(' '),
         terminal: DEFAULT_TERMINAL,
         omitCr: true,
         limits: LIMITS(),

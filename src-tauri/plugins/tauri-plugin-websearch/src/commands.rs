@@ -1,4 +1,4 @@
-use crate::{clamp_count, fetch, search, FetchedPage, SearchResult};
+use crate::{fetch, search, FetchedPage, SearchResult};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize, thiserror::Error)]
@@ -31,7 +31,7 @@ pub async fn web_search(
     if query.is_empty() {
         return Err(WebSearchError::new("web_search 'query' must not be empty."));
     }
-    Ok(search(query, clamp_count(count)).await?)
+    Ok(search(query, count).await?)
 }
 
 /// Reads a web page as text.

@@ -7,15 +7,15 @@ use scraper::{ElementRef, Html, Selector};
 use serde_json::Value;
 use url::Url;
 
-const SNIPPET_MAX_CHARS: usize = 500;
-
 /// `body` is the decoded response, `base` the address it came from.
 pub(crate) fn parse_results(
     config: &SearchConfig,
     body: &str,
     base: &Url,
     count: usize,
+    snippet_characters: usize,
 ) -> Result<Vec<SearchResult>, String> {
+    let most = if snippet_characters == 0 { usize::MAX } else { snippet_characters };
     let nested;
     let document = if config.payload.trim().is_empty() {
         body
@@ -36,7 +36,7 @@ pub(crate) fn parse_results(
             Some(SearchResult {
                 url: resolve_link(&row.link, param, base)?,
                 title: squash(&row.title),
-                snippet: clip(&squash(&row.snippet), SNIPPET_MAX_CHARS),
+                snippet: clip(&squash(&row.snippet), most),
                 published_at: Some(squash(&row.date)).filter(|d| !d.is_empty()),
             })
         })

@@ -34,7 +34,9 @@ type ToolApprovalRequestsState = {
     toolName: string,
     threadId: string,
     serverName?: string,
-    shellMode?: UnconfinedMode
+    shellMode?: UnconfinedMode,
+    /** A tool of the app itself that is to ask. */
+    isBuiltIn?: boolean
   ) => Promise<boolean>
   resolveApproval: (toolCallId: string, decision: ApprovalDecision) => void
   clearPendingForThread: (threadId: string) => void
@@ -44,14 +46,21 @@ export const useToolApprovalRequests = create<ToolApprovalRequestsState>()(
   (set, get) => ({
     pending: {},
 
-    requestApproval: (toolCallId, tool, threadId, serverName, shellMode) => {
+    requestApproval: (
+      toolCallId,
+      tool,
+      threadId,
+      serverName,
+      shellMode,
+      isBuiltIn
+    ) => {
       // What the user allows a shell with some rights is not allowed to one
       // with more, nor to an MCP tool of the same name.
       const toolName = shellMode ? `${tool} (${SHELL_MODES[shellMode]})` : tool
       return new Promise<boolean>((resolve) => {
         const settings = useToolApproval.getState()
-        // About MCP tools, which this shell is not.
-        if (settings.allowAllMCPPermissions && !shellMode) {
+        // About MCP tools, which these are not.
+        if (settings.allowAllMCPPermissions && !shellMode && !isBuiltIn) {
           resolve(true)
           return
         }

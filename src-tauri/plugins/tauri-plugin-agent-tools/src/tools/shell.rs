@@ -41,6 +41,8 @@ pub struct Sandbox<'a> {
     pub network: bool,
     pub local_network: bool,
     pub git: bool,
+    /// The environment variables it gets of those of Jan.
+    pub variables: &'a [String],
 }
 
 /// What the model gets for `args`, those of the shell tool.
@@ -129,7 +131,7 @@ async fn start(
         folder: ctx.sandbox.map_or_else(std::env::temp_dir, |s| s.scratch.to_path_buf()),
         folder_there: scratch_there.clone(),
     };
-    let env = proc::environment(scratch_there.as_deref());
+    let env = proc::environment(scratch_there.as_deref().zip(ctx.sandbox.map(|sandbox| sandbox.variables)));
     let mut turn = Turn::new(ctx.thread).await?;
     let running = turn.run(wanted, ctx.limits, env, command, output).await?;
     Ok((running, turn, policy))

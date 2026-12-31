@@ -1,6 +1,6 @@
 //! Sends the configured search request and reads pages.
 
-use crate::config::{SearchConfig, WebAccess};
+use crate::config::{SearchConfig, WebAccess, WebLimits, DEFAULT_USER_AGENT};
 use crate::{page, parse, FetchedPage, SearchResult};
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use regex::{Captures, Regex};
@@ -9,34 +9,27 @@ use std::sync::LazyLock;
 use std::time::Duration;
 use url::Url;
 
-const SEARCH_DEFAULT_COUNT: u32 = 5;
-const SEARCH_MAX_COUNT: u32 = 20;
-/// Far above any page worth reading, low enough not to exhaust memory.
-const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
-
-/// Many sites turn away clients that do not look like a browser. The user can
-/// override it with a `User-Agent` line in the search headers.
-const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-     (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36";
-
-pub fn clamp_count(requested: Option<u64>) -> u32 {
+/// How many results there are to be, if the model has asked for so many.
+fn count_for(limits: &WebLimits, requested: Option<u64>) -> u32 {
+    let most = if limits.most_results == 0 { u32::MAX } else { limits.most_results };
     match requested {
-        Some(0) | None => SEARCH_DEFAULT_COUNT,
-        Some(n) => n.min(SEARCH_MAX_COUNT.into()) as u32,
+        Some(0) | None => if limits.default_results == 0 { most } else { limits.default_results.min(most) },
+        Some(n) => n.min(most.into()) as u32,
     }
 }
 
 /// Searches with the engine the user set up.
-pub async fn search(query: &str, count: u32) -> Result<Vec<SearchResult>, String> {
+pub async fn search(query: &str, count: Option<u64>) -> Result<Vec<SearchResult>, String> {
     let access = crate::config::current();
-    search_with(&access, query, count).await
+    search_with(&access, query, count_for(&access.limits, count)).await
 }
 
 /// Reads a page directly from its site.
 pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
-    let client = http_client(&crate::config::current())?;
+    let access = crate::config::current();
+    let client = http_client(&access)?;
     let url = Url::parse(url).map_err(|e| format!("Invalid URL '{url}': {e}"))?;
-    let response = send(client.get(url).header(USER_AGENT, DEFAULT_USER_AGENT)).await?;
+    let response = send(client.get(url).header(USER_AGENT, user_agent(&access)?), &access.limits).await?;
     let kind = response.content_type.to_ascii_lowercase();
     let html =
         kind.contains("html") || (kind.is_empty() && response.text.trim_start().starts_with('<'));
@@ -70,9 +63,9 @@ async fn search_with(
     if config.url.trim().is_empty() {
         return Err("No search engine is set up. Add one in Settings > Web Search.".to_string());
     }
-    let request = build_request(&http_client(access)?, config, query, count)?;
-    let response = send(request).await?;
-    parse::parse_results(config, &response.text, &response.url, count as usize)
+    let request = build_request(&http_client(access)?, access, query, count)?;
+    let response = send(request, &access.limits).await?;
+    parse::parse_results(config, &response.text, &response.url, count as usize, access.limits.snippet_characters)
 }
 
 // --- Request ----------------------------------------------------------------
@@ -119,12 +112,19 @@ fn fill(
     MACRO.replace_all(template, value).into_owned()
 }
 
+fn user_agent(access: &WebAccess) -> Result<HeaderValue, String> {
+    let given = access.user_agent.trim();
+    HeaderValue::from_str(if given.is_empty() { DEFAULT_USER_AGENT } else { given })
+        .map_err(|_| "Invalid name of the browser in Settings > Web Search.".to_string())
+}
+
 fn build_request(
     client: &reqwest::Client,
-    config: &SearchConfig,
+    access: &WebAccess,
     query: &str,
     count: u32,
 ) -> Result<reqwest::RequestBuilder, String> {
+    let config = &access.search;
     let url = fill(config.url.trim(), percent, config, query, count);
     let url = Url::parse(&url)
         .ok()
@@ -132,7 +132,7 @@ fn build_request(
         .ok_or("The search URL must be a full http(s) address.")?;
 
     let mut headers = HeaderMap::new();
-    headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_USER_AGENT));
+    headers.insert(USER_AGENT, user_agent(access)?);
     for line in config
         .headers
         .lines()
@@ -183,8 +183,8 @@ fn build_request(
 
 fn http_client(access: &WebAccess) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder().use_rustls_tls();
-    if access.timeout_seconds > 0 {
-        builder = builder.timeout(Duration::from_secs(access.timeout_seconds));
+    if access.limits.timeout_seconds > 0 {
+        builder = builder.timeout(Duration::from_secs(access.limits.timeout_seconds));
     }
     if let Some(config) = &access.proxy {
         let mut proxy = reqwest::Proxy::all(config.url.trim())
@@ -218,7 +218,8 @@ struct Response {
     text: String,
 }
 
-async fn send(request: reqwest::RequestBuilder) -> Result<Response, String> {
+async fn send(request: reqwest::RequestBuilder, limits: &WebLimits) -> Result<Response, String> {
+    let most = if limits.page_megabytes == 0 { u64::MAX } else { limits.page_megabytes.saturating_mul(1024 * 1024) };
     // The address may carry an API key, so it stays out of error messages.
     let failed = |e: reqwest::Error| format!("Request failed: {}", describe(&e.without_url()));
     let mut response = request.send().await.map_err(failed)?;
@@ -233,7 +234,7 @@ async fn send(request: reqwest::RequestBuilder) -> Result<Response, String> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(failed)? {
         bytes.extend_from_slice(&chunk);
-        if bytes.len() > MAX_BODY_BYTES {
+        if bytes.len() as u64 > most {
             return Err("The response is too large.".to_string());
         }
     }

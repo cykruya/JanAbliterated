@@ -196,13 +196,20 @@ export async function executeAgentTool(
       input && typeof input === 'object'
         ? (input as Record<string, unknown>)
         : {}
-    const { allowNetwork, allowLocalNetwork, allowGit, omitCr, limits } =
-      useChatShell.getState()
+    const {
+      allowNetwork,
+      allowLocalNetwork,
+      allowGit,
+      variables,
+      omitCr,
+      limits,
+    } = useChatShell.getState()
     const result = await executeTool(dataFolder, threadId, toolName, args, {
       shellMode: chatShellMode(threadId),
       allowNetwork,
       allowLocalNetwork,
       allowGit,
+      variables: variables.split(/\s+/).filter(Boolean),
       terminal: chatTerminal(),
       omitCr,
       limits,

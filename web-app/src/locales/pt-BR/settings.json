@@ -317,7 +317,9 @@
     "terminatorMilliseconds": "Espera após o Terminator (milissegundos)",
     "terminatorMillisecondsDesc": "Para o que o shell ainda imprime depois, como um prompt, para que não conte como saída do próximo comando. Se o shell não imprimir nada ali, não há espera a partir do segundo comando. Com 0, não há espera nenhuma.",
     "endMilliseconds": "Espera após o fim do shell (milissegundos)",
-    "endMillisecondsDesc": "Para a saída que ainda está a caminho quando o shell termina, por exemplo com exit. Com 0, não há espera."
+    "endMillisecondsDesc": "Para a saída que ainda está a caminho quando o shell termina, por exemplo com exit. Com 0, não há espera.",
+    "variables": "Variáveis de ambiente",
+    "variablesDesc": "As variáveis de ambiente deste aplicativo que os comandos no AppContainer recebem, separadas por espaços. * representa todas, que podem incluir chaves e senhas. As pastas temporárias são sempre as do AppContainer."
   },
   "prompts": {
     "description": "Tudo o que o próprio JanAbliterated diz ao modelo. Um texto segue o padrão até você alterá-lo aqui.",
@@ -361,5 +363,12 @@
     "saveFailed": "Não foi possível salvar",
     "deleteFailed": "Não foi possível excluir",
     "revealFailed": "Não foi possível abrir a pasta"
+  },
+  "askFirst": {
+    "web_search": "Perguntar antes de pesquisar",
+    "web_fetch": "Perguntar antes de ler uma página",
+    "shell": "Perguntar antes de um comando",
+    "documents": "Perguntar antes de consultar os anexos",
+    "desc": "Se estiver desativado, o modelo faz isso sem perguntar."
   }
 }

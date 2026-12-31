@@ -45,7 +45,8 @@ import {
   serverTools,
 } from '@/hooks/usePrompts'
 import type { PromptId } from '@/lib/prompts'
-import { WEB_TOOLS } from '@/lib/webSearchTool'
+import { WEB_TOOLS, webToolValues } from '@/lib/webSearchTool'
+import { fillMacros } from '@/lib/macros'
 import {
   RUNNING_CALL_TOOL,
   SHELL_TOOL,
@@ -793,12 +794,17 @@ const toolFor = (
   name: string,
   description: string | undefined,
   inputSchema: unknown,
-  note?: string | null
+  note?: string | null,
+  /** What the macros in all these texts stand for. */
+  values: Record<string, string> = {}
 ): Tool => {
   const tool = describeTool(scope, name, description, inputSchema, note)
+  const schema = normalizeToolInputSchema(tool.schema)
   return {
-    description: tool.description,
-    inputSchema: jsonSchema(normalizeToolInputSchema(tool.schema)),
+    description: tool.description && fillMacros(tool.description, values),
+    inputSchema: jsonSchema(
+      JSON.parse(fillMacros(JSON.stringify(schema), values))
+    ),
   } as Tool
 }
 
@@ -1121,7 +1127,14 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       // Advertised once the user has set up a search engine and switched it on.
       if (isWebSearchActive()) {
         for (const { name, description, inputSchema } of WEB_TOOLS) {
-          toolsRecord[name] = toolFor(CHAT_TOOLS, name, description, inputSchema)
+          toolsRecord[name] = toolFor(
+            CHAT_TOOLS,
+            name,
+            description,
+            inputSchema,
+            undefined,
+            webToolValues()
+          )
         }
       }
 

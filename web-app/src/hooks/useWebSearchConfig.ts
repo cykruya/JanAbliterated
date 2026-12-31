@@ -37,8 +37,32 @@ export const EMPTY_SEARCH_ENGINE: SearchEngineConfig = {
   date: '',
 }
 
-/** That of the backend, which reads it from the same place as the engine. */
-export const DEFAULT_WEB_TIMEOUT_SECONDS = 30
+/**
+ * How much there may be of everything. There is no limit with 0. The backend reads
+ * them from the same place as the engine, and has the same defaults.
+ */
+export type WebLimits = {
+  /** For a search or a page. */
+  timeoutSeconds: number
+  /** The results of a search if the model does not say how many it wants. */
+  defaultResults: number
+  mostResults: number
+  /** The characters of what a result says of its page. */
+  snippetCharacters: number
+  pageMegabytes: number
+}
+
+export const DEFAULT_WEB_LIMITS: WebLimits = {
+  timeoutSeconds: 30,
+  defaultResults: 5,
+  mostResults: 20,
+  snippetCharacters: 500,
+  pageMegabytes: 16,
+}
+
+/** What the backend says it is if there is nothing else: many sites turn away what is no browser. */
+export const DEFAULT_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36'
 
 /** Where the backend looks for the key; never written to settings.json. */
 const API_KEY_SECRET = 'web-search-api-key'
@@ -47,12 +71,13 @@ type WebSearchConfigState = {
   webSearchEnabled: boolean
   engine: SearchEngineConfig
   apiKey: string
-  /** For a search or a page. There is no limit with 0. */
-  timeoutSeconds: number
+  limits: WebLimits
+  userAgent: string
   setWebSearchEnabled: (value: boolean) => void
   updateEngine: (changes: Partial<SearchEngineConfig>) => void
   setApiKey: (value: string) => void
-  setTimeoutSeconds: (value: number) => void
+  setLimits: (values: Partial<WebLimits>) => void
+  setUserAgent: (value: string) => void
 }
 
 // One write at a time, so that the last keystroke is the one that stays.
@@ -64,8 +89,11 @@ export const useWebSearchConfig = create<WebSearchConfigState>()(
       webSearchEnabled: false,
       engine: EMPTY_SEARCH_ENGINE,
       apiKey: '',
-      timeoutSeconds: DEFAULT_WEB_TIMEOUT_SECONDS,
-      setTimeoutSeconds: (timeoutSeconds) => set({ timeoutSeconds }),
+      limits: DEFAULT_WEB_LIMITS,
+      userAgent: '',
+      setLimits: (values) =>
+        set(({ limits }) => ({ limits: { ...limits, ...values } })),
+      setUserAgent: (userAgent) => set({ userAgent }),
       setWebSearchEnabled: (webSearchEnabled) => set({ webSearchEnabled }),
       updateEngine: (changes) =>
         set((state) => ({ engine: { ...state.engine, ...changes } })),
@@ -89,7 +117,8 @@ export const useWebSearchConfig = create<WebSearchConfigState>()(
       partialize: (state) => ({
         webSearchEnabled: state.webSearchEnabled,
         engine: state.engine,
-        timeoutSeconds: state.timeoutSeconds,
+        limits: state.limits,
+        userAgent: state.userAgent,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return

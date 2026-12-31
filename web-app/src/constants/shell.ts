@@ -43,6 +43,10 @@ export const LINE_ENDS: Record<Terminal['lineEnd'], string> = {
   cr: 'CR (Mac OS)',
 }
 
+/** What programs need to run at all, as in the backend (`CONFINED_ENV`). */
+export const DEFAULT_SANDBOX_VARIABLES =
+  'PATH HOME USERPROFILE LANG TERM SystemRoot SystemDrive windir ComSpec PATHEXT ProgramFiles ProgramData OS LOCALAPPDATA APPDATA'
+
 /** Those of the backend, for a call that does not say. */
 export const DEFAULT_SHELL_LIMITS: ShellLimits = {
   startSeconds: 60,

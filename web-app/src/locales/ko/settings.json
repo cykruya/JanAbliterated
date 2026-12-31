@@ -503,7 +503,9 @@
     "terminatorMilliseconds": "Terminator 뒤에 기다리는 시간(밀리초)",
     "terminatorMillisecondsDesc": "프롬프트처럼 셸이 그 뒤에 출력하는 내용을 기다려 다음 명령의 출력에 섞이지 않게 합니다. 셸이 거기서 아무것도 출력하지 않으면 두 번째 명령부터는 기다리지 않습니다. 0이면 전혀 기다리지 않습니다.",
     "endMilliseconds": "셸이 끝난 뒤 기다리는 시간(밀리초)",
-    "endMillisecondsDesc": "exit 등으로 셸이 끝날 때 아직 도착하지 않은 출력을 기다립니다. 0이면 기다리지 않습니다."
+    "endMillisecondsDesc": "exit 등으로 셸이 끝날 때 아직 도착하지 않은 출력을 기다립니다. 0이면 기다리지 않습니다.",
+    "variables": "환경 변수",
+    "variablesDesc": "AppContainer의 명령이 받는 이 앱의 환경 변수. 공백으로 구분합니다. *는 전부를 뜻하며 키와 비밀번호가 들어 있을 수 있습니다. 임시 폴더는 항상 AppContainer의 것입니다."
   },
   "prompts": {
     "description": "JanAbliterated가 모델에 직접 전달하는 모든 텍스트입니다. 여기서 바꾸지 않은 텍스트는 기본값을 따릅니다.",
@@ -547,5 +549,12 @@
     "saveFailed": "저장할 수 없습니다",
     "deleteFailed": "삭제할 수 없습니다",
     "revealFailed": "폴더를 열 수 없습니다"
+  },
+  "askFirst": {
+    "web_search": "검색하기 전에 묻기",
+    "web_fetch": "페이지를 읽기 전에 묻기",
+    "shell": "명령을 실행하기 전에 묻기",
+    "documents": "첨부 파일을 찾아보기 전에 묻기",
+    "desc": "꺼져 있으면 모델이 묻지 않고 실행합니다."
   }
 }

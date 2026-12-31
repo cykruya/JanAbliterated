@@ -325,7 +325,9 @@
     "terminatorMilliseconds": "Espera després del Terminator (mil·lisegons)",
     "terminatorMillisecondsDesc": "Per al que l’intèrpret encara imprimeix després, com ara un indicador, de manera que no compti com a sortida de l’ordre següent. Si l’intèrpret no hi imprimeix res, no s’espera a partir de la segona ordre. Amb 0 no s’espera mai.",
     "endMilliseconds": "Espera després que acabi l’intèrpret (mil·lisegons)",
-    "endMillisecondsDesc": "Per a la sortida que encara és en camí quan l’intèrpret acaba, per exemple amb exit. Amb 0 no s’espera."
+    "endMillisecondsDesc": "Per a la sortida que encara és en camí quan l’intèrpret acaba, per exemple amb exit. Amb 0 no s’espera.",
+    "variables": "Variables d’entorn",
+    "variablesDesc": "Les variables d’entorn d’aquesta aplicació que reben les ordres a l’AppContainer, separades per espais. * les representa totes, que poden incloure claus i contrasenyes. Les carpetes temporals són sempre les de l’AppContainer."
   },
   "prompts": {
     "description": "Tot el que el mateix JanAbliterated diu al model. Un text segueix el valor predeterminat fins que el canviïs aquí.",
@@ -369,5 +371,12 @@
     "saveFailed": "No s’ha pogut desar",
     "deleteFailed": "No s’ha pogut eliminar",
     "revealFailed": "No s’ha pogut obrir la carpeta"
+  },
+  "askFirst": {
+    "web_search": "Pregunta abans de cercar",
+    "web_fetch": "Pregunta abans de llegir una pàgina",
+    "shell": "Pregunta abans d’una ordre",
+    "documents": "Pregunta abans de mirar els fitxers adjunts",
+    "desc": "Si està desactivat, el model ho fa sense preguntar."
   }
 }

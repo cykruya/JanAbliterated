@@ -321,6 +321,7 @@ pub async fn execute_tool(
     allow_network: Option<bool>,
     allow_local_network: Option<bool>,
     allow_git: Option<bool>,
+    variables: Option<Vec<String>>,
     terminal: Terminal,
     omit_cr: Option<bool>,
     limits: Option<ShellLimits>,
@@ -336,12 +337,14 @@ pub async fn execute_tool(
             // Nothing else creates them before the first command of a chat.
             let workspace = workspace::ensure_thread_workspace(&data_folder, &thread_id).await?;
             let scratch = workspace::ensure_scratch_dir(&thread_id).await?;
+            let variables = variables.unwrap_or_else(|| proc::CONFINED_ENV.iter().map(|name| name.to_string()).collect());
             let sandbox = Sandbox {
                 scratch: &scratch,
                 data_folder: Some(&data_folder),
                 network: allow_network.unwrap_or(false),
                 local_network: allow_local_network.unwrap_or(false),
                 git: allow_git.unwrap_or(false),
+                variables: &variables,
             };
             let ctx = ShellContext {
                 thread: &thread_id,
@@ -386,7 +389,7 @@ mod tests {
     ) -> Result<ToolResult, AgentToolsError> {
         let data = data.to_string_lossy().to_string();
         let terminal = unix_preset("bash-file", "bash");
-        execute_tool(data, thread.into(), name.into(), args, mode, None, None, None, terminal, None, None).await
+        execute_tool(data, thread.into(), name.into(), args, mode, None, None, None, None, terminal, None, None).await
     }
 
     const T1: &str = "thread-one";
@@ -498,6 +501,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
                 unix_preset("bash", "bash"),
                 omit_cr,
                 None,
@@ -525,6 +529,7 @@ mod tests {
                 "shell".into(),
                 json!({ "command": "echo \"$0\"; exit" }),
                 Some(ShellMode::Unrestricted),
+                None,
                 None,
                 None,
                 None,

@@ -1,9 +1,22 @@
 import { webSearch, webFetch } from '@janhq/tauri-plugin-websearch-api'
 import { useMCPServers } from '@/hooks/useMCPServers'
 import { note } from '@/hooks/usePrompts'
-import { isWebSearchActive } from '@/hooks/useWebSearchConfig'
+import {
+  isWebSearchActive,
+  useWebSearchConfig,
+} from '@/hooks/useWebSearchConfig'
 
 const WEB_TOOL_NAMES = new Set(['web_search', 'web_fetch'])
+
+/** The macros in what these tools say of themselves, with what the user has set. */
+export const webToolValues = () => {
+  const { defaultResults, mostResults } = useWebSearchConfig.getState().limits
+  const most = mostResults || 'no limit'
+  return {
+    DEFAULTRESULTS: String(defaultResults || most),
+    MOSTRESULTS: String(most),
+  }
+}
 
 /** Whether a call is one for Jan's own web tools: an MCP server may have such names, too. */
 export const isWebTool = (toolName: string) =>
@@ -18,7 +31,8 @@ export const WEB_SEARCH_INPUT_SCHEMA = {
     query: { type: 'string', description: 'The search query.' },
     count: {
       type: 'integer',
-      description: 'Maximum number of results to return (default 5, max 20).',
+      description:
+        'Maximum number of results to return (default $(DEFAULTRESULTS), max $(MOSTRESULTS)).',
     },
   },
   required: ['query'],

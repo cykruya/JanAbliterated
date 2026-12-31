@@ -175,8 +175,6 @@
     "description": "Let models search and read the web using JanAbliterated's built-in tools.",
     "enable": "Enable Web Search",
     "enableDesc": "Offer the web_search and web_fetch tools to models that support tool use. They need a search engine, described below.",
-    "timeout": "Wait for an answer (seconds)",
-    "timeoutDesc": "How long a search or a web page may take. Set to 0 to wait without a limit.",
     "apiKey": "API key",
     "preset": "Presets",
     "presetDesc": "Fill in the fields below for a known search engine. Everything stays editable.",
@@ -212,7 +210,20 @@
     "test": "Try it",
     "testDesc": "Run a search with the settings above.",
     "testRun": "Search",
-    "testEmpty": "The engine answered, but no results were found at the places given above."
+    "testEmpty": "The engine answered, but no results were found at the places given above.",
+    "limits": "Limits",
+    "defaultResults": "Results of a search",
+    "defaultResultsDesc": "If the model does not say how many it wants. 0 stands for as many as it may have.",
+    "mostResults": "Most results of a search",
+    "mostResultsDesc": "The model does not get more than this, whatever it asks for. 0 means no limit.",
+    "snippetCharacters": "Text of a result (characters)",
+    "snippetCharactersDesc": "What a result says of its page is cut after this. 0 means no limit.",
+    "pageMegabytes": "Size of an answer (MB)",
+    "pageMegabytesDesc": "A larger page or answer of the search engine counts as an error. 0 means no limit.",
+    "userAgent": "Name of the browser",
+    "userAgentDesc": "What websites are told that this app is. Many turn away what is no browser. For the search engine, a User-Agent line under Headers counts more.",
+    "timeoutSeconds": "Wait for an answer (seconds)",
+    "timeoutSecondsDesc": "How long a search or a web page may take. Set to 0 to wait without a limit."
   },
   "localApiServer": {
     "title": "Local API Server",
@@ -408,7 +419,9 @@
     "terminatorMilliseconds": "Wait after the Terminator (milliseconds)",
     "terminatorMillisecondsDesc": "For what the shell still prints then, such as a prompt, so that it does not count as output of the next command. If the shell prints nothing there, there is no wait from the second command on. With 0, there is none at all.",
     "endMilliseconds": "Wait after the shell has ended (milliseconds)",
-    "endMillisecondsDesc": "For output that is still on its way when the shell ends, for example with exit. With 0, there is no wait."
+    "endMillisecondsDesc": "For output that is still on its way when the shell ends, for example with exit. With 0, there is no wait.",
+    "variables": "Environment variables",
+    "variablesDesc": "What commands in the AppContainer get of the environment variables of this app, separated by spaces. * stands for all of them, which may include keys and passwords. The folders for temporary files are always those of the AppContainer."
   },
   "prompts": {
     "description": "Everything JanAbliterated itself tells the model. A text follows its default until you change it here.",
@@ -452,5 +465,12 @@
     "saveFailed": "Could not save",
     "deleteFailed": "Could not delete",
     "revealFailed": "Could not open the folder"
+  },
+  "askFirst": {
+    "web_search": "Ask before a search",
+    "web_fetch": "Ask before reading a page",
+    "shell": "Ask before a command",
+    "documents": "Ask before looking into attached files",
+    "desc": "When this is off, the model does it without asking you."
   }
 }

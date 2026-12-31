@@ -103,7 +103,7 @@ import {
 } from '@/lib/chatFinish'
 import { Button } from '@/components/ui/button'
 import { IconAlertCircle, IconRefresh, IconLoader2 } from '@tabler/icons-react'
-import { useToolApproval } from '@/hooks/useToolApproval'
+import { useToolApproval, type BuiltInTool } from '@/hooks/useToolApproval'
 import { useToolApprovalRequests } from '@/hooks/useToolApprovalRequests'
 import { useToolCallRuntime } from '@/hooks/useToolCallRuntime'
 import { isWebTool, executeWebTool } from '@/lib/webSearchTool'
@@ -228,17 +228,27 @@ function isDisabledChatAgentTool(toolName: string, threadId: string): boolean {
   return chatShellRoute(toolName, threadId) === 'disabled'
 }
 
-// Internal tools never prompt: RAG and the native web tools are Jan's own, the
-// sandbox confines the built-in shell, and what is about a running call only goes on
-// with what the user has allowed. Without a sandbox the shell does prompt.
+/** Which of the app's own tools it is, for what it may do without asking. */
+function builtInTool(
+  toolName: string,
+  threadId: string
+): BuiltInTool | undefined {
+  if (isWebTool(toolName)) return toolName as BuiltInTool
+  if (useAppState.getState().ragToolNames.has(toolName)) return 'documents'
+  // Without a sandbox, the shell always asks.
+  return chatShellRoute(toolName, threadId) === 'builtin' &&
+    toolName !== RUNNING_CALL_TOOL &&
+    !isUnconfined(chatShellMode(threadId))
+    ? 'shell'
+    : undefined
+}
+
+// The app's own tools do not prompt unless the user wants that. What is about a running
+// call only goes on with what the user has allowed.
 function isAutoAllowedTool(toolName: string, threadId: string): boolean {
-  return (
-    useAppState.getState().ragToolNames.has(toolName) ||
-    isWebTool(toolName) ||
-    toolName === RUNNING_CALL_TOOL ||
-    (chatShellRoute(toolName, threadId) === 'builtin' &&
-      !isUnconfined(chatShellMode(threadId)))
-  )
+  if (toolName === RUNNING_CALL_TOOL) return true
+  const tool = builtInTool(toolName, threadId)
+  return !!tool && !useToolApproval.getState().asksFirst[tool]
 }
 
 function requestToolApproval(
@@ -250,7 +260,14 @@ function requestToolApproval(
   const { requestApproval } = useToolApprovalRequests.getState()
   return chatShellRoute(toolName, threadId) === 'builtin' && isUnconfined(mode)
     ? requestApproval(toolCallId, toolName, threadId, undefined, mode)
-    : requestApproval(toolCallId, toolName, threadId, serverForTool(toolName))
+    : requestApproval(
+        toolCallId,
+        toolName,
+        threadId,
+        serverForTool(toolName),
+        undefined,
+        !!builtInTool(toolName, threadId)
+      )
 }
 
 // Persist the out-of-context error onto the latest user message so the banner

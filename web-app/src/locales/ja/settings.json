@@ -346,7 +346,9 @@
     "terminatorMilliseconds": "Terminator の後に待つ時間（ミリ秒）",
     "terminatorMillisecondsDesc": "プロンプトなど、シェルがその後に出力するものを待ち、次のコマンドの出力に混ざらないようにします。シェルがそこで何も出力しない場合、2 つ目のコマンドからは待ちません。0 にするとまったく待ちません。",
     "endMilliseconds": "シェルの終了後に待つ時間（ミリ秒）",
-    "endMillisecondsDesc": "exit などでシェルが終了したときに、まだ届いていない出力を待ちます。0 にすると待ちません。"
+    "endMillisecondsDesc": "exit などでシェルが終了したときに、まだ届いていない出力を待ちます。0 にすると待ちません。",
+    "variables": "環境変数",
+    "variablesDesc": "AppContainer 内のコマンドに渡す、このアプリの環境変数。空白で区切ります。* はすべてを表し、鍵やパスワードが含まれることがあります。一時フォルダーは常に AppContainer のものです。"
   },
   "prompts": {
     "description": "JanAbliterated 自身がモデルに伝えるすべての文章です。ここで変更しない限り、既定の文章に従います。",
@@ -390,5 +392,12 @@
     "saveFailed": "保存できませんでした",
     "deleteFailed": "削除できませんでした",
     "revealFailed": "フォルダーを開けませんでした"
+  },
+  "askFirst": {
+    "web_search": "検索の前に確認する",
+    "web_fetch": "ページを読む前に確認する",
+    "shell": "コマンドの前に確認する",
+    "documents": "添付ファイルを調べる前に確認する",
+    "desc": "オフの場合、モデルは確認せずに実行します。"
   }
 }

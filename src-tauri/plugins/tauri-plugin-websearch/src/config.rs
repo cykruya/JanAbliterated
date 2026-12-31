@@ -59,17 +59,43 @@ pub struct ProxyConfig {
     pub ignore_ssl: bool,
 }
 
+/// How much there may be of everything. With 0, there is no limit.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WebLimits {
+    /// For a search, or for a page.
+    pub timeout_seconds: u64,
+    /// The results of a search if the model does not say how many it wants.
+    pub default_results: u32,
+    pub most_results: u32,
+    /// The characters of what a result says of its page.
+    pub snippet_characters: usize,
+    /// How long an answer may be, of a search engine or a site.
+    pub page_megabytes: u64,
+}
+
+impl Default for WebLimits {
+    fn default() -> Self {
+        Self { timeout_seconds: 30, default_results: 5, most_results: 20, snippet_characters: 500, page_megabytes: 16 }
+    }
+}
+
+/// Many sites turn away clients that do not look like a browser.
+pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+     (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebAccess {
     pub search: SearchConfig,
     pub proxy: Option<ProxyConfig>,
-    /// For a search, or for a page. With 0, there is no limit.
-    pub timeout_seconds: u64,
+    pub limits: WebLimits,
+    /// What this says it is, unless the headers of the search say something else.
+    pub user_agent: String,
 }
 
 impl Default for WebAccess {
     fn default() -> Self {
-        Self { search: SearchConfig::default(), proxy: None, timeout_seconds: 30 }
+        Self { search: SearchConfig::default(), proxy: None, limits: WebLimits::default(), user_agent: DEFAULT_USER_AGENT.to_string() }
     }
 }
 

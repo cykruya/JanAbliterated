@@ -280,7 +280,9 @@
     "terminatorMilliseconds": "Tunggu setelah Terminator (milidetik)",
     "terminatorMillisecondsDesc": "Untuk yang masih dicetak shell sesudahnya, seperti prompt, agar tidak dihitung sebagai keluaran perintah berikutnya. Jika shell tidak mencetak apa pun di sana, mulai perintah kedua tidak ada penantian. Dengan 0, tidak ada sama sekali.",
     "endMilliseconds": "Tunggu setelah shell berakhir (milidetik)",
-    "endMillisecondsDesc": "Untuk keluaran yang masih dalam perjalanan saat shell berakhir, misalnya dengan exit. Dengan 0, tidak menunggu."
+    "endMillisecondsDesc": "Untuk keluaran yang masih dalam perjalanan saat shell berakhir, misalnya dengan exit. Dengan 0, tidak menunggu.",
+    "variables": "Variabel lingkungan",
+    "variablesDesc": "Variabel lingkungan aplikasi ini yang diterima perintah di AppContainer, dipisahkan spasi. * berarti semuanya, yang mungkin memuat kunci dan kata sandi. Folder sementara selalu milik AppContainer."
   },
   "prompts": {
     "description": "Semua yang disampaikan JanAbliterated sendiri kepada model. Teks mengikuti bawaannya sampai Anda mengubahnya di sini.",
@@ -324,5 +326,12 @@
     "saveFailed": "Tidak dapat menyimpan",
     "deleteFailed": "Tidak dapat menghapus",
     "revealFailed": "Tidak dapat membuka folder"
+  },
+  "askFirst": {
+    "web_search": "Tanya sebelum mencari",
+    "web_fetch": "Tanya sebelum membaca halaman",
+    "shell": "Tanya sebelum perintah",
+    "documents": "Tanya sebelum melihat lampiran",
+    "desc": "Jika nonaktif, model melakukannya tanpa bertanya."
   }
 }

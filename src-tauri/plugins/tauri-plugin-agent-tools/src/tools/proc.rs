@@ -136,9 +136,9 @@ fn is_app_execution_alias(path: &Path) -> bool {
     p.contains("\\microsoft\\windowsapps\\")
 }
 
-/// What of the environment of Jan a confined shell gets: what programs need to run at all.
-/// The rest may have keys and passwords in it.
-const CONFINED_ENV: &[&str] = &[
+/// What of the environment of Jan a confined shell gets unless the user has said otherwise:
+/// what programs need to run at all. The rest may have keys and passwords in it.
+pub const CONFINED_ENV: &[&str] = &[
     "PATH",
     "HOME",
     "USERPROFILE",
@@ -200,11 +200,17 @@ pub(super) fn ascii_path(path: &Path) -> PathBuf {
 }
 
 /// The environment of a shell. A confined one has its temporary files in `scratch`, which is
-/// the path it sees; for any other that is `None`, and it gets all that Jan has.
-pub(super) fn environment(scratch: Option<&Path>) -> Vec<(OsString, OsString)> {
-    let Some(scratch) = scratch else { return std::env::vars_os().collect() };
-    let own = CONFINED_ENV.iter().filter_map(|key| Some((key.into(), std::env::var_os(key)?)));
-    own.chain(TEMP_ENV_KEYS.iter().map(|key| (key.into(), scratch.into()))).collect()
+/// the path it sees, and `variables` of what Jan has, or all of it with a `*`; for any other
+/// there is no such thing, and it gets all that Jan has.
+pub(super) fn environment(confined: Option<(&Path, &[String])>) -> Vec<(OsString, OsString)> {
+    let Some((scratch, variables)) = confined else { return std::env::vars_os().collect() };
+    let mut own: Vec<(OsString, OsString)> = match variables.iter().any(|name| name == "*") {
+        true => std::env::vars_os().collect(),
+        false => variables.iter().filter_map(|key| Some((key.into(), std::env::var_os(key)?))).collect(),
+    };
+    own.retain(|(key, _)| !TEMP_ENV_KEYS.iter().any(|temp| key.eq_ignore_ascii_case(temp)));
+    own.extend(TEMP_ENV_KEYS.iter().map(|key| (key.into(), scratch.into())));
+    own
 }
 
 /// `cfg` in `cwd`, as a new process group and with `kill_on_drop` armed. Of a
@@ -666,15 +672,24 @@ mod tests {
     #[test]
     fn only_a_confined_shell_does_not_get_all_of_the_environment() {
         std::env::set_var("JAN_TEST_SECRET", "x");
-        let of = |scratch, name: &str| {
-            let all = environment(scratch);
+        let of = |confined, name: &str| {
+            let all = environment(confined);
             all.into_iter().rev().find(|(key, _)| key == name).map(|(_, value)| value)
         };
         assert_eq!(of(None, "JAN_TEST_SECRET").unwrap(), "x");
         assert_eq!(of(None, "TMPDIR"), std::env::var_os("TMPDIR"));
+        let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
         let scratch = Path::new("/scratch");
-        assert_eq!(of(Some(scratch), "JAN_TEST_SECRET"), None);
-        assert_eq!(of(Some(scratch), "TEMP").unwrap(), "/scratch");
-        assert_eq!(of(Some(scratch), "PATH"), std::env::var_os("PATH"));
+        let usual = names(CONFINED_ENV);
+        assert_eq!(of(Some((scratch, &usual)), "JAN_TEST_SECRET"), None);
+        assert_eq!(of(Some((scratch, &usual)), "TEMP").unwrap(), "/scratch");
+        assert_eq!(of(Some((scratch, &usual)), "PATH"), std::env::var_os("PATH"));
+        // The user may want something else.
+        let own = names(&["JAN_TEST_SECRET", "TEMP", "NOT_THERE"]);
+        assert_eq!(of(Some((scratch, &own)), "JAN_TEST_SECRET").unwrap(), "x");
+        assert_eq!(of(Some((scratch, &own)), "TEMP").unwrap(), "/scratch");
+        assert_eq!((of(Some((scratch, &own)), "PATH"), of(Some((scratch, &own)), "NOT_THERE")), (None, None));
+        assert_eq!(of(Some((scratch, &names(&["*"]))), "PATH"), std::env::var_os("PATH"));
+        assert_eq!(environment(Some((scratch, &[]))).len(), 3);
     }
 }

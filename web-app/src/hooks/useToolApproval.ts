@@ -3,6 +3,9 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { localStorageKey } from '@/constants/localStorage'
 import { backendStorage } from '@/lib/backendStorage'
 
+/** The tools of the app itself. `documents` is all that looks into attached files. */
+export type BuiltInTool = 'web_search' | 'web_fetch' | 'shell' | 'documents'
+
 type ToolApprovalState = {
   /** threadId -> tool names trusted for that conversation only. */
   approvedTools: Record<string, string[]>
@@ -11,6 +14,8 @@ type ToolApprovalState = {
   /** Tools trusted in every conversation, for tools with no server. */
   approvedToolsGlobal: string[]
   allowAllMCPPermissions: boolean
+  /** What of the app itself asks the user first, too. Otherwise it never does. */
+  asksFirst: Partial<Record<BuiltInTool, boolean>>
 
   approveToolForThread: (threadId: string, toolName: string) => void
   approveServer: (serverName: string) => void
@@ -21,7 +26,12 @@ type ToolApprovalState = {
     serverName?: string
   ) => boolean
   setAllowAllMCPPermissions: (allow: boolean) => void
+  /** `names` are what the model calls it, if that is something else. */
+  setAsksFirst: (tool: BuiltInTool, asks: boolean, names?: string[]) => void
 }
+
+const without = (tools: string[], names: string[]) =>
+  tools.filter((one) => !names.includes(one))
 
 export const useToolApproval = create<ToolApprovalState>()(
   persist(
@@ -30,6 +40,7 @@ export const useToolApproval = create<ToolApprovalState>()(
       approvedServers: [],
       approvedToolsGlobal: [],
       allowAllMCPPermissions: false,
+      asksFirst: {},
 
       approveToolForThread: (threadId: string, toolName: string) => {
         set((state) => ({
@@ -75,6 +86,19 @@ export const useToolApproval = create<ToolApprovalState>()(
       setAllowAllMCPPermissions: (allow: boolean) => {
         set({ allowAllMCPPermissions: allow })
       },
+
+      setAsksFirst: (tool, asks, names = [tool]) =>
+        set((state) => ({
+          asksFirst: { ...state.asksFirst, [tool]: asks },
+          // It is asked again from now on, also where that was over.
+          approvedToolsGlobal: without(state.approvedToolsGlobal, names),
+          approvedTools: Object.fromEntries(
+            Object.entries(state.approvedTools).map(([thread, tools]) => [
+              thread,
+              without(tools, names),
+            ])
+          ),
+        })),
     }),
     {
       name: localStorageKey.toolApproval,
@@ -86,6 +110,7 @@ export const useToolApproval = create<ToolApprovalState>()(
         approvedServers: state.approvedServers,
         approvedToolsGlobal: state.approvedToolsGlobal,
         allowAllMCPPermissions: state.allowAllMCPPermissions,
+        asksFirst: state.asksFirst,
       }),
     }
   )

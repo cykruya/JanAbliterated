@@ -17,9 +17,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { SecretInput } from '@/components/ui/secret-input'
 import { ChevronsUpDown } from 'lucide-react'
 import { useState } from 'react'
+import { AskFirstSwitch } from '@/containers/AskFirstSwitch'
 import { LimitInput } from '@/containers/LimitInput'
 import {
-  DEFAULT_WEB_TIMEOUT_SECONDS,
+  DEFAULT_USER_AGENT,
+  DEFAULT_WEB_LIMITS,
   useWebSearchConfig,
   webSearchSettled,
   type SearchEngineConfig,
@@ -34,6 +36,13 @@ export const Route = createFileRoute(route.settings.web_search as any)({
 
 type TextField = Exclude<keyof SearchEngineConfig, 'method' | 'format'>
 
+const LIMITS = [
+  'timeoutSeconds',
+  'defaultResults',
+  'mostResults',
+  'snippetCharacters',
+  'pageMegabytes',
+] as const
 const METHODS = ['GET', 'POST'] as const
 const FORMATS = ['json', 'html', 'xml', 'regex'] as const
 
@@ -125,8 +134,10 @@ function WebSearchContent() {
     setWebSearchEnabled,
     updateEngine,
     setApiKey,
-    timeoutSeconds,
-    setTimeoutSeconds,
+    limits,
+    setLimits,
+    userAgent,
+    setUserAgent,
   } = useWebSearchConfig()
 
   // A preset is a shortcut for typing: it writes into the same fields the user
@@ -194,19 +205,8 @@ function WebSearchContent() {
                 title={t('settings:webSearch.enable')}
                 description={t('settings:webSearch.enableDesc')}
               />
-              <CardItem
-                title={t('settings:webSearch.timeout')}
-                description={t('settings:webSearch.timeoutDesc')}
-                actions={
-                  <LimitInput
-                    aria-label={t('settings:webSearch.timeout')}
-                    data-testid="web-search-timeout"
-                    value={timeoutSeconds}
-                    defaultValue={DEFAULT_WEB_TIMEOUT_SECONDS}
-                    onChange={setTimeoutSeconds}
-                  />
-                }
-              />
+              <AskFirstSwitch tool="web_search" />
+              <AskFirstSwitch tool="web_fetch" />
               <CardItem
                 title={t('settings:webSearch.preset')}
                 description={t('settings:webSearch.presetDesc')}
@@ -290,6 +290,43 @@ function WebSearchContent() {
               {text('link')}
               {text('snippet')}
               {text('date')}
+            </Card>
+
+            <Card title={t('settings:webSearch.limits')}>
+              {LIMITS.map((limit) => (
+                <CardItem
+                  key={limit}
+                  title={t(`settings:webSearch.${limit}`)}
+                  description={t(`settings:webSearch.${limit}Desc`)}
+                  actions={
+                    <LimitInput
+                      aria-label={t(`settings:webSearch.${limit}`)}
+                      data-testid={`web-search-${limit}`}
+                      value={limits[limit]}
+                      defaultValue={DEFAULT_WEB_LIMITS[limit]}
+                      onChange={(value) => setLimits({ [limit]: value })}
+                    />
+                  }
+                />
+              ))}
+              <CardItem
+                title={t('settings:webSearch.userAgent')}
+                className="block"
+                description={
+                  <div className="space-y-2">
+                    <p>{t('settings:webSearch.userAgentDesc')}</p>
+                    <Input
+                      data-testid="web-search-userAgent"
+                      aria-label={t('settings:webSearch.userAgent')}
+                      className="w-full font-mono text-xs md:text-xs"
+                      spellCheck={false}
+                      placeholder={DEFAULT_USER_AGENT}
+                      value={userAgent}
+                      onChange={(e) => setUserAgent(e.target.value)}
+                    />
+                  </div>
+                }
+              />
             </Card>
 
             <TestSearch disabled={!engine.url.trim()} />

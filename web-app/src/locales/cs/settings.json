@@ -312,7 +312,9 @@
     "terminatorMilliseconds": "Čekání po Terminatoru (milisekundy)",
     "terminatorMillisecondsDesc": "Na to, co shell ještě vypíše potom, třeba výzvu, aby se to nepočítalo do výstupu dalšího příkazu. Pokud tam shell nic nevypisuje, od druhého příkazu se už nečeká. Při hodnotě 0 se nečeká vůbec.",
     "endMilliseconds": "Čekání po ukončení shellu (milisekundy)",
-    "endMillisecondsDesc": "Na výstup, který je ještě na cestě, když shell skončí, například příkazem exit. Při hodnotě 0 se nečeká."
+    "endMillisecondsDesc": "Na výstup, který je ještě na cestě, když shell skončí, například příkazem exit. Při hodnotě 0 se nečeká.",
+    "variables": "Proměnné prostředí",
+    "variablesDesc": "Které proměnné prostředí této aplikace dostanou příkazy v AppContaineru, oddělené mezerami. * znamená všechny, mezi nimiž mohou být klíče a hesla. Dočasné složky jsou vždy ty z AppContaineru."
   },
   "prompts": {
     "description": "Vše, co modelu říká sám JanAbliterated. Text se řídí výchozím zněním, dokud ho zde nezměníte.",
@@ -356,5 +358,12 @@
     "saveFailed": "Nepodařilo se uložit",
     "deleteFailed": "Nepodařilo se smazat",
     "revealFailed": "Složku se nepodařilo otevřít"
+  },
+  "askFirst": {
+    "web_search": "Ptát se před hledáním",
+    "web_fetch": "Ptát se před čtením stránky",
+    "shell": "Ptát se před příkazem",
+    "documents": "Ptát se před nahlížením do příloh",
+    "desc": "Je-li to vypnuto, model to udělá bez ptaní."
   }
 }

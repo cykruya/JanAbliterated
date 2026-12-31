@@ -20,6 +20,7 @@ vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({ closeShell }))
 import { chatShellMode, chatTerminal, useChatShell } from '../useChatShell'
 import { HOME_CHAT_ID } from '@/constants/chat'
 import {
+  DEFAULT_SANDBOX_VARIABLES,
   DEFAULT_SHELL_LIMITS,
   DEFAULT_TERMINAL,
   EMPTY_TERMINAL,
@@ -122,6 +123,7 @@ describe('useChatShell', () => {
           allowNetwork: true,
           allowLocalNetwork: false,
           allowGit: true,
+          variables: DEFAULT_SANDBOX_VARIABLES,
           terminal: DEFAULT_TERMINAL,
           omitCr: false,
           limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },

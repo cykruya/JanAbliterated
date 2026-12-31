@@ -23,9 +23,12 @@ vi.mock('@/containers/SettingsMenu', () => ({ default: () => null }))
 import { Route } from '../web-search'
 import presets from '@/constants/webSearchPresets.json'
 import {
+  DEFAULT_WEB_LIMITS,
   EMPTY_SEARCH_ENGINE,
   useWebSearchConfig,
 } from '@/hooks/useWebSearchConfig'
+import { useToolApproval } from '@/hooks/useToolApproval'
+import { webToolValues } from '@/lib/webSearchTool'
 
 const renderPage = () => {
   const Page = (Route as unknown as { component: React.ComponentType }).component
@@ -77,11 +80,33 @@ describe('web search settings', () => {
     })
   })
 
-  it('waits as long as the user wants', () => {
+  it('goes as far as the user wants', () => {
     renderPage()
-    expect(field('timeout')).toHaveValue(30)
-    fireEvent.change(field('timeout'), { target: { value: '0' } })
-    expect(useWebSearchConfig.getState().timeoutSeconds).toBe(0)
+    expect(field('timeoutSeconds')).toHaveValue(30)
+    fireEvent.change(field('timeoutSeconds'), { target: { value: '0' } })
+    fireEvent.change(field('mostResults'), { target: { value: '50' } })
+    fireEvent.change(field('userAgent'), { target: { value: 'Mine/1' } })
+    const { limits, userAgent } = useWebSearchConfig.getState()
+    expect(limits).toEqual({
+      ...DEFAULT_WEB_LIMITS,
+      timeoutSeconds: 0,
+      mostResults: 50,
+    })
+    expect(userAgent).toBe('Mine/1')
+    // The model is told.
+    expect(webToolValues()).toEqual({
+      DEFAULTRESULTS: '5',
+      MOSTRESULTS: '50',
+    })
+  })
+
+  it('lets the user have each tool ask first', () => {
+    renderPage()
+    useToolApproval.setState({ approvedToolsGlobal: ['web_search', 'other'] })
+    fireEvent.click(screen.getByTestId('ask-first-web_search'))
+    const { asksFirst, approvedToolsGlobal } = useToolApproval.getState()
+    expect(asksFirst).toEqual({ web_search: true })
+    expect(approvedToolsGlobal).toEqual(['other'])
   })
 
   it('offers the engines Jan came with and the requested new ones', () => {

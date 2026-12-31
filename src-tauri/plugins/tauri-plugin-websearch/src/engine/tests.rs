@@ -19,6 +19,7 @@ fn parse(config: &SearchConfig, body: &str) -> Vec<SearchResult> {
         body,
         &Url::parse(&config.url.replace(['{', '}'], "")).unwrap(),
         5,
+        500,
     )
     .unwrap()
 }
@@ -28,7 +29,7 @@ fn with(search: &SearchConfig, proxy: Option<&ProxyConfig>) -> WebAccess {
 }
 
 fn request(config: &SearchConfig, query: &str) -> reqwest::Request {
-    build_request(&http_client(&WebAccess::default()).unwrap(), config, query, 5)
+    build_request(&http_client(&WebAccess::default()).unwrap(), &with(config, None), query, 5)
         .unwrap()
         .build()
         .unwrap()
@@ -121,7 +122,7 @@ fn key_headers_wait_for_a_key() {
 #[test]
 fn bad_settings_are_named() {
     let client = http_client(&WebAccess::default()).unwrap();
-    let error = |config: SearchConfig| build_request(&client, &config, "q", 5).unwrap_err();
+    let error = |config: SearchConfig| build_request(&client, &with(&config, None), "q", 5).unwrap_err();
     let url = "https://s.test/".to_string();
     assert!(error(SearchConfig {
         url: "s.test/?q=$(QUERY)".into(),
@@ -211,7 +212,7 @@ fn reads_yandex_base64_xml() {
         r#"<yandexsearch><response><error code="42">Invalid key</error></response></yandexsearch>"#,
     );
     let error =
-        parse::parse_results(&config, &refused, &Url::parse(&config.url).unwrap(), 5).unwrap_err();
+        parse::parse_results(&config, &refused, &Url::parse(&config.url).unwrap(), 5, 500).unwrap_err();
     assert!(error.contains("Invalid key"), "{error}");
 }
 
@@ -257,6 +258,7 @@ fn an_unexpected_answer_is_quoted() {
         r#"{"error":"quota exceeded"}"#,
         &Url::parse("http://localhost/").unwrap(),
         5,
+        500,
     )
     .unwrap_err();
     assert!(
@@ -308,11 +310,48 @@ fn charsets_are_honoured() {
 }
 
 #[test]
-fn count_is_bounded() {
-    assert_eq!(
-        [None, Some(0), Some(3), Some(900)].map(clamp_count),
-        [5, 5, 3, 20]
-    );
+fn the_user_sets_how_much_there_is() {
+    let counts = |default_results, most_results| {
+        let limits = WebLimits { default_results, most_results, ..Default::default() };
+        [None, Some(0), Some(3), Some(900)].map(|count| count_for(&limits, count))
+    };
+    assert_eq!(counts(5, 20), [5, 5, 3, 20]);
+    assert_eq!(counts(2, 0), [2, 2, 3, 900]);
+    assert_eq!(counts(0, 7), [7, 7, 3, 7]);
+    assert_eq!(counts(50, 10), [10, 10, 3, 10]);
+
+    let mut config = preset("SearXNG");
+    config.url = "http://localhost/".into();
+    let long = format!(r#"{{"results":[{{"title":"a","url":"http://a","content":"{}"}}]}}"#, "x".repeat(900));
+    let snippet = |most| parse::parse_results(&config, &long, &Url::parse(&config.url).unwrap(), 5, most).unwrap()[0].snippet.chars().count();
+    assert_eq!((snippet(0), snippet(500) <= 501, snippet(20) <= 21), (900, true, true));
+}
+
+#[tokio::test]
+async fn reads_as_much_of_a_page_as_the_user_wants_and_says_who_it_is() {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        [(); 2].map(|_| {
+            let (mut client, _) = server.accept().unwrap();
+            let mut asked = [0; 4096];
+            let n = client.read(&mut asked).unwrap();
+            let _ = write!(client, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n{}", "x".repeat(1_500_000));
+            String::from_utf8_lossy(&asked[..n]).to_lowercase()
+        })
+    });
+    let mut access = WebAccess { user_agent: "Mine/1".into(), ..Default::default() };
+    let client = http_client(&access).unwrap();
+    access.limits.page_megabytes = 1;
+    let request = client.get(&url).header(USER_AGENT, user_agent(&access).unwrap());
+    assert!(send(request, &access.limits).await.err().unwrap().contains("too large"));
+    access.limits.page_megabytes = 0;
+    access.user_agent = " ".into();
+    let request = client.get(&url).header(USER_AGENT, user_agent(&access).unwrap());
+    assert_eq!(send(request, &access.limits).await.ok().unwrap().text.len(), 1_500_000);
+    let [first, second] = served.join().unwrap();
+    assert!(first.contains("user-agent: mine/1\r\n") && second.contains("chrome/96"));
 }
 
 #[tokio::test]
@@ -395,11 +434,12 @@ async fn waits_as_long_as_the_settings_say() {
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut config = preset("SearXNG");
     config.url = format!("http://{}/?q=$(QUERY)", silent.local_addr().unwrap());
-    let mut access = WebAccess { timeout_seconds: 1, ..with(&config, None) };
+    let mut access = with(&config, None);
+    access.limits.timeout_seconds = 1;
     let started = std::time::Instant::now();
     assert!(search_with(&access, "x", 5).await.is_err());
     assert!((1..5).contains(&started.elapsed().as_secs()));
-    access.timeout_seconds = 0;
+    access.limits.timeout_seconds = 0;
     let search = search_with(&access, "x", 5);
     assert!(tokio::time::timeout(std::time::Duration::from_secs(2), search).await.is_err());
 }

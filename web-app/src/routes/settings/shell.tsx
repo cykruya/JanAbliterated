@@ -5,6 +5,7 @@ import { route } from '@/constants/routes'
 import HeaderPage from '@/containers/HeaderPage'
 import SettingsMenu from '@/containers/SettingsMenu'
 import { Card, CardItem } from '@/containers/Card'
+import { AskFirstSwitch } from '@/containers/AskFirstSwitch'
 import { GitSwitch, LocalNetworkSwitch } from '@/containers/WindowsSwitch'
 import { ShellLimitSettings } from '@/containers/ShellLimitSettings'
 import { TerminalSettings } from '@/containers/TerminalSettings'
@@ -20,6 +21,8 @@ import {
 } from '@/components/ui/dialog'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import { DEFAULT_SANDBOX_VARIABLES } from '@/constants/shell'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import {
   isUnconfined,
@@ -39,7 +42,14 @@ const WINDOWS_ONLY: ShellMode[] = ['administrator', 'trustedinstaller']
 
 function ShellContent() {
   const { t } = useTranslation()
-  const { mode, setMode, allowNetwork, setAllowNetwork } = useChatShell()
+  const {
+    mode,
+    setMode,
+    allowNetwork,
+    setAllowNetwork,
+    variables,
+    setVariables,
+  } = useChatShell()
   const [asking, setAsking] = useState<UnconfinedMode>()
   const modes = (Object.keys(SHELL_MODES) as ShellMode[]).filter(
     (m) => IS_WINDOWS || !WINDOWS_ONLY.includes(m)
@@ -113,6 +123,25 @@ function ShellContent() {
                   />
                   <LocalNetworkSwitch />
                   <GitSwitch />
+                  <AskFirstSwitch tool="shell" />
+                  <CardItem
+                    title={t('settings:shell.variables')}
+                    className="block"
+                    description={
+                      <div className="space-y-2">
+                        <p>{t('settings:shell.variablesDesc')}</p>
+                        <Textarea
+                          data-testid="shell-variables"
+                          aria-label={t('settings:shell.variables')}
+                          className="w-full font-mono text-xs md:text-xs"
+                          spellCheck={false}
+                          placeholder={DEFAULT_SANDBOX_VARIABLES}
+                          value={variables}
+                          onChange={(e) => setVariables(e.target.value)}
+                        />
+                      </div>
+                    }
+                  />
                 </div>
               )}
               {isUnconfined(mode) && (

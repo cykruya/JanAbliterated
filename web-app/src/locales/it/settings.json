@@ -336,7 +336,9 @@
     "terminatorMilliseconds": "Attesa dopo il Terminator (millisecondi)",
     "terminatorMillisecondsDesc": "Per ciò che la shell stampa ancora dopo, come un prompt, in modo che non conti come output del comando successivo. Se la shell lì non stampa nulla, dal secondo comando non si attende più. Con 0 non si attende mai.",
     "endMilliseconds": "Attesa dopo la fine della shell (millisecondi)",
-    "endMillisecondsDesc": "Per l’output ancora in arrivo quando la shell termina, ad esempio con exit. Con 0 non si attende."
+    "endMillisecondsDesc": "Per l’output ancora in arrivo quando la shell termina, ad esempio con exit. Con 0 non si attende.",
+    "variables": "Variabili d’ambiente",
+    "variablesDesc": "Le variabili d’ambiente di questa app che ricevono i comandi nell’AppContainer, separate da spazi. * le rappresenta tutte, che possono includere chiavi e password. Le cartelle temporanee sono sempre quelle dell’AppContainer."
   },
   "prompts": {
     "description": "Tutto ciò che JanAbliterated stesso dice al modello. Un testo segue il valore predefinito finché non lo modifichi qui.",
@@ -380,5 +382,12 @@
     "saveFailed": "Impossibile salvare",
     "deleteFailed": "Impossibile eliminare",
     "revealFailed": "Impossibile aprire la cartella"
+  },
+  "askFirst": {
+    "web_search": "Chiedi prima di cercare",
+    "web_fetch": "Chiedi prima di leggere una pagina",
+    "shell": "Chiedi prima di un comando",
+    "documents": "Chiedi prima di guardare negli allegati",
+    "desc": "Se è disattivato, il modello lo fa senza chiedere."
   }
 }

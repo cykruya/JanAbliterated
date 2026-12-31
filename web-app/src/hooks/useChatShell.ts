@@ -9,6 +9,7 @@ import {
 import { localStorageKey } from '@/constants/localStorage'
 import { HOME_CHAT_ID } from '@/constants/chat'
 import {
+  DEFAULT_SANDBOX_VARIABLES,
   DEFAULT_SHELL_LIMITS,
   DEFAULT_TERMINAL,
   EMPTY_TERMINAL,
@@ -45,6 +46,8 @@ type ChatShellState = {
   allowLocalNetwork: boolean
   /** Whether they may use the devices of Windows that Git needs. */
   allowGit: boolean
+  /** The environment variables of this app they get, separated by spaces: `*` for all. */
+  variables: string
   /** The program that runs the commands, and how it is talked to. */
   terminal: Terminal
   /** Whether a carriage return does to the output what it does in a terminal. */
@@ -57,6 +60,7 @@ type ChatShellState = {
   setAllowNetwork: (allowNetwork: boolean) => void
   setAllowLocalNetwork: (allowLocalNetwork: boolean) => void
   setAllowGit: (allowGit: boolean) => void
+  setVariables: (variables: string) => void
   setTerminal: (values: Partial<Terminal>) => void
   setOmitCr: (omitCr: boolean) => void
   setLimits: (limits: Partial<ShellLimits>) => void
@@ -79,6 +83,7 @@ export const useChatShell = create<ChatShellState>()(
       allowNetwork: true,
       allowLocalNetwork: false,
       allowGit: true,
+      variables: DEFAULT_SANDBOX_VARIABLES,
       terminal: DEFAULT_TERMINAL,
       omitCr: true,
       limits: DEFAULT_SHELL_LIMITS,
@@ -87,6 +92,7 @@ export const useChatShell = create<ChatShellState>()(
       setAllowNetwork: (allowNetwork) => set({ allowNetwork }),
       setAllowLocalNetwork: (allowLocalNetwork) => set({ allowLocalNetwork }),
       setAllowGit: (allowGit) => set({ allowGit }),
+      setVariables: (variables) => set({ variables }),
       setTerminal: (values) =>
         set(({ terminal }) => ({ terminal: { ...terminal, ...values } })),
       setOmitCr: (omitCr) => set({ omitCr }),
@@ -151,7 +157,8 @@ useChatShell.subscribe((now, before) => {
     (now.mode === 'appcontainer' &&
       (now.allowNetwork !== before.allowNetwork ||
         now.allowLocalNetwork !== before.allowLocalNetwork ||
-        now.allowGit !== before.allowGit)) ||
+        now.allowGit !== before.allowGit ||
+        now.variables !== before.variables)) ||
     !isSameTerminal(now.terminal, before.terminal)
   ) {
     void endShell()

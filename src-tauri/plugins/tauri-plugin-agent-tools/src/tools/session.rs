@@ -757,12 +757,14 @@ mod tests {
                 }
                 // Otherwise .NET reserves a file larger than a shell on Linux may write.
                 std::env::set_var("DOTNET_EnableWriteXorExecute", "0");
+                let variables: Vec<String> = proc::CONFINED_ENV.iter().map(|name| name.to_string()).collect();
                 let sandbox = Sandbox {
                     scratch: &self.folder,
                     data_folder: None,
                     network: false,
                     local_network: false,
                     git: false,
+                    variables: &variables,
                 };
                 let ctx = ShellContext {
                     thread: &self.thread,
