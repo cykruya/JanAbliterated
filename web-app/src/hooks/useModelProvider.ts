@@ -177,6 +177,7 @@ export const useModelProvider = create<ModelProviderState>()(
               ...provider,
               // The user may have chosen another one, or none.
               icon: existingProvider?.icon ?? provider.icon,
+              request: existingProvider?.request ?? provider.request,
               models: provider.persist ? updatedModels : mergedModels,
               settings: mergedSettings,
               api_key: existingProvider?.api_key || provider.api_key,

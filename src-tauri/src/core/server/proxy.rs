@@ -905,6 +905,9 @@ async fn proxy_request(
             if upstream.engine {
                 tools_for_the_engine(&mut json);
             }
+            if is_chat {
+                json = upstream.limited(json);
+            }
 
             // The formats of the client and of the provider may not be the same.
             let to_anthropic = upstream.anthropic && destination_path == "/chat/completions";

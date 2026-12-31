@@ -62,7 +62,7 @@ time later. JanAbliterated treats the provider exactly like one you entered by h
 | **Base URL** | The address of the API, usually ending in `/v1`, for example `http://localhost:8000/v1` |
 | **API key** | Your key. Leave it empty if the server needs none, as most local ones |
 
-Click **Create**.
+**More settings** are [about the requests](#change-the-requests), and most servers work without them. Click **Create**.
 
 <Callout type="warning">
 A common mistake is a base URL without the version, such as `http://localhost:8000` instead of `http://localhost:8000/v1`. Every request
@@ -81,6 +81,26 @@ Click the pencil next to a model to set what it can do: **Tools**, **Vision**, *
 </Steps>
 
 To change a provider later, select it in the settings menu. The switch in the list of **Online Model Providers** hides it without deleting it.
+
+## Change the requests
+
+These settings are in the form for a new provider under **More settings**, and later on the page of the provider under
+**Requests**. An empty field stands for the default.
+
+| Setting | Default | |
+| --- | --- | --- |
+| **Retries** | 2, or 0 for a server on this computer | How often a request in a chat is repeated after an error that may pass, such as `429` or a lost connection |
+| **Limit for answers** | None, or 4096 for the [API server](/docs/desktop/api-server) with the Anthropic format, which needs one | Only counts if neither the [assistant](/docs/desktop/assistants) nor the program that asks has a limit |
+| **Tags for thoughts** | `think thought` | What a model writes between `<think>` and `</think>` is shown as its thoughts |
+| **Resend without thoughts if refused** | On | Some servers do not accept the thoughts of earlier answers. The request is then sent again without them |
+| **Additional fields** | None | A JSON object whose fields are added to every request for a chat |
+
+- The two settings for thoughts only count for the **OpenAI-compatible** format.
+- **Additional fields** is for what only this server knows, for example `{ "service_tier": "flex" }`. They count more than what is
+  in the request already, and a field that is `null` is taken out: `{ "temperature": null }` for a server that does not accept
+  that one.
+- **Limit for answers** and **Additional fields** also apply to requests that other programs send through the
+  [API server](/docs/desktop/api-server).
 
 ## Example base URLs
 

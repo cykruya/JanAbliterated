@@ -27,6 +27,12 @@ pub struct RegisterProviderRequest {
     /// `"google"` / `"anthropic"` to engage a translating converter).
     #[serde(default)]
     pub api_type: Option<String>,
+    /// See [`ProviderConfig::extra_fields`].
+    #[serde(default)]
+    pub extra_fields: serde_json::Map<String, serde_json::Value>,
+    /// See [`ProviderConfig::default_max_tokens`].
+    #[serde(default)]
+    pub default_max_tokens: Option<u64>,
 }
 
 fn merge_register_api_keys(api_key: Option<String>, api_keys: Vec<String>) -> Vec<String> {
@@ -73,6 +79,8 @@ pub async fn register_provider_config(
             .collect(),
         models: request.models, // Models will be added when they are configured
         api_type: request.api_type,
+        extra_fields: request.extra_fields,
+        default_max_tokens: request.default_max_tokens,
     };
 
     // Persist the key chain to the OS keyring so it survives webview storage
@@ -193,7 +201,7 @@ mod tests {
             base_url: None,
             custom_headers: vec![],
             models: vec![],
-            api_type: None,
+            ..Default::default()
         }
     }
 

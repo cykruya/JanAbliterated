@@ -23,6 +23,7 @@ import { DialogEditModel } from '@/containers/dialogs/EditModel'
 import { ImportLlamacppModelDialog } from '@/containers/dialogs/ImportLlamacppModelDialog'
 import { ModelSetting } from '@/containers/ModelSetting'
 import { ProviderIconField } from '@/containers/ProviderIconField'
+import { ProviderRequestFields } from '@/containers/ProviderRequestFields'
 import { LlamacppEngineInfo } from '@/containers/LlamacppEngineInfo'
 import { DialogDeleteModel } from '@/containers/dialogs/DeleteModel'
 import { DialogDeleteAllModels } from '@/containers/dialogs/DeleteAllModels'
@@ -708,6 +709,26 @@ function ProviderDetail() {
 
                 <DeleteProvider provider={provider} />
               </Card>
+
+              {provider && !isLlamacpp && (
+                <Card
+                  header={
+                    <div className="mb-3 space-y-1">
+                      <h2 className="font-medium text-foreground text-base">
+                        {t('provider:request.title')}
+                      </h2>
+                      <p className="text-sm text-muted-foreground leading-normal">
+                        {t('provider:request.desc')}
+                      </p>
+                    </div>
+                  }
+                >
+                  <ProviderRequestFields
+                    request={provider.request}
+                    onChange={(request) => updateProvider(providerName, { request })}
+                  />
+                </Card>
+              )}
 
               {provider && !isLlamacpp && (
                 <Card>

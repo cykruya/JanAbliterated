@@ -20,7 +20,14 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { IconChevronDown } from '@tabler/icons-react'
 import { providerPresets, type ProviderPreset } from '@/constants/providers'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
+import { extraFields } from '@/lib/providerRequest'
 import { ProviderIconField } from '@/containers/ProviderIconField'
+import { ProviderRequestFields } from '@/containers/ProviderRequestFields'
 import ProvidersAvatar from '@/containers/ProvidersAvatar'
 
 interface AddProviderDialogProps {
@@ -29,7 +36,8 @@ interface AddProviderDialogProps {
     baseUrl: string,
     apiKey: string,
     apiType: ProviderApiType,
-    icon: string
+    icon: string,
+    request?: ProviderRequestOptions
   ) => void
   children: React.ReactNode
 }
@@ -46,6 +54,7 @@ export function AddProviderDialog({
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [apiType, setApiType] = useState<ProviderApiType>('openai')
+  const [request, setRequest] = useState<ProviderRequestOptions>()
   const [error, setError] = useState<string | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -56,6 +65,7 @@ export function AddProviderDialog({
     setBaseUrl('')
     setApiKey('')
     setApiType('openai')
+    setRequest(undefined)
     setError(null)
   }
 
@@ -78,7 +88,14 @@ export function AddProviderDialog({
       setError(t('provider:invalidBaseUrl'))
       return
     }
-    onCreateProvider(trimmedName, trimmedBaseUrl, trimmedApiKey, apiType, icon)
+    onCreateProvider(
+      trimmedName,
+      trimmedBaseUrl,
+      trimmedApiKey,
+      apiType,
+      icon,
+      request
+    )
     reset()
     setIsOpen(false)
   }
@@ -89,7 +106,9 @@ export function AddProviderDialog({
   }
 
   const canSubmit =
-    name.trim().length > 0 && baseUrl.trim().length > 0
+    name.trim().length > 0 &&
+    baseUrl.trim().length > 0 &&
+    !!extraFields(request)
   const baseUrlPlaceholder =
     apiType === 'anthropic'
       ? t('provider:baseUrlPlaceholderAnthropic')
@@ -207,6 +226,22 @@ export function AddProviderDialog({
               }}
             />
           </div>
+          <Collapsible>
+            <CollapsibleTrigger asChild>
+              <Button
+                data-testid="provider-more"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+              >
+                {t('provider:request.more')}
+                <IconChevronDown size={14} />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="max-h-64 overflow-y-auto pr-2">
+              <ProviderRequestFields request={request} onChange={setRequest} />
+            </CollapsibleContent>
+          </Collapsible>
           {error && (
             <p className="text-xs text-destructive">{error}</p>
           )}

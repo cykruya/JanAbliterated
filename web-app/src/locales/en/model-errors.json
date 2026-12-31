@@ -29,5 +29,6 @@
   "serverPortOccupiedDescription": "Port {{port}} is already in use. Please try a different port.",
   "serverInvalidModelPath": "Invalid or inaccessible model path",
   "serverStartModelFailed": "Failed to start model",
-  "serverStartFailed": "Failed to start server"
+  "serverStartFailed": "Failed to start server",
+  "invalidExtraFields": "The additional fields of {{provider}} are no JSON object. Correct them in the settings of the provider."
 }

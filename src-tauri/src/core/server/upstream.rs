@@ -32,6 +32,8 @@ pub(crate) struct Upstream {
     /// Each is tried until one is accepted.
     keys: Vec<String>,
     custom_headers: Vec<ProviderCustomHeader>,
+    extra_fields: serde_json::Map<String, Value>,
+    default_max_tokens: Option<u64>,
     /// The name of the model there.
     pub model: String,
     /// It takes Anthropic's format, and not that of OpenAI.
@@ -87,6 +89,30 @@ impl Upstream {
         headers
     }
 
+    /// The request for a chat with the limit the user has set, if it has none itself.
+    pub fn limited(&self, mut body: Value) -> Value {
+        let has_limit = ["max_tokens", "max_completion_tokens"].iter().any(|name| !body[*name].is_null());
+        if let Some(limit) = self.default_max_tokens.filter(|_| !has_limit) {
+            body["max_tokens"] = limit.into();
+        }
+        body
+    }
+
+    /// What is sent for `body`: also the fields the user has set for chats.
+    fn body(&self, path: &str, body: &Value) -> String {
+        let mut body = body.clone();
+        let is_chat = ["/chat/completions", ANTHROPIC_PATH].contains(&path);
+        if let Some(fields) = body.as_object_mut().filter(|_| is_chat) {
+            for (name, value) in &self.extra_fields {
+                match value {
+                    Value::Null => drop(fields.remove(name)),
+                    value => drop(fields.insert(name.clone(), value.clone())),
+                }
+            }
+        }
+        body.to_string()
+    }
+
     /// Sends `body` to `path`, with the next key as long as one is not accepted.
     pub async fn send(
         &self,
@@ -101,9 +127,10 @@ impl Upstream {
             keys.push(None);
         }
         let last = keys.len() - 1;
+        let body = self.body(path, body);
         for (i, key) in keys.into_iter().enumerate() {
             let request = client.post(&url).headers(self.headers(headers, key));
-            let answer = send_with_one_retry(request.body(body.to_string())).await?;
+            let answer = send_with_one_retry(request.body(body.clone())).await?;
             if i == last || !http_status_indicates_api_key_retry(answer.status()) {
                 return Ok(answer);
             }
@@ -119,6 +146,7 @@ impl Upstream {
         body: &Value,
         headers: &HeaderMap,
     ) -> Result<Value, String> {
+        let body = &self.limited(body.clone());
         let answer = match self.anthropic {
             true => {
                 let body = Anthropic.convert_request(body);
@@ -168,6 +196,8 @@ pub(crate) async fn upstream_for(
             base_url: provider.base_url.clone().unwrap_or_default(),
             keys: provider.bearer_key_chain(),
             custom_headers: provider.custom_headers.clone(),
+            extra_fields: provider.extra_fields.clone(),
+            default_max_tokens: provider.default_max_tokens,
             model,
             anthropic: is_anthropic(provider.api_type.as_deref()),
             engine: false,
@@ -178,6 +208,8 @@ pub(crate) async fn upstream_for(
         base_url,
         keys: vec![key],
         custom_headers: Vec::new(),
+        extra_fields: Default::default(),
+        default_max_tokens: None,
         model: model.to_string(),
         anthropic: false,
         engine: true,

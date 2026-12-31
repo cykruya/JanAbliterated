@@ -19,5 +19,22 @@
   "iconLabel": "Icon",
   "chooseIcon": "Choose image…",
   "removeIcon": "Remove",
-  "invalidIcon": "{{name}} is not an image that can be read."
+  "invalidIcon": "{{name}} is not an image that can be read.",
+  "request": {
+    "title": "Requests",
+    "desc": "For the chats with this provider. An empty field stands for the default.",
+    "more": "More settings",
+    "default": "Default",
+    "retries": "Retries",
+    "retriesDesc": "How often a request is repeated after an error that may pass, such as 429 or a lost connection. By default 2, and 0 for a server on this computer.",
+    "default_max_tokens": "Limit for answers (tokens)",
+    "default_max_tokensDesc": "Only counts if neither the assistant nor the program that asks has a limit. By default there is none, but the format of Anthropic needs one, which is 4096 for the local API server.",
+    "reasoning_tags": "Tags for thoughts",
+    "reasoning_tagsDesc": "What a model writes between <think> and </think> is shown as its thoughts. Separate the names with spaces. Only for the OpenAI format.",
+    "resend_without_reasoning": "Resend without thoughts if refused",
+    "resend_without_reasoningDesc": "Some servers do not accept the thoughts of earlier answers. When this is on, the request is then sent again without them. Only for the OpenAI format.",
+    "extra_fields": "Additional fields",
+    "extra_fieldsDesc": "A JSON object. Its fields are added to every request and count more than what is there already. A field that is null is taken out.",
+    "noObject": "This is no JSON object, so no request can be sent."
+  }
 }

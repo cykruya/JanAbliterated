@@ -47,7 +47,8 @@ const SettingsMenu = () => {
       baseUrl: string,
       apiKey: string,
       apiType: ProviderApiType,
-      icon: string
+      icon: string,
+      request?: ProviderRequestOptions
     ) => {
       if (
         providers.some((e) => e.provider.toLowerCase() === name.toLowerCase())
@@ -55,7 +56,9 @@ const SettingsMenu = () => {
         toast.error(t('provider:providerAlreadyExists', { name }))
         return
       }
-      addProvider(createRemoteProvider(name, baseUrl, apiKey, apiType, icon))
+      addProvider(
+        createRemoteProvider(name, baseUrl, apiKey, apiType, icon, request)
+      )
       setTimeout(() => {
         navigate({
           to: route.settings.providers,

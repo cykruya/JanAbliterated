@@ -465,7 +465,8 @@ describe('ProviderDetail route', () => {
   describe('Provider active toggle', () => {
     it('flipping the switch calls updateProvider with active=false', () => {
       renderComponent()
-      const sw = screen.getByTestId('provider-switch') as HTMLInputElement
+      // The first one is that of the provider, the others are for its requests.
+      const [sw] = screen.getAllByTestId('provider-switch') as HTMLInputElement[]
       expect(sw.checked).toBe(true)
       fireEvent.click(sw)
       expect(h.updateProvider).toHaveBeenCalledWith('openai', { active: false })

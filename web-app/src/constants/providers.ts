@@ -121,7 +121,8 @@ export function createRemoteProvider(
   baseUrl: string,
   apiKey: string,
   apiType: ProviderApiType,
-  icon = ''
+  icon = '',
+  request?: ProviderRequestOptions
 ): ProviderObject {
   return {
     provider: name,
@@ -132,5 +133,6 @@ export function createRemoteProvider(
     api_key: apiKey,
     base_url: baseUrl,
     api_type: apiType,
+    request,
   }
 }

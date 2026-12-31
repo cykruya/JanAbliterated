@@ -31,6 +31,13 @@ pub struct ProviderConfig {
     /// the provider's native API.
     #[serde(default)]
     pub api_type: Option<String>,
+    /// What the user wants to have in every request for a chat, whatever else is in there.
+    /// `null` takes a field out.
+    #[serde(default)]
+    pub extra_fields: serde_json::Map<String, serde_json::Value>,
+    /// The limit for the answer to a request that has none.
+    #[serde(default)]
+    pub default_max_tokens: Option<u64>,
 }
 
 impl ProviderConfig {

@@ -1415,7 +1415,9 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
 
     const maxOutputTokens: number | undefined = (() => {
       const raw = inferenceParams.max_output_tokens ?? inferenceParams.max_tokens
-      if (raw === undefined || raw === null) return undefined
+      if (raw === undefined || raw === null) {
+        return provider.request?.default_max_tokens
+      }
       const n = typeof raw === 'number' ? raw : Number(raw)
       return isNaN(n) ? undefined : n
     })()
@@ -1569,7 +1571,9 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       abortSignal: options.abortSignal,
       // Hosted providers keep the SDK's two backoff retries for transient
       // 429/5xx; local servers fail at once (see isLocalChatServer).
-      maxRetries: isLocalChatServer(providerId, provider.base_url) ? 0 : 2,
+      maxRetries:
+        provider.request?.retries ??
+        (isLocalChatServer(providerId, provider.base_url) ? 0 : 2),
       tools: shouldEnableTools ? this.tools : undefined,
       toolChoice: shouldEnableTools ? 'auto' : undefined,
       system: effectiveSystem,

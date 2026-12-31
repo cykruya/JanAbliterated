@@ -15,6 +15,7 @@ import { AppEvent, events } from '@janhq/core'
 import { sweepThreadWorkspaces } from '@/lib/agentTools'
 import { invoke } from '@tauri-apps/api/core'
 import { providerRemoteApiKeyChain } from '@/lib/provider-api-keys'
+import { extraFields } from '@/lib/providerRequest'
 
 type ProviderCustomHeader = {
   header: string
@@ -30,6 +31,8 @@ type RegisterProviderRequest = {
   models: string[]
   /** The format of its API, as the user has set it. */
   api_type?: string
+  extra_fields?: Record<string, unknown>
+  default_max_tokens?: number
 }
 
 async function registerRemoteProvider(provider: ModelProvider) {
@@ -50,6 +53,8 @@ async function registerRemoteProvider(provider: ModelProvider) {
     })),
     models: provider.models.map((e) => e.id),
     api_type: provider.api_type,
+    extra_fields: extraFields(provider.request),
+    default_max_tokens: provider.request?.default_max_tokens || undefined,
   }
 
   try {

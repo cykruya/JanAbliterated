@@ -61,6 +61,20 @@ type Model = {
  */
 type ProviderApiType = 'openai' | 'anthropic'
 
+/** How requests for a chat are made. What is missing is as `lib/providerRequest.ts` has it. */
+type ProviderRequestOptions = {
+  /** How often one is repeated after an error that may pass. */
+  retries?: number
+  /** For the answer, if neither the assistant nor the model has a limit. */
+  default_max_tokens?: number
+  /** What models put their thoughts in, separated by spaces. */
+  reasoning_tags?: string
+  /** If the server refuses the thoughts of earlier answers. */
+  resend_without_reasoning?: boolean
+  /** A JSON object, whose fields count more than what else is in the request. */
+  extra_fields?: string
+}
+
 type ProviderObject = {
   active: boolean
   provider: string
@@ -76,6 +90,7 @@ type ProviderObject = {
   icon?: string
   /** Wire format of a remote provider's HTTP API. Missing = 'openai'. */
   api_type?: ProviderApiType
+  request?: ProviderRequestOptions
 }
 
 /**

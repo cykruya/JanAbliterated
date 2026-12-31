@@ -35,6 +35,11 @@ import {
   OpenAICompatibleChatLanguageModel,
 } from '@ai-sdk/openai-compatible'
 import { createAnthropic } from '@ai-sdk/anthropic'
+import {
+  extraFields,
+  reasoningTags,
+  withExtraFields,
+} from '@/lib/providerRequest'
 import { findSessionByModel } from '@janhq/tauri-plugin-llamacpp-api'
 import { fetch as httpFetch } from '@tauri-apps/plugin-http'
 import { hasAudioSentinel, splitAudioSentinels } from './audio-sentinel'
@@ -820,12 +825,6 @@ function getRuntimeFetch(): typeof globalThis.fetch {
 }
 
 /**
- * What a model may put its thoughts in, where the endpoint does not tell them from
- * the answer.
- */
-const REASONING_TAGS = ['think', 'thought']
-
-/**
  * Factory for creating language models: the local llama.cpp engine, or a remote
  * endpoint the user configured.
  */
@@ -941,6 +940,14 @@ export class ModelFactory {
       headers[header] = value
     }
 
+    const fields = extraFields(provider.request)
+    if (!fields) {
+      throw new Error(
+        i18n.t('model-errors:invalidExtraFields', { provider: provider.provider })
+      )
+    }
+    const send = withExtraFields(getRuntimeFetch(), fields)
+
     const isAnthropic = getProviderApiType(provider) === 'anthropic'
     // Anthropic's protocol is made of named SSE events; an OpenAI-compatible
     // stream is not, and the SDK chokes on the ones some servers mix in.
@@ -949,14 +956,14 @@ export class ModelFactory {
     const fetchImpl =
       keyChain.length > 1
         ? createApiKeyRotatingFetch(
-            getRuntimeFetch(),
+            send,
             keyChain,
             parameters,
             isAnthropic ? 'x-api-key' : 'authorization-bearer',
             filterNamedSseEvents
           )
         : createCustomFetch(
-            getRuntimeFetch(),
+            send,
             parameters,
             false,
             undefined,
@@ -984,9 +991,11 @@ export class ModelFactory {
         includeUsage: true,
         fetch: shouldStripReasoningFromContext()
           ? withAssistantReasoningStripped(fetchImpl)
-          : withReasoningRejectionRetry(fetchImpl),
+          : provider.request?.resend_without_reasoning === false
+            ? fetchImpl
+            : withReasoningRejectionRetry(fetchImpl),
       }).languageModel(modelId),
-      middleware: REASONING_TAGS.map((tagName) =>
+      middleware: reasoningTags(provider.request).map((tagName) =>
         extractReasoningMiddleware({ tagName, separator: '\n' })
       ),
     })

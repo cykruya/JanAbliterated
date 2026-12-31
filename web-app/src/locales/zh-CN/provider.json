@@ -6,5 +6,22 @@
   "iconLabel": "图标",
   "chooseIcon": "选择图片…",
   "removeIcon": "移除",
-  "invalidIcon": "无法读取图片 {{name}}。"
+  "invalidIcon": "无法读取图片 {{name}}。",
+  "request": {
+    "title": "请求",
+    "desc": "用于和这个供应商的对话。留空则使用默认值。",
+    "more": "更多设置",
+    "default": "默认",
+    "retries": "重试次数",
+    "retriesDesc": "遇到 429、连接中断等可能是暂时的错误时，重发几次。默认 2 次，本机上的服务器为 0 次。",
+    "default_max_tokens": "回答长度上限（token）",
+    "default_max_tokensDesc": "仅在助手和发起请求的程序都没有设上限时使用。默认不限；但 Anthropic 格式必须有上限，本地 API 服务器此时用 4096。",
+    "reasoning_tags": "思考内容的标签",
+    "reasoning_tagsDesc": "模型写在 <think> 和 </think> 之间的内容会显示为思考过程。多个名称用空格隔开。仅用于 OpenAI 格式。",
+    "resend_without_reasoning": "被拒绝时去掉思考内容重发",
+    "resend_without_reasoningDesc": "有些服务器不接受之前回答里的思考内容。打开后，被拒绝时会去掉这些内容再发一次。仅用于 OpenAI 格式。",
+    "extra_fields": "附加字段",
+    "extra_fieldsDesc": "填一个 JSON 对象。其中的字段会加进每个请求，并覆盖已有的同名字段；值为 null 的字段会从请求里去掉。",
+    "noObject": "这不是 JSON 对象，因此无法发送请求。"
+  }
 }

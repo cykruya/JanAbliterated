@@ -6,5 +6,22 @@
   "iconLabel": "圖示",
   "chooseIcon": "選擇圖片…",
   "removeIcon": "移除",
-  "invalidIcon": "無法讀取圖片 {{name}}。"
+  "invalidIcon": "無法讀取圖片 {{name}}。",
+  "request": {
+    "title": "請求",
+    "desc": "用於和這個供應商的對話。留空則使用預設值。",
+    "more": "更多設定",
+    "default": "預設",
+    "retries": "重試次數",
+    "retriesDesc": "遇到 429、連線中斷等可能是暫時的錯誤時，重送幾次。預設 2 次，本機上的伺服器為 0 次。",
+    "default_max_tokens": "回答長度上限（token）",
+    "default_max_tokensDesc": "僅在助手和發出請求的程式都沒有設上限時使用。預設不限；但 Anthropic 格式必須有上限，本地 API 伺服器此時用 4096。",
+    "reasoning_tags": "思考內容的標籤",
+    "reasoning_tagsDesc": "模型寫在 <think> 和 </think> 之間的內容會顯示為思考過程。多個名稱用空格隔開。僅用於 OpenAI 格式。",
+    "resend_without_reasoning": "被拒絕時去掉思考內容重送",
+    "resend_without_reasoningDesc": "有些伺服器不接受先前回答裡的思考內容。開啟後，被拒絕時會去掉這些內容再送一次。僅用於 OpenAI 格式。",
+    "extra_fields": "附加欄位",
+    "extra_fieldsDesc": "填一個 JSON 物件。其中的欄位會加進每個請求，並覆蓋已有的同名欄位；值為 null 的欄位會從請求裡去掉。",
+    "noObject": "這不是 JSON 物件，因此無法送出請求。"
+  }
 }

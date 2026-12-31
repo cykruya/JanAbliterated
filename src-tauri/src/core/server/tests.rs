@@ -1347,6 +1347,7 @@ mod server_tests {
             }],
             models: models.iter().map(|m| m.to_string()).collect(),
             api_type: api_type.map(str::to_string),
+            ..Default::default()
         }
     }
 
@@ -1396,6 +1397,43 @@ mod server_tests {
         }
         assert_eq!(asked[1].1, body);
         assert_eq!(asked[2].1["model"], "m");
+        proxy::stop_server(handle).await.unwrap();
+    }
+
+    /// In the format of the provider, and only for chats.
+    #[tokio::test]
+    async fn a_request_gets_the_fields_and_the_limit_the_user_has_set() {
+        let ok = || (200, "application/json", r#"{"content":[]}"#.to_string());
+        let (url, asked) = provider(vec![ok(), ok(), ok(), ok()]).await;
+        let own = |name: &str, api_type| {
+            let fields = json!({"thinking": {"type": "disabled"}, "temperature": null, "max_tokens_of": "x"});
+            let extra_fields = fields.as_object().unwrap().clone();
+            let provider = crate::core::state::ProviderConfig {
+                extra_fields,
+                default_max_tokens: Some(77),
+                ..config(&url, &[name], api_type)
+            };
+            (name.to_string(), provider)
+        };
+        let providers = Providers::from([own("a", Some("anthropic")), own("o", None)]);
+        let (port, handle) = start_with(false, true, providers).await;
+        let chat = |model: &str| json!({"model": model, "messages": [], "temperature": 1});
+        ask(port, "/chat/completions", chat("a")).await;
+        ask(port, "/chat/completions", chat("o")).await;
+        let mut limited = chat("o");
+        limited["max_completion_tokens"] = json!(5);
+        ask(port, "/chat/completions", limited).await;
+        ask(port, "/embeddings", json!({"model": "o", "input": "x", "temperature": 1})).await;
+
+        let asked = asked.lock().unwrap();
+        for (_, body) in &asked[..3] {
+            assert_eq!(body["thinking"]["type"], "disabled", "{body}");
+            assert!(body.get("temperature").is_none(), "{body}");
+        }
+        assert_eq!(asked[0].1["max_tokens"], 77);
+        assert_eq!(asked[1].1["max_tokens"], 77);
+        assert!(asked[2].1.get("max_tokens").is_none());
+        assert_eq!(asked[3].1, json!({"model": "o", "input": "x", "temperature": 1}));
         proxy::stop_server(handle).await.unwrap();
     }
 

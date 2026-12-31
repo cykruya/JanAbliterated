@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const iconFromFile = vi.hoisted(() => vi.fn())
@@ -49,7 +49,9 @@ describe('AddProviderDialog', () => {
     expect(icon().querySelector('img')).toHaveAttribute('src', preset)
     await type('api-key', 'k')
     await create()
-    expect(onCreate).toHaveBeenCalledWith(name, baseUrl, 'k', 'openai', preset)
+    expect(onCreate).toHaveBeenCalledWith(
+      name, baseUrl, 'k', 'openai', preset, undefined
+    )
   })
 
   it('takes any image for any provider, and does without', async () => {
@@ -69,8 +71,20 @@ describe('AddProviderDialog', () => {
     await type('api-key', 'k')
     await create()
     expect(onCreate).toHaveBeenCalledWith(
-      'werwerwer', 'http://localhost:1234/v1', 'k', 'openai', 'data:image/png;base64,mine'
+      'werwerwer', 'http://localhost:1234/v1', 'k', 'openai', 'data:image/png;base64,mine', undefined
     )
+  })
+
+  it('has the same settings for requests as the page of the provider', async () => {
+    await open()
+    await choose('OpenRouter')
+    await userEvent.click(screen.getByTestId('provider-more'))
+    const fields = screen.getByTestId('provider-extra_fields')
+    fireEvent.change(fields, { target: { value: '{"a": ' } })
+    expect(screen.getByTestId('add-provider-submit')).toBeDisabled()
+    fireEvent.change(fields, { target: { value: '{"a": 1}' } })
+    await create()
+    expect(onCreate.mock.lastCall![5]).toEqual({ extra_fields: '{"a": 1}' })
   })
 
   it('keeps the icon if another file is no image', async () => {

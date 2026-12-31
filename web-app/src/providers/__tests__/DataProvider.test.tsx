@@ -417,6 +417,7 @@ describe('DataProvider', () => {
         custom_header: [],
         base_url: 'http://192.0.2.1/v1',
         api_type: 'anthropic',
+        request: { extra_fields: '{"a": 1}', default_max_tokens: 9 },
       },
       { provider: 'unfinished', active: true, models: [], custom_header: [] },
     ]
@@ -429,6 +430,8 @@ describe('DataProvider', () => {
         provider: 'mine',
         api_key: undefined,
         api_type: 'anthropic',
+        extra_fields: { a: 1 },
+        default_max_tokens: 9,
       })
   })
 
