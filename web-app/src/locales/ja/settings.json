@@ -316,7 +316,7 @@
     "prefixDesc": "各コマンドの前にシェルへ送る内容です。$(RNG) は乱数を表します。",
     "postfixDesc": "各コマンドの後にシェルへ送る内容です。Terminator を必ず出力し、モデルに終了コードを見せる場合はそれも出力します。$(RNG) は乱数を表します。",
     "terminatorDesc": "コマンドの出力は、このテキストが現れたところで終わります。空の場合は、コマンドごとにシェルを起動し直します。",
-    "interruptDesc": "Ctrl+C でコマンドを止めたときに $(EMPTYFILE) へ書き込む内容です。その際に質問するシェルのためのものです。コマンド プロンプトはバッチ ファイルを終了するか尋ね、「はい」を読み取れないと次の行へ進みます。",
+    "interruptDesc": "Ctrl+C でコマンドを止めたときに $(TERMINATERESPONSE) へ書き込む内容です。その際に質問するシェルのためのものです。コマンド プロンプトはバッチ ファイルを終了するか尋ね、「はい」を読み取れないと次の行へ進みます。",
     "writeToFileDesc": "コマンドはシェルに送られず、ファイル $(COMMANDFILE)$(COMMANDEXT) に書き込まれます。その場合、Prefix のすぐ後に Postfix が続くため、どちらかでファイルを実行する必要があります。例: call \"$(COMMANDFILE)$(COMMANDEXT)\"",
     "commandExtDesc": "ファイル名の末尾です。コマンド プロンプトなら .cmd、PowerShell なら .ps1 です。$(COMMANDEXT) で表します。",
     "lineEndDesc": "シェルが読み取るすべての内容の改行です。送られる内容にもファイルにも使われます。",
@@ -342,7 +342,11 @@
     "outputKilobytes": "モデルに渡す出力（KB）",
     "outputDesc": "出力がこれより長い場合、モデルには末尾の部分と、全体を保存したファイルのパスが渡されます。",
     "startSeconds": "シェルの起動を待つ時間（秒）",
-    "startSecondsDesc": "Terminator が最初に出力されるまでの時間です。それより長くかかる場合、コマンドは実行されません。"
+    "startSecondsDesc": "Terminator が最初に出力されるまでの時間です。それより長くかかる場合、コマンドは実行されません。",
+    "terminatorMilliseconds": "Terminator の後に待つ時間（ミリ秒）",
+    "terminatorMillisecondsDesc": "プロンプトなど、シェルがその後に出力するものを待ち、次のコマンドの出力に混ざらないようにします。シェルがそこで何も出力しない場合、2 つ目のコマンドからは待ちません。0 にするとまったく待ちません。",
+    "endMilliseconds": "シェルの終了後に待つ時間（ミリ秒）",
+    "endMillisecondsDesc": "exit などでシェルが終了したときに、まだ届いていない出力を待ちます。0 にすると待ちません。"
   },
   "prompts": {
     "description": "JanAbliterated 自身がモデルに伝えるすべての文章です。ここで変更しない限り、既定の文章に従います。",

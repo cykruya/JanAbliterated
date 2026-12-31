@@ -295,7 +295,7 @@
     "prefixDesc": "S’envia a l’intèrpret abans de cada ordre. $(RNG) representa un nombre aleatori.",
     "postfixDesc": "S’envia a l’intèrpret després de cada ordre. Ha d’imprimir el Terminator, i també el codi de sortida si el model l’ha de veure. $(RNG) representa un nombre aleatori.",
     "terminatorDesc": "La sortida d’una ordre acaba on apareix aquest text. Si és buit, l’intèrpret es torna a iniciar per a cada ordre.",
-    "interruptDesc": "S’escriu a $(EMPTYFILE) quan una ordre s’atura amb Ctrl+C, per a un intèrpret que llavors pregunta alguna cosa. El símbol del sistema pregunta si ha d’acabar el fitxer per lots i, sense un sí, continua amb la línia següent.",
+    "interruptDesc": "S’escriu a $(TERMINATERESPONSE) quan una ordre s’atura amb Ctrl+C, per a un intèrpret que llavors pregunta alguna cosa. El símbol del sistema pregunta si ha d’acabar el fitxer per lots i, sense un sí, continua amb la línia següent.",
     "writeToFileDesc": "L’ordre s’escriu al fitxer $(COMMANDFILE)$(COMMANDEXT) en lloc d’enviar-se a la shell. Llavors el Postfix segueix directament el Prefix, de manera que un dels dos ha d’executar el fitxer, per exemple amb call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Com acaba el nom del fitxer, per exemple .cmd per al símbol del sistema o .ps1 per a PowerShell. $(COMMANDEXT) el representa.",
     "lineEndDesc": "Com acaben les línies en tot el que llegeix la shell: tant en el que se li envia com en els fitxers.",
@@ -321,7 +321,11 @@
     "outputKilobytes": "Sortida per al model (KB)",
     "outputDesc": "D’una sortida més llarga, el model en rep el final i el camí d’un fitxer que la conté sencera.",
     "startSeconds": "Esperar que s’iniciï el shell (segons)",
-    "startSecondsDesc": "Fins que mostri el Terminator per primera vegada. Si triga més, l’ordre no s’executa."
+    "startSecondsDesc": "Fins que mostri el Terminator per primera vegada. Si triga més, l’ordre no s’executa.",
+    "terminatorMilliseconds": "Espera després del Terminator (mil·lisegons)",
+    "terminatorMillisecondsDesc": "Per al que l’intèrpret encara imprimeix després, com ara un indicador, de manera que no compti com a sortida de l’ordre següent. Si l’intèrpret no hi imprimeix res, no s’espera a partir de la segona ordre. Amb 0 no s’espera mai.",
+    "endMilliseconds": "Espera després que acabi l’intèrpret (mil·lisegons)",
+    "endMillisecondsDesc": "Per a la sortida que encara és en camí quan l’intèrpret acaba, per exemple amb exit. Amb 0 no s’espera."
   },
   "prompts": {
     "description": "Tot el que el mateix JanAbliterated diu al model. Un text segueix el valor predeterminat fins que el canviïs aquí.",

@@ -7,16 +7,13 @@ import { HttpError, ToolError } from "./errors.js";
 import { HttpClient } from "./http.js";
 import { hostOf, proxySelector } from "./proxy.js";
 import { parseRobotsTxt, spellings, splitUrl } from "./robots.js";
+import { said } from "./said.js";
 import { lstrip } from "./text.js";
 
 /** The most that is read of a response, decoded. */
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
-/** httpx's default, which robots.txt gets whatever the page's timeout is. */
-const ROBOTS_TIMEOUT_MS = 5000;
 /** A site that has the page in Markdown can send that. */
 const MARKDOWN_ACCEPT = "text/markdown, text/html;q=0.9, */*;q=0.8";
-const PRIVATE_HINT =
-  "which is not a public address. Start the server with --allow-private-ips to allow private, loopback and link-local addresses.";
 
 const privateOf = (addresses) => addresses.find((address) => !isPublicAddress(address));
 
@@ -44,7 +41,7 @@ export class Fetcher {
         if (!allowPrivateIps && host) {
           // One that has no address here may have one for the proxy.
           const address = privateOf(await resolveHost(host).catch(() => []));
-          if (address) throw new ToolError(`Refused to fetch ${url.href}: ${host} resolves to ${address}, ${PRIVATE_HINT}`);
+          if (address) throw new ToolError(`Refused to fetch ${url.href}: ${host} resolves to ${address}, ${said("notPublic")}`);
         }
         if (hop > 0 && beforeRedirect) await beforeRedirect(url);
       },
@@ -53,7 +50,7 @@ export class Fetcher {
         ? undefined
         : (host, addresses) => {
             const address = privateOf(addresses);
-            if (address) throw new ToolError(`Refused to connect to ${host}: it resolves to ${address}, ${PRIVATE_HINT}`);
+            if (address) throw new ToolError(`Refused to connect to ${host}: it resolves to ${address}, ${said("notPublic")}`);
           },
     });
   }
@@ -62,16 +59,13 @@ export class Fetcher {
   async checkRobotsTxt(url, userAgent, signal) {
     const { scheme, authority } = splitUrl(url);
     const robotsUrl = authority === undefined ? `${scheme}:/robots.txt` : `${scheme}://${authority}/robots.txt`;
-    const manually = "the user can try manually fetching by using the fetch prompt";
     let text;
     try {
-      const client = this.client({ userAgent, timeoutMs: ROBOTS_TIMEOUT_MS, signal });
+      const client = this.client({ userAgent, timeoutMs: this.options.robotsTimeoutMs, signal });
       text = await client.get(robotsUrl, async (response) => {
         const { status } = response;
         if (status === 401 || status === 403 || status >= 500) {
-          throw new ToolError(
-            `When fetching robots.txt (${robotsUrl}), received status ${status} so assuming that autonomous fetching is not allowed, ${manually}`,
-          );
+          throw new ToolError(said("robotsRefused", { ROBOTSURL: robotsUrl, STATUS: status }));
         }
         if (status >= 400) return undefined;
         return decodeRobotsTxt(response, (await response.read(MAX_RESPONSE_BYTES)).content);
@@ -83,17 +77,10 @@ export class Fetcher {
     if (text === undefined) return;
     const mayFetch = parseRobotsTxt(text);
     if (!mayFetch) {
-      throw new ToolError(
-        `The sites robots.txt (${robotsUrl}) is too complex to evaluate, so assuming that autonomous fetching is not allowed, ${manually}`,
-      );
+      throw new ToolError(said("robotsTooComplex", { ROBOTSURL: robotsUrl }));
     }
     if (!spellings(url).every((spelling) => mayFetch(spelling, userAgent))) {
-      throw new ToolError(
-        `The sites robots.txt (${robotsUrl}), specifies that autonomous fetching of this page is not allowed, ` +
-          `<useragent>${userAgent}</useragent>\n<url>${url}</url><robots>\n${text}\n</robots>\n` +
-          "The assistant must let the user know that it failed to view the page. The assistant may provide further guidance based on the above information.\n" +
-          "The assistant can tell the user that they can try manually fetching the page by using the fetch prompt within their UI.",
-      );
+      throw new ToolError(said("robotsForbid", { ROBOTSURL: robotsUrl, USERAGENT: userAgent, URL: url, ROBOTS: text }));
     }
   }
 
@@ -138,8 +125,9 @@ export class Fetcher {
       // Without a type, only what opens as an HTML document.
       (!type && /^(<!doctype html|<html)/i.test(lstrip(page.replace(/^\ufeff+/, "").slice(0, 10000))));
     if (isHtml && !raw) return { prefix: "", content: await this.extractor.simplify(url, page, signal) };
+    const note = said("raw", { TYPE: contentType || "(not declared)" });
     return {
-      prefix: `Content type ${contentType || "(not declared)"} cannot be simplified to markdown, but here is the raw content:\n`,
+      prefix: note && `${note}\n`,
       content: page,
     };
   }

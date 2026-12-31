@@ -27,6 +27,17 @@ use super::truncate::truncate_tool_result;
 /// has to say so far. See "Extensions for MCP Servers" in the help.
 const PROGRESS: &str = "jan/progress";
 
+/// What a server has answered to the request `name`, which is one of Jan's own. With the
+/// protocol of July 2026, servers write a `_meta` into every result. The SDK takes all of
+/// those for results of tools, so only what is in there is left, and the answer has to be.
+pub(super) fn own_answer(result: ServerResult, name: &str) -> Option<serde_json::Value> {
+    match result {
+        ServerResult::CustomResult(CustomResult(answer)) => Some(answer),
+        ServerResult::CallToolResult(result) => result.meta?.get(name).cloned(),
+        _ => None,
+    }
+}
+
 /// Another one: a server that declares this is told with each call, in its `_meta`, which
 /// conversation it is from, and by [`CHAT_CLOSED`] when that is over, so that it can keep
 /// something for each.
@@ -241,10 +252,12 @@ impl Sent {
 
     fn read(&self, answer: Option<Result<ServerResult, ServiceError>>) -> String {
         let progress = match answer {
-            Some(Ok(ServerResult::CustomResult(CustomResult(progress)))) => progress,
-            // One that has nothing to say.
-            Some(Ok(ServerResult::EmptyResult(_))) | None => return String::new(),
-            Some(Ok(_)) => json!(null),
+            Some(Ok(result)) => match own_answer(result, PROGRESS) {
+                Some(progress) => progress,
+                // One that has nothing to say.
+                None => return String::new(),
+            },
+            None => return String::new(),
             Some(Err(e)) => {
                 log::warn!("MCP server {}: {PROGRESS} failed: {e}", self.server);
                 return String::new();
@@ -565,6 +578,22 @@ mod tests {
 
     fn text(result: &CallToolResult) -> String {
         outcome(result).text
+    }
+
+    #[test]
+    fn a_server_answers_as_its_protocol_wants_it() {
+        let answer = |result: Value| own_answer(serde_json::from_value(result).unwrap(), PROGRESS);
+        let progress = json!({ "message": "one", "progress": 2 });
+        assert_eq!(answer(progress.clone()), Some(progress.clone()));
+        let about = json!({ "name": "remote", "version": "1" });
+        let newest = json!({
+            "resultType": "complete",
+            "_meta": { "io.modelcontextprotocol/serverInfo": about, "jan/progress": progress },
+        });
+        assert_eq!(answer(newest), Some(progress));
+        // Nothing to say.
+        assert_eq!(answer(json!({})), None);
+        assert_eq!(answer(json!({ "resultType": "complete", "_meta": {} })), None);
     }
 
     #[tokio::test]

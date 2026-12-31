@@ -12,7 +12,7 @@ use crate::core::app::constants::{
     JAN_DATA_FILES_CONFIGS, JAN_DATA_FILES_SETTINGS,
 };
 use crate::core::app::models::AppConfiguration;
-use crate::core::mcp::helpers::{stop_mcp_servers_with_context, ShutdownContext};
+use crate::core::mcp::helpers::stop_mcp_servers;
 use crate::core::state::AppState;
 
 fn is_safe_to_delete(path: &std::path::Path) -> bool {
@@ -209,7 +209,7 @@ pub fn factory_reset<R: Runtime>(
 
     tauri::async_runtime::block_on(async {
         let _ =
-            stop_mcp_servers_with_context(&state, ShutdownContext::FactoryReset).await;
+            stop_mcp_servers(&state).await;
 
         {
             let mut active_servers = state.mcp_active_servers.lock().await;

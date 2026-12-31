@@ -15,7 +15,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
 use super::commands::call_tool;
-use super::details::{
+use super::details::{close_mcp_server_settings, 
     describe_mcp_server, get_server_instructions, LastInstructions, OpenSettings,
 };
 use super::helpers::connect_mcp_server;
@@ -104,6 +104,11 @@ impl Person {
         assert_eq!(details.instructions, format!("This is for {}.", self.name));
         assert_eq!(details.tools.len(), tools);
         details.settings_page.expect("it has a page")
+    }
+
+    async fn close_page(&self) {
+        let (app, state) = (self.app.handle().clone(), self.app.state());
+        close_mcp_server_settings(app, state, self.app.state(), "shared".into()).await.unwrap();
     }
 
     async fn call(&self, tool: &str, args: Value, chat: &str) -> Value {
@@ -278,4 +283,13 @@ async fn a_server_with_nothing_but_the_newest_protocol() {
     reqwest13::Client::new().post(&hers).body("Servus").send().await.unwrap();
     assert_eq!(anna.greet("one").await["said"], "Servus Anna");
     assert_eq!(server.get(&format!("{his}greeting")).await.1, "Hello from Ben,");
+    // The server cannot say so by itself: it is asked when the page is closed.
+    assert!(anna.take_told().is_empty());
+    for person in [&anna, &ben, &anna] {
+        person.close_page().await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let changes = json!({ "server": "shared", "changes": { "headers": { "x-greeting": "Servus" } } });
+    assert_eq!(anna.take_told(), [("mcp-settings-changed", changes)]);
+    assert!(ben.take_told().is_empty());
 }

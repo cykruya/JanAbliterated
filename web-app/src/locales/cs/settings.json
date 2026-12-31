@@ -282,7 +282,7 @@
     "prefixDesc": "Odesílá se do shellu před každým příkazem. $(RNG) znamená náhodné číslo.",
     "postfixDesc": "Odesílá se do shellu po každém příkazu. Musí vypsat Terminator, a také návratový kód, má-li ho model vidět. $(RNG) znamená náhodné číslo.",
     "terminatorDesc": "Výstup příkazu končí tam, kde se objeví tento text. Je-li pole prázdné, shell se pro každý příkaz spustí znovu.",
-    "interruptDesc": "Zapíše se do $(EMPTYFILE), když se příkaz zastaví pomocí Ctrl+C, pro shell, který se pak na něco ptá. Příkazový řádek se ptá, zda má ukončit dávkový soubor, a bez kladné odpovědi pokračuje dalším řádkem.",
+    "interruptDesc": "Zapíše se do $(TERMINATERESPONSE), když se příkaz zastaví pomocí Ctrl+C, pro shell, který se pak na něco ptá. Příkazový řádek se ptá, zda má ukončit dávkový soubor, a bez kladné odpovědi pokračuje dalším řádkem.",
     "writeToFileDesc": "Příkaz se zapíše do souboru $(COMMANDFILE)$(COMMANDEXT) a neposílá se přímo shellu. Po Prefixu pak hned následuje Postfix, takže jeden z nich musí soubor spustit, například pomocí call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Čím končí název souboru, například .cmd pro Příkazový řádek nebo .ps1 pro PowerShell. Zastupuje ji $(COMMANDEXT).",
     "lineEndDesc": "Jak končí řádky ve všem, co shell čte: v tom, co se mu posílá, i v souborech.",
@@ -308,7 +308,11 @@
     "outputKilobytes": "Výstup pro model (KB)",
     "outputDesc": "Z delšího výstupu dostane model konec a cestu k souboru s celým výstupem.",
     "startSeconds": "Čekání na spuštění shellu (sekundy)",
-    "startSecondsDesc": "Než poprvé vypíše Terminator. Pokud to trvá déle, příkaz se nespustí."
+    "startSecondsDesc": "Než poprvé vypíše Terminator. Pokud to trvá déle, příkaz se nespustí.",
+    "terminatorMilliseconds": "Čekání po Terminatoru (milisekundy)",
+    "terminatorMillisecondsDesc": "Na to, co shell ještě vypíše potom, třeba výzvu, aby se to nepočítalo do výstupu dalšího příkazu. Pokud tam shell nic nevypisuje, od druhého příkazu se už nečeká. Při hodnotě 0 se nečeká vůbec.",
+    "endMilliseconds": "Čekání po ukončení shellu (milisekundy)",
+    "endMillisecondsDesc": "Na výstup, který je ještě na cestě, když shell skončí, například příkazem exit. Při hodnotě 0 se nečeká."
   },
   "prompts": {
     "description": "Vše, co modelu říká sám JanAbliterated. Text se řídí výchozím zněním, dokud ho zde nezměníte.",

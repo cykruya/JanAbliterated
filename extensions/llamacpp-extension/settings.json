@@ -25,12 +25,36 @@
   },
   {
     "key": "timeout",
-    "title": "Timeout for llamacpp",
-    "description": "Llamacpp connection and load timeout in seconds",
+    "title": "Timeout for llama.cpp (seconds)",
+    "description": "How long llama.cpp may take to load a model, or to begin an answer. 0 means no limit.",
     "controllerType": "input",
     "controllerProps": {
       "value": 600,
       "placeholder": "e.g 600",
+      "type": "number",
+      "textAlign": "right"
+    }
+  },
+  {
+    "key": "unload_timeout",
+    "title": "Timeout for Unloading (seconds)",
+    "description": "How long llama.cpp may take to unload a model. 0 means no limit.",
+    "controllerType": "input",
+    "controllerProps": {
+      "value": 30,
+      "placeholder": "e.g 30",
+      "type": "number",
+      "textAlign": "right"
+    }
+  },
+  {
+    "key": "devices_timeout",
+    "title": "Timeout for Finding Devices (seconds)",
+    "description": "How long the search for graphics cards may take. If it takes longer, none is shown. 0 means no limit.",
+    "controllerType": "input",
+    "controllerProps": {
+      "value": 30,
+      "placeholder": "e.g 30",
       "type": "number",
       "textAlign": "right"
     }

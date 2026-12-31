@@ -473,7 +473,7 @@
     "prefixDesc": "각 명령 앞에 셸로 보내는 내용입니다. $(RNG)는 난수를 뜻합니다.",
     "postfixDesc": "각 명령 뒤에 셸로 보내는 내용입니다. Terminator를 반드시 출력해야 하며, 모델이 종료 코드를 보게 하려면 그것도 출력해야 합니다. $(RNG)는 난수를 뜻합니다.",
     "terminatorDesc": "명령의 출력은 이 텍스트가 나타나는 곳에서 끝납니다. 비워 두면 명령마다 셸을 새로 시작합니다.",
-    "interruptDesc": "Ctrl+C로 명령을 중지할 때 $(EMPTYFILE)에 쓰는 내용입니다. 그때 질문을 하는 셸을 위한 것입니다. 명령 프롬프트는 배치 파일을 끝낼지 묻고, ‘예’를 읽지 못하면 다음 줄을 계속 실행합니다.",
+    "interruptDesc": "Ctrl+C로 명령을 중지할 때 $(TERMINATERESPONSE)에 쓰는 내용입니다. 그때 질문을 하는 셸을 위한 것입니다. 명령 프롬프트는 배치 파일을 끝낼지 묻고, ‘예’를 읽지 못하면 다음 줄을 계속 실행합니다.",
     "writeToFileDesc": "명령을 셸로 보내지 않고 파일 $(COMMANDFILE)$(COMMANDEXT)에 씁니다. 이때 Prefix 바로 뒤에 Postfix가 이어지므로 둘 중 하나에서 파일을 실행해야 합니다. 예: call \"$(COMMANDFILE)$(COMMANDEXT)\"",
     "commandExtDesc": "파일 이름의 끝부분입니다. 명령 프롬프트는 .cmd, PowerShell은 .ps1입니다. $(COMMANDEXT)로 나타냅니다.",
     "lineEndDesc": "셸이 읽는 모든 내용의 줄 끝입니다. 셸로 보내는 내용과 파일에 똑같이 적용됩니다.",
@@ -499,7 +499,11 @@
     "outputKilobytes": "모델에 전달할 출력(KB)",
     "outputDesc": "출력이 더 길면 모델은 끝부분과 전체 출력이 담긴 파일의 경로를 받습니다.",
     "startSeconds": "셸 시작을 기다리는 시간(초)",
-    "startSecondsDesc": "Terminator가 처음 출력될 때까지의 시간입니다. 더 오래 걸리면 명령을 실행하지 않습니다."
+    "startSecondsDesc": "Terminator가 처음 출력될 때까지의 시간입니다. 더 오래 걸리면 명령을 실행하지 않습니다.",
+    "terminatorMilliseconds": "Terminator 뒤에 기다리는 시간(밀리초)",
+    "terminatorMillisecondsDesc": "프롬프트처럼 셸이 그 뒤에 출력하는 내용을 기다려 다음 명령의 출력에 섞이지 않게 합니다. 셸이 거기서 아무것도 출력하지 않으면 두 번째 명령부터는 기다리지 않습니다. 0이면 전혀 기다리지 않습니다.",
+    "endMilliseconds": "셸이 끝난 뒤 기다리는 시간(밀리초)",
+    "endMillisecondsDesc": "exit 등으로 셸이 끝날 때 아직 도착하지 않은 출력을 기다립니다. 0이면 기다리지 않습니다."
   },
   "prompts": {
     "description": "JanAbliterated가 모델에 직접 전달하는 모든 텍스트입니다. 여기서 바꾸지 않은 텍스트는 기본값을 따릅니다.",

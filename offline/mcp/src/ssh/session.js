@@ -11,18 +11,11 @@ import { chatFolder } from "./chat-folder.js";
 import { formFor, Terminal, variables } from "./terminal.js";
 import { limits } from "./settings.js";
 import { environmentOf, openShell } from "./remote-shell.js";
+import { said } from "./said.js";
 
-/** How long to wait for what may come after the terminator, such as a prompt, so that it is not taken for output of the next command. */
-const PAUSE = 200;
-/** How long the rest of the output may take after the shell itself has ended. */
-const GRACE = 1000;
-/** How long a command may take to end after Ctrl+C when its time is up. */
-const MERCY = 5000;
 /** A connection has room for about ten things at a time, and the files need some, too. */
 const MOST_SHELLS = 5;
 
-const NEW_SHELL = "[new shell]\n";
-const SETTINGS = "How it is started and talked to is set in Settings > MCP Servers > ssh. Tell the user.";
 
 /** Finds the end of the output in what the shell writes. */
 class Search {
@@ -116,8 +109,8 @@ class Shell {
       const check = () => {
         if (search.rest && !this.prompts) return finish(this.runs ? "all" : "ended");
         if (this.remote.isClosed) return finish("ended");
-        if (!last && search.found) last = setTimeout(() => finish(this.runs ? "all" : "ended"), PAUSE);
-        else if (!last && !this.runs) last = setTimeout(() => finish("ended"), GRACE);
+        if (!last && search.found) last = setTimeout(() => finish(this.runs ? "all" : "ended"), limits.terminatorMilliseconds);
+        else if (!last && !this.runs) last = setTimeout(() => finish("ended"), limits.endMilliseconds);
       };
       if (milliseconds) late = setTimeout(() => finish("late"), milliseconds);
       this.reader = (data) => {
@@ -134,16 +127,21 @@ class Shell {
   async start() {
     let printed = "";
     const seconds = limits.whileConnecting(30);
-    const said = await this.say(this.terminal.text(true), seconds * 1000, (data) => {
+    const answer = await this.say(this.terminal.text(true), seconds * 1000, (data) => {
       printed = (printed + data).slice(-4096); // enough for an error message
     });
-    if (said === "all") return;
+    if (answer === "all") return;
     this.remote.close();
     const what =
-      said === "late"
+      answer === "late"
         ? `did not print the terminator \`${this.terminal.form.terminator}\` within ${seconds} seconds after its start`
         : `ended ${this.remote.code === undefined ? "" : `with exit code ${this.remote.code} `}right after its start`;
-    throw new Error(`The command was not run, because the shell ${what}. ${SETTINGS} It printed ${printed.trim() ? `:\n${printed.trim()}` : "nothing."}`);
+    throw new Error(said("shellNotReady", { PROBLEM: what, PRINTED: printed.trim() ? `It printed:\n${printed.trim()}` : "It printed nothing." }));
+  }
+
+  /** What to say of its own end. */
+  ending() {
+    return this.remote.code === undefined ? said("terminated") : said("exitCode", { CODE: this.remote.code });
   }
 
   /** Runs a command. Gives what there is to say about its end, if there is anything. */
@@ -152,19 +150,18 @@ class Shell {
     this.answer = text.answer;
     let end = "";
     if (this.terminal.stays) {
-      const said = await this.say(text, 0, output);
-      if (said === "ended") end = this.remote.code === undefined ? "[terminated by signal]" : `[exit ${this.remote.code}]`;
+      if ((await this.say(text, 0, output)) === "ended") end = this.ending();
     } else {
       // There is nothing to tell the end by but that of the shell itself.
       await new Promise((resolve) => {
         this.reader = output;
-        this.ended = () => (this.remote.isClosed ? resolve() : setTimeout(resolve, GRACE));
+        this.ended = () => (this.remote.isClosed ? resolve() : setTimeout(resolve, limits.endMilliseconds));
         this.remote.write(text);
         this.remote.endInput();
         if (!this.runs) this.ended();
       });
       this.reader = this.ended = undefined;
-      end = this.remote.code === undefined ? "[terminated by signal]" : `[exit ${this.remote.code}]`;
+      end = this.ending();
     }
     this.answer = undefined;
     if (this.remote.error) throw this.remote.error;
@@ -191,7 +188,7 @@ const shellsOf = (conn) => conn.janShells || (conn.janShells = { current: undefi
 async function start(conn, shells) {
   for (const shell of shells.all) if (!shell.runs) shells.all.delete(shell);
   if (shells.all.size >= MOST_SHELLS) {
-    throw new Error(`Not run: ${shells.all.size} commands are still running on that computer, which is as many as one connection takes. Wait for one of them, or stop it.`);
+    throw new Error(said("tooManyShells", { SHELLS: shells.all.size }));
   }
   const form = formFor(conn.environment.platform);
   const { folder, ascii } = await chatFolder(conn);
@@ -230,7 +227,7 @@ export async function runInShell(conn, command, { output, call, seconds, signal 
     given();
     if (shell) shell.interrupt();
     // There may be one that does not mind.
-    setTimeout(done, MERCY);
+    setTimeout(done, limits.interruptSeconds * 1000);
   };
   signal.addEventListener("abort", stop);
   try {
@@ -242,7 +239,8 @@ export async function runInShell(conn, command, { output, call, seconds, signal 
       shell = await start(conn, shells);
       if (shell.terminal.stays) {
         shells.current = shell;
-        output(Buffer.from(NEW_SHELL));
+        const note = said("newShell");
+        if (note) output(Buffer.from(`${note}\n`));
       }
     }
     if (signal.aborted) throw new Error("aborted");
@@ -261,11 +259,11 @@ export async function runInShell(conn, command, { output, call, seconds, signal 
         timer = setTimeout(() => {
           shell.kill();
           resolve();
-        }, MERCY);
+        }, limits.interruptSeconds * 1000);
       }, seconds * 1000);
     });
     const end = await Promise.race([running, late]);
-    if (isLate) throw new Error(`Command timed out after ${seconds}s, and was ${shell.runs ? "stopped with Ctrl+C" : "ended together with its shell"}`);
+    if (isLate) throw new Error(said(shell.runs ? "timedOut" : "timedOutForGood", { SECONDS: seconds }));
     if (end) output(Buffer.from(hasPrinted ? `\n${end}` : end));
   } finally {
     clearTimeout(timer);

@@ -72,6 +72,8 @@ export type LlamacppConfig = {
   llamacpp_env: string
   models_max: string | number
   timeout: number
+  unload_timeout: number
+  devices_timeout: number
   fit: boolean
   fit_target: string
   fit_ctx: string

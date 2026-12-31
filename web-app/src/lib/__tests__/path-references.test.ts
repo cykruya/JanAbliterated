@@ -126,8 +126,9 @@ describe('expandPromptReferences', () => {
       '/work'
     )
     expect(out.text).toBe(`summarise\n\n${PYTHON}`)
-    expect(out.resolvedContents).toContain('hello')
-    expect(out.resolvedContents).not.toContain('not found')
+    expect(out.resolvedContents).toBe(
+      '--- File: /work/notes.md ---\nhello\n--- End: /work/notes.md ---'
+    )
   })
 
   it('still tells the user when a referenced file is too large', async () => {

@@ -5,6 +5,7 @@
 // It is one form for every computer there is. One that names a program only Windows has
 // is of no use elsewhere; there, the preset for Unix is taken instead.
 import { randomBytes } from "crypto";
+import { said } from "./said.js";
 import windowsPresets from "../../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json";
 
 const TERMINATOR = "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR";
@@ -108,7 +109,7 @@ function expand(text, own, environment) {
   return result + plain(text.slice(from));
 }
 
-const OWN = ["RNG", "CHATDIR", "PIPE", "COMMANDFILE", "COMMANDEXT", "EMPTYFILE"];
+const OWN = ["RNG", "CHATDIR", "PIPE", "COMMANDFILE", "COMMANDEXT", "TERMINATERESPONSE"];
 
 /** The environment variables the form asks for. */
 export const variables = (form) => [...new Set(texts(form).flatMap((text) => [...text.matchAll(MACRO)].map(([, name]) => name)))].filter((name) => !OWN.includes(name.toUpperCase()));
@@ -139,7 +140,7 @@ export class Terminal {
     this.folder = folder.replace(/[\\/]+$/, "") + end;
     this.files = files + end;
     this.inFile = form.writeToFile === "true";
-    this.wantsEmptyFile = [form.initialize, form.prefix, form.postfix].some((text) => mentions(text, "EMPTYFILE"));
+    this.wantsResponse = [form.initialize, form.prefix, form.postfix].some((text) => mentions(text, "TERMINATERESPONSE"));
     /** Whether the shell stays for the next command. */
     this.stays = this.frame("0").terminator !== "";
   }
@@ -163,7 +164,7 @@ export class Terminal {
   /** The form for the command with this number. */
   frame(random) {
     const file = `${this.files}jan-${random}`;
-    const own = { RNG: random, COMMANDFILE: file, COMMANDEXT: this.form.commandExt, EMPTYFILE: `${file}-empty` };
+    const own = { RNG: random, COMMANDFILE: file, COMMANDEXT: this.form.commandExt, TERMINATERESPONSE: `${file}-response` };
     const frame = {};
     for (const field of ["initialize", "prefix", "postfix", "terminator", "interrupt"]) frame[field] = this.expand(this.form[field], own);
     return frame;
@@ -179,8 +180,8 @@ export class Terminal {
     const files = [];
     if (this.inFile) files.push({ name: `jan-${random}${this.form.commandExt}`, text: this.lines(command || "") });
     let answer;
-    if (this.wantsEmptyFile) {
-      const name = `jan-${random}-empty`;
+    if (this.wantsResponse) {
+      const name = `jan-${random}-response`;
       files.push({ name, text: "" });
       if (frame.interrupt) answer = { name, text: this.lines(frame.interrupt) };
     }
@@ -206,7 +207,7 @@ export const shellOn = (platform, login) => {
 export function note() {
   const form = ownForm();
   const own = expand(form.instructions, {}, {}).trim();
-  return [own, onlyOnWindows(form.shell) && "If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then."].filter(Boolean).join(" ");
+  return [own, onlyOnWindows(form.shell) && said("loginShell")].filter(Boolean).join(" ");
 }
 
 /** What the model is told of it before it writes a command. */

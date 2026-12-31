@@ -11,19 +11,23 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
+use rmcp::model::{ClientRequest, CustomRequest, ProtocolVersion};
 use rmcp::service::Peer;
 use rmcp::RoleClient;
 use serde::Serialize;
-use serde_json::Value;
-use tauri::{AppHandle, Runtime, State, Url};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Runtime, State, Url};
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 
+use super::calls::own_answer;
 use super::helpers::connect_mcp_server;
 use super::models::ToolWithServer;
+use super::progress::MCP_SETTINGS_EVENT;
 use crate::core::state::{AppState, RunningMcpService};
 
-/// The capability of a server that has a page for its settings.
+/// The capability of a server that has a page for its settings, and what it is asked with
+/// when that is closed: see [`changed_settings`].
 const SETTINGS: &str = "jan/settings";
 
 /// What a server says if its settings are to be kept: `env` or `headers`, with the values
@@ -117,14 +121,51 @@ pub async fn get_server_instructions(
     Ok(last.clone())
 }
 
-/// The settings are closed: ends a server that runs for them alone.
+/// With the protocol of July 2026, a server can only answer, and not say by itself what
+/// [`SETTINGS_CHANGED`] says. So it is asked for that, with what it has said of the page: there
+/// are no sessions, either, by which it could tell whose settings these are.
+async fn changed_settings(peer: &Peer<RoleClient>, limit: Duration) -> Option<Value> {
+    let info = peer.peer_info()?;
+    if info.protocol_version < ProtocolVersion::V_2026_07_28 {
+        return None;
+    }
+    let page = info.capabilities.experimental.as_ref()?.get(SETTINGS)?.clone();
+    let request = CustomRequest::new(SETTINGS, Some(Value::Object(page)));
+    match timeout(limit, peer.send_request(ClientRequest::CustomRequest(request))).await {
+        // Nothing if it keeps them itself.
+        Ok(Ok(answer)) => own_answer(answer, SETTINGS),
+        Ok(Err(e)) => {
+            log::info!("MCP server does not say what has changed in its settings: {e}");
+            None
+        }
+        Err(_) => {
+            log::warn!("MCP server did not say in time what has changed in its settings");
+            None
+        }
+    }
+}
+
+/// The settings are closed: keeps what has been changed, and ends a server that runs for
+/// them alone.
 #[tauri::command]
-pub async fn close_mcp_server_settings(
+pub async fn close_mcp_server_settings<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     open: State<'_, OpenSettings>,
     name: String,
 ) -> Result<(), String> {
     let service = open.0.lock().await.remove(&name);
+    let peer = match &service {
+        Some(service) => Some(service.peer().clone()),
+        None => state.mcp_servers.lock().await.get(&name).map(|service| service.peer().clone()),
+    };
+    let limit = state.mcp_settings.lock().await.list_tools_timeout_duration();
+    if let Some(peer) = peer {
+        if let Some(changes) = changed_settings(&peer, limit).await {
+            let told = app.emit(MCP_SETTINGS_EVENT, json!({ "server": name, "changes": changes }));
+            told.map_err(|e| e.to_string())?;
+        }
+    }
     if let Some(service) = service {
         let _ = service.cancel().await;
         state.mcp_server_pids.lock().await.remove(&id_of(&name));

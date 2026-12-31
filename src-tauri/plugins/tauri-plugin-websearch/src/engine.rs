@@ -1,6 +1,6 @@
 //! Sends the configured search request and reads pages.
 
-use crate::config::{ProxyConfig, SearchConfig, WebAccess};
+use crate::config::{SearchConfig, WebAccess};
 use crate::{page, parse, FetchedPage, SearchResult};
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use regex::{Captures, Regex};
@@ -12,7 +12,6 @@ use url::Url;
 pub const FETCH_MAX_CHARS: usize = 40_000;
 const SEARCH_DEFAULT_COUNT: u32 = 5;
 const SEARCH_MAX_COUNT: u32 = 20;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Far above any page worth reading, low enough not to exhaust memory.
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
@@ -30,14 +29,13 @@ pub fn clamp_count(requested: Option<u64>) -> u32 {
 
 /// Searches with the engine the user set up.
 pub async fn search(query: &str, count: u32) -> Result<Vec<SearchResult>, String> {
-    let WebAccess { search, proxy } = crate::config::current();
-    search_with(&search, proxy.as_ref(), query, count).await
+    let access = crate::config::current();
+    search_with(&access, query, count).await
 }
 
 /// Reads a page directly from its site.
 pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
-    let WebAccess { proxy, .. } = crate::config::current();
-    let client = http_client(proxy.as_ref())?;
+    let client = http_client(&crate::config::current())?;
     let url = Url::parse(url).map_err(|e| format!("Invalid URL '{url}': {e}"))?;
     let response = send(client.get(url).header(USER_AGENT, DEFAULT_USER_AGENT)).await?;
     let kind = response.content_type.to_ascii_lowercase();
@@ -67,15 +65,15 @@ pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
 }
 
 async fn search_with(
-    config: &SearchConfig,
-    proxy: Option<&ProxyConfig>,
+    access: &WebAccess,
     query: &str,
     count: u32,
 ) -> Result<Vec<SearchResult>, String> {
+    let config = &access.search;
     if config.url.trim().is_empty() {
         return Err("No search engine is set up. Add one in Settings > Web Search.".to_string());
     }
-    let request = build_request(&http_client(proxy)?, config, query, count)?;
+    let request = build_request(&http_client(access)?, config, query, count)?;
     let response = send(request).await?;
     parse::parse_results(config, &response.text, &response.url, count as usize)
 }
@@ -186,11 +184,12 @@ fn build_request(
     Ok(client.post(url).headers(headers).body(body))
 }
 
-fn http_client(proxy: Option<&ProxyConfig>) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder()
-        .use_rustls_tls()
-        .timeout(REQUEST_TIMEOUT);
-    if let Some(config) = proxy {
+fn http_client(access: &WebAccess) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder().use_rustls_tls();
+    if access.timeout_seconds > 0 {
+        builder = builder.timeout(Duration::from_secs(access.timeout_seconds));
+    }
+    if let Some(config) = &access.proxy {
         let mut proxy = reqwest::Proxy::all(config.url.trim())
             .map_err(|_| format!("Invalid proxy URL '{}'.", config.url))?;
         if !config.username.is_empty() {

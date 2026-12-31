@@ -6,6 +6,7 @@ import fs from "fs";
 import path from "path";
 import { shellQuote } from "ssh-remote-mcp/dist/config/target.js";
 import { Channel, missing, Remote } from "./remote.js";
+import { said } from "./said.js";
 import { limits } from "./settings.js";
 
 /** A message: a letter, the length of each part, and the parts as they are, each with a 0 after it. */
@@ -95,8 +96,6 @@ const onUnix = ({ name, bytes }, conn) =>
     },
   }));
 
-const HINT = "If it cannot run there, the user can choose another way under Settings > MCP Servers > ssh > Connection.";
-
 /** Starts one there, and gives its channel. */
 async function open(conn) {
   const placesOf = conn.environment.platform === "windows" ? onWindows : onUnix;
@@ -134,7 +133,7 @@ async function open(conn) {
     }
   }
   if (files.length === 0) why.add("there is none for its processor");
-  throw new Error(`The program that keeps a shell on that computer, ssh-bridge, cannot be used: ${[...why].join("; ") || "it does not start"}. ${HINT}`);
+  throw new Error(said("bridgeFails", { PROBLEM: [...why].join("; ") || "it does not start" }));
 }
 
 export class Bridge extends Remote {

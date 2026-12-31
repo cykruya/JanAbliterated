@@ -13,6 +13,7 @@ import {
   DEFAULT_TERMINAL,
   EMPTY_TERMINAL,
   isSameTerminal,
+  renamedMacros,
   upgradedTerminal,
 } from '@/constants/shell'
 import { backendStorage } from '@/lib/backendStorage'
@@ -114,16 +115,15 @@ export const useChatShell = create<ChatShellState>()(
       name: localStorageKey.settingChatShell,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
-      version: 2,
+      version: 3,
       migrate: (stored, version) => {
         const saved = (stored ?? {}) as Partial<ChatShellState> & {
           shellEnabled?: boolean
         }
         if (version > 0) {
           const { terminal, ...rest } = saved
-          return terminal
-            ? { ...rest, terminal: upgradedTerminal(terminal) }
-            : rest
+          const upgraded = version > 1 ? renamedMacros : upgradedTerminal
+          return terminal ? { ...rest, terminal: upgraded(terminal) } : rest
         }
         // Before, one switch was for all conversations. Off stays off.
         const isOff = saved.shellEnabled === false

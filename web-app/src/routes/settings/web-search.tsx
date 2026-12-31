@@ -17,7 +17,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { SecretInput } from '@/components/ui/secret-input'
 import { ChevronsUpDown } from 'lucide-react'
 import { useState } from 'react'
+import { LimitInput } from '@/containers/LimitInput'
 import {
+  DEFAULT_WEB_TIMEOUT_SECONDS,
   useWebSearchConfig,
   webSearchSettled,
   type SearchEngineConfig,
@@ -123,6 +125,8 @@ function WebSearchContent() {
     setWebSearchEnabled,
     updateEngine,
     setApiKey,
+    timeoutSeconds,
+    setTimeoutSeconds,
   } = useWebSearchConfig()
 
   // A preset is a shortcut for typing: it writes into the same fields the user
@@ -189,6 +193,19 @@ function WebSearchContent() {
               <CardItem
                 title={t('settings:webSearch.enable')}
                 description={t('settings:webSearch.enableDesc')}
+              />
+              <CardItem
+                title={t('settings:webSearch.timeout')}
+                description={t('settings:webSearch.timeoutDesc')}
+                actions={
+                  <LimitInput
+                    aria-label={t('settings:webSearch.timeout')}
+                    data-testid="web-search-timeout"
+                    value={timeoutSeconds}
+                    defaultValue={DEFAULT_WEB_TIMEOUT_SECONDS}
+                    onChange={setTimeoutSeconds}
+                  />
+                }
               />
               <CardItem
                 title={t('settings:webSearch.preset')}

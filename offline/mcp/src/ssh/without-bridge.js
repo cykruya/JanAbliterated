@@ -6,6 +6,7 @@ import { randomBytes } from "crypto";
 import { shellQuote } from "ssh-remote-mcp/dist/config/target.js";
 import { Channel, missing, Remote } from "./remote.js";
 import { chatFolder } from "./chat-folder.js";
+import { said } from "./said.js";
 import { limits } from "./settings.js";
 import { PIPE } from "./terminal.js";
 import { powershell, REFLECTION } from "./windows-shell.js";
@@ -15,7 +16,7 @@ const PTY = { term: "dumb", cols: 1000, rows: 50 };
 const isWindows = (conn) => conn.environment.platform === "windows";
 const oneLine = (parameters) => parameters.replace(/\s*\r?\n\s*/g, " ");
 
-const needsBridge = () => new Error("This form of the shell, with $(PIPE), needs ssh-bridge. Tell the user to choose another preset under Settings > MCP Servers > ssh.");
+const needsBridge = () => new Error(said("needsBridge"));
 
 /** What both have in common: a terminal the shell is at, in `this.keys`, and files that go another way. */
 class WithTerminal extends Remote {

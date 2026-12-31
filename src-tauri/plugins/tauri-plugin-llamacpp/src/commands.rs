@@ -37,10 +37,19 @@ async fn engine_endpoint<R: Runtime>(
     Ok((h.port, h.api_key.clone(), h.pid))
 }
 
+/// How long the user wants to wait, or the `usual` seconds. With 0, there is no limit, as
+/// everywhere in the settings.
+pub(crate) fn limit(seconds: Option<u64>, usual: u64) -> Duration {
+    match seconds.unwrap_or(usual) {
+        0 => Duration::MAX,
+        seconds => Duration::from_secs(seconds),
+    }
+}
+
 /// Loopback only, so never through a proxy; see `loopback_client_builder`.
-async fn http_client() -> reqwest::Client {
+async fn http_client(limit: Duration) -> reqwest::Client {
     crate::engine::worker::loopback_client_builder()
-        .timeout(Duration::from_secs(600))
+        .timeout(limit)
         .build()
         .unwrap_or_else(|_| crate::engine::worker::loopback_client())
 }
@@ -173,6 +182,7 @@ fn spawn_load_progress_listener<R: Runtime>(
     model_id: String,
     fail_tx: tokio::sync::oneshot::Sender<Option<i64>>,
     subscribed_tx: tokio::sync::oneshot::Sender<()>,
+    limit: Duration,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         use futures_util::StreamExt;
@@ -187,7 +197,7 @@ fn spawn_load_progress_listener<R: Runtime>(
             }
         };
 
-        let client = http_client().await;
+        let client = http_client(limit).await;
         let url = format!("http://127.0.0.1:{}/models/sse", port);
         let resp = match client.get(&url).bearer_auth(&api_key).send().await {
             Ok(r) => r,
@@ -275,6 +285,7 @@ async fn post_load<R: Runtime>(
     port: u16,
     api_key: &str,
     model_id: &str,
+    limit: Duration,
 ) -> ServerResult<()> {
     // Subscribed before the POST, not after: the engine answers `/models/load`
     // only once the load has finished, so a listener started afterwards would
@@ -289,6 +300,7 @@ async fn post_load<R: Runtime>(
         model_id.to_string(),
         fail_tx,
         subscribed_tx,
+        limit,
     );
     // Bounded: a backend without the feed still answers, but a hang here must
     // not become a hang in the load.
@@ -296,7 +308,7 @@ async fn post_load<R: Runtime>(
         log::debug!("/models/sse did not answer within {SUBSCRIBE_TIMEOUT:?}; loading anyway");
     }
 
-    let client = http_client().await;
+    let client = http_client(limit).await;
     let url = format!("http://127.0.0.1:{}/models/load", port);
     let resp = client
         .post(&url)
@@ -344,7 +356,7 @@ async fn post_load<R: Runtime>(
     // resolves on the first poll. It stays as the fallback for the case where
     // the answer said "already loading" and someone else owns the attempt.
     let result = tokio::select! {
-        r = wait_until_loaded(port, api_key, model_id, Duration::from_secs(600)) => r,
+        r = wait_until_loaded(port, api_key, model_id, limit) => r,
         exit_code = sse_failure => Err(ServerError::Llamacpp(LlamacppError::new(
             ErrorCode::ModelLoadFailed,
             format!("Model {} failed to load", model_id),
@@ -419,7 +431,7 @@ async fn wait_until_loaded(
     model_id: &str,
     timeout: Duration,
 ) -> ServerResult<()> {
-    let client = http_client().await;
+    let client = http_client(timeout).await;
     let url = format!("http://127.0.0.1:{}/models", port);
     let start = std::time::Instant::now();
     let poll_interval = Duration::from_millis(250);
@@ -482,8 +494,13 @@ async fn wait_until_loaded(
     }
 }
 
-async fn post_unload(port: u16, api_key: &str, model_id: &str) -> Result<(), String> {
-    let client = http_client().await;
+async fn post_unload(
+    port: u16,
+    api_key: &str,
+    model_id: &str,
+    limit: Duration,
+) -> Result<(), String> {
+    let client = http_client(limit).await;
     let url = format!("http://127.0.0.1:{}/models/unload", port);
     let resp = client
         .post(&url)
@@ -500,8 +517,8 @@ async fn post_unload(port: u16, api_key: &str, model_id: &str) -> Result<(), Str
 
     // /models/unload returns once shutdown is *initiated*; poll until the
     // entry actually leaves the "loaded"/"loading" states. Preset's
-    // stop-timeout defaults to 10s, so 30s of slack is plenty.
-    wait_until_unloaded(port, api_key, model_id, Duration::from_secs(30))
+    // stop-timeout defaults to 10s, so 30s of slack usually is plenty.
+    wait_until_unloaded(port, api_key, model_id, limit)
         .await
         .map_err(|e| format!("{}", e))
 }
@@ -512,7 +529,7 @@ async fn wait_until_unloaded(
     model_id: &str,
     timeout: Duration,
 ) -> ServerResult<()> {
-    let client = http_client().await;
+    let client = http_client(timeout).await;
     let url = format!("http://127.0.0.1:{}/models", port);
     let start = std::time::Instant::now();
     let poll_interval = Duration::from_millis(250);
@@ -572,7 +589,7 @@ async fn engine_loaded_model_ids(port: u16, api_key: &str) -> Result<Vec<String>
     // Router-aware listing: `/models` (not `/v1/models`, which is OAI-compat
     // and returns a single element). Each entry has a `status` object whose
     // `value` is one of "loaded" / "loading" / "unloaded" / "sleeping".
-    let client = http_client().await;
+    let client = http_client(limit(None, 600)).await;
     let url = format!("http://127.0.0.1:{}/models", port);
     let resp = client
         .get(&url)
@@ -615,11 +632,12 @@ pub async fn load_llama_model<R: Runtime>(
     app_handle: tauri::AppHandle<R>,
     model_id: String,
     is_embedding: bool,
+    timeout_seconds: Option<u64>,
 ) -> ServerResult<SessionInfo> {
     let (port, api_key, pid) = engine_endpoint(&app_handle)
         .await
         .map_err(ServerError::InvalidArgument)?;
-    post_load(&app_handle, port, &api_key, &model_id).await?;
+    post_load(&app_handle, port, &api_key, &model_id, limit(timeout_seconds, 600)).await?;
     Ok(SessionInfo {
         pid: pid as i32,
         port: port as i32,
@@ -633,11 +651,12 @@ pub async fn load_llama_model<R: Runtime>(
 pub async fn unload_llama_model<R: Runtime>(
     app_handle: tauri::AppHandle<R>,
     model_id: String,
+    timeout_seconds: Option<u64>,
 ) -> ServerResult<UnloadResult> {
     let (port, api_key, _pid) = engine_endpoint(&app_handle)
         .await
         .map_err(ServerError::InvalidArgument)?;
-    match post_unload(port, &api_key, &model_id).await {
+    match post_unload(port, &api_key, &model_id, limit(timeout_seconds, 30)).await {
         Ok(()) => Ok(UnloadResult { success: true, error: None }),
         Err(e) => Ok(UnloadResult { success: false, error: Some(e) }),
     }
@@ -659,9 +678,10 @@ pub async fn ensure_session_ready<R: Runtime>(
     app_handle: tauri::AppHandle<R>,
     model_id: String,
     is_embedding: bool,
+    timeout_seconds: Option<u64>,
 ) -> Result<SessionInfo, String> {
     let (port, api_key, pid) = engine_endpoint(&app_handle).await?;
-    post_load(&app_handle, port, &api_key, &model_id)
+    post_load(&app_handle, port, &api_key, &model_id, limit(timeout_seconds, 600))
         .await
         .map_err(|e| e.to_string())?;
     Ok(SessionInfo {

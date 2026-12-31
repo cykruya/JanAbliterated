@@ -287,7 +287,7 @@
     "prefixDesc": "Enviado ao shell antes de cada comando. $(RNG) representa um número aleatório.",
     "postfixDesc": "Enviado ao shell depois de cada comando. Precisa imprimir o Terminator e também o código de saída, se o modelo tiver de vê-lo. $(RNG) representa um número aleatório.",
     "terminatorDesc": "A saída de um comando termina onde este texto aparece. Se estiver vazio, o shell é iniciado de novo a cada comando.",
-    "interruptDesc": "Gravado em $(EMPTYFILE) quando um comando é interrompido com Ctrl+C, para um shell que então pergunta algo. O Prompt de Comando pergunta se deve encerrar o arquivo em lotes e, sem um sim, continua na linha seguinte.",
+    "interruptDesc": "Gravado em $(TERMINATERESPONSE) quando um comando é interrompido com Ctrl+C, para um shell que então pergunta algo. O Prompt de Comando pergunta se deve encerrar o arquivo em lotes e, sem um sim, continua na linha seguinte.",
     "writeToFileDesc": "O comando é gravado no arquivo $(COMMANDFILE)$(COMMANDEXT) em vez de ser enviado ao shell. O Postfix vem então logo depois do Prefix, por isso um dos dois precisa executar o arquivo, por exemplo com call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Como termina o nome do arquivo, por exemplo .cmd para o Prompt de Comando ou .ps1 para o PowerShell. $(COMMANDEXT) o representa.",
     "lineEndDesc": "Como as linhas terminam em tudo o que o shell lê: no que é enviado a ele e nos arquivos.",
@@ -313,7 +313,11 @@
     "outputKilobytes": "Saída para o modelo (KB)",
     "outputDesc": "De uma saída mais longa, o modelo recebe o final e o caminho de um arquivo com ela inteira.",
     "startSeconds": "Esperar o shell iniciar (segundos)",
-    "startSecondsDesc": "Até ele exibir o Terminator pela primeira vez. Se demorar mais, o comando não é executado."
+    "startSecondsDesc": "Até ele exibir o Terminator pela primeira vez. Se demorar mais, o comando não é executado.",
+    "terminatorMilliseconds": "Espera após o Terminator (milissegundos)",
+    "terminatorMillisecondsDesc": "Para o que o shell ainda imprime depois, como um prompt, para que não conte como saída do próximo comando. Se o shell não imprimir nada ali, não há espera a partir do segundo comando. Com 0, não há espera nenhuma.",
+    "endMilliseconds": "Espera após o fim do shell (milissegundos)",
+    "endMillisecondsDesc": "Para a saída que ainda está a caminho quando o shell termina, por exemplo com exit. Com 0, não há espera."
   },
   "prompts": {
     "description": "Tudo o que o próprio JanAbliterated diz ao modelo. Um texto segue o padrão até você alterá-lo aqui.",

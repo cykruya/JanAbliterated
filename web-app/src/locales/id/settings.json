@@ -250,7 +250,7 @@
     "prefixDesc": "Dikirim ke shell sebelum setiap perintah. $(RNG) berarti angka acak.",
     "postfixDesc": "Dikirim ke shell setelah setiap perintah. Isinya harus mencetak Terminator, dan juga kode keluar jika model perlu melihatnya. $(RNG) berarti angka acak.",
     "terminatorDesc": "Keluaran perintah berakhir di tempat teks ini muncul. Jika kosong, shell dimulai ulang untuk setiap perintah.",
-    "interruptDesc": "Ditulis ke $(EMPTYFILE) saat perintah dihentikan dengan Ctrl+C, untuk shell yang lalu menanyakan sesuatu. Command Prompt menanyakan apakah berkas batch harus dihentikan, dan tanpa jawaban ya melanjutkan ke baris berikutnya.",
+    "interruptDesc": "Ditulis ke $(TERMINATERESPONSE) saat perintah dihentikan dengan Ctrl+C, untuk shell yang lalu menanyakan sesuatu. Command Prompt menanyakan apakah berkas batch harus dihentikan, dan tanpa jawaban ya melanjutkan ke baris berikutnya.",
     "writeToFileDesc": "Perintah ditulis ke file $(COMMANDFILE)$(COMMANDEXT), bukan dikirim ke shell. Postfix lalu langsung mengikuti Prefix, jadi salah satunya harus menjalankan file itu, misalnya dengan call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Akhir nama file, misalnya .cmd untuk Command Prompt atau .ps1 untuk PowerShell. $(COMMANDEXT) mewakilinya.",
     "lineEndDesc": "Cara baris berakhir di semua yang dibaca shell: baik yang dikirim kepadanya maupun di file.",
@@ -276,7 +276,11 @@
     "outputKilobytes": "Keluaran untuk model (KB)",
     "outputDesc": "Dari keluaran yang lebih panjang, model mendapat bagian akhirnya dan jalur file yang berisi semuanya.",
     "startSeconds": "Menunggu shell dimulai (detik)",
-    "startSecondsDesc": "Sampai shell menampilkan Terminator untuk pertama kali. Jika lebih lama, perintah tidak dijalankan."
+    "startSecondsDesc": "Sampai shell menampilkan Terminator untuk pertama kali. Jika lebih lama, perintah tidak dijalankan.",
+    "terminatorMilliseconds": "Tunggu setelah Terminator (milidetik)",
+    "terminatorMillisecondsDesc": "Untuk yang masih dicetak shell sesudahnya, seperti prompt, agar tidak dihitung sebagai keluaran perintah berikutnya. Jika shell tidak mencetak apa pun di sana, mulai perintah kedua tidak ada penantian. Dengan 0, tidak ada sama sekali.",
+    "endMilliseconds": "Tunggu setelah shell berakhir (milidetik)",
+    "endMillisecondsDesc": "Untuk keluaran yang masih dalam perjalanan saat shell berakhir, misalnya dengan exit. Dengan 0, tidak menunggu."
   },
   "prompts": {
     "description": "Semua yang disampaikan JanAbliterated sendiri kepada model. Teks mengikuti bawaannya sampai Anda mengubahnya di sini.",

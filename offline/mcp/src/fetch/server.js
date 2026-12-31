@@ -8,6 +8,8 @@ import { ToolError } from "./errors.js";
 import { Extractor } from "./extraction.js";
 import { Fetcher } from "./fetch.js";
 import { parseOptions, TIMEOUT_MS } from "./options.js";
+import { withNote } from "../lib/said.js";
+import { said } from "./said.js";
 import { repr, sliceCharacters } from "./text.js";
 
 const VERSION = "2026.12.25";
@@ -126,11 +128,11 @@ export function main() {
     const { text, taken, total } = sliceCharacters(page.content, start_index, max_length);
     let content = text;
     if (start_index >= total) {
-      content = "<error>No more content available.</error>";
+      content = said("noMore");
     } else if (start_index + taken < total) {
-      content += `\n\n<error>Content truncated. Call the fetch tool with a start_index of ${start_index + taken} to get more content.</error>`;
+      content = withNote(content, said("truncated", { NEXT: start_index + taken }), "\n\n");
     }
-    return `${page.prefix}Contents of ${url}:\n${content}`;
+    return page.prefix + said("contents", { URL: url, CONTENT: content });
   }
 
   function createServer() {

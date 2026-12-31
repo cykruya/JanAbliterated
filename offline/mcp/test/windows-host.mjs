@@ -352,6 +352,14 @@ for (const [preset, [first, second, long]] of Object.entries(typed)) {
   });
 }
 
+await test("ends the output where the shell shows the terminator", async () => {
+  const server = start({ ...accounts["ssh-user by password"], SHELL: "cmd.exe", LINE_END: "crlf", POSTFIX: "@echo on\nrem $(RNG)", TERMINATOR: "$(RNG)" });
+  await server.initialize();
+  assert.match(await server.call("ssh_exec", { command: "set x=5" }), /^\[new shell\]\nset x=5\n[^]*>rem\s*$/);
+  assert.match(await server.call("ssh_exec", { command: "echo [%x%]" }), /^echo \[%x%\]\n\[5\]\n[^]*>rem\s*$/);
+  await server.kill();
+});
+
 await test("says that a shell is not there", async () => {
   const server = start({ ...accounts["ssh-user by password"], SHELL: "C:\\no\\shell" });
   await server.initialize();

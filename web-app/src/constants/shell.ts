@@ -52,6 +52,8 @@ export const LINE_ENDS: Record<Terminal['lineEnd'], string> = {
 export const DEFAULT_SHELL_LIMITS: ShellLimits = {
   startSeconds: 60,
   waitSeconds: 15,
+  terminatorMilliseconds: 200,
+  endMilliseconds: 1000,
   outputKilobytes: 64,
   outputLines: 2000,
 }
@@ -80,6 +82,17 @@ const programOf = ({ shell, parameters }: Terminal) =>
       ?.slice(1)
       .find(Boolean)) ||
   shell
+
+/** A form with a macro as it was called before. */
+export const renamedMacros = (old: Terminal): Terminal =>
+  Object.fromEntries(
+    Object.entries(old).map(([field, value]) => [
+      field,
+      typeof value === 'string'
+        ? value.replace(/\$\(EMPTYFILE\)/gi, () => '$(TERMINATERESPONSE)')
+        : value,
+    ])
+  ) as Terminal
 
 /**
  * A form that an earlier version has saved, when a command in a file was up to

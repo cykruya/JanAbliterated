@@ -4,10 +4,12 @@ import { Readability } from "@mozilla/readability";
 import { ELEMENT, elementsOf, nameOf, parseHtml, textOf } from "./dom.js";
 import { limitColspans, toMarkdown } from "./markdown.js";
 import { linearizeMath } from "./mathml.js";
+import { withNote } from "../lib/said.js";
+import { said } from "./said.js";
 import { collapse, strip } from "./text.js";
 import { pageTitle, withTitle } from "./title.js";
 
-export const FAILED = "<error>Page failed to be simplified from HTML</error>";
+export const FAILED = said("notSimplified");
 /** The most Markdown kept, in bytes: twice the HTML that is read of a page. */
 const OUTPUT_LIMIT_BYTES = 10 * 1024 * 1024;
 
@@ -108,7 +110,7 @@ function capped(markdown) {
   // Not in the middle of a character.
   let end = OUTPUT_LIMIT_BYTES;
   while ((bytes[end] & 0xc0) === 0x80) end--;
-  return `${bytes.toString("utf8", 0, end)}\n\n<error>The simplified page was truncated at ${OUTPUT_LIMIT_BYTES} bytes.</error>`;
+  return withNote(bytes.toString("utf8", 0, end), said("tooLong", { BYTES: OUTPUT_LIMIT_BYTES }), "\n\n");
 }
 
 export function simplify(html, { readability }) {

@@ -2,6 +2,7 @@
 // each in one of its own, which has everything to read in a file and ends with that.
 import { shellQuote } from "ssh-remote-mcp/dist/config/target.js";
 import { environmentOf } from "./remote-shell.js";
+import { said } from "./said.js";
 import { ofJob } from "./session.js";
 import { FOLDER, formFor, PIPE, Terminal, variables } from "./terminal.js";
 import { runOnWindows } from "./windows-shell.js";
@@ -12,7 +13,7 @@ const texts = new WeakMap();
 /** How to run `command` in the folder `cwd` of the computer of the connection. */
 export async function jobFor(conn, command, cwd) {
   const { platform } = conn.environment;
-  if (conn.adapter.hasPowerShell === false) throw new Error("Not started: a background job needs PowerShell on a computer with Windows, and that one has none. Use ssh_exec. It does not have to be waited for, either.");
+  if (conn.adapter.hasPowerShell === false) throw new Error(said("jobNeedsPowerShell"));
   const form = formFor(platform);
   const terminal = new Terminal(form, platform, { environment: await environmentOf(conn, variables(form)), folder: cwd });
   // First without the command, so that the greeting of the shell can be told from what the command prints.

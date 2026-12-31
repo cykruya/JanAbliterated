@@ -1,0 +1,13 @@
+{
+  "contents": "Contents of $(URL):\n$(CONTENT)",
+  "raw": "Content type $(TYPE) cannot be simplified to markdown, but here is the raw content:",
+  "truncated": "<error>Content truncated. Call the fetch tool with a start_index of $(NEXT) to get more content.</error>",
+  "noMore": "<error>No more content available.</error>",
+  "notSimplified": "<error>Page failed to be simplified from HTML</error>",
+  "tooLong": "<error>The simplified page was truncated at $(BYTES) bytes.</error>",
+  "busy": "the server is busy simplifying other pages and none finished within $(SECONDS) s; try again later",
+  "robotsRefused": "When fetching robots.txt ($(ROBOTSURL)), received status $(STATUS) so assuming that autonomous fetching is not allowed, the user can try manually fetching by using the fetch prompt",
+  "robotsTooComplex": "The sites robots.txt ($(ROBOTSURL)) is too complex to evaluate, so assuming that autonomous fetching is not allowed, the user can try manually fetching by using the fetch prompt",
+  "robotsForbid": "The sites robots.txt ($(ROBOTSURL)), specifies that autonomous fetching of this page is not allowed, <useragent>$(USERAGENT)</useragent>\n<url>$(URL)</url><robots>\n$(ROBOTS)\n</robots>\nThe assistant must let the user know that it failed to view the page. The assistant may provide further guidance based on the above information.\nThe assistant can tell the user that they can try manually fetching the page by using the fetch prompt within their UI.",
+  "notPublic": "which is not a public address. Start the server with --allow-private-ips to allow private, loopback and link-local addresses."
+}

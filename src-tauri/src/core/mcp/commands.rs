@@ -3,6 +3,7 @@ use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{Peer, RoleClient};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri_plugin_agent_tools::notes::note;
 use tauri_plugin_agent_tools::tools::calls::Tell;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
@@ -244,11 +245,11 @@ pub async fn restart_mcp_servers<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    use super::helpers::{stop_mcp_servers_with_context, ShutdownContext};
+    use super::helpers::stop_mcp_servers;
 
     let servers = state.mcp_servers.clone();
 
-    stop_mcp_servers_with_context(&state, ShutdownContext::ManualRestart).await?;
+    stop_mcp_servers(&state).await?;
 
     // Restart only previously active servers (like cortex)
     restart_active_mcp_servers(&app, servers).await?;
@@ -498,11 +499,8 @@ pub async fn call_tool<R: Runtime>(
     if !transport_error_servers.is_empty() {
         state.mcp_reconnect_notify.notify_waiters();
         cleanup_cancellation_token(&state, &cancellation_token).await;
-        return Err(format!(
-            "MCP server(s) [{}] disconnected while looking for tool '{}'. Reconnecting — please retry.",
-            transport_error_servers.join(", "),
-            tool_name
-        ));
+        let servers = transport_error_servers.join(", ");
+        return Err(note("disconnected", &[servers.into(), tool_name.into()]));
     }
 
     cleanup_cancellation_token(&state, &cancellation_token).await;

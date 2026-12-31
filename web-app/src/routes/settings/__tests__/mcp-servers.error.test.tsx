@@ -298,6 +298,11 @@ describe('waits and limits of MCP servers', () => {
     ['list-tools-timeout', 'listToolsTimeoutSeconds', 30],
     ['upload-timeout', 'uploadTimeoutSeconds', 60],
     ['health-check-timeout', 'healthCheckTimeoutSeconds', 2],
+    ['health-check-interval', 'healthCheckIntervalSeconds', 30],
+    ['base-restart-delay', 'baseRestartDelayMs', 1000],
+    ['max-restart-delay', 'maxRestartDelayMs', 30000],
+    ['backoff-multiplier', 'backoffMultiplier', 2],
+    ['stop-timeout', 'stopTimeoutSeconds', 2],
     ['sign-in-timeout', 'signInTimeoutSeconds', 300],
     ['router-timeout', 'routerTimeoutSeconds', 3.5],
     ['max-routed-servers', 'maxRoutedServers', 5],
@@ -312,7 +317,7 @@ describe('waits and limits of MCP servers', () => {
     }
     updateSettings.mockClear()
     fireEvent.change(input, { target: { value: '1.25' } })
-    if (setting === 'routerTimeoutSeconds') {
+    if (['routerTimeoutSeconds', 'backoffMultiplier'].includes(setting)) {
       expect(updateSettings).toHaveBeenCalledWith({ [setting]: 1.25 })
     } else {
       expect(updateSettings).not.toHaveBeenCalled()

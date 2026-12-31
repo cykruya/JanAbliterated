@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::proc::{self, ShellConfig};
 use crate::macros::{fill, mentions};
+use crate::notes::note;
 
 /// The form in Settings > Shell.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +43,7 @@ pub struct Terminal {
     /// Tells the end of the output. Without a terminator there is nothing to tell it but the end of
     /// the shell itself, so that every command gets one of its own.
     pub terminator: String,
-    /// What to write to the [`EMPTYFILE`] when a command is stopped with Ctrl+C, for a
+    /// What to write to the [`TERMINATERESPONSE`] when a command is stopped with Ctrl+C, for a
     /// shell that then asks something. May have several lines.
     pub interrupt: String,
     /// What the model is told about writing commands for this shell.
@@ -139,9 +140,11 @@ pub const PIPE: &str = "PIPE";
 pub const COMMANDFILE: &str = "COMMANDFILE";
 /// What its name ends with: [`Terminal::command_ext`].
 pub const COMMANDEXT: &str = "COMMANDEXT";
-/// In what the shell reads: an empty file, for what must find nothing to read. `NUL` is
-/// out of reach inside the AppContainer. On Ctrl+C, [`Terminal::interrupt`] is written to it.
-pub const EMPTYFILE: &str = "EMPTYFILE";
+/// In what the shell reads: a file with the response to what the shell asks after Ctrl+C, such
+/// as whether to terminate a batch file. [`Terminal::interrupt`] is written to it then. Until
+/// that, it is empty, so what reads it finds nothing. (`NUL` is out of reach inside the
+/// AppContainer.)
+pub const TERMINATERESPONSE: &str = "TERMINATERESPONSE";
 
 /// `text` with the macros replaced by what `value` has for them, given in capitals, or
 /// by the environment variable of that name.
@@ -168,8 +171,8 @@ fn chat_dir(chat: &Path) -> String {
 pub(super) fn command_file(number: &str) -> String {
     format!("jan-{number}")
 }
-pub(super) fn empty_file(number: &str) -> String {
-    format!("jan-{number}-empty")
+pub(super) fn response_file(number: &str) -> String {
+    format!("jan-{number}-response")
 }
 
 /// Where such a file is. In ASCII if Windows has a name of that kind for the folder, since
@@ -201,8 +204,8 @@ impl Terminal {
         !self.frame(Path::new(""), Path::new(""), "0").terminator.is_empty()
     }
 
-    pub(super) fn wants_empty_file(&self) -> bool {
-        [&self.initialize, &self.prefix, &self.postfix].iter().any(|text| mentions(text, EMPTYFILE))
+    pub(super) fn wants_response(&self) -> bool {
+        [&self.initialize, &self.prefix, &self.postfix].iter().any(|text| mentions(text, TERMINATERESPONSE))
     }
 
     /// The program of the shell and what it is started with, for a chat in this folder.
@@ -230,7 +233,7 @@ impl Terminal {
             CHATDIR => Some(chat_dir(chat)),
             COMMANDFILE => Some(file_path(folder, &command_file(number))),
             COMMANDEXT => Some(self.command_ext.clone()),
-            EMPTYFILE => Some(file_path(folder, &empty_file(number))),
+            TERMINATERESPONSE => Some(file_path(folder, &response_file(number))),
             _ => None,
         })
     }
@@ -260,7 +263,7 @@ impl Terminal {
             (PIPE, "1234".to_string()),
             (COMMANDFILE, file_path(folder, &command_file(number))),
             (COMMANDEXT, self.command_ext.clone()),
-            (EMPTYFILE, file_path(folder, &empty_file(number))),
+            (TERMINATERESPONSE, file_path(folder, &response_file(number))),
         ];
         let value = |name: &str| {
             macros.iter().find(|(own, _)| *own == name).map(|(_, value)| value.clone())
@@ -281,9 +284,8 @@ impl Terminal {
     /// What to tell the model about writing commands for it.
     pub fn note(&self) -> Option<String> {
         let instructions = expand(&self.instructions, &|_| None);
-        let anew = "The shell is started anew for every command, so nothing carries over to the \
-                    next one.";
-        let parts = [instructions.trim(), if self.stays() { "" } else { anew }];
+        let anew = if self.stays() { String::new() } else { note("shellAnew", &[]) };
+        let parts = [instructions.trim(), &*anew];
         let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
         (!parts.is_empty()).then(|| parts.join(" "))
     }
@@ -388,7 +390,7 @@ mod tests {
         let (values, macros) = preset("cmd-file").unwrap().evaluated(Path::new("/chats/1"), Path::new("/temp"));
         let of = |name| &macros.iter().find(|(own, _)| *own == name).unwrap().1;
         assert!(values.terminator.contains(&**of(RNG)), "{values:?}");
-        for file in [format!("{}.cmd", of(COMMANDFILE)), of(EMPTYFILE).to_string()] {
+        for file in [format!("{}.cmd", of(COMMANDFILE)), of(TERMINATERESPONSE).to_string()] {
             assert!(values.prefix.contains(&format!("\"{file}\"")), "{values:?}");
         }
         assert!(!format!("{values:?}").contains("$("), "{values:?}");
@@ -405,7 +407,7 @@ mod tests {
             assert!(terminal.postfix.contains(&terminal.terminator), "{}", preset.name);
             // Nothing to be mistaken for a macro by accident.
             let Terminal { parameters, initialize, prefix, postfix, interrupt, .. } = &terminal;
-            assert!(interrupt.is_empty() || terminal.wants_empty_file(), "{}", preset.name);
+            assert!(interrupt.is_empty() || terminal.wants_response(), "{}", preset.name);
             assert_eq!(terminal.write_to_file, mentions(prefix, COMMANDFILE), "{}", preset.name);
             assert!(terminal.instructions.starts_with("Commands "), "{}", preset.name);
             // Two for each shell: what is typed, and what is in a file.
@@ -417,7 +419,7 @@ mod tests {
                 .into_iter()
                 .flat_map(|text| macros(text))
             {
-                let known = [RNG, CHATDIR, PIPE, COMMANDFILE, COMMANDEXT, EMPTYFILE, "ProgramFiles"];
+                let known = [RNG, CHATDIR, PIPE, COMMANDFILE, COMMANDEXT, TERMINATERESPONSE, "ProgramFiles"];
                 assert!(known.contains(&name), "{}: $({name})", preset.name);
             }
         }

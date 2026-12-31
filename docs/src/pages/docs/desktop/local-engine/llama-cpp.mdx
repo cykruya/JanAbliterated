@@ -85,7 +85,9 @@ These settings apply to every model. Settings that belong to a single model, suc
 | Setting | What it does | Default |
 | --- | --- | --- |
 | **Max Concurrently Loaded Models** | How many models stay in memory at once. `0` means no limit | 1 |
-| **Timeout** | Seconds to wait for a model to load | 600 |
+| **Timeout for llama.cpp** | Seconds to wait for a model to load, or to begin its answer. `0` means no limit | 600 |
+| **Timeout for Unloading** | Seconds to wait for a model to unload. `0` means no limit | 30 |
+| **Timeout for Finding Devices** | Seconds to wait for the list of graphics cards. If that takes longer, there are none to choose from. `0` means no limit | 30 |
 | **Fit** | Adjusts settings you have not set so that the model fits into graphics memory | Off |
 | **Fit Target per Device** | Graphics memory (MiB) to leave free when **Fit** is on | 1024 |
 | **Fit Minimum Context Size** | The smallest context **Fit** may choose | 4096 |

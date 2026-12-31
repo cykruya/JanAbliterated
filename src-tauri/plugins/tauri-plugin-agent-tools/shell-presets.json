@@ -156,7 +156,7 @@
     "lineEnd": "crlf",
     "prefix": [
       "(call )",
-      "call \"$(COMMANDFILE)$(COMMANDEXT)\" <\"$(EMPTYFILE)\""
+      "call \"$(COMMANDFILE)$(COMMANDEXT)\" <\"$(TERMINATERESPONSE)\""
     ],
     "postfix": [
       "@echo off",

@@ -215,7 +215,7 @@ export async function resolvePathReference(
         listing += `  ${name}\n`
       }
       if (listing.length > MAX_DIR_CHARS) {
-        listing = listing.slice(0, MAX_DIR_CHARS) + '\n  ... (truncated)'
+        listing = `${listing.slice(0, MAX_DIR_CHARS)}\n  ${note('referenceTruncated')}`
       }
       return { kind: 'directory', absolutePath, content: listing, isImage: false }
     }
@@ -245,12 +245,10 @@ export async function resolvePathReference(
     const text = typeof content === 'string' ? content : String(content)
     const truncated =
       text.length > MAX_FILE_BYTES
-        ? text.slice(0, MAX_FILE_BYTES) + '\n\n... (truncated)'
+        ? `${text.slice(0, MAX_FILE_BYTES)}\n\n${note('referenceTruncated')}`
         : text
 
-    const header = `--- File: ${rawPath} ---\n`
-    const footer = `\n--- End: ${rawPath} ---`
-    return { kind: 'file', absolutePath, content: header + truncated + footer, isImage: false }
+    return { kind: 'file', absolutePath, content: truncated, isImage: false }
   } catch {
     return null
   }
@@ -279,12 +277,9 @@ export async function expandPromptReferences(
     expanded.add(ref)
     if (resolved.kind === 'too-large') {
       parts.push(note('fileTooLarge', ref))
-    } else if (resolved.kind === 'file') {
-      parts.push(`--- File: ${resolved.absolutePath} ---\n${resolved.content}`)
     } else {
-      parts.push(
-        `--- Directory: ${resolved.absolutePath} ---\n${resolved.content}`
-      )
+      const said = resolved.kind === 'file' ? 'referencedFile' : 'referencedFolder'
+      parts.push(note(said, resolved.absolutePath, resolved.content))
     }
   }
 

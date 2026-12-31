@@ -332,6 +332,14 @@ describe('llamacpp_extension', () => {
       const result = await extension.load('test-model')
 
       expect(result).toEqual(expectedSession)
+      // As long as the user wants to wait, and with 0 about for ever.
+      expect(apiModule.loadLlamaModel).toHaveBeenLastCalledWith('test-model', false, 600)
+      extension.onSettingUpdate('timeout', '1800')
+      await extension.load('test-model')
+      expect(apiModule.loadLlamaModel).toHaveBeenLastCalledWith('test-model', false, 1800)
+      extension.onSettingUpdate('timeout', '0')
+      await extension.load('test-model')
+      expect(apiModule.loadLlamaModel).toHaveBeenLastCalledWith('test-model', false, 2_000_000)
     })
   })
 

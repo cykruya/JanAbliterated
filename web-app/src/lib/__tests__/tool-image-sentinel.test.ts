@@ -110,7 +110,7 @@ describe('encodeMcpToolImages', () => {
     }
     decodeToolImageSentinelsInBody(body)
     expect(body.messages[0].content).toEqual([
-      { type: 'text', text: 'The tool returned 1 image.' },
+      { type: 'text', text: 'The tool returned 1 image(s).' },
       { type: 'image_url', image_url: { url: png, detail: 'auto' } },
     ])
   })
@@ -196,7 +196,7 @@ describe('encodeMcpToolImages', () => {
       false
     )
     expect(outputOf(out)).toBe(
-      'The tool returned 1 image. (image omitted: the model has no vision)'
+      'The tool returned 1 image(s). (image omitted: the model has no vision)'
     )
   })
 })

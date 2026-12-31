@@ -11,6 +11,8 @@ const FIELDS: [keyof ShellLimits, string][] = [
   ['outputLines', 'outputDesc'],
   ['outputKilobytes', 'outputDesc'],
   ['startSeconds', 'startSecondsDesc'],
+  ['terminatorMilliseconds', 'terminatorMillisecondsDesc'],
+  ['endMilliseconds', 'endMillisecondsDesc'],
 ]
 
 /** How long to wait for the shell of the chats, and how much of its output counts. */

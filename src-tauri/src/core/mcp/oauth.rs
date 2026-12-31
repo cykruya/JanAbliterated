@@ -281,7 +281,7 @@ pub fn clear(data_folder: &Path, name: &str) -> Result<bool, String> {
 /// discovery is exactly the probe the MCP spec defines for this, so a `true`
 /// here is the server saying so rather than us pattern-matching an error
 /// string.
-pub async fn advertises_oauth(url: &str) -> bool {
+pub async fn advertises_oauth(url: &str, limit: Duration) -> bool {
     let Ok(state) = OAuthState::new(url.to_string(), None).await else {
         return false;
     };
@@ -290,7 +290,7 @@ pub async fn advertises_oauth(url: &str) -> bool {
     };
     // A server that answers with a stream without an end, as those with the older transport
     // do, would keep this waiting for ever.
-    let metadata = tokio::time::timeout(Duration::from_secs(15), manager.resolve_metadata());
+    let metadata = tokio::time::timeout(limit, manager.resolve_metadata());
     matches!(metadata.await, Ok(Ok(_)))
 }
 

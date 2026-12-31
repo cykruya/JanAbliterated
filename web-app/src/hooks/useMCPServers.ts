@@ -33,8 +33,13 @@ export type MCPSettings = {
   uploadTimeoutSeconds: number
   /** How long it may take to show that it still works. */
   healthCheckTimeoutSeconds: number
+  /** How often it has to do so. */
+  healthCheckIntervalSeconds: number
+  /** How long it may take to end when it is told to. */
+  stopTimeoutSeconds: number
   /** How long to wait for the user to sign in to a server in the browser. */
   signInTimeoutSeconds: number
+  /** How long to wait before a lost server is started again: at first, at most, and how many times as long each time. */
   baseRestartDelayMs: number
   maxRestartDelayMs: number
   backoffMultiplier: number
@@ -66,6 +71,8 @@ export const DEFAULT_MCP_SETTINGS: MCPSettings = {
   listToolsTimeoutSeconds: 30,
   uploadTimeoutSeconds: 60,
   healthCheckTimeoutSeconds: 2,
+  healthCheckIntervalSeconds: 30,
+  stopTimeoutSeconds: 2,
   signInTimeoutSeconds: 300,
   baseRestartDelayMs: 1000,
   maxRestartDelayMs: 30000,

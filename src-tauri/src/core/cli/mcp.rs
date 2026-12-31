@@ -473,7 +473,7 @@ async fn connect_in(
                     // tokens the provider revoked, and `advertises_oauth` cannot
                     // tell the difference. Re-authenticating is offered from
                     // `/mcp` anyway.
-                    Err(e) if !authorized && oauth::advertises_oauth(url).await => {
+                    Err(e) if !authorized && oauth::advertises_oauth(url, std::time::Duration::from_secs(15)).await => {
                         // The transport error is kept: a server can advertise
                         // OAuth *and* have failed for an unrelated reason, and
                         // dropping the cause would report that as "needs

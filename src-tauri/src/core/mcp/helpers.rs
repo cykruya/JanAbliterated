@@ -31,31 +31,6 @@ use crate::core::{
 };
 use jan_utils::{can_override_npx, can_override_uvx};
 
-#[derive(Debug, Clone, Copy)]
-pub enum ShutdownContext {
-    AppExit,       // User closing app - be fast
-    ManualRestart, // User restarting servers - be thorough
-    FactoryReset,  // Deleting data - be very thorough
-}
-
-impl ShutdownContext {
-    pub fn per_server_timeout(&self) -> Duration {
-        match self {
-            Self::AppExit => Duration::from_millis(500),
-            Self::ManualRestart => Duration::from_secs(2),
-            Self::FactoryReset => Duration::from_secs(5),
-        }
-    }
-
-    pub fn overall_timeout(&self) -> Duration {
-        match self {
-            Self::AppExit => Duration::from_millis(1500),
-            Self::ManualRestart => Duration::from_secs(5),
-            Self::FactoryReset => Duration::from_secs(10),
-        }
-    }
-}
-
 /// Runs MCP commands by reading configuration from a JSON file and initializing servers
 ///
 /// # Arguments
@@ -191,9 +166,10 @@ pub async fn monitor_mcp_server_handle<R: Runtime>(
     let mut consecutive_failures: u32 = 0;
 
     loop {
-        // 30s, not 2s: every probe forces a ListToolsRequest the server echoes to stderr.
+        let interval =
+            app.state::<AppState>().mcp_settings.lock().await.health_check_interval();
         tokio::select! {
-            _ = sleep(Duration::from_secs(30)) => {}
+            _ = sleep(interval) => {}
             _ = reconnect_notify.notified() => {
                 log::info!("MCP server {name} monitor received reconnect signal");
             }
@@ -499,7 +475,8 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
                 // is either a real outage or tokens the provider revoked, and
                 // discovery cannot tell those apart. Re-authenticating is offered
                 // from the settings screen regardless.
-                if !had_credentials && oauth::advertises_oauth(&url).await {
+                let limit = app.state::<AppState>().mcp_settings.lock().await.list_tools_timeout_duration();
+                if !had_credentials && oauth::advertises_oauth(&url, limit).await {
                     return Err(format!(
                         "{}no credentials are stored ({e})",
                         oauth::NEEDS_AUTH_PREFIX
@@ -926,7 +903,7 @@ async fn kill_process_by_pid(pid: u32) -> Result<(), String> {
 }
 
 pub async fn background_cleanup_mcp_servers(state: &State<'_, AppState>) {
-    let _ = stop_mcp_servers_with_context(state, ShutdownContext::AppExit).await;
+    let _ = stop_mcp_servers(state).await;
 
     // Clear active servers and restart counts
     {
@@ -953,10 +930,7 @@ impl Drop for ShutdownGuard {
     }
 }
 
-pub async fn stop_mcp_servers_with_context(
-    state: &State<'_, AppState>,
-    context: ShutdownContext,
-) -> Result<(), String> {
+pub async fn stop_mcp_servers(state: &State<'_, AppState>) -> Result<(), String> {
     {
         let mut shutdown_in_progress = state.mcp_shutdown_in_progress.lock().await;
         if *shutdown_in_progress {
@@ -1003,14 +977,14 @@ pub async fn stop_mcp_servers_with_context(
         .iter()
         .map(|(name, _)| name.clone())
         .collect();
-    let per_server_timeout = context.per_server_timeout();
+    let limit = state.mcp_settings.lock().await.stop_timeout_duration();
     let stop_handles: Vec<_> = servers_to_stop
         .into_iter()
         .map(|(name, service)| {
             tauri::async_runtime::spawn(async move {
                 let cancel_future = service.cancel();
 
-                let success = tokio::time::timeout(per_server_timeout, cancel_future)
+                let success = tokio::time::timeout(limit, cancel_future)
                     .await
                     .map(|r| r.is_ok())
                     .unwrap_or(false);
@@ -1020,30 +994,13 @@ pub async fn stop_mcp_servers_with_context(
         })
         .collect();
 
-    let overall_timeout = context.overall_timeout();
-    let results = tokio::time::timeout(
-        overall_timeout,
-        futures_util::future::join_all(stop_handles),
-    )
-    .await;
-
-    let failed_servers: Vec<String> = match results {
-        Ok(results) => {
-            results
-                .into_iter()
-                .filter_map(|r| match r {
-                    Ok((name, success)) if !success => Some(name),
-                    Err(_) => None, // Task was cancelled/panicked
-                    _ => None,
-                })
-                .collect()
-        }
-        Err(_) => {
-            // Overall timeout - assume all servers need force-kill
-            log::warn!("MCP shutdown timed out, will force-kill remaining processes");
-            server_names.clone()
-        }
-    };
+    let failed_servers: Vec<String> = futures_util::future::join_all(stop_handles)
+        .await
+        .into_iter()
+        // Those that have panicked are gone.
+        .filter_map(|stopped| stopped.ok())
+        .filter_map(|(name, success)| (!success).then_some(name))
+        .collect();
 
     // Force-kill processes that didn't stop gracefully
     for server_name in &failed_servers {

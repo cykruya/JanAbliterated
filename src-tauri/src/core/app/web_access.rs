@@ -18,10 +18,18 @@ struct Persisted<T> {
     state: T,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 struct SearchState {
     engine: SearchConfig,
+    timeout_seconds: u64,
+}
+
+impl Default for SearchState {
+    fn default() -> Self {
+        let WebAccess { search: engine, timeout_seconds, .. } = WebAccess::default();
+        Self { engine, timeout_seconds }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -76,6 +84,7 @@ fn from_settings(read: impl Fn(&str) -> Option<String>) -> WebAccess {
     let use_proxy = proxy.proxy_enabled && !proxy.proxy_url.trim().is_empty();
     WebAccess {
         search: search.engine,
+        timeout_seconds: search.timeout_seconds,
         proxy: use_proxy.then(|| ProxyConfig {
             url: proxy.proxy_url,
             username: proxy.proxy_username,
@@ -111,11 +120,12 @@ mod tests {
     fn reads_what_the_web_app_stores() {
         let access = from_settings(|key| {
             Some(match key {
-                SEARCH_SETTING => r#"{"state":{"webSearchEnabled":true,"engine":{"url":"http://localhost:8090/?q=$(QUERY)","method":"GET","format":"xml","results":"item","link":"link"}},"version":0}"#.into(),
+                SEARCH_SETTING => r#"{"state":{"webSearchEnabled":true,"engine":{"url":"http://localhost:8090/?q=$(QUERY)","method":"GET","format":"xml","results":"item","link":"link"},"timeoutSeconds":90},"version":0}"#.into(),
                 _ => r#"{"state":{"proxyEnabled":true,"proxyUrl":"http://proxy:3128","proxyIgnoreSSL":true,"noProxy":"localhost, .local","verifyHostSSL":true},"version":0}"#.to_string(),
             })
         });
         assert_eq!(access.search.url, "http://localhost:8090/?q=$(QUERY)");
+        assert_eq!(access.timeout_seconds, 90);
         assert_eq!(
             access.search.format,
             tauri_plugin_websearch::ResponseFormat::Xml

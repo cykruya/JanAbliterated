@@ -957,9 +957,8 @@ async fn bash(args: &serde_json::Value, ctx: &ToolContext<'_>) -> String {
     let (done, result) = oneshot::channel();
     let (sandboxed, escalation) = (ctx.sandbox, ctx.escalation);
     tokio::spawn(async move {
-        let mut text = text.await.unwrap_or_else(|_| {
-            "ERROR: the shell ended before it came to the command. Run it again.".to_string()
-        });
+        let mut text =
+            text.await.unwrap_or_else(|_| format!("ERROR: {}", note("shellGone", &[])));
         if sandboxed {
             let notes = sandbox_denial_note(&text, &policy, escalation);
             text = with_note(text, "\n", &notes);
@@ -1029,10 +1028,7 @@ async fn start(
     };
 
     let shell = terminal.program(root).map_err(|e| {
-        format!(
-            "ERROR: the command was not run, because the shell set in Settings > Shell cannot be \
-             used: {e}. Tell the user."
-        )
+        format!("ERROR: {}", note("shellUnusable", &[e.into()]))
     })?;
     let (shell, sandbox_tmp, policy) = confine(ctx, &shell)?;
     let wanted = super::session::Wanted {
@@ -1046,7 +1042,7 @@ async fn start(
     };
     let env = proc::environment(root, sandbox_tmp.as_deref(), ctx.shell_env());
     let mut turn = Turn::new(thread).await?;
-    let running = turn.run(wanted, ctx.limits.start(), env, command, output).await?;
+    let running = turn.run(wanted, ctx.limits, env, command, output).await?;
     Ok((running, Some(turn), policy))
 }
 

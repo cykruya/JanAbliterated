@@ -4,6 +4,8 @@ const toolSchemas = vi.fn()
 const LIMITS = (waitSeconds = 15) => ({
   startSeconds: 60,
   waitSeconds,
+  terminatorMilliseconds: 200,
+  endMilliseconds: 1000,
   outputKilobytes: 64,
   outputLines: 2000,
 })

@@ -2,6 +2,8 @@
 // which has to work for an ordinary user who comes by network, with Windows
 // PowerShell 5.1 and with PowerShell 7.
 
+import { said } from "./said.js";
+
 /** Leaves out the comments: a command line has room for 8191 characters. */
 const short = (script) => script.replace(/^ *(#|\/\/|\/\*\*).*\n/gm, "");
 
@@ -49,7 +51,7 @@ if (-not $id) {
   } catch { $reasons += $_.Exception.GetBaseException().Message }
 }
 if (-not $id) {
-  throw "Not started: this SSH server ends a background job with the command that starts it, and does not let this user start one elsewhere ($($reasons -join '; ')). Use ssh_exec with a longer timeout_seconds."
+  throw '${said("jobNotLetOut").replace(/'/g, "''")}'.Replace('$(PROBLEM)', $reasons -join '; ')
 }
 $proc = Get-Process -Id $id`);
 

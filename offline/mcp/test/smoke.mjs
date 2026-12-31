@@ -450,6 +450,17 @@ const tests = {
           assert.deepEqual(seen, ["/private/page Smoke/1"]);
         }));
 
+      await test("says what the user wants it to, and waits as long", async () => {
+        const silent = await listen(net.createServer(() => {}));
+        const env = { FETCH_TEXT_CONTENTS: "$(url) says: $(CONTENT)", FETCH_TEXT_RAW: "", FETCH_ROBOTS_TIMEOUT_MS: "300" };
+        await withServer(start("fetch", local, { env }), async (server) => {
+          assert.equal(await server.call("fetch", { url: `${base}/json` }), `${base}/json says: {"a": "é"}`);
+          const begun = Date.now();
+          assert.match(await server.callError("fetch", { url: `http://127.0.0.1:${silent}/` }), /robots\.txt/);
+          assert.ok(Date.now() - begun < 3000, `took ${Date.now() - begun} ms`);
+        });
+      });
+
       await test("refuses private addresses by default", () =>
         withServer(start("fetch"), async (server) => {
           seen.length = 0;
@@ -580,7 +591,9 @@ const tests = {
     const sessions = new Set();
     /** The environment there, as far as it is another one. */
     let bare = {};
+    let lastClient;
     const serve = (client) => {
+      lastClient = client;
       sessions.add(client.on("close", () => sessions.delete(client)));
       client.on("error", () => {}); // the client refused the host key
       client.on("authentication", (context) => {
@@ -790,6 +803,13 @@ const tests = {
           assert.equal((await save({ SSH_REMOTE_MCP_MODEL_DECIDES: "false" })).status, 204);
           assert.equal(await targets(), 0);
           assert.equal(server.notifications.length, 4);
+          // A text can be empty, or go back to how it comes.
+          const note = "SSH_REMOTE_MCP_TEXT_NEW_SHELL";
+          assert.ok((await ask(url)).text.includes(`["${note}","[new shell]"]`));
+          assert.equal((await save({ [note]: "" })).status, 204);
+          assert.match(await server.call("ssh_exec", { command: windows ? "'one'" : "echo one" }), /^one/);
+          assert.equal((await save({ [note]: null })).status, 204);
+          assert.deepEqual(server.notifications.slice(4).filter(({ params }) => params).map(({ params }) => params.env), [{ [note]: "" }, { [note]: null }]);
           // The connection from before is closed, like the shell there.
           assert.match(await server.call("ssh_exec", { command: windows ? "'two'" : "echo two" }), /^\[new shell\]\r?\ntwo/);
           assert.equal((await save("{")).status, 400);
@@ -1069,6 +1089,20 @@ const tests = {
           assert.deepEqual(await limitsOf(server), ["no limit", "no limit", 2000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]);
           assert.match(await server.call("ssh_exec", says(300000)), /\n[0x]{300000}\s+Exit code: 0$/);
           assert.match(await server.call("ssh_ls", { path: home }), /\.ssh/);
+        });
+        // How long to wait for the end of something.
+        await withServer(ssh({ SSH_REMOTE_MCP_TERMINATOR_MILLISECONDS: "0", SSH_REMOTE_MCP_END_MILLISECONDS: "0", SSH_REMOTE_MCP_INTERRUPT_TIMEOUT: "1", SSH_REMOTE_MCP_SILENCE_TIMEOUT: "3", SSH_REMOTE_MCP_TEXT_TIMED_OUT_FOR_GOOD: "Too long: $(seconds)" }), async (server) => {
+          assert.match(await server.call("ssh_exec", { command: windows ? "'one'" : "echo one" }), /one\s+Exit code: 0$/);
+          if (!windows) {
+            const begun = Date.now();
+            assert.match(await server.callError("ssh_exec", { command: "trap '' INT; sleep 30", timeout_seconds: 1 }), /Too long: 1/);
+            assert.ok(Date.now() - begun < 4500, `took ${Date.now() - begun} ms`);
+          }
+          const begun = Date.now();
+          const lost = server.callError("ssh_exec", sleep(30));
+          setTimeout(() => lastClient._sock.pause(), 500);
+          await lost;
+          assert.ok(Date.now() - begun < 9000, `took ${Date.now() - begun} ms`);
         });
         // What is no number does not count.
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "900", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "much" }), async (server) => assert.deepEqual(await limitsOf(server), ["900", "900", 900, 262144, 4194304]));

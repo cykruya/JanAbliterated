@@ -67,9 +67,10 @@
     height: 32px; padding: 0 12px; font: inherit; color: inherit; outline: none; cursor: pointer;
     border: 1px solid var(--border); border-radius: var(--radius); background: transparent;
   }
+  .reset { margin-top: 8px; }
   .macros { margin-top: 8px; border: 1px solid var(--border); border-radius: 6px; }
   .macro { display: flex; gap: 16px; width: 100%; padding: 6px 12px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
-  .macro :first-child { flex: none; width: 112px; }
+  .macro :first-child { flex: none; width: 144px; }
   .macro :last-child { word-break: break-all; color: var(--quiet); }
   .switch {
     flex: none; position: relative; width: 34px; height: 18px; padding: 0; outline: none; cursor: pointer;
@@ -152,15 +153,40 @@
   <p data-text="fileTimeoutDesc"></p>
 </div>
 <div class="field"><div class="row"><label for="connectTimeout" data-text="connectTimeout"></label><input class="text number" id="connectTimeout" placeholder="10"></div></div>
-<div class="field" style="margin-bottom:0"><div class="row"><label for="idleTimeout" data-text="idleTimeout"></label><input class="text number" id="idleTimeout" placeholder="0"></div></div>
+<div class="field">
+  <div class="row"><label for="silenceTimeout" data-text="silenceTimeout"></label><input class="text number" id="silenceTimeout" placeholder="45"></div>
+  <p data-text="silenceTimeoutDesc"></p>
+</div>
+<div class="field"><div class="row"><label for="idleTimeout" data-text="idleTimeout"></label><input class="text number" id="idleTimeout" placeholder="0"></div></div>
+<div class="field">
+  <div class="row"><label for="interruptTimeout" data-text="interruptTimeout"></label><input class="text number" id="interruptTimeout" placeholder="5"></div>
+  <p data-text="interruptTimeoutDesc"></p>
+</div>
+<div class="field">
+  <div class="row"><label for="terminatorMilliseconds" data-text="terminatorMilliseconds"></label><input class="text number" id="terminatorMilliseconds" placeholder="200"></div>
+  <p data-text="terminatorMillisecondsDesc"></p>
+</div>
+<div class="field">
+  <div class="row"><label for="endMilliseconds" data-text="endMilliseconds"></label><input class="text number" id="endMilliseconds" placeholder="1000"></div>
+  <p data-text="endMillisecondsDesc"></p>
+</div>
+<div class="field" style="margin-bottom:0">
+  <button type="button" class="plain" id="saying"></button>
+  <div id="said" hidden>
+    <p data-text="saidDesc" style="margin-bottom:16px"></p>
+  </div>
+</div>
 <div class="bar"><p id="failed" role="alert"></p><button type="button" class="save" id="save" data-text="save" disabled></button></div>
 <script>
 const TEXTS = /*texts*/{};
 // See ../terminal.js.
 const PRESETS = /*presets*/[];
+/** What the server tells the model: the name of the variable, and the text as it comes. */
+const SAID = /*said*/[];
 const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", connection: "CONNECTION",
-  commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT" };
-const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "idleTimeout"];
+  commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT",
+  silenceTimeout: "SILENCE_TIMEOUT", interruptTimeout: "INTERRUPT_TIMEOUT", terminatorMilliseconds: "TERMINATOR_MILLISECONDS", endMilliseconds: "END_MILLISECONDS" };
+const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "silenceTimeout", "idleTimeout", "interruptTimeout", "terminatorMilliseconds", "endMilliseconds"];
 // The fields as they are called everywhere, in every language, with the lines they have at least,
 // if they are for a text of several, or with what there is to choose from.
 const FIELDS = {
@@ -210,7 +236,7 @@ function macros() {
   const { shell, commandExt } = form();
   const isUnix = /^\s*(\/|\$\(SHELL\))/i.test(shell);
   const file = isUnix ? `/tmp/jan-ssh-…/jan-${RNG}` : `%TEMP%\\jan-ssh-…\\jan-${RNG}`;
-  return { RNG, CHATDIR: isUnix ? "~/.local/share/JanAbliterated/ssh-workspace/threads/123/" : "%APPDATA%\\JanAbliterated\\ssh-workspace\\threads\\123\\", PIPE: isUnix ? "3" : "1234", COMMANDFILE: file, COMMANDEXT: commandExt, EMPTYFILE: `${file}-empty` };
+  return { RNG, CHATDIR: isUnix ? "~/.local/share/JanAbliterated/ssh-workspace/threads/123/" : "%APPDATA%\\JanAbliterated\\ssh-workspace\\threads\\123\\", PIPE: isUnix ? "3" : "1234", COMMANDFILE: file, COMMANDEXT: commandExt, TERMINATERESPONSE: `${file}-response` };
 }
 const evaluated = (value, own) => value.replace(MACRO, (all, name) => own[name.toUpperCase()] ?? all).split("%24(").join("$(");
 
@@ -246,6 +272,17 @@ function show() {
   $("macros").textContent = `${text.macros} ${$("listed").hidden ? ">>" : "<<"}`;
   $("macros").setAttribute("aria-expanded", !$("listed").hidden);
   for (const row of $("list").children) row.lastChild.textContent = own[row.firstChild.textContent];
+  $("saying").textContent = `${text.said} ${$("said").hidden ? ">>" : "<<"}`;
+  $("saying").setAttribute("aria-expanded", !$("said").hidden);
+  for (const [name, original] of SAID) {
+    const box = $(name);
+    const value = env[name] ?? original;
+    if (box.value !== value) box.value = value;
+    box.style.height = "auto";
+    if (!$("said").hidden) box.style.height = `${box.scrollHeight + 2}px`;
+    box.nextSibling.hidden = value === original;
+    box.nextSibling.textContent = text.reset;
+  }
   // Not while it is typed in: the cursor would jump.
   for (const id of ["host", "user", "password", ...NUMBERS]) if ($(id).value !== get(id)) $(id).value = get(id);
 }
@@ -334,6 +371,17 @@ for (const name in macros()) {
     control.setRangeText(`$(${name})`, control.selectionStart, control.selectionEnd, "end");
     fill({ [last]: control.value });
   };
+}
+
+$("saying").onclick = () => {
+  $("said").hidden = !$("said").hidden;
+  show();
+};
+for (const [name, original] of SAID) {
+  const box = add($("said"), "div", { className: "field" });
+  const control = add(box, "textarea", { id: name, className: "text mono", rows: 1, spellcheck: false }, { wrap: "soft", "aria-label": original });
+  control.oninput = () => change({ [name]: control.value === original ? null : control.value });
+  add(box, "button", { type: "button", className: "plain reset" }).onclick = () => change({ [name]: null });
 }
 
 // How the app looks, it says in the address.

@@ -334,6 +334,7 @@ pub struct EngineDevice {
 pub async fn engine_devices<R: tauri::Runtime>(
     app_handle: tauri::AppHandle<R>,
     envs: HashMap<String, String>,
+    timeout_seconds: Option<u64>,
 ) -> Result<Vec<EngineDevice>, String> {
     let exe = resolve_worker_exe(&app_handle)?;
     let mut cmd = tokio::process::Command::new(&exe);
@@ -346,7 +347,7 @@ pub async fn engine_devices<R: tauri::Runtime>(
     cmd.stderr(std::process::Stdio::piped());
     jan_utils::system::setup_windows_process_flags(&mut cmd);
 
-    let out = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output())
+    let out = tokio::time::timeout(crate::commands::limit(timeout_seconds, 30), cmd.output())
         .await
         .map_err(|_| "timed out enumerating devices".to_string())?
         .map_err(|e| format!("could not run {}: {e}", exe.display()))?;

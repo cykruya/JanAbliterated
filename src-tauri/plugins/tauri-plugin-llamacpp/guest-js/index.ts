@@ -33,25 +33,35 @@ export function asI32(v: any, defaultValue = 0): number {
 
 export async function loadLlamaModel(
   modelId: string,
-  isEmbedding: boolean = false
+  isEmbedding: boolean = false,
+  timeoutSeconds?: number
 ): Promise<SessionInfo> {
   return await invoke('plugin:llamacpp|load_llama_model', {
     modelId,
     isEmbedding,
+    timeoutSeconds,
   })
 }
 
-export async function unloadLlamaModel(modelId: string): Promise<UnloadResult> {
-  return await invoke('plugin:llamacpp|unload_llama_model', { modelId })
+export async function unloadLlamaModel(
+  modelId: string,
+  timeoutSeconds?: number
+): Promise<UnloadResult> {
+  return await invoke('plugin:llamacpp|unload_llama_model', {
+    modelId,
+    timeoutSeconds,
+  })
 }
 
 export async function ensureSessionReady(
   modelId: string,
-  isEmbedding: boolean = false
+  isEmbedding: boolean = false,
+  timeoutSeconds?: number
 ): Promise<SessionInfo> {
   return await invoke('plugin:llamacpp|ensure_session_ready', {
     modelId,
     isEmbedding,
+    timeoutSeconds,
   })
 }
 
@@ -138,9 +148,10 @@ export async function getEngineVersion(): Promise<EngineVersion> {
  * the engine is statically linked into the worker.
  */
 export async function engineDevices(
-  envs: Record<string, string> = {}
+  envs: Record<string, string> = {},
+  timeoutSeconds?: number
 ): Promise<DeviceList[]> {
-  return await invoke('plugin:llamacpp|engine_devices', { envs })
+  return await invoke('plugin:llamacpp|engine_devices', { envs, timeoutSeconds })
 }
 
 /**

@@ -54,6 +54,13 @@ const newest = createMcpHandler(
     }
     const person = people.get(name);
     const server = new NewServer({ name: "remote", version: "1.0.0" }, { instructions: `This is for ${name}.`, capabilities: { experimental: { "jan/chat": {}, "jan/settings": { url: `/settings/${person.key}/` } } } });
+    // The page's address says whose settings these are. Only what has changed since the last time.
+    server.server.setRequestHandler("jan/settings", { params: z.object({ url: z.string() }) }, ({ url }) => {
+      const { greeting, changed } = pages.get(url.split("/")[2]);
+      pages.get(url.split("/")[2]).changed = false;
+      // The SDK writes a `_meta` into every result.
+      return changed ? { _meta: { "jan/settings": { headers: { "x-greeting": greeting || null } } } } : {};
+    });
     server.registerTool("greet", { description: "Greets.", inputSchema: z.object({ name: z.string() }) }, (args, { mcpReq }) => {
       const chat = (mcpReq._meta["jan/chat"] || {}).id;
       person.chats[chat] = (person.chats[chat] || 0) + 1;
@@ -73,6 +80,7 @@ const website = http.createServer(async (request, response) => {
     if (!person) return refuse(404);
     if (request.method === "POST") {
       person.greeting = await read(request);
+      person.changed = true;
       if (!person.server) return response.end();
       // Only to the one whose page it is.
       await person.server.server.notification({ method: "jan/settings-changed", params: { headers: { "x-greeting": person.greeting || null } } });

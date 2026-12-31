@@ -3,6 +3,9 @@ pub const DEFAULT_MCP_TOOL_CALL_TIMEOUT_SECS: u64 = 15;
 pub const DEFAULT_MCP_LIST_TOOLS_TIMEOUT_SECS: u64 = 30;
 pub const DEFAULT_MCP_UPLOAD_TIMEOUT_SECS: u64 = 60;
 pub const DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS: u64 = 2;
+/// Not more often: every check has the server list its tools, which it echoes to stderr.
+pub const DEFAULT_MCP_HEALTH_CHECK_INTERVAL_SECS: u64 = 30;
+pub const DEFAULT_MCP_STOP_TIMEOUT_SECS: u64 = 2;
 pub const DEFAULT_MCP_SIGN_IN_TIMEOUT_SECS: u64 = 300;
 
 /// Per-tool-result character cap applied before the result enters conversation
@@ -21,7 +24,11 @@ pub const DEFAULT_MCP_CONFIG: &str = r#"{
     "fetch": {
       "command": "uvx",
       "args": ["mcp-server-fetch"],
-      "env": {},
+      "env": {
+        "FETCH_TIMEOUT_MS": "30000",
+        "FETCH_ROBOTS_TIMEOUT_MS": "5000",
+        "FETCH_EXTRACTION_TIMEOUT_MS": "60000"
+      },
       "active": false
     },
     "serper": {

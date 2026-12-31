@@ -3,6 +3,7 @@
 // last time, which is not in its result then, a transfer with how much has gone through.
 // Without being asked, a call only says that it has ended.
 import { StringDecoder } from "string_decoder";
+import { said } from "./said.js";
 import { output } from "./settings.js";
 
 const PROGRESS = "jan/progress";
@@ -45,7 +46,7 @@ class Printed {
       tail = tail.slice(from);
     }
     let text = this.decoder.write(Buffer.concat(this.head));
-    if (this.left > 0) text += `${this.decoder.end()}\n[${this.left} bytes left out]\n`;
+    if (this.left > 0) text += `${this.decoder.end()}\n${said("leftOut", { BYTES: this.left })}\n`;
     text += this.decoder.write(tail) + (isLast ? this.decoder.end() : "");
     this.clear();
     return output(text);
@@ -76,7 +77,7 @@ class Call {
   untold() {
     this.progress = { progress: 1, total: 1 };
     const text = this.printed.take(true).trimEnd();
-    return text || (this.hasTold ? "" : "[no output]");
+    return text || (this.hasTold ? "" : said("noOutput"));
   }
 
   soFar() {

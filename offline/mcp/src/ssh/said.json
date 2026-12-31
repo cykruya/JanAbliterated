@@ -1,0 +1,23 @@
+{
+  "newShell": "[new shell]",
+  "noOutput": "[no output]",
+  "exitCode": "[exit $(CODE)]",
+  "terminated": "[terminated by signal]",
+  "leftOut": "[$(BYTES) bytes left out]",
+  "timedOut": "Command timed out after $(SECONDS)s, and was stopped with Ctrl+C",
+  "timedOutForGood": "Command timed out after $(SECONDS)s, and was ended together with its shell",
+  "loginShell": "If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then.",
+  "shellNotReady": "The command was not run, because the shell $(PROBLEM). How it is started and talked to is set in Settings > MCP Servers > ssh. Tell the user. $(PRINTED)",
+  "tooManyShells": "Not run: $(SHELLS) commands are still running on that computer, which is as many as one connection takes. Wait for one of them, or stop it.",
+  "bridgeFails": "The program that keeps a shell on that computer, ssh-bridge, cannot be used: $(PROBLEM). If it cannot run there, the user can choose another way under Settings > MCP Servers > ssh > Connection.",
+  "needsBridge": "This form of the shell, with %24(PIPE), needs ssh-bridge. Tell the user to choose another preset under Settings > MCP Servers > ssh.",
+  "jobNeedsPowerShell": "Not started: a background job needs PowerShell on a computer with Windows, and that one has none. Use ssh_exec. It does not have to be waited for, either.",
+  "jobNotLetOut": "Not started: this SSH server ends a background job with the command that starts it, and does not let this user start one elsewhere ($(PROBLEM)). Use ssh_exec with a longer timeout_seconds.",
+  "noComputer": "The user has not set which computer to connect to. Ask them to enter its address, user name and password under Settings > MCP Servers > ssh.",
+  "noComputerYet": "There is no computer yet to send it to: ssh_connect has not been used. Call ssh_upload with the target.",
+  "wrongLogin": "Ask the user to check the address, user name and password under Settings > MCP Servers > ssh.",
+  "wrongLoginOfModel": "If the account has a password, give it to ssh_connect along with the target.",
+  "otherComputer": "This is not the computer it was before, or it was set up anew. Only the user can tell: if it is all right, they have to remove the old key from the file known_hosts in the folder .ssh of their profile.",
+  "noFolders": "Files on this computer are out of reach: the user has not set a folder in SSH_REMOTE_MCP_LOCAL_FOLDERS.",
+  "otherFolder": "$(PATH) is neither in the work folder of this conversation nor in a folder the user has set in SSH_REMOTE_MCP_LOCAL_FOLDERS. Within reach: $(FOLDERS)"
+}

@@ -28,7 +28,13 @@
     "sandboxAttachedHidden": {"text": " The attached folder is reachable by the file tools but not by shell commands on this platform."},
     "escalate": {"text": "[If this command is needed for the task, rerun it with `escalate: true` and a `justification` to ask the user to run it outside the sandbox.]"},
     "hookConfig": {"text": "[hook config: $(PROBLEM)]", "values": ["PROBLEM"]},
-    "shellOff": {"text": "Shell is turned off: the user disabled it, so this command was not run. Do not call the shell again in this chat; use another approach or tell the user it is needed."}
+    "shellOff": {"text": "Shell is turned off: the user disabled it, so this command was not run. Do not call the shell again in this chat; use another approach or tell the user it is needed."},
+    "shellAnew": {"text": "The shell is started anew for every command, so nothing carries over to the next one."},
+    "shellUnusable": {"text": "the command was not run, because the shell set in Settings > Shell cannot be used: $(PROBLEM). Tell the user.", "values": ["PROBLEM"]},
+    "shellNotReady": {"text": "the command was not run, because the shell $(PROBLEM). How it is started and talked to is set in Settings > Shell. Tell the user. $(PRINTED)", "values": ["PROBLEM", "PRINTED"]},
+    "shellGone": {"text": "the shell ended before it came to the command. Run it again."},
+    "adminRefused": {"text": "the user answered No to the Windows administrator prompt, so this command was not run. That goes for this command only: the next one brings up the prompt again. Ask the user before you repeat this one."},
+    "nsudoMissing": {"text": "$(PATH) is missing. Ask the user to run the JanAbliterated installer again.", "values": ["PATH"]}
   },
   "mcp": {
     "progress": {"text": "[Progress: $(PROGRESS)]", "values": ["PROGRESS"]},
@@ -38,13 +44,19 @@
     "stopped": {"text": "[The server was told to stop this call. What it has done until then stays done.]"},
     "resultTruncated": {"text": "[Tool output truncated: $(KEPT) of $(TOTAL) characters retained. Increase \"Max tool output characters\" in Settings > MCP Servers to retain more.]", "values": ["KEPT", "TOTAL"]},
     "imageUnsupported": {"text": "(image omitted: $(TYPE) is not supported)", "values": ["TYPE"]},
-    "imageUnseen": {"text": "(image omitted: the model has no vision)"}
+    "imageUnseen": {"text": "(image omitted: the model has no vision)"},
+    "onlyImages": {"text": "The tool returned $(IMAGES) image(s).", "values": ["IMAGES"]},
+    "disconnected": {"text": "MCP server(s) [$(SERVERS)] disconnected while looking for tool '$(TOOL)'. Reconnecting — please retry.", "values": ["SERVERS", "TOOL"]}
   },
   "webSearch": {
     "contentTruncated": {"text": "[content truncated]"}
   },
   "attachments": {
-    "fileTooLarge": {"text": "[File too large to include: $(NAME)]", "values": ["NAME"]}
+    "fileTooLarge": {"text": "[File too large to include: $(NAME)]", "values": ["NAME"]},
+    "referencedFiles": {"text": "---\nReferenced file contents:\n\n$(FILES)", "values": ["FILES"]},
+    "referencedFile": {"text": "--- File: $(PATH) ---\n$(CONTENT)\n--- End: $(PATH) ---", "values": ["PATH", "CONTENT"]},
+    "referencedFolder": {"text": "--- Directory: $(PATH) ---\n$(CONTENT)", "values": ["PATH", "CONTENT"]},
+    "referenceTruncated": {"text": "... (truncated)"}
   },
   "agent": {
     "readTruncated": {"text": "[truncated: use offset/limit to read more]"},

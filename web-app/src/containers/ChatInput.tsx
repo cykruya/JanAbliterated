@@ -1,5 +1,6 @@
 import TextareaAutosize from 'react-textarea-autosize'
 import { cn, formatBytes } from '@/lib/utils'
+import { note } from '@/hooks/usePrompts'
 import { usePrompt } from '@/hooks/usePrompt'
 import { useThreads } from '@/hooks/useThreads'
 import { useCallback, useEffect, useRef, useState, memo } from 'react'
@@ -593,7 +594,7 @@ const ChatInput = memo(function ChatInput({
     const { text: resolvedText, resolvedContents } =
       await expandPromptReferences(prompt, workingDir)
     const effectivePrompt = resolvedContents
-      ? `${resolvedText}\n\n---\nReferenced file contents:\n\n${resolvedContents}`
+      ? `${resolvedText}\n\n${note('referencedFiles', resolvedContents)}`
       : resolvedText
 
     if (!effectivePrompt.trim() && !hasSendableMedia) {

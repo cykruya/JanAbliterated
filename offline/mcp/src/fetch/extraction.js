@@ -4,11 +4,9 @@
 // once.
 import { isMainThread, parentPort, Worker, workerData } from "worker_threads";
 import { ToolError } from "./errors.js";
+import { said } from "./said.js";
 import { FAILED, simplify } from "./simplify.js";
 
-const DEADLINE_MS = 60000;
-/** The most of that for Readability, so that time is left to do without it. */
-const READABILITY_MS = 30000;
 const MEMORY_LIMIT_MB = 2048;
 const WORKER = "mcp-fetch-extraction";
 
@@ -53,8 +51,9 @@ function extract(html, readability, timeoutMs, signal) {
 }
 
 export class Extractor {
-  constructor({ readability, maxExtractions }) {
+  constructor({ readability, maxExtractions, extractionTimeoutMs }) {
     this.readability = readability;
+    this.timeoutMs = extractionTimeoutMs;
     this.free = maxExtractions;
     this.queue = [];
   }
@@ -73,7 +72,7 @@ export class Extractor {
         resolve(granted);
       };
       const giveUp = () => settle(false);
-      const timer = setTimeout(giveUp, DEADLINE_MS);
+      const timer = setTimeout(giveUp, this.timeoutMs);
       if (signal) signal.addEventListener("abort", giveUp);
       this.queue.push(settle);
     });
@@ -86,17 +85,16 @@ export class Extractor {
 
   /** The Markdown for the page at `url`. */
   async simplify(url, html, signal) {
-    const deadline = Date.now() + DEADLINE_MS;
+    const deadline = Date.now() + this.timeoutMs;
     if (!(await this.acquire(signal))) {
       throw new ToolError(
-        `Failed to fetch ${url}: the server is busy simplifying other pages and none finished within ` +
-          `${DEADLINE_MS / 1000} s; try again later`,
+        `Failed to fetch ${url}: ${said("busy", { SECONDS: this.timeoutMs / 1000 })}`,
       );
     }
     try {
       let markdown;
       if (this.readability) {
-        markdown = await extract(html, true, Math.min(READABILITY_MS, (deadline - Date.now()) / 2), signal);
+        markdown = await extract(html, true, (deadline - Date.now()) / 2, signal);
         if (markdown === undefined) log("converting the whole page instead");
       }
       if (markdown === undefined) markdown = await extract(html, false, deadline - Date.now(), signal);

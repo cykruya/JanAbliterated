@@ -79,6 +79,14 @@ fn default_health_check_timeout_seconds() -> u64 {
     super::constants::DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS
 }
 
+fn default_health_check_interval_seconds() -> u64 {
+    super::constants::DEFAULT_MCP_HEALTH_CHECK_INTERVAL_SECS
+}
+
+fn default_stop_timeout_seconds() -> u64 {
+    super::constants::DEFAULT_MCP_STOP_TIMEOUT_SECS
+}
+
 fn default_sign_in_timeout_seconds() -> u64 {
     super::constants::DEFAULT_MCP_SIGN_IN_TIMEOUT_SECS
 }
@@ -131,6 +139,12 @@ pub struct McpSettings {
     /// See [`Self::health_check_timeout_duration`].
     #[serde(default = "default_health_check_timeout_seconds")]
     pub health_check_timeout_seconds: u64,
+    /// See [`Self::health_check_interval`].
+    #[serde(default = "default_health_check_interval_seconds")]
+    pub health_check_interval_seconds: u64,
+    /// See [`Self::stop_timeout_duration`].
+    #[serde(default = "default_stop_timeout_seconds")]
+    pub stop_timeout_seconds: u64,
     /// See [`Self::sign_in_timeout_duration`].
     #[serde(default = "default_sign_in_timeout_seconds")]
     pub sign_in_timeout_seconds: u64,
@@ -161,6 +175,9 @@ impl Default for McpSettings {
             upload_timeout_seconds: super::constants::DEFAULT_MCP_UPLOAD_TIMEOUT_SECS,
             health_check_timeout_seconds:
                 super::constants::DEFAULT_MCP_HEALTH_CHECK_TIMEOUT_SECS,
+            health_check_interval_seconds:
+                super::constants::DEFAULT_MCP_HEALTH_CHECK_INTERVAL_SECS,
+            stop_timeout_seconds: super::constants::DEFAULT_MCP_STOP_TIMEOUT_SECS,
             sign_in_timeout_seconds: super::constants::DEFAULT_MCP_SIGN_IN_TIMEOUT_SECS,
             base_restart_delay_ms: super::constants::DEFAULT_MCP_BASE_RESTART_DELAY_MS,
             max_restart_delay_ms: super::constants::DEFAULT_MCP_MAX_RESTART_DELAY_MS,
@@ -208,6 +225,16 @@ impl McpSettings {
     /// started again.
     pub fn health_check_timeout_duration(&self) -> Duration {
         limit(self.health_check_timeout_seconds)
+    }
+
+    /// How often a server has to do so. With 0, never.
+    pub fn health_check_interval(&self) -> Duration {
+        limit(self.health_check_interval_seconds)
+    }
+
+    /// How long a server may take to end when it is told to, before its process is killed.
+    pub fn stop_timeout_duration(&self) -> Duration {
+        limit(self.stop_timeout_seconds)
     }
 
     /// How long to wait for the user to sign in to a server in the browser.

@@ -413,8 +413,19 @@ mod windows {
             ..Default::default()
         };
         assert_eq!(run(simple.clone(), "set x=5"), "[new shell]\n[no output]");
-        let out = run(simple, "echo [%x%]");
+        let out = run(simple.clone(), "echo [%x%]");
         assert_eq!(out, "[5]");
+
+        // Without `/Q`, cmd shows the lines it reads, so one that does nothing will do.
+        let shows = Terminal {
+            parameters: String::new(),
+            postfix: "@echo on\nrem $(RNG)".into(),
+            ..simple
+        };
+        let out = run(shows.clone(), "set x=5");
+        assert!(out.starts_with("[new shell]\nset x=5\n") && out.ends_with(">rem"), "{out}");
+        let out = run(shows, "echo [%x%]");
+        assert!(out.starts_with("echo [%x%]\n[5]\n") && out.ends_with(">rem"), "{out}");
 
         let standard = Terminal::standard();
         let there = Terminal { prefix: format!("cd \"$(CHATDIR)\"\n{}", standard.prefix), ..standard };

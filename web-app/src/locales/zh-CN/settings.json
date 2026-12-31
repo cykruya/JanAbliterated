@@ -219,6 +219,8 @@
     "description": "让模型使用 JanAbliterated 内置的工具搜索和阅读网页。",
     "enable": "启用网页搜索",
     "enableDesc": "向支持工具调用的模型提供 web_search 和 web_fetch 工具。需要先在下方填写搜索引擎。",
+    "timeout": "等待回应的时间（秒）",
+    "timeoutDesc": "搜索或读取网页最多可以用多久。设为 0 则一直等待。",
     "preset": "预设",
     "presetDesc": "用已知的搜索引擎填充下面的字段。填充后所有内容仍可编辑。",
     "request": "搜索请求",
@@ -292,7 +294,7 @@
     "prefixDesc": "每条命令之前发送给 Shell 的内容。$(RNG) 表示随机数。",
     "postfixDesc": "每条命令之后发送给 Shell 的内容。它必须打印出 Terminator；想让模型看到返回值，也要在这里打印。$(RNG) 表示随机数。",
     "terminatorDesc": "命令的输出到这段文字出现为止。留空则每条命令都重新启动一次 Shell。",
-    "interruptDesc": "用 Ctrl+C 停止命令时写入 $(EMPTYFILE) 的内容，供停止时会提问的 shell 读取。命令提示符会问是否终止批处理，读不到“是”就继续执行下一行。",
+    "interruptDesc": "用 Ctrl+C 停止命令时写入 $(TERMINATERESPONSE) 的内容，供停止时会提问的 shell 读取。命令提示符会问是否终止批处理，读不到“是”就继续执行下一行。",
     "writeToFileDesc": "命令会写入文件 $(COMMANDFILE)$(COMMANDEXT)，不再直接发送给 Shell。这时 Prefix 之后紧接着就是 Postfix，所以要在其中一处运行这个文件，例如 call \"$(COMMANDFILE)$(COMMANDEXT)\"。",
     "commandExtDesc": "文件名的结尾，例如命令提示符用 .cmd，PowerShell 用 .ps1。用 $(COMMANDEXT) 表示。",
     "lineEndDesc": "Shell 读到的所有内容使用哪种换行：发送给它的内容和文件都一样。",
@@ -318,7 +320,11 @@
     "outputKilobytes": "给模型的输出（KB）",
     "outputDesc": "输出更长时，模型得到末尾的部分，以及保存了全部输出的文件路径。",
     "startSeconds": "等待 Shell 启动的时间（秒）",
-    "startSecondsDesc": "从启动到第一次出现 Terminator 为止。超过这个时间就不执行命令。"
+    "startSecondsDesc": "从启动到第一次出现 Terminator 为止。超过这个时间就不执行命令。",
+    "terminatorMilliseconds": "Terminator 之后的等待（毫秒）",
+    "terminatorMillisecondsDesc": "等待 shell 在此之后还会输出的内容（例如提示符），以免算进下一条命令的输出。如果 shell 在那里不输出任何内容，从第二条命令起就不再等待。设为 0 则完全不等待。",
+    "endMilliseconds": "shell 结束后的等待（毫秒）",
+    "endMillisecondsDesc": "shell 结束时（例如执行了 exit）可能还有输出在路上，等它到达。设为 0 则不等待。"
   },
   "prompts": {
     "description": "JanAbliterated 自己告诉模型的所有内容。没有在这里改过的文字始终跟随默认值。",

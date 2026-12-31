@@ -188,6 +188,17 @@ const LEGACY_NGL_DEFAULT = 100
 
 /// Matches the `timeout` default in settings.json.
 const DEFAULT_TIMEOUT = 600
+/** 23 days. A timer of the browser can take little more, and then fires at once. */
+const NO_LIMIT = 2_000_000
+
+/**
+ * A number of seconds from the settings, or what is usual if the field is empty. 0 is
+ * no limit there, but would have the engine and every timer give up at once.
+ */
+const seconds = (value: unknown, usual: number) => {
+  const given = asI32(value, usual)
+  return given > 0 ? Math.min(given, NO_LIMIT) : NO_LIMIT
+}
 
 // Short and non-empty: enough to exercise tokenize plus pooling without making
 // setup wait on a long prompt.
@@ -483,7 +494,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
 
     await this.migrateParallelToDefault()
 
-    this.timeout = asI32(this.config.timeout, DEFAULT_TIMEOUT) || DEFAULT_TIMEOUT
+    this.timeout = seconds(this.config.timeout, DEFAULT_TIMEOUT)
     this.llamacpp_env = this.config.llamacpp_env
 
     // This sets the base directory where model files for this provider are stored.
@@ -1318,10 +1329,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     if (key === 'llamacpp_env') {
       this.llamacpp_env = value as string
     } else if (key === 'timeout') {
-      // Clamped through the plugin's own coercion: the field is a text input, so
-      // clearing it yields '' and a bare cast produced NaN. 0 or negative would
-      // make the request timeout fire immediately and abort every stream.
-      this.timeout = asI32(value, DEFAULT_TIMEOUT) || DEFAULT_TIMEOUT
+      this.timeout = seconds(value, DEFAULT_TIMEOUT)
     } else if (key === 'models_max') {
       // Not a `[*]` preset key, so it is deliberately absent from
       // PRESET_AFFECTING_KEYS -- but the worker still has to be told, or
@@ -2167,7 +2175,11 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     }
 
     try {
-      const info = await loadLlamaModel(modelId, isEmbedding)
+      const info = await loadLlamaModel(
+        modelId,
+        isEmbedding,
+        this.timeout
+      )
       if (!isEmbedding) {
         this.loadedChatOrder = this.loadedChatOrder.filter((m) => m !== modelId)
         this.loadedChatOrder.push(modelId)
@@ -2204,7 +2216,10 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
       const victim = this.loadedChatOrder.shift()
       if (!victim) break
       try {
-        const result = await unloadLlamaModel(victim)
+        const result = await unloadLlamaModel(
+          victim,
+          seconds(this.config?.unload_timeout, 30)
+        )
         if (!result.success) {
           logger.warn(
             `Pre-eviction of ${victim} reported failure: ${result.error}`
@@ -2226,7 +2241,10 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
       throw new Error(`No active session found for model: ${modelId}`)
     }
     try {
-      const result = await unloadLlamaModel(modelId)
+      const result = await unloadLlamaModel(
+        modelId,
+        seconds(this.config?.unload_timeout, 30)
+      )
       if (result.success) {
         this.loadedChatOrder = this.loadedChatOrder.filter((m) => m !== modelId)
         logger.info(`Successfully unloaded model ${modelId}`)
@@ -2350,7 +2368,7 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
   }
 
   private async ensureHealthySession(modelId: string): Promise<SessionInfo> {
-    return pluginEnsureSessionReady(modelId, false)
+    return pluginEnsureSessionReady(modelId, false, this.timeout)
   }
 
   override async chat(
@@ -2633,7 +2651,10 @@ export default class llamacpp_extension extends AIEngine implements EmbeddingEng
     if (this.llamacpp_env) this.parseEnvFromString(envs, this.llamacpp_env)
 
     try {
-      const dList = await engineDevices(envs)
+      const dList = await engineDevices(
+        envs,
+        seconds(this.config?.devices_timeout, 30)
+      )
       // On Linux with AMD GPUs, llama.cpp via Vulkan may report UMA (shared) memory as device-local.
       // For clearer UX, override with dedicated VRAM from the hardware plugin when available.
       try {

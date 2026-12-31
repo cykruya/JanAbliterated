@@ -151,7 +151,7 @@ function mcpOutputWithSentinels(items: McpContentItem[]): string {
   const hasText = pieces.some((piece) => piece.text)
   return hasText || images === 0
     ? out
-    : `The tool returned ${images} image${images === 1 ? '' : 's'}.${out}`
+    : `${note('onlyImages', images)}${out}`
 }
 
 /**

@@ -182,7 +182,7 @@ shell:
 | **Prefix** | What it sends before every command |
 | **Postfix** | What it sends after every command |
 | **Terminator** | The text that ends the output of a command |
-| **On Ctrl+C** | What it writes to `$(EMPTYFILE)` when a command is stopped, for a shell that then asks something |
+| **On Ctrl+C** | What it writes to `$(TERMINATERESPONSE)` when a command is stopped, for a shell that then asks something |
 | **Instructions** | What the model is told about writing commands for this shell. JanAbliterated knows nothing about the shell itself, so if this is empty, the model has to guess |
 
 For every command, JanAbliterated writes the Prefix, the command and the Postfix to the shell, each on lines of its own.
@@ -208,6 +208,11 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
   Command Prompt does it all the time unless it is started with `/Q`; `@echo off` in the Postfix only takes its prompt away.
   Git Bash and PowerShell do it when the model wants to follow a command, for example with `set -x`. The presets end that in
   the Postfix, with `set +xv` and `Set-PSDebug -Off`, so it only lasts for one command.
+- You can also use that on purpose. In the Command Prompt without `/Q`, `rem $(RNG)` as the last line of the Postfix is enough,
+  as it shows this line when it reads it. The model then sees all the other lines, too, each with the prompt before it. And if a
+  bracket is missing in a command, the line is shown all the same, so JanAbliterated takes a command for finished that the
+  Command Prompt still waits for the rest of. With `/Q`, the line is never shown, not even after `@echo on`, and the shell
+  counts as one that does not start.
 - When the shell starts, JanAbliterated sends Initialize, and then the Prefix and the Postfix without a command, and
   waits up to a minute ([you can change that](#limits)) for the Terminator. This skips the greeting of the shell and all that Initialize prints. If the
   Terminator does not come, no command is run, and the model is told what the shell printed instead.
@@ -238,7 +243,7 @@ Studio do: write `$(NAME)`, in upper or lower case. Below each field you see the
 | `$(CHATDIR)` | The scratch folder of the chat, with a backslash at the end. This is where the shell starts, and the only folder it can change inside the app container. The macro works in all modes |
 | `$(COMMANDFILE)` | The file with the command, without its extension, if **Write commands to file** is on |
 | `$(COMMANDEXT)` | What you have entered as **Extension** |
-| `$(EMPTYFILE)` | An empty file, for programs that would otherwise read the commands to come as their input. When the command is stopped, it gets what **On Ctrl+C** says |
+| `$(TERMINATERESPONSE)` | The file with the response to what a shell asks after Ctrl+C, such as `Terminate batch job (Y/N)?`. When the command is stopped, it gets what **On Ctrl+C** says. Until then it is empty, so a program that reads its input finds nothing there, instead of taking the lines that come after the command |
 | `$(PIPE)` | Only for **Parameters**: the number of a handle the shell can read from. If this macro is there, the shell gets everything through that handle, and its standard input is empty |
 | `$(TEMP)`, `$(SystemRoot)`, … | Environment variables |
 
@@ -311,8 +316,11 @@ lifts a limit, and an empty field goes back to the default.
 | **Wait for a command** | 15 seconds | The command is not ended, and the model gets what it has printed so far; see [Commands that take long](#commands-that-take-long). The model knows this limit and can ask for another time for a single command |
 | **Output for the model** | 2000 lines and 64 KB | The model gets the end of the output, and the path of a file with all of it. The limit reached first counts |
 | **Wait for the shell to start** | 60 seconds | The command is not run, and the model is told what the shell has printed so far |
+| **Wait after the Terminator** | 200 milliseconds | The model gets the output. What the shell prints until then, such as a prompt, is thrown away, and what comes later may end up in the output of the next command. If nothing comes the first time, there is no wait from then on |
+| **Wait after the shell has ended** | 1000 milliseconds | The model gets the output. This is for what is still on its way when the shell ends |
 
-- With `0` for the wait, the chat waits until the command is finished, or until you click **Stop**.
+- With `0` for one of the last two, there is no wait at all.
+- With `0` for the wait for a command, the chat waits until the command is finished, or until you click **Stop**.
 - With `0` for both limits of the output, all of it goes to the model and is kept in memory until then. A command that
   prints without end can fill both.
 - There is no limit for the memory, the processor time or the number of programs a command uses.

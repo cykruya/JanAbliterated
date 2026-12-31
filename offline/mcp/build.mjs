@@ -283,6 +283,9 @@ const PATCHES = {
     // The user may want no limit.
     [" || connectTimeout > 600) {", () => ") {"],
     [/(?<=(?:p\]|args), )1[05]_000(?=\))/g, (usual) => `limits.whileConnecting(${parseInt(usual, 10)}) * 1000`],
+    // What the user has set counts, or what .ssh/config says.
+    ["keepaliveInterval: ", (all) => `${all}limits.silenceSeconds ? Math.ceil(limits.silenceSeconds / 3) * 1000 : `],
+    ["keepaliveCountMax: ", (all) => `${all}limits.silenceSeconds ? 3 : `],
     ["algorithms: buildAlgorithms(openSsh)", () => "algorithms: knownFirst(withOld(buildAlgorithms(openSsh)), knownHostKeysForFingerprint)"],
     [/^/, () => `import { knownFirst } from ${sshFile("host-keys.js")};\nimport { withOld } from ${sshFile("old-servers.js")};\nimport { limits, noteIdentity } from ${sshFile("settings.js")};\nimport { answerFor } from ${sshFile("without-openssh.js")};\n`],
     // An account of Windows may have a space in its name.

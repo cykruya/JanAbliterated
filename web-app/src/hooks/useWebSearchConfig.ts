@@ -37,6 +37,9 @@ export const EMPTY_SEARCH_ENGINE: SearchEngineConfig = {
   date: '',
 }
 
+/** That of the backend, which reads it from the same place as the engine. */
+export const DEFAULT_WEB_TIMEOUT_SECONDS = 30
+
 /** Where the backend looks for the key; never written to settings.json. */
 const API_KEY_SECRET = 'web-search-api-key'
 
@@ -44,9 +47,12 @@ type WebSearchConfigState = {
   webSearchEnabled: boolean
   engine: SearchEngineConfig
   apiKey: string
+  /** For a search or a page. There is no limit with 0. */
+  timeoutSeconds: number
   setWebSearchEnabled: (value: boolean) => void
   updateEngine: (changes: Partial<SearchEngineConfig>) => void
   setApiKey: (value: string) => void
+  setTimeoutSeconds: (value: number) => void
 }
 
 // One write at a time, so that the last keystroke is the one that stays.
@@ -58,6 +64,8 @@ export const useWebSearchConfig = create<WebSearchConfigState>()(
       webSearchEnabled: false,
       engine: EMPTY_SEARCH_ENGINE,
       apiKey: '',
+      timeoutSeconds: DEFAULT_WEB_TIMEOUT_SECONDS,
+      setTimeoutSeconds: (timeoutSeconds) => set({ timeoutSeconds }),
       setWebSearchEnabled: (webSearchEnabled) => set({ webSearchEnabled }),
       updateEngine: (changes) =>
         set((state) => ({ engine: { ...state.engine, ...changes } })),
@@ -94,6 +102,7 @@ export const useWebSearchConfig = create<WebSearchConfigState>()(
       partialize: (state) => ({
         webSearchEnabled: state.webSearchEnabled,
         engine: state.engine,
+        timeoutSeconds: state.timeoutSeconds,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return

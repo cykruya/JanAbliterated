@@ -4,6 +4,10 @@ import { repr } from "./text.js";
 
 const TIMEOUT = { variable: "FETCH_TIMEOUT_MS", min: 100, max: 600000, initial: 30000, unit: " ms", what: "a whole number of milliseconds" };
 const EXTRACTIONS = { variable: "FETCH_MAX_CONCURRENT_EXTRACTIONS", min: 1, max: 64, initial: 4, unit: "", what: "a whole number" };
+/** httpx's default, which robots.txt gets whatever the page's timeout is. */
+const ROBOTS_TIMEOUT = { ...TIMEOUT, variable: "FETCH_ROBOTS_TIMEOUT_MS", initial: 5000 };
+/** For simplifying a page. Readability gets half of it at most, so that time is left to do without it. */
+const EXTRACTION_TIMEOUT = { ...TIMEOUT, variable: "FETCH_EXTRACTION_TIMEOUT_MS", initial: 60000 };
 export const TIMEOUT_MS = TIMEOUT;
 
 const USAGE = `usage: fetch [-h] [--user-agent USER_AGENT] [--timeout-ms TIMEOUT_MS]
@@ -41,6 +45,12 @@ options:
                         (default: $FETCH_MAX_CONCURRENT_EXTRACTIONS, else 4);
                         more wait for a slot
   --transport {stdio}   How clients reach the server: only stdio here
+
+environment, in milliseconds, 100 to 600000:
+  FETCH_ROBOTS_TIMEOUT_MS
+                        Timeout for robots.txt (default: 5000)
+  FETCH_EXTRACTION_TIMEOUT_MS
+                        Time to simplify a page (default: 60000)
 `;
 
 function wholeNumber(text, { min, max, unit, what }) {
@@ -115,6 +125,8 @@ export function parseOptions(args) {
     }
     options.timeoutMs = options.timeoutMs || fromEnvironment(TIMEOUT);
     options.maxExtractions = options.maxExtractions || fromEnvironment(EXTRACTIONS);
+    options.robotsTimeoutMs = fromEnvironment(ROBOTS_TIMEOUT);
+    options.extractionTimeoutMs = fromEnvironment(EXTRACTION_TIMEOUT);
   } catch (error) {
     process.stderr.write(`${USAGE}fetch: error: ${error.message}\n`);
     process.exit(2);

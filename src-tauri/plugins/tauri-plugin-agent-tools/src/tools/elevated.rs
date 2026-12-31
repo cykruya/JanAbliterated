@@ -48,6 +48,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::proc::{Process, ShellConfig};
+use crate::notes::note;
 
 /// What the user lets the model's shell do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,10 +281,7 @@ pub(super) async fn start(
         Elevation::Administrator => None,
         Elevation::TrustedInstaller(nsudo) if nsudo.is_file() => Some(nsudo.clone()),
         Elevation::TrustedInstaller(nsudo) => {
-            return Err(format!(
-                "{} is missing. Ask the user to run the JanAbliterated installer again.",
-                nsudo.display()
-            ))
+            return Err(note("nsudoMissing", &[nsudo.display().to_string().into()]))
         }
     };
     let ask = || async {
@@ -569,7 +567,7 @@ mod win {
         let jan = std::env::current_exe().map_err(|e| e.to_string())?;
         let (program, args) = launch(&without_verbatim_prefix(&jan), nsudo, &call);
         if run_as_administrator(&program, &args)?.is_none() {
-            return Err(REFUSED.to_string());
+            return Err(note("adminRefused", &[]));
         }
         let pipe = accept(pipe, &call.token, limit, wanted)?;
         let id = client(&pipe).ok_or("the elevated process is gone")?;
@@ -932,11 +930,6 @@ mod win {
         unsafe { EnumWindows(Some(look), &mut search as *mut Search as LPARAM) };
         search.found
     }
-
-    const REFUSED: &str =
-        "the user answered No to the Windows administrator prompt, so this command was not \
-         run. That goes for this command only: the next one brings up the prompt again. Ask \
-         the user before you repeat this one.";
 
     /// Start `program` elevated. This is where the UAC prompt shows, and the
     /// call returns once the user has answered it. Gives the process, or `None` if the

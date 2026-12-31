@@ -59,10 +59,18 @@ pub struct ProxyConfig {
     pub ignore_ssl: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebAccess {
     pub search: SearchConfig,
     pub proxy: Option<ProxyConfig>,
+    /// For a search, or for a page. With 0, there is no limit.
+    pub timeout_seconds: u64,
+}
+
+impl Default for WebAccess {
+    fn default() -> Self {
+        Self { search: SearchConfig::default(), proxy: None, timeout_seconds: 30 }
+    }
 }
 
 type Resolver = Arc<dyn Fn() -> WebAccess + Send + Sync>;

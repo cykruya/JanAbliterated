@@ -250,7 +250,7 @@
     "prefixDesc": "Wysyłane do powłoki przed każdym poleceniem. $(RNG) oznacza liczbę losową.",
     "postfixDesc": "Wysyłane do powłoki po każdym poleceniu. Musi wypisać Terminator, a także kod wyjścia, jeśli model ma go widzieć. $(RNG) oznacza liczbę losową.",
     "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka jest uruchamiana od nowa dla każdego polecenia.",
-    "interruptDesc": "Zapisywane do $(EMPTYFILE), gdy polecenie zostaje zatrzymane przez Ctrl+C, dla powłoki, która wtedy o coś pyta. Wiersz polecenia pyta, czy zakończyć plik wsadowy, i bez odpowiedzi „tak” przechodzi do następnego wiersza.",
+    "interruptDesc": "Zapisywane do $(TERMINATERESPONSE), gdy polecenie zostaje zatrzymane przez Ctrl+C, dla powłoki, która wtedy o coś pyta. Wiersz polecenia pyta, czy zakończyć plik wsadowy, i bez odpowiedzi „tak” przechodzi do następnego wiersza.",
     "writeToFileDesc": "Polecenie jest zapisywane w pliku $(COMMANDFILE)$(COMMANDEXT), a nie wysyłane do powłoki. Po Prefix od razu następuje wtedy Postfix, więc jedno z nich musi uruchomić plik, na przykład przez call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Czym kończy się nazwa pliku, na przykład .cmd dla wiersza polecenia albo .ps1 dla PowerShell. Oznacza ją $(COMMANDEXT).",
     "lineEndDesc": "Jak kończą się wiersze we wszystkim, co czyta powłoka: w tym, co jest do niej wysyłane, i w plikach.",
@@ -276,7 +276,11 @@
     "outputKilobytes": "Wynik dla modelu (KB)",
     "outputDesc": "Z dłuższego wyniku model dostaje koniec oraz ścieżkę pliku z całością.",
     "startSeconds": "Czekanie na uruchomienie powłoki (sekundy)",
-    "startSecondsDesc": "Dopóki po raz pierwszy nie wypisze Terminatora. Jeśli trwa to dłużej, polecenie nie jest wykonywane."
+    "startSecondsDesc": "Dopóki po raz pierwszy nie wypisze Terminatora. Jeśli trwa to dłużej, polecenie nie jest wykonywane.",
+    "terminatorMilliseconds": "Czekanie po Terminatorze (milisekundy)",
+    "terminatorMillisecondsDesc": "Na to, co powłoka jeszcze potem wypisuje, na przykład znak zachęty, aby nie liczyło się to do wyniku następnego polecenia. Jeśli powłoka nic tam nie wypisuje, od drugiego polecenia czekania już nie ma. Przy 0 nie ma go wcale.",
+    "endMilliseconds": "Czekanie po zakończeniu powłoki (milisekundy)",
+    "endMillisecondsDesc": "Na wynik, który jest jeszcze w drodze, gdy powłoka się kończy, na przykład przez exit. Przy 0 nie ma czekania."
   },
   "prompts": {
     "description": "Wszystko, co JanAbliterated sam mówi modelowi. Tekst pozostaje domyślny, dopóki go tu nie zmienisz.",

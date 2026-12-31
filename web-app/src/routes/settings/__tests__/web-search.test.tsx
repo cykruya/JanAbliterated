@@ -77,6 +77,13 @@ describe('web search settings', () => {
     })
   })
 
+  it('waits as long as the user wants', () => {
+    renderPage()
+    expect(field('timeout')).toHaveValue(30)
+    fireEvent.change(field('timeout'), { target: { value: '0' } })
+    expect(useWebSearchConfig.getState().timeoutSeconds).toBe(0)
+  })
+
   it('offers the engines Jan came with and the requested new ones', () => {
     expect(presets.map((p) => p.name)).toEqual(
       expect.arrayContaining([

@@ -7,7 +7,9 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { expandLocalPath, parseSshTarget } from "ssh-remote-mcp/dist/config/target.js";
+import { withNote } from "../lib/said.js";
 import { here } from "./chats.js";
+import { said } from "./said.js";
 import { address } from "./settings-page.js";
 import { note } from "./terminal.js";
 import { asShown } from "./text.js";
@@ -30,6 +32,12 @@ const FOREVER = 2000000;
 function limit(name, usual, without) {
   const value = Number(setting(name) || usual);
   return value > 0 ? Math.min(value, without) : value === 0 ? without : usual || without;
+}
+
+/** A pause, in milliseconds. Here, 0 is one without a wait. */
+function pause(name, usual) {
+  const value = Number(setting(name) || usual);
+  return value >= 0 ? Math.min(value, FOREVER * 1000) : usual;
 }
 
 const inWords = (seconds) => (seconds === FOREVER ? "no limit" : seconds);
@@ -59,6 +67,22 @@ export const limits = {
   },
   /** For what belongs to connecting and is quick otherwise. */
   whileConnecting: (usual) => Math.max(usual, limits.connectSeconds),
+  /** SSH_REMOTE_MCP_SILENCE_TIMEOUT: how long the other computer may not answer at all before the connection counts as lost. Without it, .ssh/config says so, or it is 45 seconds. */
+  get silenceSeconds() {
+    return setting("SILENCE_TIMEOUT") ? limit("SILENCE_TIMEOUT", 45, FOREVER) : undefined;
+  },
+  /** SSH_REMOTE_MCP_INTERRUPT_TIMEOUT: how long a command may take to end after Ctrl+C when its time is up. Its shell ends with it then. */
+  get interruptSeconds() {
+    return limit("INTERRUPT_TIMEOUT", 5, FOREVER);
+  },
+  /** SSH_REMOTE_MCP_TERMINATOR_MILLISECONDS: how long to wait for what may come after the terminator, such as a prompt, so that it is not taken for output of the next command. */
+  get terminatorMilliseconds() {
+    return pause("TERMINATOR_MILLISECONDS", 200);
+  },
+  /** SSH_REMOTE_MCP_END_MILLISECONDS: how long the rest of the output may take after the shell itself has ended. */
+  get endMilliseconds() {
+    return pause("END_MILLISECONDS", 1000);
+  },
   /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when a connection nobody uses is closed, together with its shell. */
   get idleSeconds() {
     return limit("IDLE_TIMEOUT", 0, FOREVER);
@@ -144,12 +168,10 @@ export function explained(category, message) {
   const text = hide(message);
   if (category !== "AUTH_OR_HOSTKEY_ERROR") return text;
   if (/does not match OpenSSH known_hosts|@revoked/.test(text)) {
-    return `${text}. This is not the computer it was before, or it was set up anew. Only the user can tell: if it is all right, they have to remove the old key from the file known_hosts in the folder .ssh of their profile.`;
+    return withNote(`${text}.`, said("otherComputer"));
   }
   if (!/authentication/i.test(text)) return text;
-  return modelDecides()
-    ? `${text}. If the account has a password, give it to ssh_connect along with the target.`
-    : `${text}. Ask the user to check the address, user name and password under Settings > MCP Servers > ssh.`;
+  return withNote(`${text}.`, said(modelDecides() ? "wrongLoginOfModel" : "wrongLogin"));
 }
 
 // ------------------------------------------------------------------ tools --
@@ -161,8 +183,6 @@ const DESCRIPTIONS = {
   ssh_bg_status: "Check live running status, exit code, and tail/incremental logs of a background job by job_id. Omit job_id to list all tracked background jobs.",
 };
 
-const NO_TARGET_YET = "There is no computer yet to send it to: ssh_connect has not been used. Call ssh_upload with the target.";
-const NO_TARGET = "The user has not set which computer to connect to. Ask them to enter its address, user name and password under Settings > MCP Servers > ssh.";
 
 /** Jan's mark for a tool that takes the files the user attaches to a message. */
 const UPLOADS = "jan/fileUpload";
@@ -198,7 +218,7 @@ export function adapt(server, z) {
         asked.target = asked.target.optional().describe(`${asked.target.description} Default: the target used last`);
         return register(name, { ...config, inputSchema: asked }, (args, extra) => {
           const target = args.target || here().last;
-          return target ? handle({ ...args, target }, extra) : { isError: true, content: [{ type: "text", text: NO_TARGET_YET }] };
+          return target ? handle({ ...args, target }, extra) : { isError: true, content: [{ type: "text", text: said("noComputerYet") }] };
         });
       }
       if (name !== "ssh_connect") return register(name, { ...config, inputSchema: asked }, handle);
@@ -213,7 +233,7 @@ export function adapt(server, z) {
     const { target, transport, ...rest } = asked;
     return register(name, { ...config, description: DESCRIPTIONS[name] || config.description, inputSchema: rest }, async (args, extra) => {
       const mine = own();
-      if (!mine) return { isError: true, content: [{ type: "text", text: NO_TARGET }] };
+      if (!mine) return { isError: true, content: [{ type: "text", text: said("noComputer") }] };
       return handle({ ...args, target: mine.target }, extra);
     });
   };
@@ -253,12 +273,12 @@ export function localPath(value) {
   const allowed = setting("LOCAL_FOLDERS").split(";").map((folder) => folder.trim()).filter(Boolean).map(expandLocalPath);
   if (workFolder) allowed.unshift(workFolder);
   if (allowed.length === 0) {
-    throw new Error("Files on this computer are out of reach: the user has not set a folder in SSH_REMOTE_MCP_LOCAL_FOLDERS.");
+    throw new Error(said("noFolders"));
   }
   const isRelative = workFolder && !/^~(?=[\\/]|$)/.test(value) && !path.isAbsolute(value);
   const file = isRelative ? path.resolve(workFolder, value) : expandLocalPath(value);
   if (allowed.some((folder) => isIn(folder, file))) return file;
-  throw new Error(`${file} is neither in the work folder of this conversation nor in a folder the user has set in SSH_REMOTE_MCP_LOCAL_FOLDERS. Within reach: ${allowed.join("; ")}`);
+  throw new Error(said("otherFolder", { PATH: file, FOLDERS: allowed.join("; ") }));
 }
 
 /**

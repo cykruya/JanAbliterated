@@ -30,6 +30,7 @@ use super::calls;
 use super::handlers::{Ending, Output};
 use super::proc::{self, Interrupt, Kill, Listed, Process, ShellConfig};
 use super::terminal::{self, Terminal};
+use super::ShellLimits;
 use crate::notes::note;
 
 /// Where the shell of a conversation is, if it has one. Commands of the same
@@ -137,12 +138,11 @@ impl Turn {
         places.get(&self.thread).is_some_and(|now| Arc::ptr_eq(now, &self.place))
     }
 
-    /// Run `command` in the conversation's shell, and start that if need be, which may
-    /// take no longer than `start`.
+    /// Run `command` in the conversation's shell, and start that if need be.
     pub async fn run(
         &mut self,
         wanted: Wanted,
-        start: Option<Duration>,
+        limits: ShellLimits,
         env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
         command: &str,
         output: Output,
@@ -161,12 +161,12 @@ impl Turn {
         let (pid, kill, interrupt, once) = match self.shell.as_ref() {
             Some(shell) => (shell.pid, shell.kill.clone(), shell.interrupt.clone(), None),
             None => {
-                let process = self.start(&wanted, start, env).await?;
+                let process = self.start(&wanted, limits.start(), env).await?;
                 let (pid, kill) = (process.pid, process.kill.clone());
                 let interrupt = process.interrupt.clone();
                 if new_shell {
                     output.lock().unwrap().head = new_shell_note();
-                    *self.shell = Some(Shell::new(wanted.clone(), process, start, answer.clone()));
+                    *self.shell = Some(Shell::new(wanted.clone(), process, answer.clone()));
                     (pid, kill, interrupt, None)
                 } else {
                     (pid, kill, interrupt, Some(process))
@@ -194,7 +194,7 @@ impl Turn {
             }
             // If the shell is gone, `done` is dropped, which says so.
             (None, shell) => {
-                let job = Job { command: command.to_string(), output, done, listed };
+                let job = Job { command: command.to_string(), limits, output, done, listed };
                 let _ = shell.map(|shell| shell.give(job));
             }
         }
@@ -247,7 +247,7 @@ struct Text {
     lines: String,
     terminator: String,
     files: Vec<PathBuf>,
-    empty_file: Option<PathBuf>,
+    response_file: Option<PathBuf>,
     /// What to write to that on Ctrl+C.
     interrupt: String,
 }
@@ -262,22 +262,22 @@ impl Text {
             lines: frame.text(new, command),
             terminator: frame.terminator,
             files: Vec::new(),
-            empty_file: None,
+            response_file: None,
             interrupt: frame.line_end.of(&frame.interrupt),
         };
         if frame.write_to_file {
             let name = terminal::command_file(&number) + &frame.command_ext;
             text.add_file(&wanted.folder, name, &frame.line_end.of(command.unwrap_or_default()))?;
         }
-        if wanted.terminal.wants_empty_file() {
-            text.add_file(&wanted.folder, terminal::empty_file(&number), "")?;
-            text.empty_file = text.files.last().cloned();
+        if wanted.terminal.wants_response() {
+            text.add_file(&wanted.folder, terminal::response_file(&number), "")?;
+            text.response_file = text.files.last().cloned();
         }
         Ok(text)
     }
 
     fn answer(&self) -> Option<(PathBuf, String)> {
-        let file = self.empty_file.clone().filter(|_| !self.interrupt.is_empty())?;
+        let file = self.response_file.clone().filter(|_| !self.interrupt.is_empty())?;
         Some((file, self.interrupt.clone()))
     }
 
@@ -297,8 +297,8 @@ impl Drop for Text {
     }
 }
 
-/// The empty file of the command that runs, and what to write to it on Ctrl+C, if there is
-/// anything.
+/// The file with the response of the command that runs, and what to write to it on Ctrl+C,
+/// if there is anything.
 type Answer = Arc<Mutex<Option<(PathBuf, String)>>>;
 
 /// Presses Ctrl+C, with the answer to what the shell may ask then at hand, in the file it
@@ -327,19 +327,20 @@ struct Shell {
 
 struct Job {
     command: String,
+    limits: ShellLimits,
     output: Output,
     done: oneshot::Sender<String>,
     listed: Listed,
 }
 
 impl Shell {
-    fn new(wanted: Wanted, process: Process, start: Option<Duration>, answer: Answer) -> Shell {
+    fn new(wanted: Wanted, process: Process, answer: Answer) -> Shell {
         let (jobs, queue) = mpsc::unbounded_channel();
         let (pid, kill) = (process.pid, process.kill.clone());
         let interrupt = process.interrupt.clone();
         let busy = Arc::new(AtomicBool::new(false));
         let talk = Talk::new(process, wanted.clone(), answer.clone());
-        tokio::spawn(attend(talk, start, queue, busy.clone()));
+        tokio::spawn(attend(talk, queue, busy.clone()));
         Shell { wanted, pid, kill, interrupt, answer, jobs, busy }
     }
 
@@ -365,22 +366,16 @@ impl Shell {
     }
 }
 
-/// How long the rest of the output may take after the shell itself has ended.
-const GRACE: Duration = Duration::from_secs(1);
-/// How long to wait for what may come after the terminator, such as a prompt, so that it
-/// is not taken for output of the next command.
-const PAUSE: Duration = Duration::from_millis(200);
-
 /// Hand the shell its commands, until it ends or nobody has any more for it, which
 /// ends it.
 async fn attend(
     mut talk: Talk,
-    start: Option<Duration>,
     mut jobs: mpsc::UnboundedReceiver<Job>,
     busy: Arc<AtomicBool>,
 ) {
-    while let Some(Job { command, output, done, listed }) = talk.next(&mut jobs).await {
-        let (text, stays) = talk.run(&command, start, &output).await;
+    while let Some(Job { command, limits, output, done, listed }) = talk.next(&mut jobs).await {
+        talk.limits = limits;
+        let (text, stays) = talk.run(&command, &output).await;
         // Whoever hears that the command has ended may give it the next one at once.
         if !stays {
             jobs.close();
@@ -406,6 +401,7 @@ struct Talk {
     /// Assumed until it is known.
     prompts: bool,
     answer: Answer,
+    limits: ShellLimits,
 }
 
 /// How the shell has reacted to a [`Text`].
@@ -420,7 +416,8 @@ enum Said {
 
 impl Talk {
     fn new(process: Process, wanted: Wanted, answer: Answer) -> Talk {
-        Talk { process, wanted, open: true, ready: false, prompts: true, answer }
+        let limits = ShellLimits::default();
+        Talk { process, wanted, open: true, ready: false, prompts: true, answer, limits }
     }
 
     /// The next command. Until there is one, what still runs in the background may go
@@ -439,9 +436,9 @@ impl Talk {
     }
 
     /// Run a command. Gives what there is to say about it, and whether the shell stays.
-    async fn run(&mut self, command: &str, start: Option<Duration>, output: &Output) -> (String, bool) {
+    async fn run(&mut self, command: &str, output: &Output) -> (String, bool) {
         if !self.ready {
-            if let Err(e) = self.start(start).await {
+            if let Err(e) = self.start(self.limits.start()).await {
                 (self.process.kill)(true);
                 return (e, false);
             }
@@ -495,10 +492,7 @@ impl Talk {
             "" => "It printed nothing.".to_string(),
             printed => format!("It printed:\n{printed}"),
         };
-        Err(format!(
-            "ERROR: the command was not run, because the shell {what}. How it is started and \
-             talked to is set in Settings > Shell. Tell the user. {printed}"
-        ))
+        Err(format!("ERROR: {}", note("shellNotReady", &[what.into(), printed.into()])))
     }
 
     /// Give the shell something to read, and read what it prints in return.
@@ -532,7 +526,9 @@ impl Talk {
                 _ = tokio::time::sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => break,
             }
             if deadline.is_none() && (search.found || ended.is_some() || !self.open) {
-                deadline = Some(Instant::now() + if search.found { PAUSE } else { GRACE });
+                let ShellLimits { terminator_milliseconds, end_milliseconds, .. } = self.limits;
+                let wait = if search.found { terminator_milliseconds } else { end_milliseconds };
+                deadline = Some(Instant::now() + Duration::from_millis(wait));
             }
         }
         if search.rest() == Some(b"") {
@@ -693,7 +689,7 @@ mod tests {
     #[cfg(unix)]
     mod with_real_shells {
         use super::super::*;
-        use crate::tools::{handlers::execute_builtin, lookup, ShellLimits, ToolContext};
+        use crate::tools::{handlers::execute_builtin, lookup, ToolContext};
         use serde_json::json;
 
         /// A conversation of its own for each test.
@@ -1156,7 +1152,7 @@ mod tests {
         #[tokio::test]
         async fn a_shell_that_asks_on_ctrl_c_gets_the_answer() {
             let Some(mut chat) = Chat::new("bash-file") else { return };
-            let prefix = chat.terminal.prefix.replace("</dev/null", "<\"$(EMPTYFILE)\"");
+            let prefix = chat.terminal.prefix.replace("</dev/null", "<\"$(TERMINATERESPONSE)\"");
             assert_ne!(prefix, chat.terminal.prefix);
             chat.terminal.prefix = prefix;
             chat.terminal.interrupt = "Y\n$(CHATDIR)".into();

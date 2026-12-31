@@ -127,7 +127,7 @@ describe('useChatShell', () => {
           limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },
           offThreads: { t1: true },
         },
-        version: 2,
+        version: 3,
       })
     )
     const record = disk.get('setting-chat-shell')!
@@ -139,6 +139,21 @@ describe('useChatShell', () => {
       omitCr: false,
       limits: { ...DEFAULT_SHELL_LIMITS, waitSeconds: 0 },
       offThreads: { t1: true },
+    })
+  })
+
+  it('knows a macro under the name it had before', async () => {
+    const shown = 'call "$(COMMANDFILE)$(COMMANDEXT)" <"$(TERMINATERESPONSE)"'
+    const old = shown.replace('TERMINATERESPONSE', 'EmptyFile')
+    const terminal = { ...DEFAULT_TERMINAL, prefix: old, commandExt: '.own' }
+    disk.set(
+      'setting-chat-shell',
+      JSON.stringify({ state: { terminal }, version: 2 })
+    )
+    await useChatShell.persist.rehydrate()
+    expect(useChatShell.getState().terminal).toEqual({
+      ...terminal,
+      prefix: shown,
     })
   })
 

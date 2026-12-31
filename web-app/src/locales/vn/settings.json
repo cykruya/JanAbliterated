@@ -250,7 +250,7 @@
     "prefixDesc": "Được gửi tới shell trước mỗi lệnh. $(RNG) là một số ngẫu nhiên.",
     "postfixDesc": "Được gửi tới shell sau mỗi lệnh. Nội dung này phải in ra Terminator, và cả mã thoát nếu muốn mô hình thấy mã đó. $(RNG) là một số ngẫu nhiên.",
     "terminatorDesc": "Kết quả của lệnh kết thúc tại nơi văn bản này xuất hiện. Nếu để trống, shell sẽ được khởi động lại cho mỗi lệnh.",
-    "interruptDesc": "Được ghi vào $(EMPTYFILE) khi lệnh bị dừng bằng Ctrl+C, dành cho shell sẽ hỏi điều gì đó lúc ấy. Command Prompt hỏi có kết thúc tệp batch không, và nếu không đọc được câu trả lời có thì chạy tiếp dòng sau.",
+    "interruptDesc": "Được ghi vào $(TERMINATERESPONSE) khi lệnh bị dừng bằng Ctrl+C, dành cho shell sẽ hỏi điều gì đó lúc ấy. Command Prompt hỏi có kết thúc tệp batch không, và nếu không đọc được câu trả lời có thì chạy tiếp dòng sau.",
     "writeToFileDesc": "Lệnh được ghi vào tệp $(COMMANDFILE)$(COMMANDEXT) thay vì gửi tới shell. Khi đó Postfix theo ngay sau Prefix, nên một trong hai phải chạy tệp này, ví dụ bằng call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Phần cuối của tên tệp, ví dụ .cmd cho Command Prompt hoặc .ps1 cho PowerShell. $(COMMANDEXT) đại diện cho nó.",
     "lineEndDesc": "Cách kết thúc dòng trong mọi thứ shell đọc: cả nội dung gửi tới nó lẫn các tệp.",
@@ -276,7 +276,11 @@
     "outputKilobytes": "Đầu ra cho mô hình (KB)",
     "outputDesc": "Với đầu ra dài hơn, mô hình nhận phần cuối và đường dẫn của tệp chứa toàn bộ.",
     "startSeconds": "Chờ shell khởi động (giây)",
-    "startSecondsDesc": "Cho đến khi shell in ra Terminator lần đầu. Nếu lâu hơn, lệnh sẽ không được chạy."
+    "startSecondsDesc": "Cho đến khi shell in ra Terminator lần đầu. Nếu lâu hơn, lệnh sẽ không được chạy.",
+    "terminatorMilliseconds": "Chờ sau Terminator (mili giây)",
+    "terminatorMillisecondsDesc": "Cho những gì shell còn in ra sau đó, như dấu nhắc lệnh, để không bị tính vào kết quả của lệnh tiếp theo. Nếu shell không in gì ở đó, từ lệnh thứ hai sẽ không chờ nữa. Với 0 thì hoàn toàn không chờ.",
+    "endMilliseconds": "Chờ sau khi shell kết thúc (mili giây)",
+    "endMillisecondsDesc": "Cho phần kết quả còn đang trên đường khi shell kết thúc, ví dụ bằng exit. Với 0 thì không chờ."
   },
   "prompts": {
     "description": "Mọi điều chính JanAbliterated nói với mô hình. Văn bản theo mặc định cho đến khi bạn thay đổi ở đây.",

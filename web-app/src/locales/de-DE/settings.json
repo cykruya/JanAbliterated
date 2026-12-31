@@ -250,7 +250,7 @@
     "prefixDesc": "Wird vor jedem Befehl an die Shell gesendet. $(RNG) steht für eine Zufallszahl.",
     "postfixDesc": "Wird nach jedem Befehl an die Shell gesendet. Es muss den Terminator ausgeben, und auch den Exitcode, wenn das Modell ihn sehen soll. $(RNG) steht für eine Zufallszahl.",
     "terminatorDesc": "Die Ausgabe eines Befehls endet, wo dieser Text erscheint. Ist das Feld leer, wird die Shell für jeden Befehl neu gestartet.",
-    "interruptDesc": "Wird in $(EMPTYFILE) geschrieben, wenn ein Befehl mit Strg+C gestoppt wird, für eine Shell, die dann etwas fragt. Die Eingabeaufforderung fragt, ob die Batchdatei abgebrochen werden soll, und macht ohne ein Ja mit der nächsten Zeile weiter.",
+    "interruptDesc": "Wird in $(TERMINATERESPONSE) geschrieben, wenn ein Befehl mit Strg+C gestoppt wird, für eine Shell, die dann etwas fragt. Die Eingabeaufforderung fragt, ob die Batchdatei abgebrochen werden soll, und macht ohne ein Ja mit der nächsten Zeile weiter.",
     "writeToFileDesc": "Der Befehl wird in die Datei $(COMMANDFILE)$(COMMANDEXT) geschrieben und nicht an die Shell gesendet. Auf den Prefix folgt dann sofort der Postfix. Einer von beiden muss die Datei also ausführen, etwa mit call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Womit der Name der Datei endet, etwa .cmd für die Eingabeaufforderung oder .ps1 für PowerShell. $(COMMANDEXT) steht dafür.",
     "lineEndDesc": "Wie Zeilen in allem enden, was die Shell liest: im Gesendeten ebenso wie in den Dateien.",
@@ -276,7 +276,11 @@
     "outputKilobytes": "Ausgabe für das Modell (KB)",
     "outputDesc": "Von einer längeren Ausgabe bekommt das Modell das Ende und den Pfad einer Datei mit der ganzen Ausgabe.",
     "startSeconds": "Auf den Start der Shell warten (Sekunden)",
-    "startSecondsDesc": "Bis sie zum ersten Mal den Terminator ausgibt. Dauert es länger, wird der Befehl nicht ausgeführt."
+    "startSecondsDesc": "Bis sie zum ersten Mal den Terminator ausgibt. Dauert es länger, wird der Befehl nicht ausgeführt.",
+    "terminatorMilliseconds": "Warten nach dem Terminator (Millisekunden)",
+    "terminatorMillisecondsDesc": "Auf das, was die Shell danach noch ausgibt, etwa eine Eingabeaufforderung, damit es nicht zur Ausgabe des nächsten Befehls zählt. Gibt die Shell dort nichts aus, entfällt das Warten ab dem zweiten Befehl. Mit 0 entfällt es ganz.",
+    "endMilliseconds": "Warten nach dem Ende der Shell (Millisekunden)",
+    "endMillisecondsDesc": "Auf Ausgaben, die noch unterwegs sind, wenn die Shell endet, zum Beispiel mit exit. Mit 0 wird nicht gewartet."
   },
   "prompts": {
     "description": "Alles, was JanAbliterated selbst dem Modell mitteilt. Ein Text folgt seiner Vorgabe, bis du ihn hier änderst.",

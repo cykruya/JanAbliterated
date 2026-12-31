@@ -2,6 +2,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createSshMcpServer, SERVER_NAME } from "ssh-remote-mcp/dist/server.js";
 import { closeAll } from "./chats.js";
+import { PREFIX } from "./said.js";
 import { servePage } from "./settings-page.js";
 
 const wire = new StdioServerTransport();
@@ -16,9 +17,14 @@ async function connect() {
 
 /** Goes on as if started with these settings: the tools depend on them, and so do the connections. */
 async function use(changes) {
-  const env = Object.fromEntries(Object.entries(changes).filter(([name, value]) => /^SSH_REMOTE_MCP_[A-Z_]+$/.test(name) && typeof value === "string" && (process.env[name] || "") !== value));
+  // A text that is empty is left out, and one that is not there is as it comes. Anything else is the same then.
+  const isNew = (name, value) => (value === null ? name in process.env : typeof value === "string" && (process.env[name] === undefined && !name.startsWith(PREFIX) ? "" : process.env[name]) !== value);
+  const env = Object.fromEntries(Object.entries(changes).filter(([name, value]) => /^SSH_REMOTE_MCP_[A-Z_]+$/.test(name) && isNew(name, value)));
   if (Object.keys(env).length === 0) return;
-  Object.assign(process.env, env);
+  for (const [name, value] of Object.entries(env)) {
+    if (value === null) delete process.env[name];
+    else process.env[name] = value;
+  }
   closeAll().catch(() => {});
   await connect();
   // Jan keeps them, and has them in the environment the next time.
@@ -39,6 +45,10 @@ async function leave() {
 }
 
 async function main() {
+  // What an earlier version of the form has called otherwise.
+  for (const [name, value] of Object.entries(process.env)) {
+    if (/^SSH_REMOTE_MCP_/.test(name)) process.env[name] = value.replace(/\$\(EMPTYFILE\)/gi, () => "$(TERMINATERESPONSE)");
+  }
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, leave);
   process.stdin.on("close", leave);
   await servePage(use);

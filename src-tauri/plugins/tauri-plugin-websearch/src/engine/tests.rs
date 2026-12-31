@@ -1,5 +1,5 @@
 use super::*;
-use crate::ResponseFormat;
+use crate::{ProxyConfig, ResponseFormat};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
@@ -23,8 +23,12 @@ fn parse(config: &SearchConfig, body: &str) -> Vec<SearchResult> {
     .unwrap()
 }
 
+fn with(search: &SearchConfig, proxy: Option<&ProxyConfig>) -> WebAccess {
+    WebAccess { search: search.clone(), proxy: proxy.cloned(), ..Default::default() }
+}
+
 fn request(config: &SearchConfig, query: &str) -> reqwest::Request {
-    build_request(&http_client(None).unwrap(), config, query, 5)
+    build_request(&http_client(&WebAccess::default()).unwrap(), config, query, 5)
         .unwrap()
         .build()
         .unwrap()
@@ -116,7 +120,7 @@ fn key_headers_wait_for_a_key() {
 
 #[test]
 fn bad_settings_are_named() {
-    let client = http_client(None).unwrap();
+    let client = http_client(&WebAccess::default()).unwrap();
     let error = |config: SearchConfig| build_request(&client, &config, "q", 5).unwrap_err();
     let url = "https://s.test/".to_string();
     assert!(error(SearchConfig {
@@ -320,7 +324,7 @@ async fn searches_over_http() {
     ));
     let mut config = preset("SearXNG");
     config.url = format!("{address}/search?q=$(QUERY)&format=json");
-    let found = search_with(&config, None, "two words", 5).await.unwrap();
+    let found = search_with(&with(&config, None), "two words", 5).await.unwrap();
     assert_eq!(found[0].title, "T");
     assert!(server
         .join()
@@ -338,19 +342,19 @@ async fn failures_say_why_without_leaking_the_key() {
     let mut config = preset("SearXNG");
     config.url = format!("{address}/?q=$(QUERY)&key=$(APIKEY)");
     config.api_key = "s3cret".into();
-    let error = search_with(&config, None, "x", 5).await.unwrap_err();
+    let error = search_with(&with(&config, None), "x", 5).await.unwrap_err();
     assert!(
         error.contains("202") && error.contains("Confirm you are human"),
         "{error}"
     );
     server.join().unwrap();
     // Nothing listens there any more.
-    let error = search_with(&config, None, "x", 5).await.unwrap_err();
+    let error = search_with(&with(&config, None), "x", 5).await.unwrap_err();
     assert!(
         error.contains("Request failed") && !error.contains("s3cret"),
         "{error}"
     );
-    let error = search_with(&SearchConfig::default(), None, "x", 5)
+    let error = search_with(&WebAccess::default(), "x", 5)
         .await
         .unwrap_err();
     assert!(error.contains("No search engine is set up"), "{error}");
@@ -367,7 +371,7 @@ async fn proxy_is_used_except_for_bypassed_hosts() {
     };
     let mut config = preset("SearXNG");
     config.url = "http://search.invalid/?q=$(QUERY)".into();
-    assert!(search_with(&config, Some(&proxy), "x", 5)
+    assert!(search_with(&with(&config, Some(&proxy)), "x", 5)
         .await
         .unwrap()
         .is_empty());
@@ -379,10 +383,25 @@ async fn proxy_is_used_except_for_bypassed_hosts() {
         bypass: vec!["*.invalid".into()],
         ..proxy
     };
-    let error = search_with(&config, Some(&bypass), "x", 5)
+    let error = search_with(&with(&config, Some(&bypass)), "x", 5)
         .await
         .unwrap_err();
     assert!(!error.contains("refused"), "{error}");
+}
+
+/// A server that takes the question and never answers.
+#[tokio::test]
+async fn waits_as_long_as_the_settings_say() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut config = preset("SearXNG");
+    config.url = format!("http://{}/?q=$(QUERY)", silent.local_addr().unwrap());
+    let mut access = WebAccess { timeout_seconds: 1, ..with(&config, None) };
+    let started = std::time::Instant::now();
+    assert!(search_with(&access, "x", 5).await.is_err());
+    assert!((1..5).contains(&started.elapsed().as_secs()));
+    access.timeout_seconds = 0;
+    let search = search_with(&access, "x", 5);
+    assert!(tokio::time::timeout(std::time::Duration::from_secs(2), search).await.is_err());
 }
 
 /// Asks the real engines: `cargo test -- --ignored live`.
@@ -392,7 +411,7 @@ async fn live() {
     for name in ["Bing", "DuckDuckGo", "Exa", "You.com"] {
         println!(
             "{name}: {:#?}",
-            search_with(&preset(name), None, "rust programming language", 3).await
+            search_with(&with(&preset(name), None), "rust programming language", 3).await
         );
     }
     let page = fetch("https://www.rust-lang.org/").await.unwrap();

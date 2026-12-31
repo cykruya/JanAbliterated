@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{test::mock_app, Manager};
 use tokio::sync::Mutex;
 
@@ -414,57 +415,6 @@ async fn test_get_tools_omits_disabled_server_even_with_stale_last_known_entry()
     assert!(result.unwrap().is_empty(), "disabled server must not contribute stale tools");
 }
 
-// ============================================================================
-// Shutdown Context Tests
-// ============================================================================
-
-use super::helpers::ShutdownContext;
-use std::time::Duration;
-
-#[test]
-fn test_shutdown_context_app_exit_timeouts() {
-    let context = ShutdownContext::AppExit;
-    assert_eq!(context.per_server_timeout(), Duration::from_millis(500));
-    assert_eq!(context.overall_timeout(), Duration::from_millis(1500));
-}
-
-#[test]
-fn test_shutdown_context_manual_restart_timeouts() {
-    let context = ShutdownContext::ManualRestart;
-    assert_eq!(context.per_server_timeout(), Duration::from_secs(2));
-    assert_eq!(context.overall_timeout(), Duration::from_secs(5));
-}
-
-#[test]
-fn test_shutdown_context_factory_reset_timeouts() {
-    let context = ShutdownContext::FactoryReset;
-    assert_eq!(context.per_server_timeout(), Duration::from_secs(5));
-    assert_eq!(context.overall_timeout(), Duration::from_secs(10));
-}
-
-#[test]
-fn test_shutdown_context_overall_greater_than_per_server() {
-    for context in [
-        ShutdownContext::AppExit,
-        ShutdownContext::ManualRestart,
-        ShutdownContext::FactoryReset,
-    ] {
-        assert!(
-            context.overall_timeout() > context.per_server_timeout(),
-            "Overall timeout should be greater than per-server timeout for {:?}",
-            context
-        );
-    }
-}
-
-#[test]
-fn test_shutdown_context_is_copy() {
-    let context = ShutdownContext::AppExit;
-    let copied = context;
-    assert!(matches!(context, ShutdownContext::AppExit));
-    assert!(matches!(copied, ShutdownContext::AppExit));
-}
-
 #[tokio::test]
 async fn test_background_cleanup_with_empty_state() {
     use super::helpers::background_cleanup_mcp_servers;
@@ -487,8 +437,8 @@ async fn test_background_cleanup_with_empty_state() {
 }
 
 #[tokio::test]
-async fn test_stop_mcp_servers_with_context_empty_servers() {
-    use super::helpers::{stop_mcp_servers_with_context, ShutdownContext};
+async fn test_stop_mcp_servers_empty_servers() {
+    use super::helpers::stop_mcp_servers;
 
     let app = mock_app();
     let servers_state: SharedMcpServers = Arc::new(Mutex::new(HashMap::new()));
@@ -499,14 +449,14 @@ async fn test_stop_mcp_servers_with_context_empty_servers() {
 
     let state = app.state::<AppState>();
     let result =
-        stop_mcp_servers_with_context(&state, ShutdownContext::AppExit).await;
+        stop_mcp_servers(&state).await;
 
     assert!(result.is_ok());
 }
 
 #[tokio::test]
 async fn test_stop_mcp_servers_prevents_concurrent_shutdown() {
-    use super::helpers::{stop_mcp_servers_with_context, ShutdownContext};
+    use super::helpers::stop_mcp_servers;
 
     let app = mock_app();
     let servers_state: SharedMcpServers = Arc::new(Mutex::new(HashMap::new()));
@@ -523,7 +473,7 @@ async fn test_stop_mcp_servers_prevents_concurrent_shutdown() {
     }
 
     let result =
-        stop_mcp_servers_with_context(&state, ShutdownContext::AppExit).await;
+        stop_mcp_servers(&state).await;
 
     assert!(result.is_ok());
 
@@ -632,13 +582,18 @@ fn every_wait_for_a_server_is_a_setting() {
     let s: McpSettings = serde_json::from_str("{}").unwrap();
     assert_eq!(s.list_tools_timeout_duration(), Duration::from_secs(30));
     assert_eq!(s.health_check_timeout_duration(), Duration::from_secs(2));
+    assert_eq!(s.health_check_interval(), Duration::from_secs(30));
+    assert_eq!(s.stop_timeout_duration(), Duration::from_secs(2));
     assert_eq!(s.sign_in_timeout_duration(), Duration::from_secs(300));
     let mut s: McpSettings = serde_json::from_str(
-        r#"{"listToolsTimeoutSeconds": 0, "healthCheckTimeoutSeconds": 7, "signInTimeoutSeconds": 0}"#,
+        r#"{"listToolsTimeoutSeconds": 0, "healthCheckTimeoutSeconds": 7, "signInTimeoutSeconds": 0,
+            "healthCheckIntervalSeconds": 0, "stopTimeoutSeconds": 20}"#,
     )
     .unwrap();
     assert_eq!(s.list_tools_timeout_duration(), Duration::MAX);
     assert_eq!(s.health_check_timeout_duration(), Duration::from_secs(7));
+    assert_eq!(s.health_check_interval(), Duration::MAX);
+    assert_eq!(s.stop_timeout_duration(), Duration::from_secs(20));
     assert_eq!(s.sign_in_timeout_duration(), Duration::MAX);
 
     // A file gets time for its size on top of that.
@@ -714,6 +669,8 @@ impl PartialEq for super::models::McpSettings {
         self.tool_call_timeout_seconds == other.tool_call_timeout_seconds
             && self.list_tools_timeout_seconds == other.list_tools_timeout_seconds
             && self.health_check_timeout_seconds == other.health_check_timeout_seconds
+            && self.health_check_interval_seconds == other.health_check_interval_seconds
+            && self.stop_timeout_seconds == other.stop_timeout_seconds
             && self.sign_in_timeout_seconds == other.sign_in_timeout_seconds
             && self.base_restart_delay_ms == other.base_restart_delay_ms
             && self.max_restart_delay_ms == other.max_restart_delay_ms

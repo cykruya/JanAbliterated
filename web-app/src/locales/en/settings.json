@@ -175,6 +175,8 @@
     "description": "Let models search and read the web using JanAbliterated's built-in tools.",
     "enable": "Enable Web Search",
     "enableDesc": "Offer the web_search and web_fetch tools to models that support tool use. They need a search engine, described below.",
+    "timeout": "Wait for an answer (seconds)",
+    "timeoutDesc": "How long a search or a web page may take. Set to 0 to wait without a limit.",
     "apiKey": "API key",
     "preset": "Presets",
     "presetDesc": "Fill in the fields below for a known search engine. Everything stays editable.",
@@ -376,7 +378,7 @@
     "prefixDesc": "Sent to the shell before every command. $(RNG) for random number.",
     "postfixDesc": "Sent to the shell after every command. It has to print the Terminator, and the exit code if the model is to see that. $(RNG) for random number.",
     "terminatorDesc": "The output of a command ends where this text appears. If this is empty, the shell is started anew for every command.",
-    "interruptDesc": "Written to $(EMPTYFILE) when a command is stopped with Ctrl+C, for a shell that then asks something. Command Prompt asks whether to terminate the batch file, and goes on with its next line unless it reads a yes.",
+    "interruptDesc": "Written to $(TERMINATERESPONSE) when a command is stopped with Ctrl+C, for a shell that then asks something. Command Prompt asks whether to terminate the batch file, and goes on with its next line unless it reads a yes.",
     "writeToFileDesc": "The command is written to the file $(COMMANDFILE)$(COMMANDEXT) instead of being sent to the shell. The Postfix then follows the Prefix at once, so one of them has to run the file, for example with call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "What the name of the file ends with, such as .cmd for Command Prompt or .ps1 for PowerShell. $(COMMANDEXT) stands for it.",
     "lineEndDesc": "How lines end in everything the shell reads: in what is sent to it as well as in the files.",
@@ -402,7 +404,11 @@
     "outputKilobytes": "Output for the model (KB)",
     "outputDesc": "Of longer output, the model gets the end, and the path of a file with all of it.",
     "startSeconds": "Wait for the shell to start (seconds)",
-    "startSecondsDesc": "Until it prints the Terminator for the first time. If that takes longer, the command is not run."
+    "startSecondsDesc": "Until it prints the Terminator for the first time. If that takes longer, the command is not run.",
+    "terminatorMilliseconds": "Wait after the Terminator (milliseconds)",
+    "terminatorMillisecondsDesc": "For what the shell still prints then, such as a prompt, so that it does not count as output of the next command. If the shell prints nothing there, there is no wait from the second command on. With 0, there is none at all.",
+    "endMilliseconds": "Wait after the shell has ended (milliseconds)",
+    "endMillisecondsDesc": "For output that is still on its way when the shell ends, for example with exit. With 0, there is no wait."
   },
   "prompts": {
     "description": "Everything JanAbliterated itself tells the model. A text follows its default until you change it here.",

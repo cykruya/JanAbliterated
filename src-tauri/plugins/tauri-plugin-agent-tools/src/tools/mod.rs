@@ -358,6 +358,11 @@ pub struct ShellLimits {
     /// For a command, unless the model asks for another time. It then goes on, and the
     /// model hears of its end.
     pub wait_seconds: u64,
+    /// After the terminator, for what the shell prints then, such as a prompt, so that it
+    /// is not taken for output of the next command. With 0, there is no wait.
+    pub terminator_milliseconds: u64,
+    /// After the shell itself has ended, for the rest of the output. The same goes for 0.
+    pub end_milliseconds: u64,
     /// Of longer output, the model gets the end, and the path of a file with all of it.
     /// The defaults are those of the `read` tool: about 16k tokens at worst.
     pub output_kilobytes: usize,
@@ -366,7 +371,14 @@ pub struct ShellLimits {
 
 impl Default for ShellLimits {
     fn default() -> Self {
-        Self { start_seconds: 60, wait_seconds: 15, output_kilobytes: 64, output_lines: 2000 }
+        Self {
+            start_seconds: 60,
+            wait_seconds: 15,
+            terminator_milliseconds: 200,
+            end_milliseconds: 1000,
+            output_kilobytes: 64,
+            output_lines: 2000,
+        }
     }
 }
 

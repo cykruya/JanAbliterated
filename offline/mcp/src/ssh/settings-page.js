@@ -7,6 +7,9 @@ import { randomBytes } from "crypto";
 import http from "http";
 import page from "./settings-page/page.html";
 import texts from "./settings-page/texts.json";
+import { variableOf } from "../lib/said.js";
+import { PREFIX } from "./said.js";
+import said from "./said.json";
 import { presets } from "./terminal.js";
 
 const HEADERS = {
@@ -25,6 +28,7 @@ const html = () =>
   page
     .replace("/*texts*/{}", () => inPage(texts))
     .replace("/*presets*/[]", () => inPage(presets))
+    .replace("/*said*/[]", () => inPage(Object.entries(said).map(([id, text]) => [variableOf(PREFIX, id), text])))
     .replace("/*settings*/{}", () => inPage(settings()));
 
 async function read(request) {

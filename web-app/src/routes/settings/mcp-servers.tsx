@@ -61,6 +61,11 @@ const LIMITS: Limit[] = [
   { text: 'listToolsTimeout', setting: 'listToolsTimeoutSeconds' },
   { text: 'uploadTimeout', setting: 'uploadTimeoutSeconds' },
   { text: 'healthCheckTimeout', setting: 'healthCheckTimeoutSeconds' },
+  { text: 'healthCheckInterval', setting: 'healthCheckIntervalSeconds' },
+  { text: 'baseRestartDelay', setting: 'baseRestartDelayMs', step: 1000 },
+  { text: 'maxRestartDelay', setting: 'maxRestartDelayMs', step: 1000 },
+  { text: 'backoffMultiplier', setting: 'backoffMultiplier', fractions: true },
+  { text: 'stopTimeout', setting: 'stopTimeoutSeconds' },
   { text: 'signInTimeout', setting: 'signInTimeoutSeconds' },
   { text: 'maxToolOutputChars', setting: 'maxToolOutputChars', step: 1000 },
   {

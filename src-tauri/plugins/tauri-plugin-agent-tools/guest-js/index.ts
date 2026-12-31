@@ -147,7 +147,7 @@ export type Terminal = {
   postfix: string
   /** Where the output ends. Without one, the shell is started anew for each command. */
   terminator: string
-  /** What `$(EMPTYFILE)` contains once a command was stopped with Ctrl+C. */
+  /** What `$(TERMINATERESPONSE)` contains once a command was stopped with Ctrl+C. */
   interrupt: string
   /** What the model is told about writing commands for this shell. */
   instructions: string
@@ -159,6 +159,10 @@ export type LineEnd = 'lf' | 'crlf' | 'cr'
 export type ShellLimits = {
   /** For a shell that stays: until it is ready for the first command. */
   startSeconds: number
+  /** For what the shell prints after the Terminator, such as a prompt. Without a wait if 0. */
+  terminatorMilliseconds: number
+  /** For the rest of the output, once the shell itself has ended. Without a wait if 0. */
+  endMilliseconds: number
   /** For a command, unless the model asks for another time. It goes on after that. */
   waitSeconds: number
   /** Of longer output, the model gets the end, and the path of a file with all of it. */

@@ -30,6 +30,13 @@ files in these folders.
 
 **serper**: click the pencil and enter your key as the value of `SERPER_API_KEY`.
 
+**fetch**: click the pencil to change how long it waits, in milliseconds. `FETCH_TIMEOUT_MS` is for a page,
+`FETCH_ROBOTS_TIMEOUT_MS` for the `robots.txt` of its site, and `FETCH_EXTRACTION_TIMEOUT_MS` for turning the page into text. You
+can also change what it tells the model, by adding one of these variables: `FETCH_TEXT_CONTENTS`, `FETCH_TEXT_RAW`,
+`FETCH_TEXT_TRUNCATED`, `FETCH_TEXT_NO_MORE`, `FETCH_TEXT_NOT_SIMPLIFIED`, `FETCH_TEXT_TOO_LONG`, `FETCH_TEXT_BUSY`,
+`FETCH_TEXT_ROBOTS_REFUSED`, `FETCH_TEXT_ROBOTS_TOO_COMPLEX`, `FETCH_TEXT_ROBOTS_FORBID` and `FETCH_TEXT_NOT_PUBLIC`. The texts as they
+come, with the macros they have, are in `offline/mcp/src/fetch/said.json` in the source of JanAbliterated.
+
 They run on Node.js, which JanAbliterated finds or brings itself: if Visual Studio 2019 with its Node.js component is installed, that
 copy is used, otherwise the one from JanAbliterated's own folder. You do not have to install anything.
 
@@ -110,16 +117,25 @@ The fields under **Limits** apply to this server only. `0` lifts a limit, and an
 
 | Setting | Default | |
 | --- | --- | --- |
-| **Time limit for a command** | No limit | The command is then stopped with Ctrl+C, and the shell stays. If the command does not end within 5 seconds, the shell is ended with it. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
+| **Time limit for a command** | No limit | The command is then stopped with Ctrl+C, and the shell stays. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
 | **Output kept of a command** | 256 KB | Half of it from the beginning and half from the end. The model can ask for up to 4 MB, or what you enter, if that is more |
 | **Time limit for work with files** | 15 to 180 seconds | For each step in reading, writing and searching files. Sending and saving whole files may take longer, as long as data keeps arriving |
 | **Time limit for connecting** | 10 seconds | Some of the steps have up to 20 seconds, or what you enter, if that is more |
+| **Give up a silent connection after** | 45 seconds | If the other computer does not answer at all for so long, the connection is lost, and its shells end. If the field is empty, `ServerAliveInterval` and `ServerAliveCountMax` in `.ssh\config` count as well |
 | **Close an unused connection after** | No limit | 30 seconds at least. The shells of the connection end with it. It is opened again when it is needed |
+| **Wait after Ctrl+C** | 5 seconds | If a command whose time is up has not ended by then, its shell is ended with it |
+| **Wait after the Terminator**, **Wait after the shell has ended** | 200 and 1000 milliseconds | As for the [shell on this computer](/docs/desktop/shell#limits). With `0`, there is no wait |
 
 A command does not have to end within the **Tool call timeout** of JanAbliterated; see
 [Calls that take long](#calls-that-take-long). The model then gets what the command has printed so far, and the rest when it
 has ended. JanAbliterated passes on only as much as **Max tool output characters** allows; see
 [Settings for All Servers](#settings-for-all-servers).
+
+#### Change what the model is told
+
+**Texts for the model** has what this server adds to its results, such as `[new shell]`, and what it says when something goes
+wrong, such as whom to ask about a wrong password. You can edit every one of them. A text that you leave empty is left out. What
+it says of its tools is further down, under **Prompts**.
 
 #### Save and turn it on
 
@@ -239,6 +255,11 @@ adds to the results of tools under [**Notes in results**](/docs/desktop/settings
   on top of one second for every 100 KB. The default is 60 seconds.
 - **Wait for a sign of life**: JanAbliterated regularly checks whether a server still answers, and starts it again if it does not
   within this time. The default is 2 seconds. A server that is at a call is left alone.
+- **Check servers every**: how often it does that, every 30 seconds by default. With `0`, it never does.
+- **First wait before a restart**, **Longest wait before a restart** and **Growth of the wait**: a server that was lost is started
+  again after 1000 milliseconds. If that fails, the wait is twice as long each time, up to 30,000 milliseconds.
+- **Wait for servers to end**: when they are restarted or JanAbliterated is closed, their processes are ended by force after this
+  time. The default is 2 seconds.
 - **Wait for the sign-in**: how long you have to sign in to a server in the browser. The default is 300 seconds.
 
 `0` lifts each of these limits, and an empty field goes back to the default. A server can have limits of its own on top,

@@ -263,7 +263,7 @@ export function TerminalSettings() {
                   className="flex w-full gap-4 px-3 py-1.5 text-left hover:bg-secondary"
                   onClick={() => insert(`$(${name})`)}
                 >
-                  <span className="w-28 shrink-0 text-foreground">{name}</span>
+                  <span className="w-36 shrink-0 text-foreground">{name}</span>
                   <span className="break-all">{value}</span>
                 </button>
               ))}

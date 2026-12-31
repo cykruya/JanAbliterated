@@ -306,7 +306,7 @@
     "prefixDesc": "Inviato alla shell prima di ogni comando. $(RNG) indica un numero casuale.",
     "postfixDesc": "Inviato alla shell dopo ogni comando. Deve stampare il Terminator, e anche il codice di uscita se il modello deve vederlo. $(RNG) indica un numero casuale.",
     "terminatorDesc": "L’output di un comando finisce dove compare questo testo. Se è vuoto, la shell viene riavviata per ogni comando.",
-    "interruptDesc": "Scritto in $(EMPTYFILE) quando un comando viene fermato con Ctrl+C, per una shell che a quel punto chiede qualcosa. Il prompt dei comandi chiede se terminare il file batch e, senza un sì, prosegue con la riga successiva.",
+    "interruptDesc": "Scritto in $(TERMINATERESPONSE) quando un comando viene fermato con Ctrl+C, per una shell che a quel punto chiede qualcosa. Il prompt dei comandi chiede se terminare il file batch e, senza un sì, prosegue con la riga successiva.",
     "writeToFileDesc": "Il comando viene scritto nel file $(COMMANDFILE)$(COMMANDEXT) invece di essere inviato alla shell. Il Postfix segue allora subito il Prefix, quindi uno dei due deve eseguire il file, ad esempio con call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Come termina il nome del file, ad esempio .cmd per il Prompt dei comandi o .ps1 per PowerShell. $(COMMANDEXT) lo rappresenta.",
     "lineEndDesc": "Come terminano le righe in tutto ciò che la shell legge: in quello che le viene inviato e nei file.",
@@ -332,7 +332,11 @@
     "outputKilobytes": "Output per il modello (KB)",
     "outputDesc": "Di un output più lungo il modello riceve la fine e il percorso di un file che lo contiene tutto.",
     "startSeconds": "Attesa dell’avvio della shell (secondi)",
-    "startSecondsDesc": "Finché non stampa il Terminator per la prima volta. Se ci vuole di più, il comando non viene eseguito."
+    "startSecondsDesc": "Finché non stampa il Terminator per la prima volta. Se ci vuole di più, il comando non viene eseguito.",
+    "terminatorMilliseconds": "Attesa dopo il Terminator (millisecondi)",
+    "terminatorMillisecondsDesc": "Per ciò che la shell stampa ancora dopo, come un prompt, in modo che non conti come output del comando successivo. Se la shell lì non stampa nulla, dal secondo comando non si attende più. Con 0 non si attende mai.",
+    "endMilliseconds": "Attesa dopo la fine della shell (millisecondi)",
+    "endMillisecondsDesc": "Per l’output ancora in arrivo quando la shell termina, ad esempio con exit. Con 0 non si attende."
   },
   "prompts": {
     "description": "Tutto ciò che JanAbliterated stesso dice al modello. Un testo segue il valore predefinito finché non lo modifichi qui.",
