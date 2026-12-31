@@ -706,6 +706,11 @@ const tests = {
                 properties.content.description = properties.content.description.replace("UTF-8 ", "");
                 properties.encoding = { type: "string", enum: ["utf-8", "utf-16le"], default: "utf-8", description: "Encoding of the file (default: utf-8)" };
               }
+              if (["ssh_exec", "ssh_bg_start"].includes(name)) {
+                const { description, _meta } = mine.tools.tools.find((one) => one.name === name);
+                assert.ok(shell.includes(_meta["jan/note"]) && description.includes(_meta["jan/note"]), description);
+                tool._meta = _meta;
+              }
               if (name === "ssh_exec") {
                 delete properties.timeout_seconds.default;
                 Object.assign(properties.timeout_seconds, { maximum: 2000000, description: "Stop the command after this many seconds (default: no limit, max: no limit)" });
@@ -890,7 +895,7 @@ const tests = {
           [`echo ${"x".repeat(60_000)} | wc -c`, /60001/],
           ["cd ..; jan_test='a b'; pwd", /\/ssh-workspace\/threads\n/],
           ["echo \"$? $jan_test\"; ls -d default", /^0 a b\ndefault\n/],
-          ["echo 'not closed", /unexpected|unterminated|EOF|quote/i],
+          ["echo 'not closed", /unexpected|unterminated|unmatched|EOF|quote/i],
           ["exit 5", /\[exit 5\]$/],
           ["echo \"[$jan_test]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],
         ];

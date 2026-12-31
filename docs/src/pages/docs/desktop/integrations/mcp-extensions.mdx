@@ -1,7 +1,7 @@
 ---
 title: Extensions for MCP Servers
 description: What an MCP server can do in JanAbliterated beyond the protocol, and how to write one that does
-keywords: [JanAbliterated, MCP, Model Context Protocol, extension, developer, settings page, website, file upload, progress, timeout, jan/settings, jan/fileUpload, jan/progress, jan/chat]
+keywords: [JanAbliterated, MCP, Model Context Protocol, extension, developer, settings page, website, file upload, progress, timeout, jan/settings, jan/fileUpload, jan/progress, jan/chat, jan/note]
 ---
 
 import { Callout } from 'nextra/components'
@@ -9,7 +9,7 @@ import { Callout } from 'nextra/components'
 # Extensions for MCP Servers
 
 This page is for those who write MCP servers. Every server works in JanAbliterated as the
-[protocol](https://modelcontextprotocol.io) has it. On top of that, there are four extensions:
+[protocol](https://modelcontextprotocol.io) has it. On top of that, there are five extensions:
 
 | Extension | What it does | Where the server declares it |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ This page is for those who write MCP servers. Every server works in JanAbliterat
 | [`jan/settings`](#settings-page) | The server has a web page it is set up on | In its capabilities, in the answer to `initialize` |
 | [`jan/progress`](#calls-that-take-long) | The server says how far a call is whenever it is asked | In its capabilities, in the answer to `initialize` |
 | [`jan/chat`](#something-for-each-chat) | The server knows which chat a call is from, and when the chat is deleted, so that it can keep something for each | In its capabilities, in the answer to `initialize` |
+| [`jan/note`](#descriptions-with-something-from-the-settings) | A part of the description of a tool comes from the settings of the server | At a tool, in `tools/list` |
 
 - Any server can use them, over `STDIO`, `HTTP` and `SSE` alike. There is no signature, no registration and no list of
   names. The **ssh** server that comes with JanAbliterated uses exactly what is described here.
@@ -26,7 +27,7 @@ This page is for those who write MCP servers. Every server works in JanAbliterat
 - Other clients ignore what they do not know, so the same server works with them, too.
 - In `initialize`, JanAbliterated gives its name as `clientInfo.name`: `JanAbliterated`.
 
-At the end of this page, there is a [complete server](#a-complete-example) that uses all four.
+At the end of this page, there is a [complete server](#a-complete-example) that uses the first four.
 
 ## File Uploads
 
@@ -320,6 +321,26 @@ When the user deletes a chat, every running server that has declared this gets a
 - A call without `jan/chat` comes from another client. Treat all of these as one chat.
 
 The **ssh** server keeps its connections and the shells on the other computer in this way.
+
+## Descriptions with Something from the Settings
+
+The user can edit the descriptions of your tools. JanAbliterated then keeps the whole text, so a part of it that depends on the
+settings of your server would stay what it was. If there is such a part, say which it is with `jan/note` in the `_meta`
+of the tool:
+
+```json
+{
+  "name": "run",
+  "description": "Runs a command. Commands run in bash. The shell stays open.",
+  "_meta": { "jan/note": "Commands run in bash." }
+}
+```
+
+- The text has to be in the description exactly like that. Other clients see an ordinary description.
+- JanAbliterated takes it out of what the user can edit, and puts it before the description for the model.
+- When it changes, send `notifications/tools/list_changed`.
+
+The **ssh** server uses this for **Instructions** of the shell.
 
 ## A Complete Example
 

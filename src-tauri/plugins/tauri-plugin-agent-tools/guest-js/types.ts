@@ -23,6 +23,11 @@ export interface ToolSchema {
     description: string
     parameters: Record<string, unknown>
   }
+  /**
+   * What the settings say about the shell. It belongs before the description, but is no
+   * part of it: the user can edit that, and it holds for every shell.
+   */
+  note?: string | null
 }
 
 /**

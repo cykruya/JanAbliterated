@@ -207,9 +207,7 @@ pub fn tool_schemas(
         Some(terminal) => (terminal.note(), terminal.stays()),
         None => (instructions_for(&proc::shell().program).map(str::to_string), false),
     };
-    let mut schemas = schema::builtin_tool_schemas_with(note.as_deref(), stays, limits);
-    schema::go_back_with_chat(&mut schemas);
-    schemas
+    schema::chat_tool_schemas(note.as_deref(), stays, limits)
 }
 
 /// What a shell the user has set turns out to be.
@@ -488,7 +486,6 @@ pub async fn execute_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::terminal::preset;
     use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -677,13 +674,12 @@ mod tests {
         assert!(found.evaluated.shell.ends_with("/threads/<chat>/"), "{:?}", found.evaluated);
         let missing = Terminal { shell: "no-such-shell".into(), ..Default::default() };
         let of = |terminal| tool_schemas(Some(terminal), None);
-        let told = |schemas: &[serde_json::Value], what: &str| {
-            schemas.iter().any(|schema| schema["function"]["description"].to_string().contains(what))
-        };
         // What the user writes there, and nothing by the name of the program.
-        assert!(!told(&of(missing.clone()), "no-such-shell"));
+        assert!(!json!(of(missing.clone())).to_string().contains("no-such-shell"));
         let missing = Terminal { instructions: "Write $(NOTHING)Nu.".into(), ..missing };
-        assert!(told(&of(missing), "Write Nu. The shell is started anew"));
+        let schemas = of(missing);
+        let note = schemas.iter().find_map(|schema| schema["note"].as_str()).unwrap();
+        assert!(note.starts_with("Write Nu. The shell is started anew"), "{note}");
         let _ = std::fs::remove_dir_all(&data);
     }
 

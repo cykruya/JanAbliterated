@@ -13,7 +13,7 @@ const unix = {
   shell: "$(SHELL)",
   parameters: "",
   // Ctrl+C ends the command, or with several lines this one, and not the shell.
-  initialize: ["trap 'JAN_STOPPED=130; break 999' INT"],
+  initialize: ["trap 'JAN_STOPPED=130; break 999 2>/dev/null' INT"],
   lineEnd: "lf",
   postfix: ["{", "  JAN_EXIT=$?", "  JAN_EXIT=${JAN_STOPPED:-$JAN_EXIT}", "  JAN_STOPPED=", "  echo", '  echo "Exit code: $JAN_EXIT"', `  echo ${TERMINATOR}`, "} 2>/dev/null"],
   terminator: TERMINATOR,
@@ -21,9 +21,9 @@ const unix = {
   instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
 };
 const unixPresets = [
-  { id: "unix", name: "Linux / macOS", ...unix, instructions: `${unix.instructions} If a command of several lines is stopped, only the line that runs is. The lines after it still run.`, writeToFile: false, commandExt: "", prefix: [] },
-  // In a loop, for the shells in which the trap can end nothing but that.
-  { id: "unix-file", name: "Linux / macOS with command file", ...unix, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do . "$(COMMANDFILE)$(COMMANDEXT)"; done </dev/null'] },
+  { id: "unix", name: "Linux / macOS", ...unix, instructions: `${unix.instructions} If a command is stopped, only the part that runs is. What comes after it still runs, also on the same line.`, writeToFile: false, commandExt: "", prefix: [] },
+  // In a loop, for the shells in which the trap can end nothing but that. zsh does not see the loop from within a file.
+  { id: "unix-file", name: "Linux / macOS with command file", ...unix, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")"; done </dev/null'] },
 ];
 
 /** The fields of the form, each with the variable that holds it. */
@@ -204,11 +204,17 @@ export const shellOn = (platform, login) => {
   return programOf(formFor(platform)).replace(/\$\(SHELL\)/gi, login || "the login shell").replace(MACRO, "%$1%");
 };
 
+/** What the settings say about writing commands. A client in which the user can edit the rest needs to know, see NOTE in settings.js. */
+export function note() {
+  const form = ownForm();
+  const own = expand(form.instructions, {}, {}).trim();
+  return [own, onlyOnWindows(form.shell) && "If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then."].filter(Boolean).join(" ");
+}
+
 /** What the model is told of it before it writes a command. */
 export function syntax(isJob = false) {
   const form = ownForm();
-  const parts = [expand(form.instructions, {}, {}).trim()];
-  if (onlyOnWindows(form.shell)) parts.push("If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then.");
+  const parts = [note()];
   if (!isJob) parts.push(form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
   return parts.filter(Boolean).join(" ");
 }

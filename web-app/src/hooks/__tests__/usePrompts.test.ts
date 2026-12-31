@@ -73,6 +73,14 @@ describe('usePrompts', () => {
 
     setToolText(scope, 'read', '', 'Mine')
     expect(describeTool(scope, 'read', 'Reads', schema).description).toBe('Mine')
+    // What comes from the settings is not among what has been changed.
+    expect(
+      describeTool(scope, 'read', 'Reads', schema, 'Write Nu.').description
+    ).toBe('Write Nu.\n\nMine')
+    setToolText(scope, 'read', '', '')
+    expect(
+      describeTool(scope, 'read', 'Reads', schema, 'Write Nu.').description
+    ).toBe('Write Nu.')
     setToolText(scope, 'read', '', undefined)
     setToolText(scope, 'read', 'files[].name', undefined)
     expect(usePrompts.getState().tools).toEqual({})

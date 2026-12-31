@@ -157,6 +157,43 @@ describe('chat shell switch (#9222)', () => {
     expect(await offered()).toEqual(['look', 'running_call'])
   })
 
+  it('says which shell it is as it is set now, whatever the user has changed', async () => {
+    const shells = (note: string) => [
+      {
+        type: 'function',
+        function: {
+          name: 'shell',
+          description: 'run',
+          parameters: { type: 'object' },
+        },
+        note,
+      },
+    ]
+    h.mcpTools = [
+      {
+        name: 'ssh_exec',
+        description: 'Runs it. Write Nu. It stays.',
+        inputSchema: {},
+        server: 'ssh',
+        _meta: { 'jan/note': 'Write Nu.' },
+      },
+    ]
+    const told = async (name: string) => {
+      await transport.refreshTools()
+      return transport.getTools()[name].description
+    }
+    h.schemas.mockResolvedValue(shells('Write PowerShell.'))
+    expect(await told('shell')).toBe('Write PowerShell.\n\nrun')
+    expect(await told('ssh_exec')).toBe('Write Nu.\n\nRuns it. It stays.')
+    const { setToolText } = usePrompts.getState()
+    setToolText('chat', 'shell', '', 'run it')
+    setToolText('mcp:ssh', 'ssh_exec', '', 'Mine.')
+    h.schemas.mockResolvedValue(shells('Write bash.'))
+    expect(await told('shell')).toBe('Write bash.\n\nrun it')
+    expect(await told('ssh_exec')).toBe('Write Nu.\n\nMine.')
+    usePrompts.setState({ texts: {}, tools: {} })
+  })
+
   it('tells the model what the servers say in general, as the user has it', async () => {
     const tool = { name: 'look', description: 'x', inputSchema: {} }
     h.mcpTools = [

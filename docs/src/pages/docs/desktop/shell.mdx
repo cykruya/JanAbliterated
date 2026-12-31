@@ -281,8 +281,9 @@ There are two for each shell. The plain one sends the command to the shell line 
 - **Python** reads its commands from `$(PIPE)`, so that neither it nor what it starts can take them for input. With a command
   file, only what the code prints is shown.
 - What the model is told about each shell is in **Instructions**, such as that Windows PowerShell 5.1 has no `&&`. If you
-  enter another shell, write there what the model has to know. The rest of what it is told about the tool can be edited in
-  [**Settings > Prompts**](/docs/desktop/settings#prompts).
+  enter another shell, write there what the model has to know. The rest of what it is told about the tool is the same for every
+  shell, and can be edited in [**Settings > Prompts**](/docs/desktop/settings#prompts). The model gets both, the
+  **Instructions** first.
 
 ### Save tokens by omitting CR
 

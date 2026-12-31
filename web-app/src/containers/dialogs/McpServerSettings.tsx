@@ -12,6 +12,7 @@ import type { MCPServerConfig } from '@/hooks/useMCPServers'
 import { serverTools } from '@/hooks/usePrompts'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useTranslation } from '@/i18n/react-i18next-compat'
+import { withoutNote } from '@/lib/toolTexts'
 import type { MCPServerDetails } from '@/services/mcp/types'
 import { SystemEvent } from '@/types/events'
 import { normalizeAppError } from '@/utils/appError'
@@ -129,7 +130,7 @@ function Settings({
           <ToolEditor
             key={tool.name}
             scope={serverTools(serverName)}
-            tool={tool}
+            tool={withoutNote(tool)}
           />
         ))}
       </div>

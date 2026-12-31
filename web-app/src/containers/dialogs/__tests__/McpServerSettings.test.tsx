@@ -99,6 +99,18 @@ describe('McpServerSettings', () => {
     })
   })
 
+  it('does not show what comes from the settings of the server itself', async () => {
+    const tool = { ...tools[0], description: 'Says it. In German. Loudly.' }
+    describeServer.mockResolvedValue({
+      tools: [{ ...tool, _meta: { 'jan/note': 'In German.' } }],
+      settingsPage: null,
+    })
+    renderDialog()
+    const row = within(await screen.findByTestId('tool-say'))
+    await userEvent.click(row.getByRole('button'))
+    expect(row.getByRole('textbox')).toHaveValue('Says it. Loudly.')
+  })
+
   it('edits what a server says in general, even if it says nothing', async () => {
     describeServer.mockResolvedValue({ tools, settingsPage: null, instructions: 'Ask first.' })
     const { unmount } = renderDialog()

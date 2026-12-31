@@ -157,16 +157,20 @@ export function takeNote(
   return { text }
 }
 
-/** A tool as the model gets it: with the descriptions the user wants. */
+/**
+ * A tool as the model gets it: with the descriptions the user wants, after the `note`
+ * that comes from the settings.
+ */
 export function describeTool(
   scope: string,
   name: string,
   description: string | undefined,
-  schema: unknown
+  schema: unknown,
+  note?: string | null
 ): { description: string; schema: Record<string, unknown> } {
   const texts = usePrompts.getState().tools[scope]?.[name] ?? {}
   return {
-    description: texts[''] ?? description ?? '',
+    description: [note, texts[''] ?? description].filter(Boolean).join('\n\n'),
     schema: (Object.keys(texts).length
       ? mapParameters(schema, (path, text) => texts[path] ?? text)
       : schema) as Record<string, unknown>,

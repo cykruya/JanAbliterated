@@ -35,6 +35,7 @@ import {
   type ShellMode,
   useChatShell,
 } from '@/hooks/useChatShell'
+import { withoutNote } from '@/lib/toolTexts'
 import {
   CHAT_TOOLS,
   describeTool,
@@ -873,9 +874,10 @@ const toolFor = (
   scope: string,
   name: string,
   description: string | undefined,
-  inputSchema: unknown
+  inputSchema: unknown,
+  note?: string | null
 ): Tool => {
-  const tool = describeTool(scope, name, description, inputSchema)
+  const tool = describeTool(scope, name, description, inputSchema, note)
   return {
     description: tool.description,
     inputSchema: jsonSchema(normalizeToolInputSchema(tool.schema)),
@@ -1179,11 +1181,13 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
               )
             }
             seenBy.set(tool.name, serverName)
+            const { description, note } = withoutNote(tool)
             toolsRecord[tool.name] = toolFor(
               serverTools(serverName),
               tool.name,
-              tool.description,
-              tool.inputSchema
+              description,
+              tool.inputSchema,
+              note
             )
           })
           const instructions = (await said) ?? {}
@@ -1223,7 +1227,13 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         for (const schema of schemas) {
           const { name, description, parameters } = schema.function
           if (!offered[name]) continue
-          toolsRecord[name] = toolFor(CHAT_TOOLS, name, description, parameters)
+          toolsRecord[name] = toolFor(
+            CHAT_TOOLS,
+            name,
+            description,
+            parameters,
+            schema.note
+          )
         }
       } catch (error) {
         console.warn('Failed to load agent tools:', error)

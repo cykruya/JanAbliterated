@@ -15,35 +15,17 @@ use super::ShellLimits;
 /// started for each command, and for one that stays.
 const ONE_SHELL_EACH: &str = "Run a shell command in the project root. Returns combined stdout and stderr, followed by a final `[exit N]` line (or `[terminated by signal]`).";
 const ONE_SHELL: &str = "Run a command in a shell that starts in the project root and stays open for the next one. Returns what it prints, stdout and stderr combined, followed by the exit code: `Exit code: N`, or `[exit N]` (or `[terminated by signal]`) if the shell itself has ended.";
-/// And what holds for both.
-const BASH_DESCRIPTION: &str = "Judge success by that exit code, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so 0 means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check.";
+/// And what holds for both. Whatever comes from the settings is no part of this, as the user
+/// can edit it: it would stay what it was.
+const BASH_DESCRIPTION: &str = "Judge success by that exit code, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so 0 means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check. Only when it is very long is it truncated, and only then is an explicit `[output truncated ...]` notice appended with a temp-file path holding the full output; when truncated the LAST lines are kept (so the final result and errors stay visible). Absent that notice, you have the full output.";
 
-/// The `bash` description, after what the user has written about the shell. The model writes
-/// POSIX by default, so what differs from that is said up front rather than letting the
-/// first command fail. Fixed until the user sets another shell, so the
-/// tool array stays byte-identical across turns.
-pub fn bash_description(note: Option<&str>, stays: bool, limits: ShellLimits) -> String {
-    let shell = if stays { ONE_SHELL } else { ONE_SHELL_EACH };
-    let most: Vec<String> = [(limits.output_lines, " lines"), (limits.output_kilobytes, "KB")]
-        .into_iter()
-        .filter(|(most, _)| *most > 0)
-        .map(|(most, unit)| format!("{most}{unit}"))
-        .collect();
-    let truncated = (!most.is_empty()).then(|| {
-        format!(
-            "It is truncated only when it exceeds {}, and only then is an explicit `[output \
-             truncated ...]` notice appended with a temp-file path holding the full output; when \
-             truncated the LAST lines are kept (so the final result and errors stay visible). \
-             Absent that notice, you have the full output.",
-            most.join(" or ")
-        )
-    });
-    let parts = [note, Some(shell), Some(BASH_DESCRIPTION), truncated.as_deref()];
-    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+fn bash_description(stays: bool) -> String {
+    format!("{} {BASH_DESCRIPTION}", if stays { ONE_SHELL } else { ONE_SHELL_EACH })
 }
 
 /// Appended to the shell description in a chat. The user can go back in it, but there are no
-/// snapshots of the files, and the model does not see that anything was taken back.
+/// snapshots of the files, and the model does not see that anything was taken back. Not for
+/// the command line: the shell starts in a project of the user there.
 const GO_BACK_NOTE: &str = "
 
 The user can change or take back earlier messages, also yours. That takes this conversation back, but not the files: they stay as you left them in the part you can no longer see. If `git --version` works in the shell, take them back as well:
@@ -54,17 +36,11 @@ The user can change or take back earlier messages, also yours. That takes this c
 - Do all this only in that folder, never in a repository of the user.
 If Git does not work, remember that files this conversation does not explain may be your own work, and the reason why the user went back. Do not take them for the user's work or decision, and ask before you keep them or build on them.";
 
-/// Tell the model in `schemas` how the files can go back together with the chat. Not for
-/// the command line: the shell starts in a project of the user there.
-pub fn go_back_with_chat(schemas: &mut [Value]) {
-    append_to_shell(schemas, GO_BACK_NOTE);
-}
-
-fn append_to_shell(schemas: &mut [Value], note: &str) {
+fn change_shell(schemas: &mut [Value], change: impl Fn(&str) -> String) {
     let shell = schemas.iter_mut().map(|schema| &mut schema["function"]);
     for function in shell.filter(|function| function["name"] == super::SHELL_TOOL) {
         if let Some(description) = function["description"].as_str() {
-            function["description"] = Value::String(format!("{description}{note}"));
+            function["description"] = Value::String(change(description));
         }
     }
 }
@@ -77,7 +53,7 @@ const ESCALATE_NOTE: &str = " Commands run inside an OS sandbox. If a command th
 /// once per run by the caller, so the array stays byte-identical across turns;
 /// a run without escalation keeps the plain schema.
 pub fn offer_escalation(schemas: &mut [Value]) {
-    append_to_shell(schemas, ESCALATE_NOTE);
+    change_shell(schemas, |text| format!("{text}{ESCALATE_NOTE}"));
     for schema in schemas.iter_mut() {
         let function = &mut schema["function"];
         if function["name"] != super::SHELL_TOOL {
@@ -124,12 +100,34 @@ pub fn running_call_schema() -> Value {
 }
 
 /// [`builtin_tool_schemas`] with a `note` about the shell commands run in, whether that
-/// stays from one to the next, and what the user allows it.
+/// stays from one to the next, and what the user allows it. The model writes POSIX by
+/// default, so what differs from that is said first rather than letting the first command
+/// fail. Fixed until the user sets another shell, so the tool array stays byte-identical
+/// across turns.
 pub fn builtin_tool_schemas_with(
     note: Option<&str>,
     stays: bool,
     limits: ShellLimits,
 ) -> Vec<Value> {
+    let mut schemas = schemas_without_note(stays, limits);
+    if let Some(note) = note {
+        change_shell(&mut schemas, |text| format!("{note} {text}"));
+    }
+    schemas
+}
+
+/// The same for a chat. The user can edit the texts there, so the `note` is not in them, but
+/// next to them: whoever offers the shell to a model puts it before its description.
+pub fn chat_tool_schemas(note: Option<&str>, stays: bool, limits: ShellLimits) -> Vec<Value> {
+    let mut schemas = schemas_without_note(stays, limits);
+    change_shell(&mut schemas, |text| format!("{text}{GO_BACK_NOTE}"));
+    for schema in schemas.iter_mut().filter(|s| s["function"]["name"] == super::SHELL_TOOL) {
+        schema["note"] = json!(note);
+    }
+    schemas
+}
+
+fn schemas_without_note(stays: bool, limits: ShellLimits) -> Vec<Value> {
     let wait = match limits.wait_seconds {
         0 => "it is waited for however long it takes".to_string(),
         seconds => format!("{seconds}"),
@@ -202,7 +200,7 @@ pub fn builtin_tool_schemas_with(
             "type": "function",
             "function": {
                 "name": super::SHELL_TOOL,
-                "description": bash_description(note, stays, limits),
+                "description": bash_description(stays),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -413,25 +411,27 @@ mod tests {
         }
     }
 
+    /// In a chat, the user can edit the text, and set another shell all the same.
+    #[test]
+    fn a_chat_has_the_note_on_the_shell_apart_and_takes_its_files_back() {
+        let shell = |schemas: Vec<Value>| {
+            schemas.into_iter().find(|s| s["function"]["name"] == super::super::SHELL_TOOL).unwrap()
+        };
+        let limits = ShellLimits::default();
+        let chat = shell(chat_tool_schemas(Some("Write Nu."), true, limits));
+        let text = chat["function"]["description"].as_str().unwrap();
+        assert!(text.starts_with(ONE_SHELL) && text.contains("git reset --hard"), "{text}");
+        assert_eq!(chat["note"], "Write Nu.");
+        assert!(!chat["function"].to_string().contains("Nu"), "{chat}");
+
+        let elsewhere = shell(builtin_tool_schemas_with(Some("Write Nu."), true, limits));
+        assert!(!elsewhere.to_string().contains("git reset") && elsewhere.get("note").is_none());
+    }
+
     /// ls/find/grep stay in BUILTIN_TOOLS (recognized + executable) but are not
     /// advertised -- bash covers listing and searching -- so the offered set is
     /// BUILTIN_TOOLS minus that trio. Every other builtin must be advertised, in
     /// the same order, so a new one can't be silently added and never offered.
-    #[test]
-    fn only_a_chat_takes_its_files_back_with_git() {
-        let mut schemas = builtin_tool_schemas();
-        let told = |schemas: &[Value]| -> Vec<String> {
-            let functions = schemas.iter().map(|schema| &schema["function"]);
-            functions
-                .filter(|function| function["description"].as_str().unwrap().contains("git reset"))
-                .map(|function| function["name"].as_str().unwrap().to_string())
-                .collect()
-        };
-        assert!(told(&schemas).is_empty());
-        go_back_with_chat(&mut schemas);
-        assert_eq!(told(&schemas), [super::super::SHELL_TOOL]);
-    }
-
     #[test]
     fn advertised_schemas_are_the_builtins_minus_the_unadvertised() {
         let schemas = builtin_tool_schemas();
@@ -486,40 +486,30 @@ mod tests {
         assert_eq!(once, twice);
     }
 
-    /// What the user has written about the shell comes before the generic text, so the
-    /// model reads it before writing a command.
+    /// What the user has set is what the model is told, about the shell before the generic
+    /// text, so that the model reads it before writing a command.
     #[test]
-    fn the_bash_description_leads_with_the_instructions() {
-        let described =
-            |note: Option<&str>, stays| bash_description(note, stays, ShellLimits::default());
-        for (stays, text) in [(false, ONE_SHELL_EACH), (true, ONE_SHELL)] {
-            let expected = format!("{text} {BASH_DESCRIPTION} It is truncated only ");
-            assert!(described(None, stays).starts_with(&expected));
-            assert!(described(Some("Write Nu."), stays).starts_with(&format!("Write Nu. {expected}")));
-        }
-    }
-
-    /// What the user has set is what the model is told.
-    #[test]
-    fn the_shell_schema_states_the_limits() {
-        let stated = |limits| {
-            let schemas = builtin_tool_schemas_with(None, true, limits);
+    fn the_shell_schema_states_what_the_user_has_set() {
+        let stated = |note, stays, limits| {
+            let schemas = builtin_tool_schemas_with(note, stays, limits);
             let shell = schemas.iter().find(|s| s["function"]["name"] == crate::tools::SHELL_TOOL);
             let shell = &shell.unwrap()["function"];
-            let wait = shell["parameters"]["properties"]["timeout"]["description"].to_string();
-            (shell["description"].to_string(), wait)
+            let wait = &shell["parameters"]["properties"]["timeout"]["description"];
+            [&shell["description"], wait].map(|text| text.as_str().unwrap().to_string())
         };
-        let (output, wait) = stated(ShellLimits::default());
-        assert!(output.contains("when it exceeds 2000 lines or 64KB, and"), "{output}");
-        assert!(wait.contains("(default: 15)"), "{wait}");
-        // As they come from the settings.
-        let limits = json!({ "waitSeconds": 0, "outputKilobytes": 0, "outputLines": 7 });
-        let (output, wait) = stated(serde_json::from_value(limits).unwrap());
-        assert!(output.contains("when it exceeds 7 lines, and"), "{output}");
-        assert!(wait.contains("(default: it is waited for however long it takes)"), "{wait}");
-        let (output, _) =
-            stated(ShellLimits { output_kilobytes: 0, output_lines: 0, ..Default::default() });
-        assert!(!output.contains("truncated"), "{output}");
+        for (stays, text) in [(false, ONE_SHELL_EACH), (true, ONE_SHELL)] {
+            let expected = format!("{text} {BASH_DESCRIPTION}");
+            assert_eq!(stated(None, stays, ShellLimits::default())[0], expected);
+            let noted = &stated(Some("Write Nu."), stays, ShellLimits::default())[0];
+            assert_eq!(*noted, format!("Write Nu. {expected}"));
+        }
+        for (wait_seconds, expected) in
+            [(15, "(default: 15)"), (0, "(default: it is waited for however long it takes)")]
+        {
+            let limits = ShellLimits { wait_seconds, ..Default::default() };
+            let wait = &stated(None, true, limits)[1];
+            assert!(wait.contains(expected), "{wait}");
+        }
     }
 
     /// The search schemas name the arguments the handlers actually read; a

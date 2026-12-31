@@ -74,7 +74,9 @@ address, the user name and the password: tell it in the chat, or in the instruct
 - **Instructions** is told to the model before it knows what kind of computer it is. If **Shell** is a program of Windows,
   it is also told to write for a login shell on others.
 - There are two more presets, **Linux / macOS** and the same with command file. They use the login shell of the account, whose path is in `$(SHELL)`, and
-  work with every usual one, such as bash, zsh, dash and ksh.
+  work with every usual one, such as bash, zsh, dash and ksh. With command file, Ctrl+C stops the whole command, but if a
+  function runs at that moment, only zsh skips the rest of it. Without, what comes after the part that runs still runs, also
+  on the same line.
 - If the other computer does not run Windows and **Shell** is a program of Windows, such as `powershell.exe`, the preset
   **Linux / macOS with command file** is used instead. So with the default, both kinds of computers work.
 

@@ -9,6 +9,7 @@ import path from "path";
 import { expandLocalPath, parseSshTarget } from "ssh-remote-mcp/dist/config/target.js";
 import { here } from "./chats.js";
 import { address } from "./settings-page.js";
+import { note } from "./terminal.js";
 import { asShown } from "./text.js";
 
 // They can change at any time: see main.js.
@@ -165,6 +166,8 @@ const NO_TARGET = "The user has not set which computer to connect to. Ask them t
 
 /** Jan's mark for a tool that takes the files the user attaches to a message. */
 const UPLOADS = "jan/fileUpload";
+/** The part of the description that comes from the settings: Jan lets the user edit the rest. */
+const NOTE = "jan/note";
 
 /** Lets `server` offer its tools as the settings want them, and the page for those. `z` is its zod. */
 export function adapt(server, z) {
@@ -183,6 +186,7 @@ export function adapt(server, z) {
     // The shell stays, and so does the folder it is in.
     if (name === "ssh_exec") delete asked.cwd;
     if (name === "ssh_bg_start") asked.cwd = asked.cwd.optional().describe(asked.cwd.description);
+    if (["ssh_exec", "ssh_bg_start"].includes(name) && note()) config._meta = { [NOTE]: note() };
     if (name === "ssh_upload") {
       asked.remote_path = asked.remote_path.optional().describe(`${asked.remote_path.description} Default: the name of the file, in the folder of this conversation`);
       config._meta = { [UPLOADS]: { accept: ["*.*"], pathArgument: "local_path" } };

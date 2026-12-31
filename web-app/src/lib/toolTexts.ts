@@ -61,6 +61,27 @@ export function mapParameters(
   return mapped
 }
 
+/** In the `_meta` of a tool of an MCP server. */
+export const NOTE_META = 'jan/note'
+
+type McpTool = { description?: string; _meta?: Record<string, unknown> }
+
+/**
+ * A tool of an MCP server with the `note` apart that is in its description, if the server
+ * says that there is one: it comes from the settings of the server, so it is not for the
+ * user to edit, and has to follow those.
+ */
+export function withoutNote<T extends McpTool>(tool: T): T & { note?: string } {
+  const note = tool._meta?.[NOTE_META]
+  if (typeof note !== 'string' || !note || !tool.description?.includes(note))
+    return tool
+  const [before, ...after] = tool.description.split(note)
+  const description = [before.trim(), after.join(note).trim()]
+    .filter(Boolean)
+    .join(' ')
+  return { ...tool, description, note }
+}
+
 /** What a tool takes, with the descriptions it has. */
 export function parametersOf(
   schema: unknown
