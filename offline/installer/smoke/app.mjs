@@ -302,11 +302,19 @@ try {
       powershell(`@(Get-CimInstance Win32_Process | Where-Object Name -EQ node.exe | Where-Object CommandLine -Like '*ssh.js*').Count`) === '0')
   })
 
+  /** The form that is there at first: the first of the presets. */
+  const first = () => {
+    const file = new URL('../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json', import.meta.url)
+    const [{ id, name, ...form }] = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return Object.fromEntries(Object.entries(form).map(([field, value]) => [field, Array.isArray(value) ? value.join('\n') : value]))
+  }
+
   await step('shell modes', async () => {
     const call = {
       dataFolder: await invoke('get_jan_data_folder_path', {}),
       threadId: 'smoke-shell',
       name: 'shell',
+      terminal: first(),
     }
     // As the chat does it for the model. The runner elevates without asking.
     const shell = async (shellMode, command) => {
@@ -454,7 +462,7 @@ try {
     const source = attached('smoke 文件 é.csv', 'a;1')
     const copy = await invoke('plugin:agent-tools|copy_to_workspace', { dataFolder, ...chat, source })
     const { content } = await invoke('plugin:agent-tools|execute_tool', {
-      dataFolder, ...chat, name: 'shell', shellMode: 'appcontainer',
+      dataFolder, ...chat, name: 'shell', shellMode: 'appcontainer', terminal: first(),
       args: { command: `Get-Content '${copy}'; Set-Content '${path.basename(copy)}' changed` },
     })
     assert.match(content, /a;1[^]*\nExit code: 0$/)
