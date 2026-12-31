@@ -114,7 +114,7 @@ mod windows {
             // The user started Jan with NSudo: the ssh-bridge it starts itself already has them.
             let shell = new("trustedinstaller", ShellMode::TrustedInstaller.elevation());
             check(&shell);
-            let bridge = killer(&shell, shell.name);
+            let bridge = bridge_of(&shell, shell.name);
             let parent = format!("\"parent=$((Get-CimInstance Win32_Process -Filter 'ProcessId={bridge}').ParentProcessId)\"");
             assert_eq!(number(&shell.run(&parent, 90), "parent="), std::process::id());
             session::close_all();
@@ -136,7 +136,7 @@ mod windows {
             check_typed(&shell);
             check_git(&shell);
             if shell.elevation.is_some() {
-                check_killer(&shell);
+                check_bridge(&shell);
             }
             session::close_all();
             let _ = std::fs::remove_dir_all(&shell.base);
@@ -513,13 +513,13 @@ mod windows {
     }
 
     /// The process that started the shell, and that ends it: ssh-bridge.
-    fn killer(shell: &Shell, thread: &str) -> u32 {
+    fn bridge_of(shell: &Shell, thread: &str) -> u32 {
         let out = shell.run_in(
             thread,
-            "\"killer=$((Get-CimInstance Win32_Process -Filter \"ProcessId=$PID\").ParentProcessId)\"",
+            "\"bridge=$((Get-CimInstance Win32_Process -Filter \"ProcessId=$PID\").ParentProcessId)\"",
             90,
         );
-        number(&out, "killer=")
+        number(&out, "bridge=")
     }
 
     fn number(out: &str, name: &str) -> u32 {
@@ -542,17 +542,17 @@ mod windows {
         })
     }
 
-    /// One killer for all conversations, as long as any of them has a permission.
-    fn check_killer(shell: &Shell) {
+    /// One ssh-bridge for all conversations, as long as any of them has a permission.
+    fn check_bridge(shell: &Shell) {
         let (this, other) = (shell.name, "another conversation");
-        let first = killer(shell, this);
-        assert_eq!(killer(shell, other), first, "a second one");
-        assert_eq!(killer(shell, this), first);
+        let first = bridge_of(shell, this);
+        assert_eq!(bridge_of(shell, other), first, "a second one");
+        assert_eq!(bridge_of(shell, this), first);
 
         // Stop ends the command, not the permission.
         session::cancel(this);
         proc::kill_thread(this);
-        assert_eq!(killer(shell, this), first, "Stop ended the killer");
+        assert_eq!(bridge_of(shell, this), first, "Stop ended the ssh-bridge");
 
         // Closing ends what runs, and leaves the other conversation alone.
         let (alive, late) = (shell.ws().join("alive2.txt"), shell.ws().join("late2.txt"));
@@ -563,26 +563,26 @@ mod windows {
         session::close(Some(this));
         assert!(!wait_for(&late, 9), "the command outlived the shell");
         assert!(runs(first) && runs(kept), "the other conversation lost its shell");
-        assert_eq!(killer(shell, this), first);
+        assert_eq!(bridge_of(shell, this), first);
 
         // It goes with the last shell, whether that is at a command or not.
         session::close(Some(this));
         session::close(Some(other));
         assert!(ends(kept) && ends(first), "still there");
-        let second = killer(shell, this);
+        let second = bridge_of(shell, this);
         assert_ne!(second, first);
 
         // Ended from outside, it takes the shells along and is asked for again.
         let id = number(&shell.run("\"shell=$PID\"", 90), "shell=");
         shell.run_in(other, &format!("Stop-Process -Force -Id {second}"), 90);
-        assert!(ends(second) && ends(id), "a shell outlived the killer");
-        let third = killer(shell, this);
+        assert!(ends(second) && ends(id), "a shell outlived the ssh-bridge");
+        let third = bridge_of(shell, this);
         session::close_all();
-        assert!(ends(third), "the killer is still there");
-        eprintln!("  one killer for all");
+        assert!(ends(third), "the ssh-bridge is still there");
+        eprintln!("  one ssh-bridge for all");
     }
 
-    /// What Jan already may do itself needs no question and no killer. Whether that
+    /// What Jan already may do itself needs no question and no ssh-bridge. Whether that
     /// is what TrustedInstaller may do.
     fn has_all_rights() -> bool {
         let out = std::process::Command::new("whoami").args(["/groups", "/fo", "csv", "/nh"]).output();

@@ -564,7 +564,7 @@ mod win {
         };
         let pid = started(&begun.output);
         let ends = Ends { bridge: bridge.clone(), process: pid };
-        let (killer, breaking) = (bridge.clone(), start.breaking);
+        let (all, breaking) = (bridge.clone(), start.breaking);
         Ok(Process {
             pid,
             input: Box::new(input),
@@ -573,7 +573,7 @@ mod win {
                 let _ends = ends;
                 exit.await.ok()
             }),
-            kill: Arc::new(move |is_tree| drop(killer.ask(end(pid, is_tree)))),
+            kill: Arc::new(move |is_tree| drop(all.ask(end(pid, is_tree)))),
             interrupt: Arc::new(move || {
                 // In the AppContainer, `pid` is only the one that waits for the shell.
                 let shell = started_by_helper(pid).unwrap_or(pid);

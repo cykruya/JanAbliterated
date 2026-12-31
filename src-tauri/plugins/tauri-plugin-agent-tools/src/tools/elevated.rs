@@ -96,7 +96,7 @@ fn nsudo() -> PathBuf {
     exe.with_file_name("resources").join("nsudo").join("NSudoLG.exe")
 }
 
-/// What Jan needs to know of a killer.
+/// What Jan needs to know of an ssh-bridge.
 #[cfg_attr(not(windows), allow(dead_code))]
 trait Alive {
     /// Whether it still is there. It may have been ended in the Task Manager.
@@ -106,7 +106,7 @@ trait Alive {
 /// What the user has allowed.
 struct Given<K> {
     /// There as long as any conversation has a permission.
-    killer: Option<(Elevation, Arc<K>)>,
+    bridge: Option<(Elevation, Arc<K>)>,
     threads: HashSet<String>,
 }
 
@@ -122,21 +122,21 @@ const TAKEN_BACK: &str = "the shell was stopped or turned off before the command
 impl<K: Alive> Permissions<K> {
     fn new() -> Self {
         Permissions {
-            given: Mutex::new(Given { killer: None, threads: HashSet::new() }),
+            given: Mutex::new(Given { bridge: None, threads: HashSet::new() }),
             asking: Default::default(),
         }
     }
 
-    /// The killer, if the conversation may use it.
+    /// The ssh-bridge, if the conversation may use it.
     #[cfg_attr(not(windows), allow(dead_code))]
     fn of(&self, thread: &str, elevation: &Elevation) -> Option<Arc<K>> {
         let given = self.given.lock().unwrap();
-        let (has, killer) = given.killer.as_ref()?;
-        (has == elevation && given.threads.contains(thread) && killer.alive())
-            .then(|| killer.clone())
+        let (has, bridge) = given.bridge.as_ref()?;
+        (has == elevation && given.threads.contains(thread) && bridge.alive())
+            .then(|| bridge.clone())
     }
 
-    /// The killer, after asking the user with `ask` if this conversation has no
+    /// The ssh-bridge, after asking the user with `ask` if this conversation has no
     /// permission. If they refuse, nothing is remembered, so the next command asks
     /// again: one wrong click costs one command. A yes to a command that is no
     /// longer `wanted` counts for nothing either.
@@ -151,8 +151,8 @@ impl<K: Alive> Permissions<K> {
     where
         F: Future<Output = Result<K, String>>,
     {
-        if let Some(killer) = self.of(thread, elevation) {
-            return Ok(killer);
+        if let Some(bridge) = self.of(thread, elevation) {
+            return Ok(bridge);
         }
         let _one_at_a_time = self.asking.lock().await;
         if !wanted() {
@@ -164,16 +164,16 @@ impl<K: Alive> Permissions<K> {
             return Err(TAKEN_BACK.to_string());
         }
         // One with other rights was for a mode that is no longer set.
-        if !given.killer.as_ref().is_some_and(|(has, old)| has == elevation && old.alive()) {
-            given.killer = Some((elevation.clone(), Arc::new(new)));
+        if !given.bridge.as_ref().is_some_and(|(has, old)| has == elevation && old.alive()) {
+            given.bridge = Some((elevation.clone(), Arc::new(new)));
             given.threads.clear();
         }
         given.threads.insert(thread.to_string());
-        Ok(given.killer.as_ref().expect("set above").1.clone())
+        Ok(given.bridge.as_ref().expect("set above").1.clone())
     }
 
     /// Take back the permission of one conversation or of all. With the last one,
-    /// the killer goes.
+    /// the ssh-bridge goes.
     fn revoke(&self, thread: Option<&str>) {
         let mut given = self.given.lock().unwrap();
         match thread {
@@ -181,25 +181,23 @@ impl<K: Alive> Permissions<K> {
             None => given.threads.clear(),
         }
         if given.threads.is_empty() {
-            given.killer = None;
+            given.bridge = None;
         }
     }
 }
 
-#[cfg(windows)]
-type Killer = Bridge;
 #[cfg(not(windows))]
-type Killer = std::convert::Infallible;
+type Bridge = std::convert::Infallible;
 
 #[cfg(not(windows))]
-impl Alive for Killer {
+impl Alive for Bridge {
     fn alive(&self) -> bool {
         match *self {}
     }
 }
 
-fn permissions() -> &'static Permissions<Killer> {
-    static PERMISSIONS: OnceLock<Permissions<Killer>> = OnceLock::new();
+fn permissions() -> &'static Permissions<Bridge> {
+    static PERMISSIONS: OnceLock<Permissions<Bridge>> = OnceLock::new();
     PERMISSIONS.get_or_init(Permissions::new)
 }
 
@@ -228,16 +226,16 @@ pub(super) async fn start(
     let ask = || async {
         // Not one of the runtime's threads: this waits for the user, and the
         // prompt wants a thread set up its own way.
-        let (done, killer) = tokio::sync::oneshot::channel();
+        let (done, bridge) = tokio::sync::oneshot::channel();
         let limit = start.limit;
         std::thread::spawn(move || {
-            let killer = win::ask(nsudo.as_deref(), limit, &|| !done.is_closed());
-            done.send(killer).ok()
+            let bridge = win::ask(nsudo.as_deref(), limit, &|| !done.is_closed());
+            done.send(bridge).ok()
         });
-        killer.await.map_err(|_| "the elevated process did not start".to_string())?
+        bridge.await.map_err(|_| "the elevated process did not start".to_string())?
     };
-    let killer = permissions().get(thread, elevation, wanted, ask).await?;
-    bridge::start_with(killer, start).await
+    let bridge = permissions().get(thread, elevation, wanted, ask).await?;
+    bridge::start_with(bridge, start).await
 }
 
 #[cfg(not(windows))]
@@ -429,15 +427,15 @@ mod tests {
 
     /// Stands in for the elevated process: alive until somebody ends it.
     #[derive(Debug)]
-    struct FakeKiller(Arc<AtomicBool>);
+    struct FakeBridge(Arc<AtomicBool>);
 
-    impl Alive for FakeKiller {
+    impl Alive for FakeBridge {
         fn alive(&self) -> bool {
             self.0.load(SeqCst)
         }
     }
 
-    impl Drop for FakeKiller {
+    impl Drop for FakeBridge {
         fn drop(&mut self) {
             self.0.store(false, SeqCst);
         }
@@ -447,36 +445,36 @@ mod tests {
     #[derive(Default)]
     struct User {
         asked: AtomicUsize,
-        killers: Mutex<Vec<Arc<AtomicBool>>>,
+        bridges: Mutex<Vec<Arc<AtomicBool>>>,
     }
 
     impl User {
-        fn answer(&self, yes: bool) -> Result<FakeKiller, String> {
+        fn answer(&self, yes: bool) -> Result<FakeBridge, String> {
             self.asked.fetch_add(1, SeqCst);
             if !yes {
                 return Err("No".to_string());
             }
             let alive = Arc::new(AtomicBool::new(true));
-            self.killers.lock().unwrap().push(alive.clone());
-            Ok(FakeKiller(alive))
+            self.bridges.lock().unwrap().push(alive.clone());
+            Ok(FakeBridge(alive))
         }
 
         /// The place in the list of the only one that runs.
         fn running(&self) -> Option<usize> {
-            let killers = self.killers.lock().unwrap();
-            let running: Vec<_> = (0..killers.len()).filter(|&i| killers[i].load(SeqCst)).collect();
+            let bridges = self.bridges.lock().unwrap();
+            let running: Vec<_> = (0..bridges.len()).filter(|&i| bridges[i].load(SeqCst)).collect();
             assert!(running.len() < 2, "more than one: {running:?}");
             running.first().copied()
         }
 
-        async fn command(&self, all: &Permissions<FakeKiller>, thread: &str, yes: bool) -> bool {
+        async fn command(&self, all: &Permissions<FakeBridge>, thread: &str, yes: bool) -> bool {
             let ask = || async { self.answer(yes) };
             all.get(thread, &Elevation::Administrator, &|| true, ask).await.is_ok()
         }
     }
 
     #[tokio::test]
-    async fn every_conversation_asks_once_and_all_share_one_killer() {
+    async fn every_conversation_asks_once_and_all_share_one_bridge() {
         let (user, all) = (User::default(), Permissions::new());
         for (thread, asked) in [("a", 1), ("a", 1), ("b", 2), ("a", 2), ("b", 2)] {
             assert!(user.command(&all, thread, true).await);
@@ -498,7 +496,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_killer_goes_with_the_last_permission() {
+    async fn the_bridge_goes_with_the_last_permission() {
         let (user, all) = (User::default(), Permissions::new());
         for thread in ["a", "b"] {
             assert!(user.command(&all, thread, true).await);
@@ -522,13 +520,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_killer_that_is_gone_or_has_other_rights_is_replaced() {
+    async fn a_bridge_that_is_gone_or_has_other_rights_is_replaced() {
         let (user, all) = (User::default(), Permissions::new());
         assert!(user.command(&all, "a", true).await && user.command(&all, "b", true).await);
-        user.killers.lock().unwrap()[0].store(false, SeqCst);
+        user.bridges.lock().unwrap()[0].store(false, SeqCst);
         assert!(user.command(&all, "a", true).await);
         assert_eq!((user.asked.load(SeqCst), user.running()), (3, Some(2)));
-        assert!(!user.command(&all, "b", false).await, "that permission went with the killer");
+        assert!(!user.command(&all, "b", false).await, "that permission went with the ssh-bridge");
 
         let other = Elevation::TrustedInstaller("nsudo".into());
         all.get("a", &other, &|| true, || async { user.answer(true) }).await.unwrap();
