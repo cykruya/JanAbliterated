@@ -349,7 +349,7 @@ describe('ingestAttachments', () => {
     expect(ingestFile).toHaveBeenCalledWith(
       't1',
       { path: '/a.txt', name: 'a.txt', type: undefined, size: undefined },
-      { chunkSize: 512, chunkOverlap: 64, convertLineEndings: true }
+      { chunkSize: 512, chunkOverlap: 64, convertLineEndings: true, pdfCharacters: 50 }
     )
   })
 
@@ -400,11 +400,12 @@ describe('ingestAttachmentsForProject', () => {
     ext.onSettingUpdate('convert_line_endings', false)
     await ext.ingestAttachmentsForProject('p1', [{ path: '/b.txt' }])
     expect(ingestFileForProject.mock.lastCall?.[2].convertLineEndings).toBe(false)
+    expect(ingestFileForProject.mock.lastCall?.[2].pdfCharacters).toBe(50)
     expect(res.chunksInserted).toBe(4)
     expect(ingestFileForProject).toHaveBeenCalledWith(
       'p1',
       { path: '/a.txt', name: 'a.txt', type: undefined, size: undefined },
-      { chunkSize: 512, chunkOverlap: 64, convertLineEndings: true }
+      { chunkSize: 512, chunkOverlap: 64, convertLineEndings: true, pdfCharacters: 50 }
     )
   })
 })
@@ -424,6 +425,7 @@ describe('parseDocument and embed', () => {
     expect(ragApi.parseDocument).toHaveBeenCalledWith(
       '/a.pdf',
       'application/octet-stream',
+      undefined,
       undefined
     )
   })
@@ -434,13 +436,15 @@ describe('parseDocument and embed', () => {
     expect(ragApi.parseDocument).toHaveBeenLastCalledWith(
       '/a.txt',
       'text/plain',
+      undefined,
       undefined
     )
-    await ext.parseDocument('/a.txt', 'text/plain', true)
+    await ext.parseDocument('/a.txt', 'text/plain', true, 9)
     expect(ragApi.parseDocument).toHaveBeenLastCalledWith(
       '/a.txt',
       'text/plain',
-      true
+      true,
+      9
     )
   })
 

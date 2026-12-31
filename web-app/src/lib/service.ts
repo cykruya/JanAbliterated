@@ -97,6 +97,10 @@ export const APIs = {
               prefix: pickString(raw, ['prefix']),
               api_key: pickString(raw, ['api_key', 'apiKey']),
               trusted_hosts: pickStringArray(raw, ['trusted_hosts', 'trustedHosts']),
+              trust_local_network: pickBoolean(raw, [
+                'trust_local_network',
+                'trustLocalNetwork',
+              ]),
               proxy_timeout: pickNumber(raw, ['proxy_timeout', 'proxyTimeout']),
               enable_server_tool_execution: pickBoolean(raw, [
                 'enable_server_tool_execution',

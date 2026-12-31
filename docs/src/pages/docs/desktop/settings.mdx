@@ -28,7 +28,7 @@ left sidebar or press <kbd>Ctrl</kbd>+<kbd>,</kbd>.
 | Page | What it is for |
 | --- | --- |
 | **General** | Language, data folder, logs, spell check, factory reset |
-| **Appearance** | Theme, font size, chat display |
+| **Interface** | Theme, font size, chat display, [chat titles](#chat-titles) |
 | **Assistants** | [Assistants](/docs/desktop/assistants) and their instructions |
 | **Attachments** | How attached documents are read and searched |
 | **Local API Server** | The [API server](/docs/desktop/api-server) for other programs |
@@ -85,10 +85,28 @@ These settings control what happens to documents you attach to a chat or a proje
   [What happens to a document](/docs/desktop/file-upload#what-happens-to-a-document)
 - **Convert line endings**: whether every CRLF in the text of a document becomes an LF. See
   [Convert line endings](/docs/desktop/file-upload#convert-line-endings)
+- **Least text in a PDF**: a PDF with fewer characters than this, 50 by default and without spaces, is taken for a scan and
+  refused. With `0`, it is taken with whatever text it has
+- **Ask before looking into attached files**: whether the model needs your permission for each search in them
 - **Max Document Size** and **Max Image Size**. Files that are only copied or handed to an MCP server may be larger
+- **Max Audio Size** and **Max Video Size**: 25 MB and 100 MB by default, and without a limit with `0`
 - **Top-K**, **Affinity Threshold** and **Vector Search Mode**: how many passages are looked up and how well they
   have to match
 - **Chunk Size** and **Overlap**: how documents are divided for indexing
+
+## Chat titles
+
+The model gives each chat its title, unless you turn off **Auto-generate chat title** under **Settings > Interface** or have
+renamed the chat yourself. `0` lifts a limit:
+
+| Setting | Default | |
+| --- | --- | --- |
+| **Longest title** | 10 words | What is longer is cut |
+| **New title every** | 4 replies | The first reply always brings a title. With `0`, that one stays |
+| **Messages the title is about** | 8 | The last ones in the chat |
+| **Text for the title** | 1500 characters | How much of these messages the model gets to read |
+
+What the model is asked is in [**Prompts**](#prompts).
 
 ## Prompts
 

@@ -88,6 +88,11 @@ requests need no key; do not do that together with `0.0.0.0`.
 Host names that may be used to reach the server, separated by commas. Add the name or address under which other devices reach
 this computer.
 
+### Trust the local network
+
+On by default: an address of a private network, such as `192.168.1.20`, does not have to be in that list. Turn it off to have
+only those you have entered accepted. This computer itself can always use the server.
+
 ### Request Timeout
 
 How many seconds to wait for an answer of the model, 600 by default. `0` is no limit. Increase it for large models on slow hardware.

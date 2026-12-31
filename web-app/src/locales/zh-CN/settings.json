@@ -83,7 +83,19 @@
     "resetCodeBlockStyle": "重置代码块样式",
     "resetCodeBlockStyleDesc": "将代码块样式重置为默认值。",
     "resetCodeBlockSuccess": "代码块样式重置成功",
-    "resetCodeBlockSuccessDesc": "代码块样式已恢复为默认值。"
+    "resetCodeBlockSuccessDesc": "代码块样式已恢复为默认值。",
+    "titles": {
+      "words": "标题长度上限（词）",
+      "wordsDesc": "按空格分词。0 表示不限制。",
+      "replies": "每隔多少条回复重新起标题",
+      "repliesDesc": "第一条回复后总会起一次标题。设为 0 时，之后不再更换。",
+      "messages": "起标题时参考的消息数",
+      "messagesDesc": "把最近多少条消息交给模型。0 表示全部。",
+      "characters": "起标题时参考的文字（字符）",
+      "charactersDesc": "这些消息最多有多少交给模型。0 表示不限制。"
+    },
+    "autoGenerateTitle": "自动生成对话标题",
+    "autoGenerateTitleDesc": "自动把新对话概括成标题。关闭后保留默认标题，直到您自己改名。"
   },
   "hardware": {
     "os": "操作系统",
@@ -166,7 +178,9 @@
     "verboseLogs": "详细服务器日志",
     "verboseLogsDesc": "启用详细服务器日志以进行调试。",
     "proxyTimeout": "请求超时",
-    "proxyTimeoutDesc": "等待本地模型响应的时间（单位：秒）。"
+    "proxyTimeoutDesc": "等待本地模型响应的时间（单位：秒）。",
+    "trustLocalNetwork": "信任局域网",
+    "trustLocalNetworkDesc": "通过内网地址（例如 192.168.1.20）发来的请求直接接受，不必列在上面。"
   },
   "general": {
     "showInFinder": "在 Finder 中显示",
@@ -339,7 +353,7 @@
     "variables": "环境变量",
     "variablesDesc": "AppContainer 里的命令能看到本程序的哪些环境变量，用空格隔开。* 代表全部，里面可能有密钥和密码。临时文件夹始终用 AppContainer 自己的。",
     "mostShells": "每个对话的 Shell 数量上限",
-    "mostShellsDesc": "模型在一个对话里最多可以同时打开多少个。什么时候开新的、命令在哪个里运行，都由模型决定。设为 1 时，必须等上一条命令结束才能运行下一条。"
+    "mostShellsDesc": "模型在一个对话里最多可以同时打开多少个。什么时候开新的、命令在哪个里运行，都由模型决定。设为 1 时，所有命令依次排队。"
   },
   "prompts": {
     "description": "JanAbliterated 自己告诉模型的所有内容。没有在这里改过的文字始终跟随默认值。",
@@ -371,18 +385,20 @@
     "notesDescription": "JanAbliterated 附加在工具返回结果里的提示。清空的提示不会附加。"
   },
   "memories": {
-    "description": "回答下方的“Remember this”按钮保存的内容。每个对话的每条新消息都会带上这些笔记，最新的优先，总共不超过 2 KB。",
+    "description": "回答下方的“Remember this”按钮保存的内容。每个对话的每条新消息都会带上这些笔记，最新的优先。",
     "openFolder": "打开文件夹",
     "add": "添加",
     "empty": "还没有记忆。",
     "edit": "编辑记忆",
-    "editDesc": "每条笔记只写一个主题。超过 2 KB 的笔记不会发送。",
+    "editDesc": "每条笔记只写一个主题。超过上限的笔记不会发送。",
     "namePlaceholder": "名称",
     "contentPlaceholder": "内容",
     "loadFailed": "无法加载记忆",
     "saveFailed": "无法保存",
     "deleteFailed": "无法删除",
-    "revealFailed": "无法打开文件夹"
+    "revealFailed": "无法打开文件夹",
+    "limit": "笔记上限（字符）",
+    "limitDesc": "每条消息最多带上多少。只会带上完整的笔记，放不下的整条略过。0 表示不限制。"
   },
   "askFirst": {
     "web_search": "搜索前先问我",

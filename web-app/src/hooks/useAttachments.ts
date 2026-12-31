@@ -19,6 +19,8 @@ export type AttachmentsSettings = {
   autoInlineContextRatio: number
   /** In text that goes into a chat or is indexed, make every CRLF an LF. */
   convertLineEndings: boolean
+  /** A PDF with less text than this, not counting spaces, is taken for a scan. */
+  pdfCharacters: number
 }
 
 type AttachmentsStore = AttachmentsSettings & {
@@ -35,6 +37,7 @@ type AttachmentsStore = AttachmentsSettings & {
   setParseMode: (v: ParseMode) => void
   setAutoInlineContextRatio: (v: number) => void
   setConvertLineEndings: (v: boolean) => void
+  setPdfCharacters: (v: number) => void
 }
 
 const getRagExtension = (): RAGExtension | undefined => {
@@ -58,6 +61,7 @@ export const useAttachments = create<AttachmentsStore>()((set) => ({
   parseMode: 'auto',
   autoInlineContextRatio: 0.75,
   convertLineEndings: true,
+  pdfCharacters: 50,
   settingsDefs: [],
   loadSettingsDefs: async () => {
     const ext = getRagExtension()
@@ -105,6 +109,9 @@ export const useAttachments = create<AttachmentsStore>()((set) => ({
         convertLineEndings:
           (map.get('convert_line_endings') as boolean | undefined) ??
           prev.convertLineEndings,
+        pdfCharacters:
+          (map.get('pdf_characters') as number | undefined) ??
+          prev.pdfCharacters,
       }))
 
       return true
@@ -325,6 +332,28 @@ export const useAttachments = create<AttachmentsStore>()((set) => ({
       convertLineEndings: v,
       settingsDefs: s.settingsDefs.map((d) =>
         d.key === 'convert_line_endings'
+          ? ({
+              ...d,
+              controllerProps: { ...d.controllerProps, value: v },
+            } as SettingComponentProps)
+          : d
+      ),
+    }))
+  },
+  setPdfCharacters: async (v) => {
+    const ext = getRagExtension()
+    if (ext?.updateSettings) {
+      await ext.updateSettings([
+        {
+          key: 'pdf_characters',
+          controllerProps: { value: v },
+        } as Partial<SettingComponentProps>,
+      ])
+    }
+    set((s) => ({
+      pdfCharacters: v,
+      settingsDefs: s.settingsDefs.map((d) =>
+        d.key === 'pdf_characters'
           ? ({
               ...d,
               controllerProps: { ...d.controllerProps, value: v },

@@ -14,6 +14,7 @@ import { useDefaultEmbeddingModel } from '@/hooks/useDefaultEmbeddingModel'
 import { useWebSearchConfig } from '@/hooks/useWebSearchConfig'
 import { useChatShell } from '@/hooks/useChatShell'
 import { usePrompts } from '@/hooks/usePrompts'
+import { useMemorySettings } from '@/hooks/useMemorySettings'
 import { useCoTDuration } from '@/hooks/useCoTDuration'
 import { useImageAttachmentConfig } from '@/hooks/useImageAttachmentConfig'
 
@@ -43,6 +44,7 @@ const secondaryStores = [
   useWebSearchConfig,
   useChatShell,
   usePrompts,
+  useMemorySettings,
   useCoTDuration,
   useImageAttachmentConfig,
 ] as const

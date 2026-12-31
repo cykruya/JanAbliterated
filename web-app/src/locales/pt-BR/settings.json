@@ -166,7 +166,9 @@
     "verboseLogs": "Logs Detalhados do Servidor",
     "verboseLogsDesc": "Habilitar logs detalhados do servidor para depuração.",
     "proxyTimeout": "Timeout de Requisição",
-    "proxyTimeoutDesc": "Tempo para aguardar uma resposta do modelo local, segundos."
+    "proxyTimeoutDesc": "Tempo para aguardar uma resposta do modelo local, segundos.",
+    "trustLocalNetwork": "Confiar na rede local",
+    "trustLocalNetworkDesc": "Solicitações a um endereço de uma rede privada, como 192.168.1.20, são aceitas sem constar acima."
   },
   "general": {
     "showInFinder": "Mostrar no Finder",
@@ -353,18 +355,20 @@
     "notesDescription": "O que o JanAbliterated acrescenta aos resultados das ferramentas. Uma nota deixada vazia não é acrescentada."
   },
   "memories": {
-    "description": "O que o botão “Remember this” abaixo de uma resposta salvou. Cada nova mensagem de cada conversa leva estas notas, as mais recentes primeiro, até 2 KB no total.",
+    "description": "O que o botão “Remember this” abaixo de uma resposta salvou. Cada nova mensagem de cada conversa leva estas notas, as mais recentes primeiro.",
     "openFolder": "Abrir pasta",
     "add": "Adicionar",
     "empty": "Ainda não há memórias.",
     "edit": "Editar memória",
-    "editDesc": "Um assunto por nota. Uma nota com mais de 2 KB nunca é enviada.",
+    "editDesc": "Um assunto por nota. Uma nota maior que o limite nunca é enviada.",
     "namePlaceholder": "Nome",
     "contentPlaceholder": "Conteúdo",
     "loadFailed": "Não foi possível carregar as memórias",
     "saveFailed": "Não foi possível salvar",
     "deleteFailed": "Não foi possível excluir",
-    "revealFailed": "Não foi possível abrir a pasta"
+    "revealFailed": "Não foi possível abrir a pasta",
+    "limit": "Limite das notas (caracteres)",
+    "limitDesc": "Quanto delas é enviado no máximo com cada mensagem. Só são enviadas notas inteiras. 0 significa sem limite."
   },
   "askFirst": {
     "web_search": "Perguntar antes de pesquisar",

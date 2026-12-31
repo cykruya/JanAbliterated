@@ -280,9 +280,12 @@ describe('agentTools', () => {
     mtimeMs,
   })
 
-  it('builds a whole-note digest, newest first, under the byte budget', async () => {
-    const { refreshMemoryDigest, memoryDigestNow, MEMORY_DIGEST_BUDGET } =
+  it('builds a whole-note digest, newest first, up to the limit', async () => {
+    const { refreshMemoryDigest, memoryDigestNow } =
       await import('../agentTools')
+    const { DEFAULT_MEMORY_LIMIT, useMemorySettings } = await import(
+      '@/hooks/useMemorySettings'
+    )
     expect(memoryDigestNow()).toBe('')
     memoryCatalog.mockResolvedValue([
       note('old', 1),
@@ -291,7 +294,7 @@ describe('agentTools', () => {
     ])
     const bodies: Record<string, string> = {
       old: 'user prefers tabs',
-      huge: 'x'.repeat(MEMORY_DIGEST_BUDGET + 1),
+      huge: 'x'.repeat(DEFAULT_MEMORY_LIMIT + 1),
       new: 'project targets Node 22',
     }
     memoryRead.mockImplementation(
@@ -304,8 +307,13 @@ describe('agentTools', () => {
     expect(digest).toContain('## old\nuser prefers tabs')
     // Newest first.
     expect(digest.indexOf('## new')).toBeLessThan(digest.indexOf('## old'))
-    expect(digest.length).toBeLessThanOrEqual(MEMORY_DIGEST_BUDGET)
+    expect(digest.length).toBeLessThanOrEqual(DEFAULT_MEMORY_LIMIT)
     expect(memoryDigestNow()).toBe(digest)
+    // The user can have more of them, or all.
+    useMemorySettings.getState().setLimit(0)
+    expect(await refreshMemoryDigest()).toContain('xxx')
+    useMemorySettings.getState().setLimit(30)
+    expect(await refreshMemoryDigest()).toBe('## new\nproject targets Node 22')
   })
 
   it('reads the digest once until a write invalidates it', async () => {

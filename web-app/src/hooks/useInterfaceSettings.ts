@@ -126,6 +126,24 @@ const stepMessageZoom = (current: number, direction: 1 | -1): number => {
   )
 }
 
+/** For the titles the model gives to conversations. With 0, there is no limit. */
+export type TitleLimits = {
+  /** In a title. */
+  words: number
+  /** After how many replies there is a new one. With 0, the first one stays. */
+  replies: number
+  /** How many of the last messages the model gets for it, and how many characters of them. */
+  messages: number
+  characters: number
+}
+
+export const DEFAULT_TITLE_LIMITS: TitleLimits = {
+  words: 10,
+  replies: 4,
+  messages: 8,
+  characters: 1500,
+}
+
 interface InterfaceSettingsState {
   fontSize: FontSize
   messageZoom: number
@@ -135,6 +153,7 @@ interface InterfaceSettingsState {
   coloredUserBubble: boolean
   renderHtmlArtifacts: boolean
   autoGenerateTitle: boolean
+  titleLimits: TitleLimits
   setFontSize: (size: FontSize) => void
   zoomInMessages: () => void
   zoomOutMessages: () => void
@@ -145,6 +164,7 @@ interface InterfaceSettingsState {
   setColoredUserBubble: (colored: boolean) => void
   setRenderHtmlArtifacts: (render: boolean) => void
   setAutoGenerateTitle: (auto: boolean) => void
+  setTitleLimits: (limits: Partial<TitleLimits>) => void
   resetInterface: () => void
 }
 
@@ -161,6 +181,7 @@ type InterfaceSettingsPersistedSlice = Omit<
   | 'setColoredUserBubble'
   | 'setRenderHtmlArtifacts'
   | 'setAutoGenerateTitle'
+  | 'setTitleLimits'
 >
 
 export const fontSizeOptions = [
@@ -183,6 +204,7 @@ const createDefaultInterfaceValues = (): InterfaceSettingsPersistedSlice => {
     coloredUserBubble: true,
     renderHtmlArtifacts: false,
     autoGenerateTitle: true,
+    titleLimits: DEFAULT_TITLE_LIMITS,
   }
 }
 
@@ -223,6 +245,7 @@ export const useInterfaceSettings = create<InterfaceSettingsState>()(
             coloredUserBubble: true,
             renderHtmlArtifacts: false,
             autoGenerateTitle: true,
+            titleLimits: DEFAULT_TITLE_LIMITS,
           })
         },
 
@@ -272,6 +295,11 @@ export const useInterfaceSettings = create<InterfaceSettingsState>()(
         setAutoGenerateTitle: (auto) => {
           set({ autoGenerateTitle: auto })
         },
+
+        setTitleLimits: (limits) =>
+          set((state) => ({
+            titleLimits: { ...state.titleLimits, ...limits },
+          })),
       }
     },
     {
@@ -287,6 +315,7 @@ export const useInterfaceSettings = create<InterfaceSettingsState>()(
         coloredUserBubble: state.coloredUserBubble,
         renderHtmlArtifacts: state.renderHtmlArtifacts,
         autoGenerateTitle: state.autoGenerateTitle,
+        titleLimits: state.titleLimits,
       }),
       // Apply settings when hydrating from storage
       onRehydrateStorage: () => (state) => {
@@ -328,6 +357,8 @@ export const useInterfaceSettings = create<InterfaceSettingsState>()(
           if (typeof state.autoGenerateTitle !== 'boolean') {
             state.autoGenerateTitle = true
           }
+
+          state.titleLimits = { ...DEFAULT_TITLE_LIMITS, ...state.titleLimits }
         }
 
         // Return the state to be used for hydration

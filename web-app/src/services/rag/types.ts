@@ -17,11 +17,12 @@ export interface RAGService {
   // Whether a file is text, by its content; rejects if it cannot be read
   isTextFile: (path: string) => Promise<boolean>
   // Parse a document to text for inline injection decisions. Of a text file,
-  // `convertLineEndings` makes every CRLF an LF.
+  // `convertLineEndings` makes every CRLF an LF. A PDF with less than `pdfCharacters` is a scan.
   parseDocument?: (
     path: string,
     type?: string,
-    convertLineEndings?: boolean
+    convertLineEndings?: boolean,
+    pdfCharacters?: number
   ) => Promise<string>
   // Embed a batch of texts using the configured embedding model
   embed?: (texts: string[]) => Promise<number[][]>

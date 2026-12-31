@@ -109,7 +109,17 @@
     "resetCodeBlockStyle": "Reset Code Block Style",
     "resetCodeBlockStyleDesc": "Reset code block style to default.",
     "resetCodeBlockSuccess": "Code block style reset successfully",
-    "resetCodeBlockSuccessDesc": "Code block style has been restored to default."
+    "resetCodeBlockSuccessDesc": "Code block style has been restored to default.",
+    "titles": {
+      "words": "Longest title (words)",
+      "wordsDesc": "0 means no limit.",
+      "replies": "New title every (replies)",
+      "repliesDesc": "The first reply always brings a title. With 0, that one stays.",
+      "messages": "Messages the title is about",
+      "messagesDesc": "How many of the last messages the model gets to read for it. 0 means all of them.",
+      "characters": "Text for the title (characters)",
+      "charactersDesc": "How much of these messages the model gets to read at most. 0 means no limit."
+    }
   },
   "hardware": {
     "os": "Operating System",
@@ -263,7 +273,9 @@
     "proxyTimeoutDesc": "Time to wait for a response from the local model, seconds.",
     "defaultModel": "Default Model Local API Server",
     "defaultModelDesc": "Local model to load automatically when the server starts.",
-    "defaultModelPlaceholder": "Select a local model"
+    "defaultModelPlaceholder": "Select a local model",
+    "trustLocalNetwork": "Trust the local network",
+    "trustLocalNetworkDesc": "Requests under an address of a private network, such as 192.168.1.20, are accepted without being listed above."
   },
   "general": {
     "showInFinder": "Show in Finder",
@@ -319,12 +331,18 @@
     "autoInlineThresholdDesc": "Fraction of the model context used as the cutoff for inlining parsed files on local models.",
     "convertLineEndings": "Convert line endings",
     "convertLineEndingsDesc": "Text files from Windows usually end their lines with CRLF. When this is on, every CRLF in a text that goes into the chat or is indexed becomes an LF. When it is off, the model gets the text exactly as it is in the file. Files that are copied to the work directory or handed to an MCP server are never changed.",
+    "pdfCharacters": "Least text in a PDF (characters)",
+    "pdfCharactersDesc": "A PDF with less text than this, not counting spaces, is taken for a scan and refused, as nothing here reads the text in images. With 0, every PDF is taken with whatever text it has.",
     "limitsTitle": "Limits",
     "maxFile": "Max Document Size (MB)",
     "maxFileDisabledReason": "Turn on Enable Attachments to change the document size limit.",
     "maxFileDesc": "Maximum size per document. Enforced at upload and processing time. Images have their own limit above.",
     "maxImage": "Max Image Size (MB)",
     "maxImageDesc": "Maximum size per image (JPEG or PNG). Your provider or model may enforce a lower limit.",
+    "maxAudio": "Max Audio Size (MB)",
+    "maxAudioDesc": "Maximum size per WAV or MP3 file. 0 means no limit.",
+    "maxVideo": "Max Video Size (MB)",
+    "maxVideoDesc": "Maximum size per video. 0 means no limit.",
     "retrievalTitle": "Retrieval",
     "topK": "Top-K",
     "topKDesc": "Maximum citations to return.",
@@ -423,7 +441,7 @@
     "variables": "Environment variables",
     "variablesDesc": "What commands in the AppContainer get of the environment variables of this app, separated by spaces. * stands for all of them, which may include keys and passwords. The folders for temporary files are always those of the AppContainer.",
     "mostShells": "Max shells per conversation",
-    "mostShellsDesc": "How many the model may have open at the same time in one conversation. The model decides when to open one and which of them a command is for. With 1, it has to wait for a command to end before it can run the next one."
+    "mostShellsDesc": "How many the model may have open at the same time in one conversation. The model decides when to open one and which of them a command is for. With 1, every command waits for the one before it."
   },
   "prompts": {
     "description": "Everything JanAbliterated itself tells the model. A text follows its default until you change it here.",
@@ -455,18 +473,20 @@
     "notesDescription": "What JanAbliterated adds to the results of tools. A note that you leave empty is not added."
   },
   "memories": {
-    "description": "What the “Remember this” button below an answer has saved. Every new message in every chat starts with these notes, the newest first, up to 2 KB in all.",
+    "description": "What the “Remember this” button below an answer has saved. Every new message in every chat starts with these notes, the newest first.",
     "openFolder": "Open Folder",
     "add": "Add",
     "empty": "No memories yet.",
     "edit": "Edit Memory",
-    "editDesc": "One topic per note. A note longer than 2 KB is never sent.",
+    "editDesc": "One topic per note. A note longer than the limit is never sent.",
     "namePlaceholder": "Name",
     "contentPlaceholder": "Content",
     "loadFailed": "Could not load the memories",
     "saveFailed": "Could not save",
     "deleteFailed": "Could not delete",
-    "revealFailed": "Could not open the folder"
+    "revealFailed": "Could not open the folder",
+    "limit": "Limit for the notes (characters)",
+    "limitDesc": "How much of them is sent with each message at most. Only whole notes are sent. 0 means no limit."
   },
   "askFirst": {
     "web_search": "Ask before a search",

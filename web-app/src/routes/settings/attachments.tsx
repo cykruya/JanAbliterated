@@ -5,6 +5,8 @@ import { Card, CardItem } from '@/containers/Card'
 import { useAttachments } from '@/hooks/useAttachments'
 import type { SettingComponentProps } from '@janhq/core'
 import { useTranslation } from '@/i18n/react-i18next-compat'
+import { AskFirstSwitch } from '@/containers/AskFirstSwitch'
+import { LimitInput } from '@/containers/LimitInput'
 import { ParseModeMenu } from '@/containers/ParseModeMenu'
 import type { ParseMode } from '@/types/attachment'
 import { DynamicControllerSetting } from '@/containers/dynamicControllerSetting'
@@ -15,6 +17,8 @@ import {
   clampImageSizeMB,
   MIN_MAX_IMAGE_SIZE_MB,
   MAX_MAX_IMAGE_SIZE_MB,
+  DEFAULT_MAX_AUDIO_SIZE_MB,
+  DEFAULT_MAX_VIDEO_SIZE_MB,
 } from '@/hooks/useImageAttachmentConfig'
 
 export const Route = createFileRoute('/settings/attachments')({
@@ -105,6 +109,31 @@ function ImageSizeSetting() {
   )
 }
 
+function MediaSizeSettings() {
+  const { t } = useTranslation()
+  const config = useImageAttachmentConfig()
+  const rows = [
+    ['maxAudio', config.maxAudioSizeMB, DEFAULT_MAX_AUDIO_SIZE_MB, config.setMaxAudioSizeMB],
+    ['maxVideo', config.maxVideoSizeMB, DEFAULT_MAX_VIDEO_SIZE_MB, config.setMaxVideoSizeMB],
+  ] as const
+  return rows.map(([name, value, usual, onChange]) => (
+    <CardItem
+      key={name}
+      title={t(`settings:attachments.${name}`)}
+      description={t(`settings:attachments.${name}Desc`)}
+      actions={
+        <LimitInput
+          aria-label={t(`settings:attachments.${name}`)}
+          data-testid={name}
+          value={value}
+          defaultValue={usual}
+          onChange={onChange}
+        />
+      }
+    />
+  ))
+}
+
 function AttachmentsSettings() {
   const { t } = useTranslation()
   const hookDefs = useAttachments((s) => s.settingsDefs)
@@ -134,6 +163,7 @@ function AttachmentsSettings() {
       parseMode: s.parseMode,
       autoInlineContextRatio: s.autoInlineContextRatio,
       convertLineEndings: s.convertLineEndings,
+      pdfCharacters: s.pdfCharacters,
       setEnabled: s.setEnabled,
       setMaxFileSizeMB: s.setMaxFileSizeMB,
       setRetrievalLimit: s.setRetrievalLimit,
@@ -144,6 +174,7 @@ function AttachmentsSettings() {
       setParseMode: s.setParseMode,
       setAutoInlineContextRatio: s.setAutoInlineContextRatio,
       setConvertLineEndings: s.setConvertLineEndings,
+      setPdfCharacters: s.setPdfCharacters,
     }))
   )
 
@@ -205,6 +236,8 @@ function AttachmentsSettings() {
               return sel.overlapChars
             case 'auto_inline_context_ratio':
               return sel.autoInlineContextRatio
+            case 'pdf_characters':
+              return sel.pdfCharacters
             default:
               return 0
           }
@@ -230,6 +263,9 @@ function AttachmentsSettings() {
             break
           case 'auto_inline_context_ratio':
             sel.setAutoInlineContextRatio(validated)
+            break
+          case 'pdf_characters':
+            sel.setPdfCharacters(validated)
             break
         }
 
@@ -274,6 +310,8 @@ function AttachmentsSettings() {
           return sel.autoInlineContextRatio
         case 'convert_line_endings':
           return sel.convertLineEndings
+        case 'pdf_characters':
+          return sel.pdfCharacters
         default:
           return d?.controllerProps?.value
       }
@@ -365,9 +403,11 @@ function AttachmentsSettings() {
           <div className="flex flex-col justify-between gap-4 gap-y-3 w-full">
             <Card title={t('common:attachments') || 'Attachments'}>
               {defs.filter((d) => d.key !== 'max_file_size_mb').map(renderDef)}
+              <AskFirstSwitch tool="documents" />
             </Card>
             <Card title={t('settings:attachments.limitsTitle')}>
               <ImageSizeSetting />
+              <MediaSizeSettings />
               {defs.filter((d) => d.key === 'max_file_size_mb').map(renderDef)}
             </Card>
           </div>

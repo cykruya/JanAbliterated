@@ -17,6 +17,8 @@ import {
 } from '@/components/ui/dialog'
 import { IconFolderCode, IconTrash, IconPencil } from '@tabler/icons-react'
 import { toast } from 'sonner'
+import { LimitInput } from '@/containers/LimitInput'
+import { DEFAULT_MEMORY_LIMIT, useMemorySettings } from '@/hooks/useMemorySettings'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import {
   storePath,
@@ -52,6 +54,7 @@ function MemoriesContent() {
   const [memories, setMemories] = useState<string[]>([])
   const [editor, setEditor] = useState<Editor | null>(null)
   const [saving, setSaving] = useState(false)
+  const { limit, setLimit } = useMemorySettings()
 
   /** Do `action`, and say so if it fails. */
   const attempt = useCallback(
@@ -156,6 +159,19 @@ function MemoriesContent() {
               </div>
             }
           >
+            <CardItem
+              title={t('settings:memories.limit')}
+              description={t('settings:memories.limitDesc')}
+              actions={
+                <LimitInput
+                  aria-label={t('settings:memories.limit')}
+                  data-testid="memories-limit"
+                  value={limit}
+                  defaultValue={DEFAULT_MEMORY_LIMIT}
+                  onChange={setLimit}
+                />
+              }
+            />
             {memories.length === 0 && (
               <CardItem description={t('settings:memories.empty')} />
             )}

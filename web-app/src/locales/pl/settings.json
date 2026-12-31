@@ -166,7 +166,9 @@
     "verboseLogs": "Szczegółowe Wpisy Dzienników Serwera",
     "verboseLogsDesc": "Włącz szczegółowe wpisy dzienników serwera na potrzeby rozwiązywania problemów.",
     "proxyTimeout": "Przekroczenie limitu czasu żądania",
-    "proxyTimeoutDesc": "Czas oczekiwania na odpowiedź od lokalnego modelu w sekundach."
+    "proxyTimeoutDesc": "Czas oczekiwania na odpowiedź od lokalnego modelu w sekundach.",
+    "trustLocalNetwork": "Ufaj sieci lokalnej",
+    "trustLocalNetworkDesc": "Żądania pod adresem z sieci prywatnej, na przykład 192.168.1.20, są przyjmowane bez podawania go powyżej."
   },
   "general": {
     "showInFinder": "Pokaż w Finderze",
@@ -316,18 +318,20 @@
     "notesDescription": "To, co JanAbliterated dodaje do wyników narzędzi. Pusta uwaga nie jest dodawana."
   },
   "memories": {
-    "description": "To, co zapisał przycisk „Remember this” pod odpowiedzią. Każda nowa wiadomość w każdym czacie zawiera te notatki, najnowsze najpierw, łącznie do 2 KB.",
+    "description": "To, co zapisał przycisk „Remember this” pod odpowiedzią. Każda nowa wiadomość w każdym czacie zawiera te notatki, najnowsze najpierw.",
     "openFolder": "Otwórz folder",
     "add": "Dodaj",
     "empty": "Nie ma jeszcze wspomnień.",
     "edit": "Edytuj wspomnienie",
-    "editDesc": "Jeden temat na notatkę. Notatka dłuższa niż 2 KB nigdy nie jest wysyłana.",
+    "editDesc": "Jeden temat na notatkę. Notatka dłuższa niż limit nigdy nie jest wysyłana.",
     "namePlaceholder": "Nazwa",
     "contentPlaceholder": "Treść",
     "loadFailed": "Nie udało się wczytać wspomnień",
     "saveFailed": "Nie udało się zapisać",
     "deleteFailed": "Nie udało się usunąć",
-    "revealFailed": "Nie udało się otworzyć folderu"
+    "revealFailed": "Nie udało się otworzyć folderu",
+    "limit": "Limit notatek (znaki)",
+    "limitDesc": "Ile z nich najwyżej wysyła się z każdą wiadomością. Wysyłane są tylko całe notatki. 0 oznacza brak limitu."
   },
   "askFirst": {
     "web_search": "Pytaj przed wyszukiwaniem",

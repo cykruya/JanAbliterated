@@ -185,7 +185,9 @@
     "proxyTimeoutDesc": "Tempo di attesa in secondi per una risposta dal modello locale.",
     "defaultModel": "Modello predefinito server API locale",
     "defaultModelDesc": "Modello locale da caricare automaticamente all'avvio del server.",
-    "defaultModelPlaceholder": "Seleziona un modello locale"
+    "defaultModelPlaceholder": "Seleziona un modello locale",
+    "trustLocalNetwork": "Considera attendibile la rete locale",
+    "trustLocalNetworkDesc": "Le richieste a un indirizzo di una rete privata, come 192.168.1.20, vengono accettate senza essere elencate sopra."
   },
   "general": {
     "showInFinder": "Mostra nel Finder",
@@ -372,18 +374,20 @@
     "notesDescription": "Ciò che JanAbliterated aggiunge ai risultati degli strumenti. Una nota lasciata vuota non viene aggiunta."
   },
   "memories": {
-    "description": "Ciò che ha salvato il pulsante “Remember this” sotto una risposta. Ogni nuovo messaggio di ogni chat porta con sé queste note, prima le più recenti, fino a 2 KB in tutto.",
+    "description": "Ciò che ha salvato il pulsante “Remember this” sotto una risposta. Ogni nuovo messaggio di ogni chat porta con sé queste note, prima le più recenti.",
     "openFolder": "Apri cartella",
     "add": "Aggiungi",
     "empty": "Ancora nessuna memoria.",
     "edit": "Modifica memoria",
-    "editDesc": "Un argomento per nota. Una nota più lunga di 2 KB non viene mai inviata.",
+    "editDesc": "Un argomento per nota. Una nota più lunga del limite non viene mai inviata.",
     "namePlaceholder": "Nome",
     "contentPlaceholder": "Contenuto",
     "loadFailed": "Impossibile caricare le memorie",
     "saveFailed": "Impossibile salvare",
     "deleteFailed": "Impossibile eliminare",
-    "revealFailed": "Impossibile aprire la cartella"
+    "revealFailed": "Impossibile aprire la cartella",
+    "limit": "Limite delle note (caratteri)",
+    "limitDesc": "Quanto se ne invia al massimo con ogni messaggio. Si inviano solo note intere. 0 significa nessun limite."
   },
   "askFirst": {
     "web_search": "Chiedi prima di cercare",

@@ -15,6 +15,10 @@ pub fn is_cors_header(header_name: &str) -> bool {
     header_lower.starts_with("access-control-")
 }
 
+/// Among the trusted hosts, stands for every address of a private network. The user cannot
+/// enter it there, but turns it on or off.
+pub const LOCAL_NETWORK: &str = "\u{1}local-network";
+
 /// Validates if host is in trusted hosts list
 pub fn is_valid_host(host: &str, trusted_hosts: &[Vec<String>]) -> bool {
     if trusted_hosts.iter().any(|hosts| hosts.contains(&"*".to_string())) {
@@ -27,6 +31,7 @@ pub fn is_valid_host(host: &str, trusted_hosts: &[Vec<String>]) -> bool {
 
     let host_without_port = host_without_port(host);
     let default_valid_hosts = ["localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal"];
+    let has_local_network = trusted_hosts.iter().flatten().any(|entry| entry == LOCAL_NETWORK);
 
     if default_valid_hosts
         .iter()
@@ -35,8 +40,8 @@ pub fn is_valid_host(host: &str, trusted_hosts: &[Vec<String>]) -> bool {
         return true;
     }
 
-    // Accept a Host that is a literal loopback or private-range IP. This covers LAN
-    // clients hitting a 0.0.0.0-bound server via http://192.168.x.x:port without
+    // Accept a Host that is a literal loopback IP and, if the user wants that, one of a
+    // private range. This covers LAN clients hitting a 0.0.0.0-bound server via http://192.168.x.x:port without
     // wildcarding the allowlist. DNS rebinding sends an attacker *hostname* in Host,
     // not an IP, so this does not reopen that hole.
     // ponytail: IPv4 private/link-local + any loopback; add IPv6 ULA (fc00::/7) if a
@@ -46,7 +51,7 @@ pub fn is_valid_host(host: &str, trusted_hosts: &[Vec<String>]) -> bool {
             std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
             std::net::IpAddr::V6(_) => false,
         };
-        if ip.is_loopback() || private {
+        if ip.is_loopback() || (private && has_local_network) {
             return true;
         }
     }
@@ -287,11 +292,16 @@ mod tests {
         ));
     }
 
-    // LAN reachability preserved: private/loopback IP literals are accepted even
-    // with an empty allowlist, so a 0.0.0.0 bind still serves LAN clients.
+    // LAN reachability: private IP literals are accepted without being listed, so a 0.0.0.0
+    // bind serves LAN clients, unless the user has turned that off.
     #[test]
     fn private_and_loopback_ip_literals_accepted() {
-        let trusted: Vec<Vec<String>> = vec![vec![]];
+        let listed_only: Vec<Vec<String>> = vec![vec!["10.0.0.5".to_string()]];
+        assert!(!is_valid_host("192.168.1.20:1337", &listed_only));
+        assert!(is_valid_host("10.0.0.5:1337", &listed_only));
+        assert!(is_valid_host("127.0.0.1:1337", &listed_only));
+        assert!(is_valid_host("[::1]:1337", &listed_only));
+        let trusted: Vec<Vec<String>> = vec![vec![LOCAL_NETWORK.to_string()]];
         assert!(is_valid_host("192.168.1.20:1337", &trusted));
         assert!(is_valid_host("10.0.0.5", &trusted));
         assert!(is_valid_host("172.16.4.4:8080", &trusted));
@@ -369,7 +379,7 @@ mod tests {
     // its address is private: the Host check accepts it, the origin check does not.
     #[test]
     fn origin_private_ip_untrusted_unless_listed() {
-        let t = none();
+        let t = vec![vec![LOCAL_NETWORK.to_string()]];
         assert!(is_valid_host("192.168.1.20:3000", &t));
         assert!(!is_trusted_origin("http://192.168.1.20:3000", "127.0.0.1:1337", &t));
         assert!(!is_trusted_origin("http://10.0.0.5", "127.0.0.1:1337", &t));

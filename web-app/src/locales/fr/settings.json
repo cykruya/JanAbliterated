@@ -172,7 +172,9 @@
     "verboseLogs": "Journaux de serveur détaillés",
     "verboseLogsDesc": "Activez les journaux de serveur détaillés pour le débogage.",
     "proxyTimeout": "Délai d'attente de la requête",
-    "proxyTimeoutDesc": "Temps d'attente pour une réponse du modèle local, en secondes."
+    "proxyTimeoutDesc": "Temps d'attente pour une réponse du modèle local, en secondes.",
+    "trustLocalNetwork": "Faire confiance au réseau local",
+    "trustLocalNetworkDesc": "Les requêtes adressées à une adresse d’un réseau privé, comme 192.168.1.20, sont acceptées sans figurer ci-dessus."
   },
   "general": {
     "showInFinder": "Afficher dans le Finder",
@@ -359,18 +361,20 @@
     "notesDescription": "Ce que JanAbliterated ajoute aux résultats des outils. Une note laissée vide n’est pas ajoutée."
   },
   "memories": {
-    "description": "Ce que le bouton « Remember this » sous une réponse a enregistré. Chaque nouveau message de chaque discussion est accompagné de ces notes, les plus récentes d’abord, 2 Ko au plus au total.",
+    "description": "Ce que le bouton « Remember this » sous une réponse a enregistré. Chaque nouveau message de chaque discussion est accompagné de ces notes, les plus récentes d’abord.",
     "openFolder": "Ouvrir le dossier",
     "add": "Ajouter",
     "empty": "Aucun souvenir pour l’instant.",
     "edit": "Modifier le souvenir",
-    "editDesc": "Un sujet par note. Une note de plus de 2 Ko n’est jamais envoyée.",
+    "editDesc": "Un sujet par note. Une note plus longue que la limite n’est jamais envoyée.",
     "namePlaceholder": "Nom",
     "contentPlaceholder": "Contenu",
     "loadFailed": "Impossible de charger les souvenirs",
     "saveFailed": "Impossible d’enregistrer",
     "deleteFailed": "Impossible de supprimer",
-    "revealFailed": "Impossible d’ouvrir le dossier"
+    "revealFailed": "Impossible d’ouvrir le dossier",
+    "limit": "Limite des notes (caractères)",
+    "limitDesc": "Ce qui en est envoyé au plus avec chaque message. Seules des notes entières sont envoyées. 0 signifie sans limite."
   },
   "askFirst": {
     "web_search": "Demander avant une recherche",

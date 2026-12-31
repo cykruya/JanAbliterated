@@ -26,6 +26,7 @@ export default class RagExtension extends RAGExtension {
     parseMode: 'auto',
     autoInlineContextRatio: 0.75,
     convertLineEndings: true,
+    pdfCharacters: 50,
   }
 
   async onLoad(): Promise<void> {
@@ -79,6 +80,10 @@ export default class RagExtension extends RAGExtension {
     this.config.convertLineEndings = await this.getSetting(
       'convert_line_endings',
       this.config.convertLineEndings
+    )
+    this.config.pdfCharacters = await this.getSetting(
+      'pdf_characters',
+      this.config.pdfCharacters
     )
   }
 
@@ -418,6 +423,7 @@ export default class RagExtension extends RAGExtension {
           chunkSize: chunkSize ?? 512,
           chunkOverlap: chunkOverlap ?? 64,
           convertLineEndings: s.convertLineEndings,
+          pdfCharacters: s.pdfCharacters,
         }
       )
       totalChunks += Number(info?.chunk_count || 0)
@@ -488,6 +494,7 @@ export default class RagExtension extends RAGExtension {
           chunkSize: chunkSize ?? 512,
           chunkOverlap: chunkOverlap ?? 64,
           convertLineEndings: s.convertLineEndings,
+          pdfCharacters: s.pdfCharacters,
         }
       )
       totalChunks += Number(info?.chunk_count || 0)
@@ -534,6 +541,9 @@ export default class RagExtension extends RAGExtension {
       case 'convert_line_endings':
         this.config.convertLineEndings = Boolean(value)
         break
+      case 'pdf_characters':
+        this.config.pdfCharacters = Number(value)
+        break
     }
   }
 
@@ -544,12 +554,14 @@ export default class RagExtension extends RAGExtension {
   async parseDocument(
     path: string,
     type?: string,
-    convertLineEndings?: boolean
+    convertLineEndings?: boolean,
+    pdfCharacters?: number
   ): Promise<string> {
     return await ragApi.parseDocument(
       path,
       type || 'application/octet-stream',
-      convertLineEndings
+      convertLineEndings,
+      pdfCharacters
     )
   }
 

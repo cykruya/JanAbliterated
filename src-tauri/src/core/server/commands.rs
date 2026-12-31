@@ -15,6 +15,9 @@ pub struct StartServerConfig {
     pub prefix: String,
     pub api_key: String,
     pub trusted_hosts: Vec<String>,
+    /// Whether requests under an address of the user's own network count as those of a trusted
+    /// host. Absent means on, the UI default.
+    pub trust_local_network: Option<bool>,
     pub proxy_timeout: u64,
     pub enable_server_tool_execution: Option<bool>,
     /// "Allow cross-origin requests" toggle. Absent means on, the UI default.
@@ -32,11 +35,15 @@ pub async fn start_server<R: Runtime>(
         port,
         prefix,
         api_key,
-        trusted_hosts,
+        mut trusted_hosts,
+        trust_local_network,
         proxy_timeout,
         enable_server_tool_execution,
         cors_enabled,
     } = config;
+    if trust_local_network.unwrap_or(true) {
+        trusted_hosts.push(jan_utils::http::LOCAL_NETWORK.to_string());
+    }
     let server_handle = state.server_handle.clone();
     let llama_state: State<Arc<LlamacppState>> = app_handle.state();
     let llama_state_arc = llama_state.inner().clone();

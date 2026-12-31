@@ -16,6 +16,7 @@ import {
 } from '@janhq/tauri-plugin-agent-tools-api'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { chatShellMode, chatTerminal, useChatShell } from '@/hooks/useChatShell'
+import { useMemorySettings } from '@/hooks/useMemorySettings'
 
 /** Runs a command in one of the shells of the chat. */
 export const RUN_COMMAND_TOOL = 'RunCommand'
@@ -108,13 +109,6 @@ export async function getAgentToolSchemas(
 
 export type { ToolImage }
 
-/**
- * There may be any number of memories, but what every conversation pays for is
- * limited: at most 2 KiB of whole notes, the newest first. Beyond that, the settings
- * page is the pruning tool.
- */
-export const MEMORY_DIGEST_BUDGET = 2048
-
 let memoryCache: Promise<string> | null = null
 let digestNow = ''
 
@@ -126,6 +120,7 @@ let digestNow = ''
 export function invalidateMemory(): void {
   memoryCache = null
 }
+useMemorySettings.subscribe(invalidateMemory)
 
 async function loadMemoryDigest(): Promise<string> {
   const dataFolder = await getServiceHub().app().getJanDataFolder()
@@ -134,8 +129,9 @@ async function loadMemoryDigest(): Promise<string> {
     (a, b) => b.mtimeMs - a.mtimeMs
   )
 
-  // Whole notes only: chats have no tool to read the rest of one with.
-  let remaining = MEMORY_DIGEST_BUDGET
+  // There may be any number of memories, but every conversation pays for them. Whole notes
+  // only: chats have no tool to read the rest of one with.
+  let remaining = useMemorySettings.getState().limit || Infinity
   const parts: string[] = []
   for (const entry of newestFirst) {
     if (remaining <= 0) break

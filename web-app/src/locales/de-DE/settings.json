@@ -166,7 +166,9 @@
     "verboseLogs": "Ausführliche Server Logs",
     "verboseLogsDesc": "Aktiviere detaillierte Server Logs zum Debuggen",
     "proxyTimeout": "Zeitüberschreitung bei der Anfrage",
-    "proxyTimeoutDesc": "Wartezeit auf eine Antwort vom lokalen Modell in Sekunden."
+    "proxyTimeoutDesc": "Wartezeit auf eine Antwort vom lokalen Modell in Sekunden.",
+    "trustLocalNetwork": "Dem lokalen Netzwerk vertrauen",
+    "trustLocalNetworkDesc": "Anfragen unter einer Adresse aus einem privaten Netzwerk, etwa 192.168.1.20, werden angenommen, ohne oben zu stehen."
   },
   "general": {
     "showInFinder": "Im Finder zeigen",
@@ -316,18 +318,20 @@
     "notesDescription": "Was JanAbliterated den Ergebnissen von Tools hinzufügt. Ein leerer Hinweis wird weggelassen."
   },
   "memories": {
-    "description": "Was die Schaltfläche „Remember this“ unter einer Antwort gespeichert hat. Jede neue Nachricht in jedem Chat bringt diese Notizen mit, die neuesten zuerst, zusammen höchstens 2 KB.",
+    "description": "Was die Schaltfläche „Remember this“ unter einer Antwort gespeichert hat. Jede neue Nachricht in jedem Chat bringt diese Notizen mit, die neuesten zuerst.",
     "openFolder": "Ordner öffnen",
     "add": "Hinzufügen",
     "empty": "Noch keine Erinnerungen.",
     "edit": "Erinnerung bearbeiten",
-    "editDesc": "Ein Thema pro Notiz. Eine Notiz mit mehr als 2 KB wird nie gesendet.",
+    "editDesc": "Ein Thema pro Notiz. Eine Notiz, die länger ist als die Grenze, wird nie gesendet.",
     "namePlaceholder": "Name",
     "contentPlaceholder": "Inhalt",
     "loadFailed": "Die Erinnerungen konnten nicht geladen werden",
     "saveFailed": "Speichern fehlgeschlagen",
     "deleteFailed": "Löschen fehlgeschlagen",
-    "revealFailed": "Der Ordner konnte nicht geöffnet werden"
+    "revealFailed": "Der Ordner konnte nicht geöffnet werden",
+    "limit": "Grenze für die Notizen (Zeichen)",
+    "limitDesc": "So viel davon wird höchstens mit jeder Nachricht gesendet. Es zählen nur ganze Notizen. 0 bedeutet: keine Grenze."
   },
   "askFirst": {
     "web_search": "Vor einer Suche fragen",

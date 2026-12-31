@@ -131,7 +131,6 @@ const CHAT_STATUS = {
   SUBMITTED: 'submitted',
 } as const
 
-const TITLE_REFRESH_EVERY_N_ASSISTANT_MESSAGES = 4
 
 // What an explicit Stop aborts to end a thread's running tool call, by thread.
 // Aborted only by Stop: leaving a thread ends its tool loop (see the cleanup in
@@ -921,20 +920,21 @@ function ThreadDetail() {
         const assistantCount = localMessages.filter(
           (m) => m.role === 'assistant'
         ).length
+        const { autoGenerateTitle, titleLimits } =
+          useInterfaceSettings.getState()
         const isRefreshTick =
           assistantCount === 1 ||
           (assistantCount > 0 &&
-            assistantCount % TITLE_REFRESH_EVERY_N_ASSISTANT_MESSAGES === 0)
+            titleLimits.replies > 0 &&
+            assistantCount % titleLimits.replies === 0)
         const currentThread = useThreads.getState().threads[threadId]
-        const autoGenerateTitle =
-          useInterfaceSettings.getState().autoGenerateTitle
         if (
           autoGenerateTitle &&
           isRefreshTick &&
           !currentThread?.metadata?.titleSetManually
         ) {
-          const TITLE_TRANSCRIPT_MAX_TURNS = 8
-          const recent = localMessages.slice(-TITLE_TRANSCRIPT_MAX_TURNS)
+          // All of them with 0.
+          const recent = localMessages.slice(-titleLimits.messages)
           const inputText =
             recent
               .map((m) => {

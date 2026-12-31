@@ -8,9 +8,14 @@ import { ThemeSwitcher } from '@/containers/ThemeSwitcher'
 import { FontSizeSwitcher } from '@/containers/FontSizeSwitcher'
 import { AccentColorPicker } from '@/containers/AccentColorPicker'
 import { NotificationPositionSwitcher } from '@/containers/NotificationPositionSwitcher'
-import { useInterfaceSettings } from '@/hooks/useInterfaceSettings'
+import {
+  DEFAULT_TITLE_LIMITS,
+  useInterfaceSettings,
+  type TitleLimits,
+} from '@/hooks/useInterfaceSettings'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { LimitInput } from '@/containers/LimitInput'
 import { toast } from 'sonner'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,6 +35,8 @@ function InterfaceSettings() {
     setRenderHtmlArtifacts,
     autoGenerateTitle,
     setAutoGenerateTitle,
+    titleLimits,
+    setTitleLimits,
   } = useInterfaceSettings()
 
   return (
@@ -113,6 +120,25 @@ function InterfaceSettings() {
                   />
                 }
               />
+              {autoGenerateTitle &&
+                (Object.keys(DEFAULT_TITLE_LIMITS) as (keyof TitleLimits)[]).map(
+                  (name) => (
+                    <CardItem
+                      key={name}
+                      title={t(`settings:interface.titles.${name}`)}
+                      description={t(`settings:interface.titles.${name}Desc`)}
+                      actions={
+                        <LimitInput
+                          aria-label={t(`settings:interface.titles.${name}`)}
+                          data-testid={`title-${name}`}
+                          value={titleLimits[name]}
+                          defaultValue={DEFAULT_TITLE_LIMITS[name]}
+                          onChange={(value) => setTitleLimits({ [name]: value })}
+                        />
+                      }
+                    />
+                  )
+                )}
               <CardItem
                 title={t('settings:interface.resetToDefault')}
                 description={t('settings:interface.resetToDefaultDesc')}

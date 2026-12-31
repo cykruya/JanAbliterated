@@ -86,7 +86,10 @@ import {
 } from '@janhq/core'
 import { ExtensionManager } from '@/lib/extension'
 import { useAttachments } from '@/hooks/useAttachments'
-import { useImageAttachmentConfig } from '@/hooks/useImageAttachmentConfig'
+import {
+  isTooLarge,
+  useImageAttachmentConfig,
+} from '@/hooks/useImageAttachmentConfig'
 import { toast } from 'sonner'
 import { isPlatformTauri } from '@/lib/platform/utils'
 import { shouldShowTokenCounter } from '@/lib/tokenCounterVisibility'
@@ -1178,7 +1181,7 @@ const ChatInput = memo(function ChatInput({
 
   const processAudioFiles = useCallback(
     async (files: File[]) => {
-      const maxBytes = 25 * 1024 * 1024
+      const { maxAudioSizeMB: maxMB } = useImageAttachmentConfig.getState()
       const oversized: string[] = []
       const invalid: string[] = []
       const prepared: Attachment[] = []
@@ -1192,7 +1195,7 @@ const ChatInput = memo(function ChatInput({
           invalid.push(file.name)
           continue
         }
-        if (file.size > maxBytes) {
+        if (isTooLarge(file.size, maxMB)) {
           oversized.push(file.name)
           continue
         }
@@ -1249,7 +1252,7 @@ const ChatInput = memo(function ChatInput({
       const errors: string[] = []
       if (oversized.length > 0) {
         errors.push(
-          `Audio file${oversized.length > 1 ? 's' : ''} too large (max 25MB): ${oversized.join(', ')}`
+          `Audio file${oversized.length > 1 ? 's' : ''} too large (max ${maxMB}MB): ${oversized.join(', ')}`
         )
       }
       if (invalid.length > 0) {
@@ -1315,7 +1318,7 @@ const ChatInput = memo(function ChatInput({
 
   const processVideoFiles = useCallback(
     async (files: File[]) => {
-      const maxBytes = 100 * 1024 * 1024
+      const { maxVideoSizeMB: maxMB } = useImageAttachmentConfig.getState()
       const oversized: string[] = []
       const invalid: string[] = []
       const prepared: Attachment[] = []
@@ -1328,7 +1331,7 @@ const ChatInput = memo(function ChatInput({
           invalid.push(file.name)
           continue
         }
-        if (file.size > maxBytes) {
+        if (isTooLarge(file.size, maxMB)) {
           oversized.push(file.name)
           continue
         }
@@ -1383,7 +1386,7 @@ const ChatInput = memo(function ChatInput({
       const errors: string[] = []
       if (oversized.length > 0) {
         errors.push(
-          `Video file${oversized.length > 1 ? 's' : ''} too large (max 100MB): ${oversized.join(', ')}`
+          `Video file${oversized.length > 1 ? 's' : ''} too large (max ${maxMB}MB): ${oversized.join(', ')}`
         )
       }
       if (invalid.length > 0) {

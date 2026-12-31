@@ -10,7 +10,19 @@ use regex::Regex;
 use std::sync::LazyLock;
 use zip::read::ZipArchive;
 
-pub fn parse_pdf(file_path: &str) -> Result<String, RagError> {
+/// Less text than this in a PDF, not counting spaces, means that it is a scan.
+pub const PDF_CHARACTERS: usize = 50;
+
+/// How to read a document, as the user has it in the settings.
+#[derive(Debug, Clone, Copy)]
+pub struct Reading {
+    /// Make every CRLF of a text file an LF. Without it, the text is what the file has.
+    pub convert_line_endings: bool,
+    /// See [`PDF_CHARACTERS`].
+    pub pdf_characters: usize,
+}
+
+pub fn parse_pdf(file_path: &str, least_characters: usize) -> Result<String, RagError> {
     let metadata = fs::metadata(file_path)?;
     if metadata.len() > MAX_PARSE_FILE_SIZE {
         return Err(RagError::ParseError("File too large (max 200MB)".to_string()));
@@ -41,9 +53,8 @@ pub fn parse_pdf(file_path: &str) -> Result<String, RagError> {
         .filter(|c| !c.is_whitespace())
         .count();
 
-    // Require at least 50 non-whitespace characters to consider it a text PDF
-    // This threshold filters out PDFs that are purely images or scanned documents
-    if meaningful_chars < 50 {
+    // This filters out PDFs that are purely images or scanned documents.
+    if meaningful_chars < least_characters {
         return Err(RagError::ParseError(
             "PDF appears to be image-based or scanned. OCR is not supported yet. Please use a text-based PDF.".to_string()
         ));
@@ -63,10 +74,11 @@ pub fn parse_text(file_path: &str, convert_line_endings: bool) -> Result<String,
 pub fn parse_document(
     file_path: &str,
     file_type: &str,
-    convert_line_endings: bool,
+    reading: Reading,
 ) -> Result<String, RagError> {
+    let Reading { convert_line_endings, pdf_characters } = reading;
     match file_type.to_lowercase().as_str() {
-        "pdf" | "application/pdf" => parse_pdf(file_path),
+        "pdf" | "application/pdf" => parse_pdf(file_path, pdf_characters),
         // Excel family via calamine
         "xlsx"
         | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -92,7 +104,7 @@ pub fn parse_document(
                     let mime = k.mime_type();
                     // Guard against infinite recursion if mime matches the unknown extension
                     if mime != other {
-                        return parse_document(file_path, mime, convert_line_endings);
+                        return parse_document(file_path, mime, reading);
                     }
                     Err(RagError::UnsupportedFileType(other.to_string()))
                 }
@@ -412,6 +424,45 @@ pub fn is_text_file(file_path: &str) -> Result<bool, RagError> {
 mod tests {
     use super::*;
 
+    fn reading(convert_line_endings: bool) -> Reading {
+        Reading { convert_line_endings, pdf_characters: PDF_CHARACTERS }
+    }
+
+    /// A PDF with nothing but this on its page.
+    fn pdf(text: &str) -> Vec<u8> {
+        let page = format!("BT /F 12 Tf 9 9 Td ({text}) Tj ET");
+        let parts = [
+            "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]>>".to_string(),
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>".to_string(),
+            format!("<</Length {}>>stream\n{page}\nendstream", page.len()),
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>".to_string(),
+        ];
+        let mut all = "%PDF-1.4\n".to_string();
+        let mut table = "0000000000 65535 f \n".to_string();
+        for (n, part) in parts.iter().enumerate() {
+            table += &format!("{:010} 00000 n \n", all.len());
+            all += &format!("{} 0 obj{part}endobj\n", n + 1);
+        }
+        let (at, count) = (all.len(), parts.len() + 1);
+        all += &format!("xref\n0 {count}\n{table}trailer<</Size {count}/Root 1 0 R>>\nstartxref\n{at}\n%%EOF");
+        all.into_bytes()
+    }
+
+    #[test]
+    fn a_pdf_with_little_text_is_a_scan_unless_the_user_says_otherwise() {
+        let file = std::env::temp_dir().join(format!("jan-rag-{}.pdf", std::process::id()));
+        let path = file.to_str().unwrap();
+        let read = |least| parse_document(path, "pdf", Reading { pdf_characters: least, ..reading(false) });
+        std::fs::write(&file, pdf("only a page number: 7")).unwrap();
+        assert!(read(PDF_CHARACTERS).unwrap_err().to_string().contains("scanned"));
+        assert!(read(18).unwrap_err().to_string().contains("scanned"));
+        assert!(read(17).unwrap().contains("page number: 7"));
+        std::fs::write(&file, pdf("")).unwrap();
+        assert_eq!(read(0).unwrap().trim(), "");
+        std::fs::remove_file(&file).unwrap();
+    }
+
     fn utf16le(text: &str) -> Vec<u8> {
         text.encode_utf16().flat_map(u16::to_le_bytes).collect()
     }
@@ -454,7 +505,7 @@ mod tests {
             let path = path.to_str().unwrap();
             fs::write(path, utf16le(content)).unwrap();
             let text = is_text_file(path);
-            let parsed = parse_document(path, name.rsplit('.').next().unwrap(), false);
+            let parsed = parse_document(path, name.rsplit('.').next().unwrap(), reading(false));
             let _ = fs::remove_file(path);
             assert!(text.unwrap(), "{name}");
             assert_eq!(parsed.unwrap(), expected, "{name}");
@@ -469,7 +520,7 @@ mod tests {
                 let path = std::env::temp_dir().join(format!("jan-rag-crlf-{}-{kind}-{name}", std::process::id()));
                 let path = path.to_str().unwrap();
                 fs::write(path, &bytes).unwrap();
-                let parsed = [false, true].map(|convert| parse_document(path, &name[2..], convert).unwrap());
+                let parsed = [false, true].map(|convert| parse_document(path, &name[2..], reading(convert)).unwrap());
                 let _ = fs::remove_file(path);
                 assert_eq!(parsed, [content, "一\n\n二\rx\ny\r\n"], "{kind} {name}");
             }
@@ -483,7 +534,7 @@ mod tests {
             let path = path.to_str().unwrap();
             // "配置文件" in GBK
             fs::write(path, b"\xc5\xe4\xd6\xc3\xce\xc4\xbc\xfe").unwrap();
-            let parsed = parse_document(path, &name[2..], true);
+            let parsed = parse_document(path, &name[2..], reading(true));
             let _ = fs::remove_file(path);
             assert!(parsed.unwrap_err().to_string().contains("Not text in UTF-8 or UTF-16LE"), "{name}");
         }

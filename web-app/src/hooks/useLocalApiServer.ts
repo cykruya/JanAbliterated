@@ -40,6 +40,9 @@ type LocalApiServerState = {
   addTrustedHost: (host: string) => void
   removeTrustedHost: (host: string) => void
   setTrustedHosts: (hosts: string[]) => void
+  // Whether addresses of the user's own network are trusted without being listed
+  trustLocalNetwork: boolean
+  setTrustLocalNetwork: (value: boolean) => void
   // Server request timeout (default 600 sec)
   proxyTimeout: number
   setProxyTimeout: (value: number) => void
@@ -81,6 +84,8 @@ export const useLocalApiServer = create<LocalApiServerState>()(
           trustedHosts: state.trustedHosts.filter((h) => h !== host),
         })),
       setTrustedHosts: (hosts) => set({ trustedHosts: hosts }),
+      trustLocalNetwork: true,
+      setTrustLocalNetwork: (value) => set({ trustLocalNetwork: value }),
       proxyTimeout: 600,
       setProxyTimeout: (value) => set({ proxyTimeout: value }),
       enableServerToolExecution: false,

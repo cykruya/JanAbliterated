@@ -46,12 +46,14 @@ export abstract class RAGExtension extends BaseExtension {
 
   /**
    * Parse a document into plain text for inline ingestion or preprocessing.
-   * Of a text file, `convertLineEndings` makes every CRLF an LF.
+   * Of a text file, `convertLineEndings` makes every CRLF an LF. A PDF with less than
+   * `pdfCharacters`, not counting spaces, is taken for a scan.
    */
   abstract parseDocument(
     path: string,
     type?: string,
-    convertLineEndings?: boolean
+    convertLineEndings?: boolean,
+    pdfCharacters?: number
   ): Promise<string>
 
   /**

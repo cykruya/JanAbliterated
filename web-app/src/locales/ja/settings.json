@@ -193,7 +193,9 @@
     "proxyTimeoutDesc": "ローカルモデルからの応答を待機する時間（秒）。",
     "defaultModel": "ローカルAPIサーバーの既定モデル",
     "defaultModelDesc": "サーバー起動時に自動的に読み込むローカルモデルです。",
-    "defaultModelPlaceholder": "ローカルモデルを選択"
+    "defaultModelPlaceholder": "ローカルモデルを選択",
+    "trustLocalNetwork": "ローカルネットワークを信頼する",
+    "trustLocalNetworkDesc": "192.168.1.20 のようなプライベートネットワークのアドレス宛ての要求を、上に記載がなくても受け入れます。"
   },
   "general": {
     "showInFinder": "Finderで表示",
@@ -382,18 +384,20 @@
     "notesDescription": "JanAbliterated がツールの結果に付け加える注記です。空にした注記は付け加えられません。"
   },
   "memories": {
-    "description": "回答の下にある「Remember this」ボタンで保存した内容です。すべてのチャットの新しいメッセージに、新しいものから順に合計 2 KB まで添えられます。",
+    "description": "回答の下にある「Remember this」ボタンで保存した内容です。すべてのチャットの新しいメッセージに、新しいものから順に添えられます。",
     "openFolder": "フォルダーを開く",
     "add": "追加",
     "empty": "メモリはまだありません。",
     "edit": "メモリを編集",
-    "editDesc": "1 つのメモには 1 つの話題だけを書いてください。2 KB を超えるメモは送信されません。",
+    "editDesc": "1 つのメモには 1 つの話題だけを書いてください。上限を超えるメモは送信されません。",
     "namePlaceholder": "名前",
     "contentPlaceholder": "内容",
     "loadFailed": "メモリを読み込めませんでした",
     "saveFailed": "保存できませんでした",
     "deleteFailed": "削除できませんでした",
-    "revealFailed": "フォルダーを開けませんでした"
+    "revealFailed": "フォルダーを開けませんでした",
+    "limit": "メモの上限（文字数）",
+    "limitDesc": "各メッセージに添える量の上限です。送られるのはメモ全体だけです。0 は無制限を意味します。"
   },
   "askFirst": {
     "web_search": "検索の前に確認する",

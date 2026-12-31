@@ -44,7 +44,8 @@ Notes the user previously chose to keep, from earlier conversations.
 They may be stale; prefer what this conversation itself establishes.
 
 $(NOTES)`,
-    title: `Summarize the following conversation into a concise title of at most 10 words. Capture the overall topic, not just the latest turn. Output the title only, no quotes, no explanation.
+    title: `Summarize the following conversation into a concise title. Capture the overall topic, not just the latest turn. Output the title only, no quotes, no explanation.
+Use at most $(WORDS) words.
 
 Conversation:
 $(CONVERSATION)`,

@@ -174,7 +174,9 @@
     "verboseLogs": "Registres detallats",
     "verboseLogsDesc": "Activa registres detallats del servidor per fer depuració.",
     "proxyTimeout": "Temps d’espera de la sol·licitud",
-    "proxyTimeoutDesc": "Temps d’espera d’una resposta del model local, en segons."
+    "proxyTimeoutDesc": "Temps d’espera d’una resposta del model local, en segons.",
+    "trustLocalNetwork": "Confia en la xarxa local",
+    "trustLocalNetworkDesc": "Les sol·licituds a una adreça d’una xarxa privada, com ara 192.168.1.20, s’accepten sense que constin a dalt."
   },
   "general": {
     "showInFinder": "Mostra-ho al Finder",
@@ -361,18 +363,20 @@
     "notesDescription": "El que JanAbliterated afegeix als resultats de les eines. Una nota buida no s’afegeix."
   },
   "memories": {
-    "description": "El que ha desat el botó «Remember this» sota una resposta. Cada missatge nou de cada xat porta aquestes notes, primer les més recents, fins a 2 KB en total.",
+    "description": "El que ha desat el botó «Remember this» sota una resposta. Cada missatge nou de cada xat porta aquestes notes, primer les més recents.",
     "openFolder": "Obre la carpeta",
     "add": "Afegeix",
     "empty": "Encara no hi ha records.",
     "edit": "Edita el record",
-    "editDesc": "Un tema per nota. Una nota de més de 2 KB no s’envia mai.",
+    "editDesc": "Un tema per nota. Una nota que passa del límit no s’envia mai.",
     "namePlaceholder": "Nom",
     "contentPlaceholder": "Contingut",
     "loadFailed": "No s’han pogut carregar els records",
     "saveFailed": "No s’ha pogut desar",
     "deleteFailed": "No s’ha pogut eliminar",
-    "revealFailed": "No s’ha pogut obrir la carpeta"
+    "revealFailed": "No s’ha pogut obrir la carpeta",
+    "limit": "Límit de les notes (caràcters)",
+    "limitDesc": "Quant se n’envia com a màxim amb cada missatge. Només hi van notes senceres. 0 vol dir sense límit."
   },
   "askFirst": {
     "web_search": "Pregunta abans de cercar",

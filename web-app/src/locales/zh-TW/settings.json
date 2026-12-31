@@ -83,7 +83,19 @@
     "resetCodeBlockSuccess": "程式碼區塊樣式重設成功",
     "resetCodeBlockSuccessDesc": "程式碼區塊樣式已還原為預設值。",
     "tokenCounterCompact": "緊湊型代幣計數器",
-    "tokenCounterCompactDesc": "在聊天輸入框內顯示代幣計數器。停用時，代幣計數器會顯示在輸入框下方。"
+    "tokenCounterCompactDesc": "在聊天輸入框內顯示代幣計數器。停用時，代幣計數器會顯示在輸入框下方。",
+    "titles": {
+      "words": "標題長度上限（詞）",
+      "wordsDesc": "依空格分詞。0 表示不限制。",
+      "replies": "每隔多少則回覆重新產生標題",
+      "repliesDesc": "第一則回覆後總會產生一次標題。設為 0 時，之後不再更換。",
+      "messages": "產生標題時參考的訊息數",
+      "messagesDesc": "把最近多少則訊息交給模型。0 表示全部。",
+      "characters": "產生標題時參考的文字（字元）",
+      "charactersDesc": "這些訊息最多有多少交給模型。0 表示不限制。"
+    },
+    "autoGenerateTitle": "自動產生對話標題",
+    "autoGenerateTitleDesc": "自動把新對話概括成標題。關閉後保留預設標題，直到您自己改名。"
   },
   "hardware": {
     "os": "作業系統",
@@ -166,7 +178,9 @@
     "verboseLogs": "詳細伺服器日誌",
     "verboseLogsDesc": "啟用詳細伺服器日誌以進行偵錯。",
     "proxyTimeout": "請求逾時",
-    "proxyTimeoutDesc": "等待本地模型回應的時間（秒）。"
+    "proxyTimeoutDesc": "等待本地模型回應的時間（秒）。",
+    "trustLocalNetwork": "信任區域網路",
+    "trustLocalNetworkDesc": "透過內網位址（例如 192.168.1.20）傳來的請求直接接受，不必列在上面。"
   },
   "general": {
     "showInFinder": "在 Finder 中顯示",
@@ -339,7 +353,7 @@
     "variables": "環境變數",
     "variablesDesc": "AppContainer 裡的命令能看到本程式的哪些環境變數，以空格分隔。* 代表全部，裡面可能有金鑰和密碼。暫存資料夾始終用 AppContainer 自己的。",
     "mostShells": "每個對話的 Shell 數量上限",
-    "mostShellsDesc": "模型在一個對話裡最多可以同時開啟多少個。什麼時候開新的、命令在哪個裡執行，都由模型決定。設為 1 時，必須等上一個命令結束才能執行下一個。"
+    "mostShellsDesc": "模型在一個對話裡最多可以同時開啟多少個。什麼時候開新的、命令在哪個裡執行，都由模型決定。設為 1 時，所有命令依序排隊。"
   },
   "prompts": {
     "description": "JanAbliterated 自己告訴模型的所有內容。沒有在這裡改過的文字會一直跟隨預設值。",
@@ -371,18 +385,20 @@
     "notesDescription": "JanAbliterated 附加在工具回傳結果裡的提示。清空的提示不會附加。"
   },
   "memories": {
-    "description": "回答下方的「Remember this」按鈕儲存的內容。每個對話的每則新訊息都會附上這些筆記，最新的優先，總共不超過 2 KB。",
+    "description": "回答下方的「Remember this」按鈕儲存的內容。每個對話的每則新訊息都會附上這些筆記，最新的優先。",
     "openFolder": "開啟資料夾",
     "add": "新增",
     "empty": "還沒有記憶。",
     "edit": "編輯記憶",
-    "editDesc": "每則筆記只寫一個主題。超過 2 KB 的筆記不會傳送。",
+    "editDesc": "每則筆記只寫一個主題。超過上限的筆記不會傳送。",
     "namePlaceholder": "名稱",
     "contentPlaceholder": "內容",
     "loadFailed": "無法載入記憶",
     "saveFailed": "無法儲存",
     "deleteFailed": "無法刪除",
-    "revealFailed": "無法開啟資料夾"
+    "revealFailed": "無法開啟資料夾",
+    "limit": "筆記上限（字元）",
+    "limitDesc": "每則訊息最多附上多少。只會附上完整的筆記，放不下的整則略過。0 表示不限制。"
   },
   "askFirst": {
     "web_search": "搜尋前先問我",

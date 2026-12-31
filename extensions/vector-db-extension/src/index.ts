@@ -89,7 +89,8 @@ export default class VectorDBExt extends VectorDBExtension {
     const text = await ragApi.parseDocument(
       file.path,
       file.type || 'application/octet-stream',
-      opts.convertLineEndings
+      opts.convertLineEndings,
+      opts.pdfCharacters
     )
     const chunks = await this.chunkText(text, opts.chunkSize, opts.chunkOverlap)
 
@@ -251,7 +252,8 @@ export default class VectorDBExt extends VectorDBExtension {
     const text = await ragApi.parseDocument(
       file.path,
       file.type || 'application/octet-stream',
-      opts.convertLineEndings
+      opts.convertLineEndings,
+      opts.pdfCharacters
     )
     const chunks = await this.chunkText(text, opts.chunkSize, opts.chunkOverlap)
     if (!chunks.length) {

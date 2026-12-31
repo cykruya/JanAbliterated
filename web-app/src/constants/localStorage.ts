@@ -13,6 +13,7 @@ export const localStorageKey = {
   settingImageAttachments: 'setting-image-attachments',
   settingChatShell: 'setting-chat-shell',
   settingPrompts: 'setting-prompts',
+  settingMemories: 'setting-memories',
   settingHardware: 'setting-hardware',
   settingVulkan: 'setting-vulkan',
   toolApproval: 'tool-approval',

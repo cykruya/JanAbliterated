@@ -70,6 +70,8 @@ function LocalAPIServerContent() {
     apiPrefix,
     apiKey,
     trustedHosts,
+    trustLocalNetwork,
+    setTrustLocalNetwork,
     proxyTimeout,
     enableServerToolExecution,
     setEnableServerToolExecution,
@@ -166,6 +168,7 @@ function LocalAPIServerContent() {
             prefix: apiPrefix,
             apiKey,
             trustedHosts,
+            trustLocalNetwork,
             isCorsEnabled: corsEnabled,
             isVerboseEnabled: verboseLogs,
             proxyTimeout: proxyTimeout,
@@ -345,6 +348,22 @@ function LocalAPIServerContent() {
                     <div className="pt-1">
                       <TrustedHostsInput isServerRunning={isServerRunning} />
                     </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium">
+                        {t('settings:localApiServer.trustLocalNetwork')}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {t('settings:localApiServer.trustLocalNetworkDesc')}
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label={t('settings:localApiServer.trustLocalNetwork')}
+                      checked={trustLocalNetwork}
+                      onCheckedChange={setTrustLocalNetwork}
+                      disabled={isServerRunning}
+                    />
                   </div>
                   <div className="flex items-center justify-between">
                     <div className="space-y-0.5">

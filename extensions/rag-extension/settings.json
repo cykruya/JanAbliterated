@@ -28,6 +28,13 @@
     "controllerProps": { "value": true }
   },
   {
+    "key": "pdf_characters",
+    "titleKey": "settings:attachments.pdfCharacters",
+    "descriptionKey": "settings:attachments.pdfCharactersDesc",
+    "controllerType": "input",
+    "controllerProps": { "value": 50, "type": "number", "min": 0, "step": 1, "textAlign": "right" }
+  },
+  {
     "key": "max_file_size_mb",
     "titleKey": "settings:attachments.maxFile",
     "descriptionKey": "settings:attachments.maxFileDesc",

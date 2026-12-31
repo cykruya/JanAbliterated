@@ -41,6 +41,7 @@ describe('useAttachments', () => {
         parseMode: 'auto',
         autoInlineContextRatio: 0.75,
         convertLineEndings: true,
+        pdfCharacters: 50,
         settingsDefs: [],
         loadSettingsDefs: s.loadSettingsDefs,
         setEnabled: s.setEnabled,
@@ -53,6 +54,7 @@ describe('useAttachments', () => {
         setParseMode: s.setParseMode,
         setAutoInlineContextRatio: s.setAutoInlineContextRatio,
         setConvertLineEndings: s.setConvertLineEndings,
+        setPdfCharacters: s.setPdfCharacters,
       }
     }
     useAttachments.setState(initialState, true)
@@ -332,6 +334,12 @@ describe('useAttachments', () => {
         key: 'convert_line_endings',
         stateKey: 'convertLineEndings',
         value: false,
+      },
+      {
+        name: 'setPdfCharacters',
+        key: 'pdf_characters',
+        stateKey: 'pdfCharacters',
+        value: 0,
       },
     ] as const
 

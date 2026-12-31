@@ -179,7 +179,9 @@
     "proxyTimeoutDesc": "Tiempo de espera para una respuesta del modelo local, en segundos.",
     "defaultModel": "Modelo predeterminado del servidor API local",
     "defaultModelDesc": "Modelo local a cargar automáticamente cuando el servidor se inicia.",
-    "defaultModelPlaceholder": "Selecciona un modelo local"
+    "defaultModelPlaceholder": "Selecciona un modelo local",
+    "trustLocalNetwork": "Confiar en la red local",
+    "trustLocalNetworkDesc": "Las solicitudes a una dirección de una red privada, como 192.168.1.20, se aceptan sin figurar arriba."
   },
   "general": {
     "showInFinder": "Mostrar en Finder",
@@ -539,18 +541,20 @@
     "notesDescription": "Lo que JanAbliterated añade a los resultados de las herramientas. Una nota vacía no se añade."
   },
   "memories": {
-    "description": "Lo que ha guardado el botón «Remember this» debajo de una respuesta. Cada mensaje nuevo de cada chat lleva estas notas, primero las más recientes, hasta 2 KB en total.",
+    "description": "Lo que ha guardado el botón «Remember this» debajo de una respuesta. Cada mensaje nuevo de cada chat lleva estas notas, primero las más recientes.",
     "openFolder": "Abrir carpeta",
     "add": "Añadir",
     "empty": "Aún no hay recuerdos.",
     "edit": "Editar recuerdo",
-    "editDesc": "Un tema por nota. Una nota de más de 2 KB nunca se envía.",
+    "editDesc": "Un tema por nota. Una nota que supera el límite nunca se envía.",
     "namePlaceholder": "Nombre",
     "contentPlaceholder": "Contenido",
     "loadFailed": "No se pudieron cargar los recuerdos",
     "saveFailed": "No se pudo guardar",
     "deleteFailed": "No se pudo eliminar",
-    "revealFailed": "No se pudo abrir la carpeta"
+    "revealFailed": "No se pudo abrir la carpeta",
+    "limit": "Límite de las notas (caracteres)",
+    "limitDesc": "Cuánto se envía como máximo con cada mensaje. Solo se envían notas enteras. 0 significa sin límite."
   },
   "askFirst": {
     "web_search": "Preguntar antes de buscar",

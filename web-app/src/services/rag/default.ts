@@ -97,7 +97,8 @@ export class DefaultRAGService implements RAGService {
   async parseDocument(
     path: string,
     type?: string,
-    convertLineEndings?: boolean
+    convertLineEndings?: boolean,
+    pdfCharacters?: number
   ): Promise<string> {
     try {
       const ext = ExtensionManager.getInstance().get<RAGExtension>(
@@ -106,7 +107,8 @@ export class DefaultRAGService implements RAGService {
       const parsed = await ext?.parseDocument?.(
         path,
         type,
-        convertLineEndings
+        convertLineEndings,
+        pdfCharacters
       )
       return parsed ?? ''
     } catch (e) {

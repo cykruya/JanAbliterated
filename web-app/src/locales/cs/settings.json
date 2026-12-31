@@ -172,7 +172,9 @@
     "verboseLogs": "Podrobné záznamy serveru",
     "verboseLogsDesc": "Povolit detailní záznamy serveru pro ladění.",
     "proxyTimeout": "Časový limit požadavku",
-    "proxyTimeoutDesc": "Doba čekání na odpověď od lokálního modelu, sekundy."
+    "proxyTimeoutDesc": "Doba čekání na odpověď od lokálního modelu, sekundy.",
+    "trustLocalNetwork": "Důvěřovat místní síti",
+    "trustLocalNetworkDesc": "Požadavky na adresu v privátní síti, například 192.168.1.20, se přijímají, aniž by byla uvedena výše."
   },
   "general": {
     "showInFinder": "Zobrazit ve Finderu",
@@ -348,18 +350,20 @@
     "notesDescription": "Co JanAbliterated přidává k výsledkům nástrojů. Prázdná poznámka se nepřidá."
   },
   "memories": {
-    "description": "Co uložilo tlačítko „Remember this“ pod odpovědí. Každá nová zpráva v každém chatu s sebou nese tyto poznámky, nejnovější první, celkem nejvýše 2 KB.",
+    "description": "Co uložilo tlačítko „Remember this“ pod odpovědí. Každá nová zpráva v každém chatu s sebou nese tyto poznámky, nejnovější první.",
     "openFolder": "Otevřít složku",
     "add": "Přidat",
     "empty": "Zatím žádné vzpomínky.",
     "edit": "Upravit vzpomínku",
-    "editDesc": "Jedno téma na poznámku. Poznámka delší než 2 KB se nikdy neodešle.",
+    "editDesc": "Jedno téma na poznámku. Poznámka delší než limit se nikdy neodešle.",
     "namePlaceholder": "Název",
     "contentPlaceholder": "Obsah",
     "loadFailed": "Vzpomínky se nepodařilo načíst",
     "saveFailed": "Nepodařilo se uložit",
     "deleteFailed": "Nepodařilo se smazat",
-    "revealFailed": "Složku se nepodařilo otevřít"
+    "revealFailed": "Složku se nepodařilo otevřít",
+    "limit": "Limit pro poznámky (znaky)",
+    "limitDesc": "Kolik se jich nejvýše posílá s každou zprávou. Posílají se jen celé poznámky. 0 znamená bez omezení."
   },
   "askFirst": {
     "web_search": "Ptát se před hledáním",

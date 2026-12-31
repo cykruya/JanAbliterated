@@ -235,9 +235,10 @@ describe('ingestFile (thread)', () => {
       chunkSize: 100,
       chunkOverlap: 10,
       convertLineEndings: true,
+      pdfCharacters: 7,
     } as any)
 
-    expect(mockRag.parseDocument).toHaveBeenCalledWith('/a', 'text/plain', true)
+    expect(mockRag.parseDocument).toHaveBeenCalledWith('/a', 'text/plain', true, 7)
     expect(mockVecdb.createCollection).toHaveBeenCalledWith('attachments_t1', 3)
     expect(mockVecdb.insertChunks).toHaveBeenCalledWith('attachments_t1', 'f1', [
       { text: 'c1', embedding: [0.1, 0.2, 0.3] },

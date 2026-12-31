@@ -2,17 +2,19 @@ import { generateText } from 'ai'
 import { ModelFactory } from './model-factory'
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { prompt } from '@/hooks/usePrompts'
+import { useInterfaceSettings } from '@/hooks/useInterfaceSettings'
 import { BACKGROUND_THREAD_ID, CHAT_SLOT_ID } from '@/constants/models'
 
-const MAX_TITLE_WORDS = 10
-const MAX_PROMPT_LENGTH = 1500
-
 function buildSummarizePrompt(transcript: string): string {
+  const { words, characters } = useInterfaceSettings.getState().titleLimits
   const truncated =
-    transcript.length > MAX_PROMPT_LENGTH
-      ? transcript.slice(0, MAX_PROMPT_LENGTH) + '...'
+    characters > 0 && transcript.length > characters
+      ? transcript.slice(0, characters) + '...'
       : transcript
-  return prompt('title', { conversation: truncated })
+  return prompt('title', {
+    words: words > 0 ? String(words) : undefined,
+    conversation: truncated,
+  })
 }
 
 /**
@@ -47,8 +49,8 @@ export function cleanTitle(raw: string): string | null {
   text = text.replace(/[^\p{L}\p{N}\s]/gu, '').trim()
 
   // Enforce word limit
-  const words = text.split(/\s+/).slice(0, MAX_TITLE_WORDS)
-  text = words.join(' ')
+  const { words } = useInterfaceSettings.getState().titleLimits
+  if (words > 0) text = text.split(/\s+/).slice(0, words).join(' ')
 
   if (!text || text.length < 2) return null
 

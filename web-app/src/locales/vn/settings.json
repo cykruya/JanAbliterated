@@ -166,7 +166,9 @@
     "verboseLogs": "Nhật ký máy chủ chi tiết",
     "verboseLogsDesc": "Bật nhật ký máy chủ chi tiết để gỡ lỗi.",
     "proxyTimeout": "Hết thời gian chờ yêu cầu",
-    "proxyTimeoutDesc": "Thời gian chờ phản hồi từ mô hình cục bộ (tính bằng giây)."
+    "proxyTimeoutDesc": "Thời gian chờ phản hồi từ mô hình cục bộ (tính bằng giây).",
+    "trustLocalNetwork": "Tin cậy mạng cục bộ",
+    "trustLocalNetworkDesc": "Yêu cầu tới địa chỉ thuộc mạng riêng, chẳng hạn 192.168.1.20, được chấp nhận mà không cần liệt kê ở trên."
   },
   "general": {
     "showInFinder": "Hiển thị trong Finder",
@@ -316,18 +318,20 @@
     "notesDescription": "Những gì JanAbliterated thêm vào kết quả của công cụ. Ghi chú để trống sẽ không được thêm."
   },
   "memories": {
-    "description": "Những gì nút “Remember this” bên dưới câu trả lời đã lưu. Mỗi tin nhắn mới trong mọi cuộc trò chuyện đều kèm các ghi chú này, mới nhất trước, tổng cộng tối đa 2 KB.",
+    "description": "Những gì nút “Remember this” bên dưới câu trả lời đã lưu. Mỗi tin nhắn mới trong mọi cuộc trò chuyện đều kèm các ghi chú này, mới nhất trước.",
     "openFolder": "Mở thư mục",
     "add": "Thêm",
     "empty": "Chưa có ghi nhớ nào.",
     "edit": "Sửa ghi nhớ",
-    "editDesc": "Mỗi ghi chú một chủ đề. Ghi chú dài hơn 2 KB không bao giờ được gửi.",
+    "editDesc": "Mỗi ghi chú một chủ đề. Ghi chú dài hơn giới hạn không bao giờ được gửi.",
     "namePlaceholder": "Tên",
     "contentPlaceholder": "Nội dung",
     "loadFailed": "Không tải được các ghi nhớ",
     "saveFailed": "Không lưu được",
     "deleteFailed": "Không xóa được",
-    "revealFailed": "Không mở được thư mục"
+    "revealFailed": "Không mở được thư mục",
+    "limit": "Giới hạn ghi chú (ký tự)",
+    "limitDesc": "Lượng ghi chú tối đa gửi kèm mỗi tin nhắn. Chỉ gửi trọn từng ghi chú. 0 nghĩa là không giới hạn."
   },
   "askFirst": {
     "web_search": "Hỏi trước khi tìm kiếm",

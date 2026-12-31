@@ -166,7 +166,9 @@
     "verboseLogs": "Log Server Verbose",
     "verboseLogsDesc": "Aktifkan log server terperinci untuk debugging.",
     "proxyTimeout": "Permintaan melebihi batas waktu",
-    "proxyTimeoutDesc": "Waktu tunggu untuk respons dari model lokal dalam detik."
+    "proxyTimeoutDesc": "Waktu tunggu untuk respons dari model lokal dalam detik.",
+    "trustLocalNetwork": "Percayai jaringan lokal",
+    "trustLocalNetworkDesc": "Permintaan ke alamat jaringan pribadi, misalnya 192.168.1.20, diterima tanpa harus dicantumkan di atas."
   },
   "general": {
     "showInFinder": "Tampilkan di Finder",
@@ -316,18 +318,20 @@
     "notesDescription": "Yang ditambahkan JanAbliterated ke hasil alat. Catatan yang dikosongkan tidak ditambahkan."
   },
   "memories": {
-    "description": "Yang disimpan tombol “Remember this” di bawah jawaban. Setiap pesan baru di setiap obrolan membawa catatan ini, yang terbaru dahulu, paling banyak 2 KB seluruhnya.",
+    "description": "Yang disimpan tombol “Remember this” di bawah jawaban. Setiap pesan baru di setiap obrolan membawa catatan ini, yang terbaru dahulu.",
     "openFolder": "Buka Folder",
     "add": "Tambah",
     "empty": "Belum ada memori.",
     "edit": "Edit Memori",
-    "editDesc": "Satu topik per catatan. Catatan yang lebih dari 2 KB tidak pernah dikirim.",
+    "editDesc": "Satu topik per catatan. Catatan yang melebihi batas tidak pernah dikirim.",
     "namePlaceholder": "Nama",
     "contentPlaceholder": "Isi",
     "loadFailed": "Tidak dapat memuat memori",
     "saveFailed": "Tidak dapat menyimpan",
     "deleteFailed": "Tidak dapat menghapus",
-    "revealFailed": "Tidak dapat membuka folder"
+    "revealFailed": "Tidak dapat membuka folder",
+    "limit": "Batas catatan (karakter)",
+    "limitDesc": "Paling banyak berapa yang dikirim dengan setiap pesan. Hanya catatan utuh yang dikirim. 0 berarti tanpa batas."
   },
   "askFirst": {
     "web_search": "Tanya sebelum mencari",

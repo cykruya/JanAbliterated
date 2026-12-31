@@ -41,6 +41,8 @@ export interface VectorDBIngestOptions {
   chunkOverlap: number
   /** Make every CRLF of a text file an LF before it is divided. */
   convertLineEndings?: boolean
+  /** Less text than this in a PDF, not counting spaces, means that it is a scan. */
+  pdfCharacters?: number
 }
 
 /**

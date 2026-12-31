@@ -68,10 +68,25 @@ Press **Search** under **Try it** to run a search with these settings. If result
 **Enable Web Search** and ask a model that supports tools: "Search the web for today's
 news about space travel."
 
-**Wait for an answer** says how long a search, or a page the model opens, may take: 30 seconds by default, and as long as it
-needs with `0`.
-
 </Steps>
+
+### Limits
+
+`0` lifts a limit, and an empty field goes back to the default.
+
+| Setting | Default | |
+| --- | --- | --- |
+| **Wait for an answer** | 30 seconds | For a search, and for a page the model opens |
+| **Results of a search** | 5 | If the model does not say how many it wants |
+| **Most results of a search** | 20 | The model does not get more, whatever it asks for |
+| **Text of a result** | 500 characters | What a result says of its page is cut after this |
+| **Size of an answer** | 16 MB | A larger page or answer counts as an error |
+
+**Name of the browser** is what websites are told that JanAbliterated is. Many turn away what is no browser. For the search
+service, a `User-Agent` line under **Headers** counts more.
+
+With **Ask before a search** and **Ask before reading a page**, the model needs your permission each time. Both are off unless you
+turn them on.
 
 ### Macros
 
@@ -80,7 +95,7 @@ JanAbliterated replaces these [macros](/docs/desktop/settings#macros) in the URL
 | Macro | Stands for |
 | --- | --- |
 | `$(QUERY)` | The search words |
-| `$(COUNT)` | The number of results the model asked for: 5 if it does not say, 20 at most |
+| `$(COUNT)` | The number of results the model asked for, within the [limits](#limits) |
 | `$(APIKEY)` | The key from **API key** |
 
 Special characters are escaped to suit the URL or the body. Headers can contain `$(APIKEY)`; a header line with it

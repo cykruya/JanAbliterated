@@ -179,7 +179,9 @@
     "proxyTimeoutDesc": "로컬 모델의 응답을 기다리는 시간입니다(초 단위).",
     "defaultModel": "로컬 API 서버 기본 모델",
     "defaultModelDesc": "서버가 시작될 때 자동으로 로드할 로컬 모델입니다.",
-    "defaultModelPlaceholder": "로컬 모델 선택"
+    "defaultModelPlaceholder": "로컬 모델 선택",
+    "trustLocalNetwork": "로컬 네트워크 신뢰",
+    "trustLocalNetworkDesc": "192.168.1.20 같은 사설 네트워크 주소로 온 요청은 위에 적혀 있지 않아도 받아들입니다."
   },
   "general": {
     "showInFinder": "Finder에서 보기",
@@ -539,18 +541,20 @@
     "notesDescription": "JanAbliterated가 도구의 결과에 덧붙이는 안내입니다. 비워 둔 안내는 덧붙이지 않습니다."
   },
   "memories": {
-    "description": "답변 아래의 ‘Remember this’ 버튼으로 저장한 내용입니다. 모든 채팅의 새 메시지에 최신 메모부터 모두 합해 2KB까지 함께 전달됩니다.",
+    "description": "답변 아래의 ‘Remember this’ 버튼으로 저장한 내용입니다. 모든 채팅의 새 메시지에 최신 메모부터 함께 전달됩니다.",
     "openFolder": "폴더 열기",
     "add": "추가",
     "empty": "아직 메모리가 없습니다.",
     "edit": "메모리 편집",
-    "editDesc": "메모 하나에는 한 가지 주제만 적으세요. 2KB를 넘는 메모는 전송되지 않습니다.",
+    "editDesc": "메모 하나에는 한 가지 주제만 적으세요. 한도를 넘는 메모는 전송되지 않습니다.",
     "namePlaceholder": "이름",
     "contentPlaceholder": "내용",
     "loadFailed": "메모리를 불러올 수 없습니다",
     "saveFailed": "저장할 수 없습니다",
     "deleteFailed": "삭제할 수 없습니다",
-    "revealFailed": "폴더를 열 수 없습니다"
+    "revealFailed": "폴더를 열 수 없습니다",
+    "limit": "메모 한도(문자 수)",
+    "limitDesc": "메시지마다 함께 보내는 최대 분량입니다. 메모는 전체가 들어갈 때만 보냅니다. 0은 제한 없음을 뜻합니다."
   },
   "askFirst": {
     "web_search": "검색하기 전에 묻기",

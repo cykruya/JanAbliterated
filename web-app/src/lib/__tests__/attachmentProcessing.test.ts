@@ -302,7 +302,12 @@ describe('processAttachmentsForSend', () => {
         } as any,
         parsePreference: 'inline',
       })
-      expect(parseDocument).toHaveBeenCalledWith('/tmp/report.pdf', 'pdf', convert)
+      expect(parseDocument).toHaveBeenCalledWith(
+        '/tmp/report.pdf',
+        'pdf',
+        convert,
+        50
+      )
     })
 
     it('refuses to include what is no text', async () => {

@@ -23,6 +23,7 @@ vi.mock('@janhq/core', () => ({
 import {
   useImageAttachmentConfig,
   clampImageSizeMB,
+  isTooLarge,
   DEFAULT_MAX_IMAGE_SIZE_MB,
   MIN_MAX_IMAGE_SIZE_MB,
   MAX_MAX_IMAGE_SIZE_MB,
@@ -74,7 +75,25 @@ describe('useImageAttachmentConfig', () => {
     await vi.waitFor(() => {
       expect(
         JSON.parse(disk.get('setting-image-attachments') ?? '{}').state
-      ).toEqual({ maxImageSizeMB: 40 })
+      ).toMatchObject({ maxImageSizeMB: 40 })
+    })
+  })
+
+  it('keeps the limits for sound and video, 0 being none', async () => {
+    expect(isTooLarge(26 * 1024 * 1024, 25)).toBe(true)
+    expect(isTooLarge(25 * 1024 * 1024, 25)).toBe(false)
+    expect(isTooLarge(1e12, 0)).toBe(false)
+    disk.set(
+      'setting-image-attachments',
+      JSON.stringify({
+        state: { maxAudioSizeMB: 0, maxVideoSizeMB: 'x' },
+        version: 0,
+      })
+    )
+    await useImageAttachmentConfig.persist.rehydrate()
+    expect(useImageAttachmentConfig.getState()).toMatchObject({
+      maxAudioSizeMB: 0,
+      maxVideoSizeMB: 100,
     })
   })
 

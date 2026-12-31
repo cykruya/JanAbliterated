@@ -8,6 +8,17 @@ export const DEFAULT_MAX_IMAGE_SIZE_MB = 10
 export const MIN_MAX_IMAGE_SIZE_MB = 1
 export const MAX_MAX_IMAGE_SIZE_MB = 100
 
+/** For sound and video, which are sent inline, too. With 0, there is no limit. */
+export const DEFAULT_MAX_AUDIO_SIZE_MB = 25
+export const DEFAULT_MAX_VIDEO_SIZE_MB = 100
+
+const isLimit = (value: unknown): value is number =>
+  typeof value === 'number' && value >= 0
+
+/** Whether a file of so many bytes is larger than that. */
+export const isTooLarge = (bytes: number, maxMB: number) =>
+  maxMB > 0 && bytes > maxMB * 1024 * 1024
+
 /**
  * Coerce an arbitrary value to a whole number of MB within the allowed range.
  * Non-numeric input returns `fallback`.
@@ -35,6 +46,10 @@ type ImageAttachmentConfigState = {
    */
   maxImageSizeMB: number
   setMaxImageSizeMB: (value: number) => void
+  maxAudioSizeMB: number
+  setMaxAudioSizeMB: (value: number) => void
+  maxVideoSizeMB: number
+  setMaxVideoSizeMB: (value: number) => void
 }
 
 export const useImageAttachmentConfig = create<ImageAttachmentConfigState>()(
@@ -43,20 +58,32 @@ export const useImageAttachmentConfig = create<ImageAttachmentConfigState>()(
       maxImageSizeMB: DEFAULT_MAX_IMAGE_SIZE_MB,
       setMaxImageSizeMB: (value) =>
         set({ maxImageSizeMB: clampImageSizeMB(value, get().maxImageSizeMB) }),
+      maxAudioSizeMB: DEFAULT_MAX_AUDIO_SIZE_MB,
+      setMaxAudioSizeMB: (maxAudioSizeMB) => set({ maxAudioSizeMB }),
+      maxVideoSizeMB: DEFAULT_MAX_VIDEO_SIZE_MB,
+      setMaxVideoSizeMB: (maxVideoSizeMB) => set({ maxVideoSizeMB }),
     }),
     {
       name: localStorageKey.settingImageAttachments,
       storage: createJSONStorage(() => backendStorage),
       skipHydration: true,
       // A hand-edited or corrupt record must not disable the limit.
-      merge: (persisted, current) => ({
-        ...current,
-        maxImageSizeMB: clampImageSizeMB(
-          (persisted as Partial<ImageAttachmentConfigState> | undefined)
-            ?.maxImageSizeMB,
-          current.maxImageSizeMB
-        ),
-      }),
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<ImageAttachmentConfigState>
+        return {
+          ...current,
+          maxImageSizeMB: clampImageSizeMB(
+            saved.maxImageSizeMB,
+            current.maxImageSizeMB
+          ),
+          maxAudioSizeMB: isLimit(saved.maxAudioSizeMB)
+            ? saved.maxAudioSizeMB
+            : current.maxAudioSizeMB,
+          maxVideoSizeMB: isLimit(saved.maxVideoSizeMB)
+            ? saved.maxVideoSizeMB
+            : current.maxVideoSizeMB,
+        }
+      },
     }
   )
 )

@@ -443,7 +443,8 @@ export const processAttachmentsForSend = async (
             .parseDocument?.(
               doc.path,
               doc.fileType,
-              useAttachments.getState().convertLineEndings
+              useAttachments.getState().convertLineEndings,
+              useAttachments.getState().pdfCharacters
             )
         } catch (err) {
           // Whatever the user has chosen is what is done, or it is said that it cannot be.

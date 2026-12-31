@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { cleanTitle, generateThreadTitle } from '../thread-title-summarizer'
 import { BACKGROUND_THREAD_ID, CHAT_SLOT_ID } from '@/constants/models'
+import {
+  DEFAULT_TITLE_LIMITS,
+  useInterfaceSettings,
+} from '@/hooks/useInterfaceSettings'
 
 // Mock AI SDK generateText
 const mockGenerateText = vi.fn()
@@ -56,11 +60,15 @@ describe('cleanTitle', () => {
     expect(cleanTitle('Tabs\tand\tnewlines\n')).toBe('Tabs and newlines')
   })
 
-  it('enforces word limit of 10', () => {
+  it('enforces the word limit, unless there is none', () => {
     const longTitle =
       'One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve'
     const result = cleanTitle(longTitle)
     expect(result).toBe('One Two Three Four Five Six Seven Eight Nine Ten')
+    const { setTitleLimits } = useInterfaceSettings.getState()
+    setTitleLimits({ words: 0 })
+    expect(cleanTitle(longTitle)).toBe(longTitle)
+    setTitleLimits(DEFAULT_TITLE_LIMITS)
   })
 
   it('keeps unicode characters', () => {
@@ -109,6 +117,21 @@ describe('generateThreadTitle', () => {
     mockSelectedProvider = 'test-provider'
     mockGetProviderByName.mockReturnValue(mockProvider)
     mockCreateModel.mockResolvedValue(mockModel)
+  })
+
+  it('tells the model what the user has set', async () => {
+    mockGenerateText.mockResolvedValue({ text: 'x y' })
+    const asked = async () => {
+      await generateThreadTitle('0123456789', new AbortController().signal)
+      return mockGenerateText.mock.lastCall![0].messages[0].content as string
+    }
+    const { setTitleLimits } = useInterfaceSettings.getState()
+    expect(await asked()).toMatch(/\nUse at most 10 words\.\n[^]*0123456789$/)
+    setTitleLimits({ words: 0, characters: 4 })
+    const text = await asked()
+    expect(text).not.toContain('words')
+    expect(text).toMatch(/\n0123\.\.\.$/)
+    setTitleLimits(DEFAULT_TITLE_LIMITS)
   })
 
   it('returns a cleaned title on success', async () => {
