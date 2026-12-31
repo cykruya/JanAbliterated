@@ -1,14 +1,17 @@
 /*
- * What JanAbliterated and ssh-bridge tell each other. All of it is calls of Windows, on every system.
+ * What JanAbliterated and ssh-bridge tell each other: calls of functions of Windows, on every system. Each
+ * has the name it has in kernel32.dll, its parameters in their order, and does what it does there.
  *
- * In a message, all numbers are little-endian, and nothing is between them. BOOL, DWORD and HANDLE have
- * 4 bytes, and WORD has 2. All texts are UTF-16LE. No pointer means anything to the other side, so
- * what it leads to is there in its place, also within a structure:
+ * In a message, all numbers are little-endian, and nothing is between them. BOOL, DWORD, HANDLE and PVOID have
+ * 4 bytes, WORD has 2, and BOOLEAN has 1. All texts are UTF-16LE, and none has a 0 at the end. No pointer
+ * means anything to the other side, so what it leads to is there in its place, also within a structure:
  *
  *   struct FlatPtr {
  *     uint32_t DataLength;                 // 0 is nullptr
  *     unsigned char Data[DataLength];
  *   };
+ *
+ * A structure without pointers is as it is in the memory of Windows on i386.
  *
  * Every message begins with what it is, and how much there is to pass over if nobody knows that:
  *
@@ -17,22 +20,25 @@
  *     uint32_t ParamLength;                // of what comes after this
  *   };
  *
- * Jan asks one thing after the other, and there is one answer to each, in the same order. It has
- * the same MethodCRC. Whatever a function writes to where a pointer leads is not in the question, but in the answer:
+ * Jan asks one thing after the other, and there is one answer to each, in the same order. It has the
+ * same MethodCRC. A pointer to where a function writes is not in the question. What is there then is in the answer:
  *
  *   struct Result {
  *     UnknownCommand Identifier;
- *     BOOL Return;                         // or what else the function gives
- *     DWORD LastError;                     // of Windows, on every system. 120 if this does not know the method
- *     // and here a FlatPtr for each of those pointers, in their order
+ *     DWORD Return;                        // whatever the function returns
+ *     DWORD LastError;                     // of Windows, on every system. 0 if it has worked, and 120 if this does not know the method
+ *     // and here a FlatPtr for each of those pointers, in their order, if it has worked
  *   };
  *
  * One ssh-bridge stays and is asked for everything but a shell. For each shell, there is another
  * one over a connection of its own, which it hands over. They are the same program.
+ *
+ * What a connection has opened or made goes with it: handles are closed, and temporary files and folders deleted.
  */
 
 /*
- * The first message is from ssh-bridge. Something else may have been printed before it.
+ * This one is no function of Windows. It is the first message, and from ssh-bridge. Something else may
+ * have been printed before it.
  *
  *   struct Hello {
  *     UnknownCommand Identifier;
@@ -46,17 +52,13 @@
 #define MAGIC 0x42485353 /* SSHB */
 #define VERSION 1
 
-/*
- * CreateProcessW. The standard handles are those of Windows itself for this connection: STD_INPUT_HANDLE,
- * STD_OUTPUT_HANDLE and STD_ERROR_HANDLE. With them, the connection belongs to the new process: what comes
- * after the answer is what that prints, and what it is to read, and there are no more messages.
- * Where that is possible, ssh-bridge becomes the process. Otherwise it waits for its end, says
- * ProcessExited on stderr, as not every SSH server passes an exit code on as it is, and ends with the same one.
+/* --------------------------------------------------------- processes --
  *
- * PIPE between two of the character 1 in lpCommandLine becomes the number of the handle hStdInput, and the
- * process has nothing on its standard input then.
+ * If hStdOutput is that of the connection itself, which GetStdHandle gives, the connection belongs to the new
+ * process: what comes after the answer is what that prints, and what it is to read, and there are no more messages.
+ * Where that is possible, ssh-bridge becomes the process. Otherwise it waits for its end, and ends with the same exit code.
  *
- *   struct StartProcess {
+ *   struct CreateProcessW {
  *     UnknownCommand Identifier;
  *     FlatPtr lpApplicationName, lpCommandLine;
  *     FlatPtr lpProcessAttributes, lpThreadAttributes;
@@ -77,45 +79,96 @@
  *   };
  *   struct PROCESS_INFORMATION { HANDLE hProcess, hThread; DWORD dwProcessId, dwThreadId; };
  */
-#define START_PROCESS 0xFE02
-/* From ssh-bridge, whenever one that it has started ends: struct { UnknownCommand Identifier; DWORD dwProcessId, dwExitCode; } */
-#define PROCESS_EXITED 0x9CF5
-
-/* At the console of that process: struct { UnknownCommand Identifier; DWORD dwProcessId, dwCtrlEvent; } */
-#define GENERATE_CONSOLE_CTRL_EVENT 0xD33A
-/* The same: struct { UnknownCommand Identifier; DWORD dwProcessId; FlatPtr lpBuffer; } The buffer is INPUT_RECORD[], of 20 bytes each. */
-#define WRITE_CONSOLE_INPUT 0xD92D
-
-/* With all it has started, if bTree, and with so long a wait until it is gone: struct { UnknownCommand Identifier; DWORD dwProcessId, uExitCode; BOOL bTree; DWORD dwMilliseconds; } */
+#define CREATE_PROCESS 0xE3F2
+/* DWORD dwDesiredAccess; BOOL bInheritHandle; DWORD dwProcessId */
+#define OPEN_PROCESS 0x4BA7
+/* HANDLE hProcess; UINT uExitCode */
 #define TERMINATE_PROCESS 0x78DD
-/* Whether that is to happen when the connection ends: struct { UnknownCommand Identifier; DWORD dwProcessId; BOOL bWatch; } */
-#define WATCH_PROCESS 0x6189
+/* HANDLE hHandle; DWORD dwMilliseconds. Nothing else is done in the meantime. */
+#define WAIT_FOR_SINGLE_OBJECT 0x75C0
+/* HANDLE hProcess. Result: FlatPtr lpExitCode */
+#define GET_EXIT_CODE_PROCESS 0x34E2
+/* HANDLE hObject; PVOID Callback, Context; DWORD dwMilliseconds, dwFlags. Result: FlatPtr phNewWaitObject. Whatever Callback is, the next one is what comes of it. */
+#define REGISTER_WAIT_FOR_SINGLE_OBJECT 0x6325
+/* From ssh-bridge, at any time: struct { UnknownCommand Identifier; PVOID lpParameter; BOOLEAN TimerOrWaitFired; } The first one is the Context from before. */
+#define WAIT_OR_TIMER_CALLBACK 0x938C
+/* HANDLE WaitHandle */
+#define UNREGISTER_WAIT 0x4F80
+/* HANDLE hThread */
+#define RESUME_THREAD 0x8D01
 
-/* As in Windows, and only there: lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile. Return is the HANDLE. */
-#define CREATE_FILE 0x3249
-/* struct { UnknownCommand Identifier; HANDLE hObject; } */
+/* ------------------------------------------------- and all they start --
+ *
+ * What a process starts is in the same job. If that has JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, all of it ends
+ * with the connection.
+ */
+
+/* FlatPtr lpJobAttributes, lpName */
+#define CREATE_JOB_OBJECT 0xDF9C
+/* HANDLE hJob; DWORD JobObjectInformationClass; FlatPtr lpJobObjectInformation; DWORD cbJobObjectInformationLength. For the class 9, it is JOBOBJECT_EXTENDED_LIMIT_INFORMATION, of 112 bytes. LimitFlags is after the first 16. */
+#define SET_INFORMATION_JOB_OBJECT 0xFC61
+/* HANDLE hJob, hProcess */
+#define ASSIGN_PROCESS_TO_JOB_OBJECT 0xA663
+/* HANDLE hJob; UINT uExitCode */
+#define TERMINATE_JOB_OBJECT 0xE907
+
+/* ---------------------------------------------------------- consoles --
+ *
+ * There is one for each shell, and ssh-bridge goes to it for as long as it takes.
+ */
+
+/* DWORD dwProcessId */
+#define ATTACH_CONSOLE 0x357A
+/* Nothing */
+#define FREE_CONSOLE 0xBA84
+/* DWORD dwCtrlEvent, dwProcessGroupId */
+#define GENERATE_CONSOLE_CTRL_EVENT 0xD33A
+/*
+ * HANDLE hConsoleInput; FlatPtr lpBuffer; DWORD nLength. Result: FlatPtr lpNumberOfEventsWritten. The handle is that of CONIN$, and lpBuffer INPUT_RECORD[], of 20 bytes each:
+ *
+ *   struct INPUT_RECORD { WORD EventType, wNothing; BOOL bKeyDown; WORD wRepeatCount, wVirtualKeyCode, wVirtualScanCode; WCHAR UnicodeChar; DWORD dwControlKeyState; };
+ */
+#define WRITE_CONSOLE_INPUT 0x125D
+
+/* ------------------------------------------------- handles and files -- */
+
+/* DWORD nStdHandle. Those of the connection. */
+#define GET_STD_HANDLE 0x92E5
+/* HANDLE hObject; DWORD dwMask, dwFlags */
+#define SET_HANDLE_INFORMATION 0xFF8E
+/* FlatPtr lpFileName; DWORD dwDesiredAccess, dwShareMode; FlatPtr lpSecurityAttributes; DWORD dwCreationDisposition, dwFlagsAndAttributes; HANDLE hTemplateFile. What has FILE_ATTRIBUTE_TEMPORARY goes with the connection. NUL is the file with nothing in it, on every system. */
+#define CREATE_FILE 0x1CCD
+/* HANDLE hFile; FlatPtr lpBuffer; DWORD nNumberOfBytesToWrite; FlatPtr lpOverlapped. Result: FlatPtr lpNumberOfBytesWritten */
+#define WRITE_FILE 0xE9FB
+/* HANDLE hObject */
 #define CLOSE_HANDLE 0x81A7
-
-/* Where the files of the next two are, which go together with ssh-bridge. Result: FlatPtr lpBuffer */
-#define GET_TEMP_FOLDER 0x252C
-/* struct { UnknownCommand Identifier; FlatPtr lpFileName, lpBuffer; } */
-#define SAVE_FILE 0xB92F
-/* struct { UnknownCommand Identifier; FlatPtr lpFileName; } */
-#define DELETE_FILE 0xA97D
-
-/* struct { UnknownCommand Identifier; FlatPtr lpName; } Result: FlatPtr lpBuffer */
-#define GET_ENVIRONMENT_VARIABLE 0x584C
-/* In ASCII, if there is such a name: struct { UnknownCommand Identifier; FlatPtr lpszLongPath; } Result: FlatPtr lpszShortPath */
-#define GET_SHORT_PATH_NAME 0x6D60
+/* FlatPtr lpFileName */
+#define DELETE_FILE 0x3338
+/* DWORD nBufferLength. Result: FlatPtr lpBuffer, with whatever is between a folder and a name there at its end */
+#define GET_TEMP_PATH 0x98E4
+/* FlatPtr lpPathName, lpSecurityAttributes. It goes with the connection, if there is nothing left in it. */
+#define CREATE_DIRECTORY 0xBBAE
+/* FlatPtr lpPathName */
+#define REMOVE_DIRECTORY 0x0613
+/* FlatPtr lpszLongPath; DWORD cchBuffer. Result: FlatPtr lpszShortPath */
+#define GET_SHORT_PATH_NAME 0xC8D9
+/* FlatPtr lpName; DWORD nSize. Result: FlatPtr lpBuffer. If that has no room for all of it, it is nothing, and Return how much it would take. */
+#define GET_ENVIRONMENT_VARIABLE 0xAA60
 
 /* Of the errors of Windows, those that other systems have as well. */
 #define FILE_NOT_FOUND 2
+#define PATH_NOT_FOUND 3
 #define ACCESS_DENIED 5
 #define INVALID_HANDLE 6
 #define GEN_FAILURE 31
 #define INVALID_PARAMETER 87
 #define DISK_FULL 112
 #define CALL_NOT_IMPLEMENTED 120
+#define ALREADY_EXISTS 183
 #define ENVVAR_NOT_FOUND 203
-#define TIMED_OUT 258
 #define NOT_A_DIRECTORY 267
+
+/* What all of them have to know of what comes with the calls. */
+#define NO_HANDLE 0xffffffffU /* INVALID_HANDLE_VALUE, and WAIT_FAILED */
+#define KILL_ON_CLOSE 0x2000 /* JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE */
+#define TEMPORARY 0x100 /* FILE_ATTRIBUTE_TEMPORARY */

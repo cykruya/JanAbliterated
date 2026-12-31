@@ -128,32 +128,76 @@ static int read_all(byte *to, uint count);
 /** One message at once, whoever says it. */
 static void write_message(const byte *bytes, uint count);
 
-/* Each gives what the function returns, sets `last_error` if that is a failure, and puts what it writes into `output`. */
+/** Set if a function has not worked. What it writes to where a pointer leads goes into `output`. */
 static uint last_error;
 static struct bytes output;
-/** Set by what has made this connection that of a process: `hand_over` does the rest, once the answer is there. */
-static int is_handed_over;
-static void hand_over(void);
-/** To be called after each answer. */
-static void after_answer(void);
-static uint start_process(struct reader *from);
-static uint generate_console_ctrl_event(uint process, uint event);
-static uint terminate_process(uint process, uint code, int is_tree, uint milliseconds);
-static uint watch_process(uint process, int is_on);
-static uint get_temp_folder(void);
-static uint save_file(struct flat name, struct flat content);
-static uint delete_file(struct flat name);
-static uint get_environment_variable(struct flat name);
-static uint get_short_path_name(struct flat path);
-#ifdef _WIN32
-static uint write_console_input(uint process, struct flat keys);
-static uint create_file(struct reader *from);
-static uint close_handle(uint handle);
-#endif
 
 static uint fail(uint error) {
   last_error = error;
   return 0;
+}
+#define TAKEN(from) if ((from)->is_wrong) return fail(INVALID_PARAMETER)
+/** For a function that gives a handle, or what one waits for. */
+static uint fail_with_handle(uint error) {
+  last_error = error;
+  return NO_HANDLE;
+}
+
+/** Of a pointer to a number. */
+static void put_number(uint number) {
+  add32(&output, 4);
+  add32(&output, number);
+}
+
+/** Set by what has made this connection that of a process: `hand_over` does the rest, once the answer is there. */
+static int is_handed_over;
+static void hand_over(void);
+
+/** Takes its parameters from the message, and gives what the function returns. */
+typedef uint function(struct reader *from);
+
+/* ----------------------------------------------- what goes with this -- */
+
+/** The temporary files, and the folders: how long the name is, whether it is a folder, and the name as it has come. */
+static struct bytes made;
+
+static int remove_file(struct flat name);
+static int remove_folder(struct flat name);
+
+static uint after_one(uint at) { return at + 8 + read32(made.all + at); }
+
+static void forget_made(struct flat name) {
+  uint at, next, i;
+  for (at = 0; at < made.end; at = next) {
+    next = after_one(at);
+    if (next - at - 8 != name.length) continue;
+    for (i = 0; i < name.length && made.all[at + 8 + i] == name.data[i]; i++);
+    if (i < name.length) continue;
+    copy(made.all + at, made.all + next, made.end - next);
+    made.end -= next - at;
+    return;
+  }
+}
+static void remember_made(struct flat name, int is_folder) {
+  forget_made(name);
+  add32(&made, name.length);
+  add32(&made, (uint)is_folder);
+  add(&made, name.data, name.length);
+}
+
+static void remove_made(void) {
+  int is_folder;
+  uint at;
+  for (is_folder = 0; is_folder < 2; is_folder++) {
+    for (at = 0; at < made.end; at = after_one(at)) {
+      struct flat name;
+      name.length = read32(made.all + at);
+      name.data = made.all + at + 8;
+      if (read32(made.all + at + 4) != (uint)is_folder) continue;
+      if (is_folder) remove_folder(name);
+      else remove_file(name);
+    }
+  }
 }
 
 /* ---------------------------------------------------------- messages -- */
@@ -166,84 +210,73 @@ static void begin(struct bytes *message, uint method) {
 /** Once all is there. */
 static void finish(struct bytes *message) { write32(message->all + 2, message->end - 6); }
 
-/** The answer to a question. What is in `output` comes last. */
-static void answer(uint method, uint result) {
-  static struct bytes message;
-  begin(&message, method);
-  add32(&message, result);
-  add32(&message, last_error);
-  add(&message, output.all, output.end);
-  finish(&message);
-  write_message(message.all, message.end);
-}
+static void say_hello(uint process, struct flat token);
+/** Answers until there is nobody left to ask. */
+static void listen_to_jan(void);
+
+#ifdef _WIN32
+#include "windows.c"
+#else
+#include "unix.c"
+#endif
+
+static const struct {
+  unsigned short method;
+  function *run;
+} methods[] = {
+  {CREATE_PROCESS, create_process},
+  {OPEN_PROCESS, open_process},
+  {TERMINATE_PROCESS, terminate_process},
+  {WAIT_FOR_SINGLE_OBJECT, wait_for_single_object},
+  {CREATE_JOB_OBJECT, create_job_object},
+  {SET_INFORMATION_JOB_OBJECT, set_information_job_object},
+  {ASSIGN_PROCESS_TO_JOB_OBJECT, assign_process_to_job_object},
+  {TERMINATE_JOB_OBJECT, terminate_job_object},
+  {ATTACH_CONSOLE, attach_console},
+  {FREE_CONSOLE, free_console},
+  {GENERATE_CONSOLE_CTRL_EVENT, generate_console_ctrl_event},
+  {GET_STD_HANDLE, get_std_handle},
+  {SET_HANDLE_INFORMATION, set_handle_information},
+  {CREATE_FILE, create_file},
+  {WRITE_FILE, write_file},
+  {CLOSE_HANDLE, close_handle},
+  {DELETE_FILE, delete_file},
+  {GET_TEMP_PATH, get_temp_path},
+  {CREATE_DIRECTORY, create_directory},
+  {REMOVE_DIRECTORY, remove_directory},
+  {GET_ENVIRONMENT_VARIABLE, get_environment_variable},
+#ifdef _WIN32
+  {GET_EXIT_CODE_PROCESS, get_exit_code_process},
+  {REGISTER_WAIT_FOR_SINGLE_OBJECT, register_wait_for_single_object},
+  {UNREGISTER_WAIT, unregister_wait},
+  {RESUME_THREAD, resume_thread},
+  {WRITE_CONSOLE_INPUT, write_console_input},
+  {GET_SHORT_PATH_NAME, get_short_path_name},
+#endif
+};
 
 static void say_hello(uint process, struct flat token) {
-  static const unsigned short methods[] = {
-    START_PROCESS, GENERATE_CONSOLE_CTRL_EVENT, TERMINATE_PROCESS, WATCH_PROCESS, GET_TEMP_FOLDER, SAVE_FILE, DELETE_FILE, GET_ENVIRONMENT_VARIABLE, GET_SHORT_PATH_NAME,
-#ifdef _WIN32
-    WRITE_CONSOLE_INPUT, CREATE_FILE, CLOSE_HANDLE,
-#endif
-  };
   struct bytes message = {0};
   uint i;
   begin(&message, HELLO);
   add32(&message, MAGIC);
   add32(&message, VERSION);
   add32(&message, process);
-  add32(&message, sizeof methods);
-  for (i = 0; i < COUNT(methods); i++) add16(&message, methods[i]);
+  add32(&message, COUNT(methods) * 2);
+  for (i = 0; i < COUNT(methods); i++) add16(&message, methods[i].method);
   add_flat(&message, token.data, token.length);
   finish(&message);
   write_message(message.all, message.end);
 }
 
 static uint call(uint method, struct reader *from) {
-  struct flat first, second;
-  uint process, a, b, c;
-  switch (method) {
-    case START_PROCESS:
-      return start_process(from);
-    case GENERATE_CONSOLE_CTRL_EVENT:
-      process = take32(from), a = take32(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : generate_console_ctrl_event(process, a);
-    case TERMINATE_PROCESS:
-      process = take32(from), a = take32(from), b = take32(from), c = take32(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : terminate_process(process, a, (int)b, c);
-    case WATCH_PROCESS:
-      process = take32(from), a = take32(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : watch_process(process, (int)a);
-    case GET_TEMP_FOLDER:
-      return get_temp_folder();
-    case SAVE_FILE:
-      first = take_flat(from), second = take_flat(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : save_file(first, second);
-    case DELETE_FILE:
-      first = take_flat(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : delete_file(first);
-    case GET_ENVIRONMENT_VARIABLE:
-      first = take_flat(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : get_environment_variable(first);
-    case GET_SHORT_PATH_NAME:
-      first = take_flat(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : get_short_path_name(first);
-#ifdef _WIN32
-    case WRITE_CONSOLE_INPUT:
-      process = take32(from), first = take_flat(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : write_console_input(process, first);
-    case CREATE_FILE:
-      return create_file(from);
-    case CLOSE_HANDLE:
-      a = take32(from);
-      return from->is_wrong ? fail(INVALID_PARAMETER) : close_handle(a);
-#endif
-    default:
-      return fail(CALL_NOT_IMPLEMENTED);
-  }
+  uint i;
+  for (i = 0; i < COUNT(methods); i++) if (methods[i].method == method) return methods[i].run(from);
+  return fail(CALL_NOT_IMPLEMENTED);
 }
 
-/** Answers until there is nobody left to ask. */
 static void listen_to_jan(void) {
-  static struct bytes got;
+  static struct bytes got, message;
   byte head[6];
   while (read_all(head, sizeof head)) {
     struct flat all;
@@ -260,14 +293,12 @@ static void listen_to_jan(void) {
     last_error = 0;
     output.end = 0;
     result = call(read16(head), &from);
-    answer(read16(head), result);
+    begin(&message, read16(head));
+    add32(&message, result);
+    add32(&message, last_error);
+    if (!last_error) add(&message, output.all, output.end);
+    finish(&message);
+    write_message(message.all, message.end);
     if (is_handed_over) hand_over();
-    after_answer();
   }
 }
-
-#ifdef _WIN32
-#include "windows.c"
-#else
-#include "unix.c"
-#endif

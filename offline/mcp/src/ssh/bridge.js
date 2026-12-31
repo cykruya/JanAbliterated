@@ -1,17 +1,18 @@
 // The shell on the other computer, started by a small program there: ssh-bridge, whose source
 // says what goes back and forth (offline/bridge/bridge.c), or whatever else the user has that
 // does the same. The form says which files it takes, where they go, and how it is started.
-import { createHash } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import fs from "fs";
 import path from "path";
 import { expandLocalPath } from "ssh-remote-mcp/dist/config/target.js";
 import { pattern } from "./cases.js";
 import { identityOf } from "./connection.js";
 import { expand, macro } from "./macros.js";
-import { exitCodeIn, MISSING, records, shellOf, Talk } from "./messages.js";
+import { KEYBOARD, limitsOf, MISSING, NOTHING, processOf, records, shellOf, Talk, temporary } from "./messages.js";
 import { Channel, missing, Remote, within } from "./remote.js";
 import { said } from "./said.js";
 import { limits } from "./settings.js";
+import { PIPE } from "./terminal.js";
 
 /** The files on this computer, one name a line, in which * stands for anything: `[{ name, bytes }]`. Those without a folder have come with this server. */
 function load(names) {
@@ -124,6 +125,23 @@ export async function letGo(client) {
   }
 }
 
+/** A path in ASCII, if there is one: not every shell can read all characters. */
+async function inAscii(talk, path) {
+  const isAscii = (text) => /^[\x20-\x7e]*$/.test(text);
+  if (isAscii(path) || !talk.knows("GetShortPathNameW")) return path;
+  const short = await talk.askText("GetShortPathNameW", path).catch(() => path);
+  return isAscii(short) ? short : path;
+}
+
+/** Where a file with that name goes. The folder has come and goes with the ssh-bridge that stays. */
+async function makeFolder(talk) {
+  const all = await talk.askText("GetTempPathW");
+  const folder = `${all}jan-ssh-${randomBytes(6).toString("hex")}`;
+  await talk.ask("CreateDirectoryW", folder, null);
+  // Whatever is between a folder and a name there, Windows puts at the end of this one.
+  return { folder: await inAscii(talk, folder), between: all.slice(-1) };
+}
+
 /** The ssh-bridge that stays on the computer of `conn`, for all conversations. It is there as long as any of the connections is that has asked for it, and has a connection of its own. */
 async function residentOn(conn) {
   const { username, host, port } = identityOf(conn);
@@ -137,7 +155,7 @@ async function residentOn(conn) {
       one.client = await conn.janPool.another(conn);
       one.talk = await open(conn, one.client);
       one.talk.channel.closed.then(() => one.client.dispose()).catch(() => {});
-      one.folder = await one.talk.askText("GetTempFolder");
+      Object.assign(one, await makeFolder(one.talk));
     })();
   }
   const { client } = conn;
@@ -172,19 +190,41 @@ export class Bridge extends Remote {
 
   /** The one that stays. If that is another one than before, it does not know of the shell yet. */
   async resident() {
-    const { talk, folder } = await residentOn(this.conn);
-    this.files = folder;
-    if (this.isStarted && this.watcher !== talk) {
-      this.watcher = talk;
-      await talk.ask("WatchProcess", this.id, 1);
-    }
+    const { talk, folder, between } = await residentOn(this.conn);
+    Object.assign(this, { files: folder, between });
+    if (this.isStarted && this.held.talk !== talk) await this.hold(talk).catch(() => {});
     return talk;
   }
   async renew() {
     await this.resident();
   }
-  async ask(...what) {
-    return (await this.resident()).ask(...what);
+
+  /** Puts whoever has this connection into a job, and with that all it starts. It all ends with the one that stays. */
+  async hold(talk) {
+    const held = { talk };
+    this.held = held;
+    const [process, job] = await Promise.all([talk.ask("OpenProcess", ...processOf(this.talk.id)), talk.ask("CreateJobObjectW", null, null)]);
+    Object.assign(held, { process: process.value, job: job.value });
+    const all = [talk.ask("SetInformationJobObject", held.job, ...limitsOf(true)), talk.ask("AssignProcessToJobObject", held.job, held.process)];
+    if (talk.knows("RegisterWaitForSingleObject")) {
+      // Not every SSH server says that a shell has ended as long as something it has started prints.
+      talk.waits.set(held.process, () => this.channel.exited());
+      const [INFINITE, WT_EXECUTEONLYONCE] = [-1, 8];
+      all.push(talk.ask("RegisterWaitForSingleObject", held.process, 0, held.process, INFINITE, WT_EXECUTEONLYONCE).then(({ output }) => (held.wait = output.readUInt32LE(0))));
+    }
+    await Promise.all(all);
+  }
+
+  /** Lets go of it. What is still there may stay, unless `isOver`. */
+  async letGo(isOver) {
+    const { talk, process, job, wait } = this.held || {};
+    if (!job) return;
+    this.held = { talk };
+    talk.waits.delete(process);
+    const all = [talk.ask(...(isOver ? ["TerminateJobObject", job, 1] : ["SetInformationJobObject", job, ...limitsOf(false)]))];
+    if (wait) all.push(talk.ask("UnregisterWait", wait));
+    all.push(talk.ask("CloseHandle", job), talk.ask("CloseHandle", process));
+    await Promise.all(all.map((one) => one.catch(() => {})));
   }
 
   /** The values of these environment variables there. */
@@ -192,7 +232,7 @@ export class Bridge extends Remote {
     const values = {};
     const talk = await this.resident();
     for (const name of names) {
-      values[name] = await talk.askText("GetEnvironmentVariable", name).catch((error) => {
+      values[name] = await talk.askText("GetEnvironmentVariableW", name).catch((error) => {
         if (error.windowsError) return "";
         throw error;
       });
@@ -200,46 +240,66 @@ export class Bridge extends Remote {
     return values;
   }
 
-  /** A path in ASCII, if there is one for that folder: not every shell can read all characters. */
   async ascii(folder) {
-    return /^[\x20-\x7e]*$/.test(folder) ? folder : (await this.resident()).askText("GetShortPathName", folder);
+    return inAscii(await this.resident(), folder);
   }
 
   async start({ program, parameters, folder, breaking }) {
     if (!program) throw missing();
     this.breaking = breaking;
+    const { channel, talk } = this;
+    channel.exact = (code) => this.exitCode(code);
     try {
-      const information = await this.talk.ask("StartProcess", ...shellOf(program, parameters.replace(/\s*\r?\n\s*/g, " "), folder));
-      this.id = information.readUInt32LE(8);
+      await this.hold(await this.resident());
+      // STD_INPUT_HANDLE and STD_OUTPUT_HANDLE: the connection itself.
+      const [input, output] = await Promise.all([-10, -11].map(async (which) => (await talk.ask("GetStdHandle", which)).value));
+      const shell = { program, parameters: parameters.replace(/\s*\r?\n\s*/g, " "), folder, input, output };
+      if (parameters.includes(PIPE)) {
+        shell.parameters = shell.parameters.split(PIPE).join(input);
+        shell.input = (await talk.ask("CreateFileW", ...NOTHING)).value;
+      }
+      const HANDLE_FLAG_INHERIT = 1;
+      const all = [input, output].map((handle) => talk.ask("SetHandleInformation", handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT));
+      const started = await Promise.all([talk.ask("CreateProcessW", ...shellOf(shell)), ...all]);
+      this.id = started[0].output.readUInt32LE(8);
     } catch (error) {
+      await this.letGo();
       if (MISSING.includes(error.windowsError)) throw missing(program);
       if (error.windowsError) throw new Error(`The shell does not start on that computer: ${error.message}`);
       throw error;
     }
     this.isStarted = true;
-    const { channel, talk } = this;
-    // Not every SSH server passes the exit code on, so whoever waits for the shell says it as well.
-    channel.onNoise = (all) => {
-      const code = exitCodeIn(all);
-      if (code !== undefined) channel.end(code);
-    };
     this.use(channel);
     if (talk.held.length > 0) this.onData(talk.held);
     // What goes on there after its end is no longer for anybody here. If only the connection has ended, so is the shell.
-    channel.closed.then(() => (channel.code === undefined && !this.isKilled ? this.ask("TerminateProcess", this.id, 1, 1, 0) : this.ask("WatchProcess", this.id, 0))).catch(() => {});
-    // It may have ended already.
-    await this.resident().catch(() => {});
+    channel.closed.then(() => this.letGo(channel.code === undefined)).catch(() => {});
   }
 
+  /** On Windows, the one that waits for the shell ends with the same exit code, which not every SSH server passes on as it is. */
+  async exitCode(said) {
+    const { talk, process } = this.held || {};
+    if (!process || !talk.knows("GetExitCodeProcess")) return said;
+    const STILL_ACTIVE = 259;
+    let exact = STILL_ACTIVE;
+    await within(limits.leaveMilliseconds, talk.ask("GetExitCodeProcess", process).then(({ output }) => (exact = output.readInt32LE(0)), () => {}));
+    return exact === STILL_ACTIVE ? said : exact;
+  }
+
+  async save(name, text) {
+    const talk = await this.resident();
+    const file = (await talk.ask("CreateFileW", ...temporary(`${this.files}${this.between}${name}`))).value;
+    const bytes = Buffer.from(text);
+    await Promise.all([talk.ask("WriteFile", file, bytes, bytes.length, null), talk.ask("CloseHandle", file)]);
+  }
   /** The files have to be there before the shell reads of them. */
   write({ lines, files }) {
     this.after(async () => {
-      for (const { name, text } of files) await this.ask("SaveFile", name, Buffer.from(text));
+      for (const { name, text } of files) await this.save(name, text);
       this.channel.send(lines);
     });
   }
   remove(files) {
-    for (const { name } of files) this.after(() => this.ask("DeleteFile", name).catch(() => {}));
+    for (const { name } of files) this.after(async () => (await this.resident()).ask("DeleteFileW", `${this.files}${this.between}${name}`).catch(() => {}));
   }
   endInput() {
     this.after(() => this.channel.send());
@@ -247,9 +307,21 @@ export class Bridge extends Remote {
   /** Presses Ctrl+C, or does what the user has chosen instead, with the answer at hand to what the shell may ask then. */
   async interrupt(answer) {
     const { event, keys } = this.breaking;
-    if (answer) await this.ask("SaveFile", answer.name, Buffer.from(answer.text));
-    if (event === "keys") await this.ask("WriteConsoleInput", this.id, records(keys));
-    else await this.ask("GenerateConsoleCtrlEvent", this.id, event === "ctrl-break" ? 1 : 0);
+    if (answer) await this.save(answer.name, answer.text);
+    const talk = await this.resident();
+    await talk.alone(async () => {
+      // It may have come with one of its own.
+      talk.ask("FreeConsole").catch(() => {});
+      const isThere = talk.ask("AttachConsole", this.id);
+      if (event !== "keys") return Promise.all([isThere, talk.ask("GenerateConsoleCtrlEvent", event === "ctrl-break" ? 1 : 0, 0), talk.ask("FreeConsole")]);
+      await isThere;
+      try {
+        const { value: keyboard } = await talk.ask("CreateFileW", ...KEYBOARD);
+        return await Promise.all([talk.ask("WriteConsoleInputW", keyboard, records(keys), keys.length), talk.ask("CloseHandle", keyboard)]);
+      } finally {
+        await talk.ask("FreeConsole").catch(() => {});
+      }
+    });
   }
   leave() {
     this.channel.send();
@@ -260,11 +332,17 @@ export class Bridge extends Remote {
   }
   /** Ends the shell now, with all it has started. Says whether that is certain. */
   async kill() {
-    this.isKilled = true;
-    const isGone = await this.ask("TerminateProcess", this.id, 1, 1, limits.leaveMilliseconds).then(
-      () => true,
-      () => false,
-    );
+    await this.resident().catch(() => {});
+    const { talk, process, job } = this.held;
+    let isGone = !job;
+    if (job) {
+      const WAIT_OBJECT_0 = 0;
+      const all = [talk.ask("TerminateJobObject", job, 1), talk.ask("WaitForSingleObject", process, limits.leaveMilliseconds)];
+      isGone = await Promise.all(all).then(
+        ([, { value }]) => value === WAIT_OBJECT_0,
+        () => false,
+      );
+    }
     if (isGone) await within(limits.leaveMilliseconds, this.channel.closed);
     this.channel.abort();
     return isGone;

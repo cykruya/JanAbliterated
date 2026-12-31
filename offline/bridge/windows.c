@@ -11,7 +11,7 @@
 /** As long as Windows lets a command line and the value of a variable be. */
 #define LONG 32768
 
-/** Where Jan is. Nobody else writes to `channel_err`. */
+/** Where Jan is. */
 static HANDLE channel_in, channel_out, channel_err;
 static CRITICAL_SECTION writing;
 
@@ -46,14 +46,23 @@ static WCHAR *text_of(struct flat text) {
 /** The same, or nothing where there is nothing. */
 static WCHAR *pointer_to(struct flat text) { return text.length ? text_of(text) : 0; }
 
-static void put_text(const WCHAR *text) {
-  uint i, n = lstrlenW(text);
+/** What a function has written into `text`, if there was room for it, and how much that is or would take. */
+static uint give_text(const WCHAR *text, DWORD count, DWORD room) {
+  uint i, n = count < room ? count : 0;
   add32(&output, n * 2);
   for (i = 0; i < n; i++) add16(&output, text[i]);
+  return count;
 }
 
 /** What Windows says of the last thing that did not work. */
-static uint fail_as_here(void) { return fail(GetLastError()); }
+static uint fail_as_here(void) {
+  DWORD error = GetLastError();
+  return fail(error ? error : GEN_FAILURE);
+}
+static uint done(BOOL is) { return is ? 1 : fail_as_here(); }
+
+static HANDLE handle_in(struct reader *from) { return (HANDLE)(LONG_PTR)(int)take32(from); }
+static uint number_of(HANDLE handle) { return (uint)(ULONG_PTR)handle; }
 
 /** Puts `rest` at the end of `text`, which has room for `room` characters. */
 static void append(WCHAR *text, uint room, const WCHAR *rest) {
@@ -104,97 +113,125 @@ static int read_all(byte *to, uint count) {
   return 1;
 }
 
-static uint get_environment_variable(struct flat name) {
+static uint get_environment_variable(struct reader *from) {
   static WCHAR value[LONG];
+  const WCHAR *name = text_of(take_flat(from));
+  DWORD room = take32(from), count;
+  TAKEN(from);
+  if (room > LONG) room = LONG;
   SetLastError(0);
-  if (!GetEnvironmentVariableW(text_of(name), value, LONG) && GetLastError()) return fail_as_here();
-  put_text(value);
+  count = GetEnvironmentVariableW(name, value, room);
+  if (!count && GetLastError()) return fail_as_here();
+  return give_text(value, count, room);
+}
+
+/* --------------------------------------------------- files and folders -- */
+
+static uint get_short_path_name(struct reader *from) {
+  static WCHAR path[LONG];
+  const WCHAR *given = text_of(take_flat(from));
+  DWORD room = take32(from), count;
+  TAKEN(from);
+  if (room > LONG) room = LONG;
+  count = GetShortPathNameW(given, path, room);
+  return count ? give_text(path, count, room) : fail_as_here();
+}
+
+static uint get_temp_path(struct reader *from) {
+  static WCHAR path[LONG];
+  DWORD room = take32(from), count;
+  TAKEN(from);
+  if (room > LONG) room = LONG;
+  count = GetTempPathW(room, path);
+  return count ? give_text(path, count, room) : fail_as_here();
+}
+
+static SECURITY_ATTRIBUTES *security_of(struct flat given, SECURITY_ATTRIBUTES *to) {
+  struct reader from = reader_of(given);
+  struct flat descriptor;
+  if (!given.length) return 0;
+  take32(&from);
+  descriptor = take_flat(&from);
+  to->nLength = sizeof *to;
+  to->lpSecurityDescriptor = 0;
+  if (descriptor.length) copy(to->lpSecurityDescriptor = more(descriptor.length), descriptor.data, descriptor.length);
+  to->bInheritHandle = (BOOL)take32(&from);
+  return to;
+}
+
+static int remove_file(struct flat name) { return DeleteFileW(text_of(name)); }
+static int remove_folder(struct flat name) { return RemoveDirectoryW(text_of(name)); }
+
+static uint create_directory(struct reader *from) {
+  SECURITY_ATTRIBUTES security;
+  struct flat name = take_flat(from), given = take_flat(from);
+  TAKEN(from);
+  if (!CreateDirectoryW(text_of(name), security_of(given, &security))) return fail_as_here();
+  remember_made(name, 1);
   return 1;
 }
 
-/**
- * Not every shell can read all characters. Windows may have a short name without them for a
- * folder or file that is there, which this puts into `path`.
- */
-static void in_ascii(WCHAR path[MAX_PATH]) {
-  WCHAR ascii[MAX_PATH];
-  int k;
-  for (k = 0; path[k] && path[k] < 128; k++);
-  if (!path[k] || !GetShortPathNameW(path, ascii, MAX_PATH)) return;
-  for (k = 0; ascii[k] && ascii[k] < 128; k++);
-  if (!ascii[k]) lstrcpyW(path, ascii);
-}
-
-static uint get_short_path_name(struct flat given) {
-  WCHAR path[MAX_PATH], *whole = text_of(given);
-  /* One that is longer stays as it is. */
-  if (lstrlenW(whole) >= MAX_PATH) return put_text(whole), 1;
-  lstrcpyW(path, whole);
-  in_ascii(path);
-  put_text(path);
+static uint remove_directory(struct reader *from) {
+  struct flat name = take_flat(from);
+  TAKEN(from);
+  if (!remove_folder(name)) return fail_as_here();
+  forget_made(name);
   return 1;
 }
 
-/* ------------------------------------------------------------- files -- */
-
-/** The folder for them, once anybody has asked, and what is in there: each with a 0. */
-static WCHAR folder[MAX_PATH];
-static struct bytes files;
-
-/** Only a name, and no way out of the folder. */
-static WCHAR *path_of(const WCHAR *name) {
-  static WCHAR path[MAX_PATH * 2];
-  const WCHAR *c;
-  for (c = name; *c; c++) if (*c == '\\' || *c == '/' || *c == ':') return 0;
-  if (!*name || *name == '.' || c - name >= MAX_PATH) return 0;
-  path[0] = 0;
-  append(path, COUNT(path), folder);
-  append(path, COUNT(path), L"\\");
-  append(path, COUNT(path), name);
-  return path;
-}
-
-static int has_folder(void) {
-  DWORD number = GetCurrentProcessId();
-  int i;
-  for (i = 0; !folder[0] && i < 100; i++, number += GetTickCount() | 1) {
-    WCHAR path[MAX_PATH];
-    if (!GetTempPathW(MAX_PATH - 32, path)) return 0;
-    append(path, MAX_PATH, L"jan-ssh-");
-    append_number(path, MAX_PATH, number);
-    if (!CreateDirectoryW(path, 0)) continue;
-    in_ascii(path);
-    lstrcpyW(folder, path);
-  }
-  return folder[0];
-}
-
-static uint get_temp_folder(void) {
-  if (!has_folder()) return fail_as_here();
-  put_text(folder);
+static uint delete_file(struct reader *from) {
+  struct flat name = take_flat(from);
+  TAKEN(from);
+  if (!remove_file(name)) return fail_as_here();
+  forget_made(name);
   return 1;
 }
 
-static uint save_file(struct flat given, struct flat content) {
-  const WCHAR *name = text_of(given), *path;
-  HANDLE file;
-  uint is_there;
-  if (!has_folder()) return fail_as_here();
-  path = path_of(name);
-  if (!path) return fail(INVALID_PARAMETER);
-  /* A program may be reading it. */
-  file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_ALWAYS, 0, 0);
-  if (file == INVALID_HANDLE_VALUE) return fail_as_here();
-  add(&files, name, (lstrlenW(name) + 1) * sizeof(WCHAR));
-  is_there = write_all(file, content.data, content.length) || fail_as_here();
-  CloseHandle(file);
-  return is_there;
+/** Of the console another ssh-bridge is at, see below. Windows itself has no handle with that number. */
+#define ELSEWHERE 0x7ffffff3
+static DWORD elsewhere;
+
+static uint create_file(struct reader *from) {
+  SECURITY_ATTRIBUTES security;
+  struct flat name = take_flat(from);
+  uint access = take32(from), share = take32(from);
+  struct flat given = take_flat(from);
+  uint how = take32(from), flags = take32(from);
+  HANDLE like = handle_in(from), file;
+  const WCHAR *path = text_of(name);
+  if (from->is_wrong) return fail_with_handle(INVALID_PARAMETER);
+  if (elsewhere && !lstrcmpiW(path, L"CONIN$")) return ELSEWHERE;
+  file = CreateFileW(path, access, share, security_of(given, &security), how, flags, like);
+  if (file == INVALID_HANDLE_VALUE) return fail_as_here(), NO_HANDLE;
+  if (flags & TEMPORARY) remember_made(name, 0);
+  return number_of(file);
 }
 
-static uint delete_file(struct flat given) {
-  const WCHAR *path = path_of(text_of(given));
-  if (!path) return fail(INVALID_PARAMETER);
-  return DeleteFileW(path) || fail_as_here();
+static uint write_file(struct reader *from) {
+  HANDLE file = handle_in(from);
+  struct flat content = take_flat(from);
+  uint count = take32(from);
+  take_flat(from);
+  if (count > content.length) from->is_wrong = 1;
+  TAKEN(from);
+  if (!write_all(file, content.data, count)) return fail_as_here();
+  put_number(count);
+  return 1;
+}
+
+static uint get_std_handle(struct reader *from) {
+  uint which = take32(from);
+  if (which == STD_INPUT_HANDLE) return number_of(channel_in);
+  if (which == STD_OUTPUT_HANDLE) return number_of(channel_out);
+  if (which == STD_ERROR_HANDLE) return number_of(channel_err);
+  return fail_with_handle(INVALID_HANDLE);
+}
+
+static uint set_handle_information(struct reader *from) {
+  HANDLE handle = handle_in(from);
+  DWORD mask = take32(from), flags = take32(from);
+  TAKEN(from);
+  return done(SetHandleInformation(handle, mask, flags));
 }
 
 /* ---------------------------------------------------------- consoles -- */
@@ -211,14 +248,24 @@ static BOOL WINAPI ignore(DWORD event) {
   return TRUE;
 }
 
-/** What a program reads at this console, as if somebody had typed it. */
-static int type_keys(struct flat keys) {
-  HANDLE keyboard = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+/** At the console this is at. */
+static int press_here(DWORD event, DWORD group) {
+  ResetEvent(heard);
+  /* Going to another console may have taken it away. */
+  SetConsoleCtrlHandler(ignore, TRUE);
+  if (!GenerateConsoleCtrlEvent(event, group)) return 0;
+  /* If that is for all programs there, this one hears of it, too, and must not be elsewhere then. */
+  if (!group) WaitForSingleObject(heard, 1000);
+  return 1;
+}
+
+/** What a program reads at a console, as if somebody had typed it. Gives how many there were. */
+static uint type_keys(HANDLE keyboard, struct flat keys) {
   struct reader from = reader_of(keys);
-  int is_typed = keyboard != INVALID_HANDLE_VALUE;
-  DWORD typed;
-  while (is_typed && from.left >= 20) {
+  uint count = 0;
+  while (from.left >= 20) {
     INPUT_RECORD key;
+    DWORD typed;
     memset(&key, 0, sizeof key);
     key.EventType = (WORD)take16(&from);
     take16(&from);
@@ -228,30 +275,27 @@ static int type_keys(struct flat keys) {
     key.Event.KeyEvent.wVirtualScanCode = (WORD)take16(&from);
     key.Event.KeyEvent.uChar.UnicodeChar = (WCHAR)take16(&from);
     key.Event.KeyEvent.dwControlKeyState = take32(&from);
-    is_typed = WriteConsoleInputW(keyboard, &key, 1, &typed);
+    if (!WriteConsoleInputW(keyboard, &key, 1, &typed)) break;
+    count++;
   }
-  if (!is_typed) fail_as_here();
-  if (keyboard != INVALID_HANDLE_VALUE) CloseHandle(keyboard);
-  return is_typed;
+  return count;
+}
+static uint type_keys_here(struct flat keys) {
+  HANDLE keyboard = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+  uint count;
+  if (keyboard == INVALID_HANDLE_VALUE) return 0;
+  count = type_keys(keyboard, keys);
+  CloseHandle(keyboard);
+  return count;
 }
 
-/** For an event, one of the two keys, or else some others. */
+/** For the event, that it is some keys. */
 #define KEYS 0xffffffff
 
-/** At the console this is at. */
-static int press_here(uint event, struct flat keys) {
-  if (event == KEYS) return type_keys(keys);
-  ResetEvent(heard);
-  /* Going to another console may have taken it away. */
-  SetConsoleCtrlHandler(ignore, TRUE);
-  /* Windows tells all programs there. */
-  if (!GenerateConsoleCtrlEvent(event, 0)) return fail_as_here();
-  /* This one hears of it, too, and must not be elsewhere then. */
-  WaitForSingleObject(heard, 1000);
-  return 1;
-}
-
-/** Before Windows XP, only who is at the console already can do that: the one that has started the shell and waits for its end. It is asked here. */
+/*
+ * Before Windows XP, no program can go to the console of another one. Only who is there already can do all that: the one that has
+ * started the shell and waits for its end. It is asked through a pipe: for an event and a group, or for keys.
+ */
 static WCHAR *pipe_of(DWORD process) {
   static WCHAR name[64];
   lstrcpyW(name, L"\\\\.\\pipe\\ssh-bridge-");
@@ -265,12 +309,12 @@ static DWORD WINAPI press_when_asked(void *process) {
   while (pipe != INVALID_HANDLE_VALUE) {
     DWORD n = 0;
     if (!ConnectNamedPipe(pipe, 0) && GetLastError() != ERROR_PIPE_CONNECTED) break;
-    if (ReadFile(pipe, asked, sizeof asked, &n, 0) && n >= 4) {
+    if (ReadFile(pipe, asked, sizeof asked, &n, 0) && n >= 8) {
       struct flat keys;
       byte is_done;
-      keys.data = asked + 4;
-      keys.length = n - 4;
-      is_done = (byte)press_here(read32(asked), keys);
+      keys.data = asked + 8;
+      keys.length = n - 8;
+      is_done = (byte)(read32(asked) == KEYS ? type_keys_here(keys) * 20 == keys.length : press_here(read32(asked), read32(asked + 4)));
       WriteFile(pipe, &is_done, 1, &n, 0);
       FlushFileBuffers(pipe);
     }
@@ -279,36 +323,62 @@ static DWORD WINAPI press_when_asked(void *process) {
   return 0;
 }
 
-static uint ask_to_press(DWORD process, uint event, struct flat keys) {
+static uint ask_elsewhere(DWORD event, DWORD group, struct flat keys) {
   struct bytes asked = {0};
   byte is_done = 0;
   DWORD n;
   HANDLE pipe;
-  if (!WaitNamedPipeW(pipe_of(process), 2000)) return fail(INVALID_PARAMETER);
-  pipe = CreateFileW(pipe_of(process), GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, 0);
+  if (!WaitNamedPipeW(pipe_of(elsewhere), 2000)) return fail(INVALID_HANDLE);
+  pipe = CreateFileW(pipe_of(elsewhere), GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, 0);
   if (pipe == INVALID_HANDLE_VALUE) return fail_as_here();
   add32(&asked, event);
+  add32(&asked, group);
   add(&asked, keys.data, keys.length);
   if (WriteFile(pipe, asked.all, asked.end, &n, 0)) ReadFile(pipe, &is_done, 1, &n, 0);
   CloseHandle(pipe);
   return is_done ? 1 : fail(GEN_FAILURE);
 }
 
-static uint press(DWORD process, uint event, struct flat keys) {
-  uint is_done;
-  if (!go_to_console_of) return ask_to_press(process, event, keys);
-  FreeConsole();
-  if (!go_to_console_of(process)) return fail_as_here();
-  is_done = press_here(event, keys);
-  FreeConsole();
-  return is_done;
+static uint attach_console(struct reader *from) {
+  DWORD process = take32(from);
+  TAKEN(from);
+  if (go_to_console_of) return done(go_to_console_of(process));
+  if (elsewhere) return fail(ACCESS_DENIED);
+  if (!WaitNamedPipeW(pipe_of(process), 2000)) return fail(INVALID_PARAMETER);
+  elsewhere = process;
+  return 1;
 }
 
-static uint generate_console_ctrl_event(uint process, uint event) {
-  static const struct flat nothing = {0, 0};
-  return event > 1 ? fail(INVALID_PARAMETER) : press(process, event, nothing);
+static uint free_console(struct reader *from) {
+  (void)from;
+  if (!elsewhere) return done(FreeConsole());
+  elsewhere = 0;
+  return 1;
 }
-static uint write_console_input(uint process, struct flat keys) { return press(process, KEYS, keys); }
+
+static uint generate_console_ctrl_event(struct reader *from) {
+  static const struct flat nothing = {0, 0};
+  DWORD event = take32(from), group = take32(from);
+  if (event > CTRL_BREAK_EVENT) from->is_wrong = 1;
+  TAKEN(from);
+  return elsewhere ? ask_elsewhere(event, group, nothing) : done(press_here(event, group));
+}
+
+static uint write_console_input(struct reader *from) {
+  HANDLE keyboard = handle_in(from);
+  struct flat keys = take_flat(from);
+  uint count = take32(from), typed;
+  if (count > keys.length / 20) from->is_wrong = 1;
+  TAKEN(from);
+  keys.length = count * 20;
+  if (number_of(keyboard) == ELSEWHERE) {
+    if (!elsewhere || !ask_elsewhere(KEYS, 0, keys)) return fail(INVALID_HANDLE);
+    typed = count;
+  } else typed = type_keys(keyboard, keys);
+  if (typed < count) return fail_as_here();
+  put_number(typed);
+  return 1;
+}
 
 /* --------------------------------------------------------- processes -- */
 
@@ -329,262 +399,152 @@ static void leave_32_bits(void) {
   SetEnvironmentVariableW(names[2][1], 0);
 }
 
-/** The shells that end with this: those it has opened, with a job in which all is that they start, and those it watches. */
+/** The numbers of the processes there is a handle of here. Before Windows XP, nobody can say which process one is of. */
 static struct {
+  HANDLE handle;
   DWORD id;
-  HANDLE process, job;
-} shells[1024];
+} processes[1024];
 
-/** Who says that a process has ended. */
-struct waits {
-  HANDLE process, is_answered;
+/** The jobs there is a handle of here. */
+static struct {
+  HANDLE handle;
+  /** Whether all in it is to end with this. */
+  int ends_with_this;
+  /** A process that could not be put into it, and stands for all it has started. */
   DWORD id;
-};
-/** Of the process that has just been started: what waits for the answer, and whether it is to run then. */
-static HANDLE is_answered;
-static int is_begun;
+} jobs[1024];
 
-static int place_of(DWORD id) {
+static void remember_process(HANDLE handle, DWORD id) {
+  uint i;
+  for (i = 0; i < COUNT(processes) && processes[i].handle; i++);
+  if (i == COUNT(processes)) return;
+  processes[i].handle = handle;
+  processes[i].id = id;
+}
+
+/** Where `job` is, or a place for another one. */
+static int place_of(HANDLE job) {
   int i;
-  for (i = 0; i < (int)COUNT(shells) && shells[i].id != id; i++);
-  return i < (int)COUNT(shells) ? i : -1;
+  for (i = 0; i < (int)COUNT(jobs) && jobs[i].handle != job; i++);
+  return i < (int)COUNT(jobs) ? i : -1;
 }
 
-static void forget(int at) {
-  if (shells[at].job) CloseHandle(shells[at].job);
-  CloseHandle(shells[at].process);
-  shells[at].id = 0;
+static uint open_process(struct reader *from) {
+  DWORD access = take32(from), inherits = take32(from), id = take32(from);
+  HANDLE process;
+  TAKEN(from);
+  process = OpenProcess(access, (BOOL)inherits, id);
+  if (!process) return fail_as_here();
+  remember_process(process, id);
+  return number_of(process);
 }
 
-static void limit(HANDLE job, DWORD how) {
-  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
-  memset(&limits, 0, sizeof limits);
-  limits.BasicLimitInformation.LimitFlags = how;
-  SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
+static uint terminate_process(struct reader *from) {
+  HANDLE process = handle_in(from);
+  uint code = take32(from);
+  TAKEN(from);
+  return done(TerminateProcess(process, code));
 }
 
-static WCHAR *job_of(DWORD process) {
-  static WCHAR name[64];
-  lstrcpyW(name, L"ssh-bridge-");
-  append_number(name, COUNT(name), process);
-  return name;
-}
-
-/** Puts the shell into one, before it has started anything. If this program goes without a word, so does all that is in there; Windows 2000 has to be told. */
-static HANDLE new_job(const WCHAR *name, HANDLE process) {
-  HANDLE job = CreateJobObjectW(0, name);
-  if (!job) return 0;
-  limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE);
-  /* Before Windows 8, a process that is in a job already cannot be put in another one. */
-  if (AssignProcessToJobObject(job, process)) return job;
-  CloseHandle(job);
-  return 0;
-}
-
-/** Those of this connection are STD_INPUT_HANDLE and so on. */
-static HANDLE handle_of(uint number) {
-  switch (number) {
-    case STD_INPUT_HANDLE:
-      return channel_in;
-    case STD_OUTPUT_HANDLE:
-      return channel_out;
-    case STD_ERROR_HANDLE:
-      return channel_err;
-    default:
-      return (HANDLE)(ULONG_PTR)number;
-  }
-}
-
-static SECURITY_ATTRIBUTES *security_of(struct flat given, SECURITY_ATTRIBUTES *to) {
-  struct reader from = reader_of(given);
-  struct flat descriptor;
-  if (!given.length) return 0;
-  take32(&from);
-  descriptor = take_flat(&from);
-  to->nLength = sizeof *to;
-  to->lpSecurityDescriptor = 0;
-  if (descriptor.length) copy(to->lpSecurityDescriptor = more(descriptor.length), descriptor.data, descriptor.length);
-  to->bInheritHandle = (BOOL)take32(&from);
-  return to;
-}
-
-static uint create_file(struct reader *from) {
-  SECURITY_ATTRIBUTES security;
-  struct flat name = take_flat(from);
-  uint access = take32(from), share = take32(from);
-  struct flat given = take_flat(from);
-  uint how = take32(from), flags = take32(from), like = take32(from);
-  HANDLE file;
-  if (from->is_wrong) return fail(INVALID_PARAMETER), (uint)-1;
-  file = CreateFileW(text_of(name), access, share, security_of(given, &security), how, flags, (HANDLE)(ULONG_PTR)like);
-  if (file == INVALID_HANDLE_VALUE) fail_as_here();
-  return (uint)(ULONG_PTR)file;
-}
-
-static uint close_handle(uint handle) { return CloseHandle((HANDLE)(ULONG_PTR)handle) || fail_as_here(); }
-
-/** The text with the number of the handle where the user has written $(PIPE), and whether that was there. */
-static int put_pipe(WCHAR **line, HANDLE input) {
-  static const char mark[] = "\1PIPE\1";
-  WCHAR *from = *line, *to = (WCHAR *)(void *)more((lstrlenW(from) * 2 + 16) * sizeof(WCHAR));
-  int is_there = 0;
-  uint end = 0, i;
-  while (*from) {
-    for (i = 0; i < sizeof mark - 1 && from[i] == mark[i]; i++);
-    if (i == sizeof mark - 1) {
-      to[end] = 0;
-      append_number(to, end + 16, (DWORD)(ULONG_PTR)input);
-      end = lstrlenW(to);
-      from += i;
-      is_there = 1;
-    } else to[end++] = *from++;
-  }
-  to[end] = 0;
-  if (is_there) *line = to;
-  return is_there;
-}
-
-/** The one that has begun, and does nothing before it is resumed. */
-static PROCESS_INFORMATION begun;
-
-static DWORD WINAPI wait_for_process(void *given);
-
-static uint start_process(struct reader *from) {
-  struct flat application = take_flat(from), line = take_flat(from), of_process = take_flat(from), of_thread = take_flat(from);
-  BOOL inherits = (BOOL)take32(from);
-  DWORD flags = take32(from), thread;
-  struct flat variables = take_flat(from), dir = take_flat(from), startup = take_flat(from);
-  SECURITY_ATTRIBUTES security[2];
-  STARTUPINFOW how;
-  WCHAR *whole;
-  HANDLE nothing = INVALID_HANDLE_VALUE, all[3];
-  int is_ours, at = place_of(0), i;
-  uint is_there;
-  if (from->is_wrong || at < 0) return fail(INVALID_PARAMETER);
-  memset(&how, 0, sizeof how);
-  how.cb = sizeof how;
-  if (startup.length) {
-    struct flat reserved;
-    *from = reader_of(startup);
-    take32(from);
-    how.lpReserved = pointer_to(take_flat(from));
-    how.lpDesktop = pointer_to(take_flat(from));
-    how.lpTitle = pointer_to(take_flat(from));
-    how.dwX = take32(from), how.dwY = take32(from), how.dwXSize = take32(from), how.dwYSize = take32(from);
-    how.dwXCountChars = take32(from), how.dwYCountChars = take32(from), how.dwFillAttribute = take32(from), how.dwFlags = take32(from);
-    how.wShowWindow = (WORD)take16(from), how.cbReserved2 = (WORD)take16(from);
-    reserved = take_flat(from);
-    if (reserved.length) copy(how.lpReserved2 = more(reserved.length), reserved.data, reserved.length);
-    how.hStdInput = handle_of(take32(from)), how.hStdOutput = handle_of(take32(from)), how.hStdError = handle_of(take32(from));
-    if (from->is_wrong) return fail(INVALID_PARAMETER);
-  }
-  whole = pointer_to(line);
-  is_ours = how.dwFlags & STARTF_USESTDHANDLES && how.hStdInput == channel_in;
-  if (how.dwFlags & STARTF_USESTDHANDLES) {
-    if (whole && put_pipe(&whole, how.hStdInput)) {
-      SetHandleInformation(how.hStdInput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-      how.hStdInput = nothing = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
-    }
-    all[0] = how.hStdInput, all[1] = how.hStdOutput, all[2] = how.hStdError;
-    for (i = 0; i < 3; i++) if (!SetHandleInformation(all[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) return fail_as_here();
-  }
-  if (is_ours && !go_to_console_of && flags & CREATE_NEW_CONSOLE) {
-    /* Then this has to be at its console: it is the only one that can press a key there. MSYS2 takes only one with a window for a terminal. */
-    flags &= ~CREATE_NEW_CONSOLE;
-    FreeConsole();
-    AllocConsole();
-    ShowWindow(GetConsoleWindow(), SW_HIDE);
-  }
-  /* Whatever has started this may ignore Ctrl+C, and that is inherited. */
-  SetConsoleCtrlHandler(0, FALSE);
-  is_there = CreateProcessW(pointer_to(application), whole, security_of(of_process, &security[0]), security_of(of_thread, &security[1]), inherits, flags | CREATE_SUSPENDED, pointer_to(variables), pointer_to(dir), &how, &begun) || fail_as_here();
-  if (nothing != INVALID_HANDLE_VALUE) CloseHandle(nothing);
-  if (!is_there) return 0;
-  add32(&output, 16);
-  add32(&output, (uint)(ULONG_PTR)begun.hProcess), add32(&output, (uint)(ULONG_PTR)begun.hThread), add32(&output, begun.dwProcessId), add32(&output, begun.dwThreadId);
-  /* In one job with all that it starts. With the one it is handed over by, it ends as well. */
-  shells[at].id = begun.dwProcessId;
-  shells[at].process = begun.hProcess;
-  shells[at].job = new_job(job_of(begun.dwProcessId), begun.hProcess);
-  if (is_ours) {
-    SetConsoleCtrlHandler(ignore, TRUE);
-    if (!go_to_console_of) CloseHandle(CreateThread(0, 0, press_when_asked, (void *)(ULONG_PTR)begun.dwProcessId, 0, &thread));
-    is_handed_over = 1;
-  } else {
-    struct waits *waits = (struct waits *)(void *)more(sizeof *waits);
-    waits->id = begun.dwProcessId;
-    DuplicateHandle(GetCurrentProcess(), begun.hProcess, GetCurrentProcess(), &waits->process, 0, FALSE, DUPLICATE_SAME_ACCESS);
-    waits->is_answered = CreateEventW(0, TRUE, FALSE, 0);
-    is_answered = waits->is_answered;
-    CloseHandle(CreateThread(0, 0, wait_for_process, waits, 0, &thread));
-  }
-  is_begun = !(flags & CREATE_SUSPENDED);
+static uint get_exit_code_process(struct reader *from) {
+  HANDLE process = handle_in(from);
+  DWORD code;
+  TAKEN(from);
+  if (!GetExitCodeProcess(process, &code)) return fail_as_here();
+  put_number(code);
   return 1;
 }
 
-static void say_exited(struct bytes *message, DWORD process, DWORD code) {
-  begin(message, PROCESS_EXITED);
-  add32(message, process);
-  add32(message, code);
-  finish(message);
+static uint resume_thread(struct reader *from) {
+  HANDLE thread = handle_in(from);
+  DWORD count;
+  if (from->is_wrong) return fail_with_handle(INVALID_PARAMETER);
+  count = ResumeThread(thread);
+  if (count == NO_HANDLE) fail_as_here();
+  return count;
 }
 
-/** Says that a process has ended, once there is the answer to how it was started. */
-static DWORD WINAPI wait_for_process(void *given) {
-  struct waits *it = given;
-  struct bytes message = {0};
-  byte room[32];
-  DWORD code = 1;
-  WaitForSingleObject(it->is_answered, INFINITE);
-  WaitForSingleObject(it->process, INFINITE);
-  GetExitCodeProcess(it->process, &code);
+static uint wait_for_single_object(struct reader *from) {
+  HANDLE on = handle_in(from);
+  DWORD milliseconds = take32(from), what;
+  if (from->is_wrong) return fail_with_handle(INVALID_PARAMETER);
+  what = WaitForSingleObject(on, milliseconds);
+  if (what == WAIT_FAILED) fail_as_here();
+  return what;
+}
+
+/** Windows calls this in a thread of its own. */
+static VOID CALLBACK say_waited(PVOID parameter, BOOLEAN is_late) {
+  struct bytes message;
+  byte room[16];
   message.all = room;
   message.room = sizeof room;
-  say_exited(&message, it->id, code);
+  begin(&message, WAIT_OR_TIMER_CALLBACK);
+  add32(&message, (uint)(ULONG_PTR)parameter);
+  add(&message, &is_late, 1);
+  finish(&message);
   write_message(message.all, message.end);
-  CloseHandle(it->process);
-  CloseHandle(it->is_answered);
-  return 0;
 }
 
-static void after_answer(void) {
-  if (is_answered) SetEvent(is_answered);
-  if (is_begun) ResumeThread(begun.hThread);
-  if (is_answered || is_handed_over) CloseHandle(begun.hThread);
-  is_answered = 0;
-  is_begun = 0;
+static uint register_wait_for_single_object(struct reader *from) {
+  HANDLE on = handle_in(from), wait;
+  DWORD parameter, milliseconds, flags;
+  take32(from);
+  parameter = take32(from), milliseconds = take32(from), flags = take32(from);
+  TAKEN(from);
+  if (!RegisterWaitForSingleObject(&wait, on, say_waited, (PVOID)(ULONG_PTR)parameter, milliseconds, flags)) return fail_as_here();
+  put_number(number_of(wait));
+  return 1;
 }
 
-/**
- * This cannot become the process, as every one has a number of its own here, and an SSH server takes the
- * connection away once the one it has started is gone. So it waits.
- */
-static void hand_over(void) {
-  struct bytes message = {0};
-  DWORD code = 1;
-  after_answer();
-  CloseHandle(channel_in);
-  CloseHandle(channel_out);
-  WaitForSingleObject(begun.hProcess, INFINITE);
-  GetExitCodeProcess(begun.hProcess, &code);
-  say_exited(&message, begun.dwProcessId, code);
-  write_all(channel_err, message.all, message.end);
-  ExitProcess(code);
+static uint unregister_wait(struct reader *from) {
+  HANDLE wait = handle_in(from);
+  TAKEN(from);
+  return done(UnregisterWait(wait));
 }
 
-static uint watch_process(uint process, int is_on) {
-  int at = place_of(process);
-  if (at >= 0 && !is_on && !shells[at].job) forget(at);
-  else if (at < 0 && is_on) {
-    /* As long as this has a handle, no other process gets the number. */
-    HANDLE is = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, process);
-    if (!is) return fail_as_here();
-    at = place_of(0);
-    if (at < 0) return CloseHandle(is), fail(INVALID_PARAMETER);
-    shells[at].id = process;
-    shells[at].process = is;
-    shells[at].job = 0;
+static uint create_job_object(struct reader *from) {
+  SECURITY_ATTRIBUTES security;
+  struct flat given = take_flat(from), name = take_flat(from);
+  HANDLE job;
+  int at = place_of(0);
+  TAKEN(from);
+  if (at < 0) return fail(GEN_FAILURE);
+  job = CreateJobObjectW(security_of(given, &security), pointer_to(name));
+  if (!job) return fail_as_here();
+  jobs[at].handle = job;
+  jobs[at].ends_with_this = 0;
+  jobs[at].id = 0;
+  return number_of(job);
+}
+
+static uint set_information_job_object(struct reader *from) {
+  HANDLE job = handle_in(from);
+  uint which = take32(from);
+  struct flat what = take_flat(from);
+  uint length = take32(from);
+  int at = place_of(job), is_done;
+  if (length > what.length) from->is_wrong = 1;
+  TAKEN(from);
+  is_done = SetInformationJobObject(job, (JOBOBJECTINFOCLASS)which, (void *)what.data, length);
+  if (at >= 0 && which == JobObjectExtendedLimitInformation && length >= 20) {
+    jobs[at].ends_with_this = (read32(what.data + 16) & KILL_ON_CLOSE) != 0;
+    /* Windows 2000 does not know that. There, it only happens if this gets to it. */
+    if (jobs[at].ends_with_this) is_done = 1;
   }
+  return done(is_done);
+}
+
+static uint assign_process_to_job_object(struct reader *from) {
+  HANDLE job = handle_in(from), process = handle_in(from);
+  int at = place_of(job);
+  uint i;
+  TAKEN(from);
+  if (AssignProcessToJobObject(job, process)) return 1;
+  /* Before Windows 8, a process that is in a job already cannot be put in another one. */
+  for (i = 0; i < COUNT(processes) && processes[i].handle != process; i++);
+  if (at < 0 || i == COUNT(processes) || jobs[at].id || GetLastError() != ERROR_ACCESS_DENIED) return fail_as_here();
+  jobs[at].id = processes[i].id;
   return 1;
 }
 
@@ -605,28 +565,103 @@ static void kill_tree(DWORD id, int depth) {
   }
 }
 
-static void end_all(DWORD process, HANDLE own, uint code) {
-  HANDLE job = own ? own : OpenJobObjectW(JOB_OBJECT_TERMINATE, FALSE, job_of(process));
-  if (job) TerminateJobObject(job, code);
-  else kill_tree(process, 0);
-  if (job && !own) CloseHandle(job);
+static uint terminate_job_object(struct reader *from) {
+  HANDLE job = handle_in(from);
+  uint code = take32(from);
+  int at = place_of(job);
+  TAKEN(from);
+  if (!TerminateJobObject(job, code)) return fail_as_here();
+  if (at >= 0 && jobs[at].id) kill_tree(jobs[at].id, 0);
+  return 1;
 }
 
-static uint terminate_process(uint process, uint code, int is_tree, uint milliseconds) {
-  int at = place_of(process), is_gone;
-  HANDLE is = at < 0 ? OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, process) : shells[at].process;
-  /* It is gone already. */
-  if (!is && GetLastError() == ERROR_INVALID_PARAMETER) return 1;
-  if (!is) return fail_as_here();
-  if (is_tree) end_all(process, at < 0 ? 0 : shells[at].job, code);
-  else {
-    if (at >= 0 && shells[at].job) limit(shells[at].job, 0);
-    TerminateProcess(is, code);
+static void close_job(int at) {
+  if (jobs[at].ends_with_this) {
+    TerminateJobObject(jobs[at].handle, 1);
+    if (jobs[at].id) kill_tree(jobs[at].id, 0);
   }
-  is_gone = WaitForSingleObject(is, milliseconds) == WAIT_OBJECT_0;
-  if (at < 0) CloseHandle(is);
-  else if (is_gone) forget(at);
-  return is_gone ? 1 : fail(TIMED_OUT);
+  CloseHandle(jobs[at].handle);
+  jobs[at].handle = 0;
+}
+
+static uint close_handle(struct reader *from) {
+  HANDLE handle = handle_in(from);
+  int at = place_of(handle);
+  uint i;
+  if (!handle) from->is_wrong = 1;
+  TAKEN(from);
+  if (number_of(handle) == ELSEWHERE) return 1;
+  if (at >= 0) return close_job(at), 1;
+  for (i = 0; i < COUNT(processes); i++) if (processes[i].handle == handle) processes[i].handle = 0;
+  return done(CloseHandle(handle));
+}
+
+/** The process this connection is handed over to. It does nothing before it is resumed. */
+static PROCESS_INFORMATION begun;
+
+static uint create_process(struct reader *from) {
+  struct flat application = take_flat(from), line = take_flat(from), of_process = take_flat(from), of_thread = take_flat(from);
+  BOOL inherits = (BOOL)take32(from);
+  DWORD flags = take32(from), thread;
+  struct flat variables = take_flat(from), dir = take_flat(from), startup = take_flat(from);
+  SECURITY_ATTRIBUTES security[2];
+  PROCESS_INFORMATION it;
+  STARTUPINFOW how;
+  int is_ours;
+  TAKEN(from);
+  memset(&how, 0, sizeof how);
+  how.cb = sizeof how;
+  if (startup.length) {
+    struct flat reserved;
+    *from = reader_of(startup);
+    take32(from);
+    how.lpReserved = pointer_to(take_flat(from));
+    how.lpDesktop = pointer_to(take_flat(from));
+    how.lpTitle = pointer_to(take_flat(from));
+    how.dwX = take32(from), how.dwY = take32(from), how.dwXSize = take32(from), how.dwYSize = take32(from);
+    how.dwXCountChars = take32(from), how.dwYCountChars = take32(from), how.dwFillAttribute = take32(from), how.dwFlags = take32(from);
+    how.wShowWindow = (WORD)take16(from), how.cbReserved2 = (WORD)take16(from);
+    reserved = take_flat(from);
+    if (reserved.length) copy(how.lpReserved2 = more(reserved.length), reserved.data, reserved.length);
+    how.hStdInput = handle_in(from), how.hStdOutput = handle_in(from), how.hStdError = handle_in(from);
+    TAKEN(from);
+  }
+  is_ours = how.dwFlags & STARTF_USESTDHANDLES && how.hStdOutput == channel_out;
+  if (is_ours && !go_to_console_of && flags & CREATE_NEW_CONSOLE) {
+    /* Then this has to be at its console: it is the only one that can press a key there. MSYS2 takes only one with a window for a terminal. */
+    flags &= ~CREATE_NEW_CONSOLE;
+    FreeConsole();
+    AllocConsole();
+    ShowWindow(GetConsoleWindow(), SW_HIDE);
+  }
+  /* Whatever has started this may ignore Ctrl+C, and that is inherited. */
+  SetConsoleCtrlHandler(0, FALSE);
+  if (is_ours) flags |= CREATE_SUSPENDED;
+  if (!CreateProcessW(pointer_to(application), pointer_to(line), security_of(of_process, &security[0]), security_of(of_thread, &security[1]), inherits, flags, pointer_to(variables), pointer_to(dir), &how, &it)) return fail_as_here();
+  remember_process(it.hProcess, it.dwProcessId);
+  add32(&output, 16);
+  add32(&output, number_of(it.hProcess)), add32(&output, number_of(it.hThread)), add32(&output, it.dwProcessId), add32(&output, it.dwThreadId);
+  if (is_ours) {
+    begun = it;
+    is_handed_over = 1;
+    SetConsoleCtrlHandler(ignore, TRUE);
+    if (!go_to_console_of) CloseHandle(CreateThread(0, 0, press_when_asked, (void *)(ULONG_PTR)it.dwProcessId, 0, &thread));
+  }
+  return 1;
+}
+
+/**
+ * This cannot become the process, as every one has a number of its own here, and an SSH server takes the
+ * connection away once the one it has started is gone. So it waits.
+ */
+static void hand_over(void) {
+  DWORD code = 1;
+  ResumeThread(begun.hThread);
+  CloseHandle(channel_in);
+  CloseHandle(channel_out);
+  WaitForSingleObject(begun.hProcess, INFINITE);
+  GetExitCodeProcess(begun.hProcess, &code);
+  ExitProcess(code);
 }
 
 /* ------------------------------------------------------------- begin -- */
@@ -685,8 +720,7 @@ void __cdecl start(void) {
   leave_32_bits();
   say_hello(GetCurrentProcessId(), token);
   listen_to_jan();
-  for (i = 0; i < COUNT(shells); i++) if (shells[i].id) end_all(shells[i].id, shells[i].job, 1);
-  for (i = 0; i < files.end; i += (lstrlenW((WCHAR *)(void *)(files.all + i)) + 1) * sizeof(WCHAR)) DeleteFileW(path_of((WCHAR *)(void *)(files.all + i)));
-  if (folder[0]) RemoveDirectoryW(folder);
+  for (i = 0; i < COUNT(jobs); i++) if (jobs[i].handle) close_job((int)i);
+  remove_made();
   ExitProcess(0);
 }

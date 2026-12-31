@@ -53,15 +53,29 @@ pub(super) struct Start<'a> {
     pub limit: Option<Duration>,
 }
 
-/// The CRC-32 of the name of each method in UTF-16, its two halves put together with xor.
+/// The functions of Windows that this has ssh-bridge call: the CRC-32 of the name of each in UTF-16,
+/// its two halves put together with xor.
 mod method {
+    /// No function, but what ssh-bridge says first.
     pub const HELLO: u16 = 0x6B40;
-    pub const START_PROCESS: u16 = 0xFE02;
-    pub const PROCESS_EXITED: u16 = 0x9CF5;
-    pub const GENERATE_CONSOLE_CTRL_EVENT: u16 = 0xD33A;
-    pub const WRITE_CONSOLE_INPUT: u16 = 0xD92D;
+    pub const CREATE_PROCESS: u16 = 0xE3F2;
     pub const TERMINATE_PROCESS: u16 = 0x78DD;
-    pub const CREATE_FILE: u16 = 0x3249;
+    pub const GET_EXIT_CODE_PROCESS: u16 = 0x34E2;
+    pub const REGISTER_WAIT_FOR_SINGLE_OBJECT: u16 = 0x6325;
+    /// What Windows calls when such a wait is over.
+    pub const WAIT_OR_TIMER_CALLBACK: u16 = 0x938C;
+    pub const UNREGISTER_WAIT: u16 = 0x4F80;
+    pub const RESUME_THREAD: u16 = 0x8D01;
+    pub const CREATE_JOB_OBJECT: u16 = 0xDF9C;
+    pub const SET_INFORMATION_JOB_OBJECT: u16 = 0xFC61;
+    pub const ASSIGN_PROCESS_TO_JOB_OBJECT: u16 = 0xA663;
+    pub const TERMINATE_JOB_OBJECT: u16 = 0xE907;
+    pub const ATTACH_CONSOLE: u16 = 0x357A;
+    pub const FREE_CONSOLE: u16 = 0xBA84;
+    pub const GENERATE_CONSOLE_CTRL_EVENT: u16 = 0xD33A;
+    pub const WRITE_CONSOLE_INPUT: u16 = 0x125D;
+    pub const SET_HANDLE_INFORMATION: u16 = 0xFF8E;
+    pub const CREATE_FILE: u16 = 0x1CCD;
     pub const CLOSE_HANDLE: u16 = 0x81A7;
 }
 
@@ -160,32 +174,81 @@ fn startup(input: u32, output: u32) -> Vec<u8> {
     all.number(input).number(output).number(output).0
 }
 
-/// `CreateProcessW` with this command line, in a console of its own.
-fn start_process(line: &str, env: &[u16], dir: &str, input: u32, output: u32) -> Message {
+/// `CreateProcessW` with this command line, in a console of its own. It does nothing before
+/// [`method::RESUME_THREAD`].
+fn create_process(line: &str, env: &[u16], dir: &str, input: u32, output: u32) -> Message {
+    const CREATE_SUSPENDED: u32 = 4;
     const CREATE_NEW_CONSOLE: u32 = 0x10;
     const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
-    Message::new(method::START_PROCESS)
+    Message::new(method::CREATE_PROCESS)
         .flat(&[])
         .text(line)
         .flat(&[])
         .flat(&[])
         .number(1)
-        .number(CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT)
+        .number(CREATE_SUSPENDED | CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT)
         .wide(env)
         .text(dir)
         .flat(&startup(input, output))
 }
 
-/// Stop what is at the console of `process`, as the user has chosen.
-fn stop(process: u32, breaking: &Break) -> Message {
-    let event = |event| Message::new(method::GENERATE_CONSOLE_CTRL_EVENT).number(process).number(event);
-    match breaking {
-        Break::CtrlC => event(0),
-        Break::CtrlBreak => event(1),
-        Break::Keys(keys) => {
-            Message::new(method::WRITE_CONSOLE_INPUT).number(process).flat(&records(keys))
-        }
+/// `CreateFileW` of what is there already. With `is_inherited`, other processes get the handle as well.
+fn open_file(name: &str, access: u32, share: u32, flags: u32, is_inherited: bool) -> Message {
+    const OPEN_EXISTING: u32 = 3;
+    // SECURITY_ATTRIBUTES
+    let security = Message(Vec::new()).number(12).flat(&[]).number(1).0;
+    Message::new(method::CREATE_FILE)
+        .text(name)
+        .number(access)
+        .number(share)
+        .flat(if is_inherited { &security } else { &[] })
+        .number(OPEN_EXISTING)
+        .number(flags)
+        .number(0)
+}
+
+/// `SetHandleInformation`: whatever is started next gets this handle as well.
+fn inherit(handle: u32) -> Message {
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    let message = Message::new(method::SET_HANDLE_INFORMATION).number(handle);
+    message.number(HANDLE_FLAG_INHERIT).number(HANDLE_FLAG_INHERIT)
+}
+
+fn close(handle: u32) -> Message {
+    Message::new(method::CLOSE_HANDLE).number(handle)
+}
+
+/// `SetInformationJobObject`: whether all that is in there ends with ssh-bridge.
+fn limit(job: u32, ends_with_it: bool) -> Message {
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    let mut limits = [0; 112];
+    if ends_with_it {
+        limits[16..20].copy_from_slice(&JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.to_le_bytes());
     }
+    let message = Message::new(method::SET_INFORMATION_JOB_OBJECT).number(job);
+    message.number(JOB_OBJECT_EXTENDED_LIMIT_INFORMATION).flat(&limits).number(112)
+}
+
+/// `RegisterWaitForSingleObject`: ssh-bridge says `context` once the process has ended.
+fn wait_for(process: u32, context: u32) -> Message {
+    const INFINITE: u32 = u32::MAX;
+    const WT_EXECUTEONLYONCE: u32 = 8;
+    let message = Message::new(method::REGISTER_WAIT_FOR_SINGLE_OBJECT).number(process).number(0);
+    message.number(context).number(INFINITE).number(WT_EXECUTEONLYONCE)
+}
+
+fn attach_console(process: u32) -> Message {
+    Message::new(method::ATTACH_CONSOLE).number(process)
+}
+
+fn free_console() -> Message {
+    Message::new(method::FREE_CONSOLE)
+}
+
+/// For all that is at the console.
+fn console_event(event: u32) -> Message {
+    Message::new(method::GENERATE_CONSOLE_CTRL_EVENT).number(event).number(0)
 }
 
 /// `INPUT_RECORD[]`
@@ -203,11 +266,6 @@ fn records(keys: &[Key]) -> Vec<u8> {
     all
 }
 
-/// End a process, with all it has started if `is_tree`. Nobody waits for that.
-fn end(process: u32, is_tree: bool) -> Message {
-    Message::new(method::TERMINATE_PROCESS).number(process).number(1).number(is_tree.into()).number(0)
-}
-
 #[cfg(windows)]
 pub(super) use win::*;
 
@@ -216,7 +274,7 @@ mod win {
     use super::*;
     use crate::notes::note;
     use crate::tools::appcontainer::{command_line, environment_block};
-    use crate::tools::proc::{no_window, without_verbatim_prefix, Process};
+    use crate::tools::proc::{no_window, without_verbatim_prefix, Process, PIPE_MACRO};
     use std::collections::{BTreeMap, HashMap, VecDeque};
     use std::ffi::OsStr;
     use std::fs::File;
@@ -224,6 +282,7 @@ mod win {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use std::os::windows::process::CommandExt;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex, Weak};
     use std::time::Instant;
 
@@ -238,8 +297,8 @@ mod win {
         BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, OPEN_EXISTING,
-        PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FILE_WRITE_ATTRIBUTES, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -257,22 +316,40 @@ mod win {
     struct Answer {
         /// What the function has returned.
         result: u32,
-        /// What `GetLastError` had to say then.
+        /// What `GetLastError` had to say then, or 0 if it has worked.
         error: u32,
         /// What it has written to where its pointer leads.
         output: Vec<u8>,
-        /// The exit code of the process that was started, once there is one.
-        exit: Option<oneshot::Receiver<i32>>,
     }
 
-    /// Those who wait for something, or `None` once ssh-bridge is gone.
-    type Waiting = Mutex<Option<(VecDeque<(u16, oneshot::Sender<Answer>)>, HashMap<u32, oneshot::Sender<i32>>)>>;
+    impl Answer {
+        fn worked(self) -> io::Result<Answer> {
+            match self.error {
+                0 => Ok(self),
+                error => Err(io::Error::from_raw_os_error(error as i32)),
+            }
+        }
+    }
+
+    /// Those who wait for something.
+    #[derive(Default)]
+    struct Asked {
+        /// The method of each question without an answer, and who has asked.
+        questions: VecDeque<(u16, oneshot::Sender<Answer>)>,
+        /// Who is to be told once a wait is over, by its context.
+        waits: HashMap<u32, oneshot::Sender<()>>,
+    }
+
+    /// `None` once ssh-bridge is gone.
+    type Waiting = Mutex<Option<Asked>>;
 
     /// One that runs. It goes once this is dropped.
     pub struct Bridge {
         to: Mutex<File>,
         waiting: Arc<Waiting>,
         process: u32,
+        /// Held by whoever has it at a console. It can only be at one.
+        console: Mutex<()>,
     }
 
     impl Bridge {
@@ -280,24 +357,80 @@ mod win {
             self.waiting.lock().unwrap().is_some()
         }
 
-        /// Ask, without waiting for the answer.
-        fn ask(&self, message: Message) -> oneshot::Receiver<Answer> {
-            let (tell, told) = oneshot::channel();
+        /// Ask, without waiting for the answers. It does all of these with nothing in between.
+        fn ask_all<const N: usize>(&self, messages: [Message; N]) -> [oneshot::Receiver<Answer>; N] {
             // Together, so that they are in the same order.
             let mut to = self.to.lock().unwrap();
-            if let Some((asked, _)) = &mut *self.waiting.lock().unwrap() {
-                asked.push_back((message.method(), tell));
-            }
+            let mut waiting = self.waiting.lock().unwrap();
+            let mut all = Vec::new();
+            let told = messages.map(|message| {
+                let (tell, told) = oneshot::channel();
+                if let Some(asked) = &mut *waiting {
+                    asked.questions.push_back((message.method(), tell));
+                }
+                all.extend(message.finished());
+                told
+            });
+            drop(waiting);
             // If that fails, it is gone, which whoever reads finds out.
-            let _ = to.write_all(&message.finished());
+            let _ = to.write_all(&all);
             told
         }
 
-        async fn does(&self, message: Message, limit: Duration) -> Result<Answer, String> {
-            let late = |_| "ssh-bridge does not answer".to_string();
-            let gone = |_| "ssh-bridge is gone".to_string();
-            tokio::time::timeout(limit, self.ask(message)).await.map_err(late)?.map_err(gone)
+        fn ask(&self, message: Message) -> oneshot::Receiver<Answer> {
+            let [told] = self.ask_all([message]);
+            told
         }
+
+        async fn does(&self, message: Message, limit: Duration) -> Result<io::Result<Answer>, String> {
+            answer(self.ask(message), limit).await
+        }
+
+        /// What comes once the wait with this context is over.
+        fn until(&self, context: u32) -> oneshot::Receiver<()> {
+            let (tell, told) = oneshot::channel();
+            if let Some(asked) = &mut *self.waiting.lock().unwrap() {
+                asked.waits.insert(context, tell);
+            }
+            told
+        }
+
+        /// Stop what is at the console of `process`, as the user has chosen.
+        fn stop(self: Arc<Self>, process: u32, breaking: &Break) {
+            let event = |event| {
+                let _console = self.console.lock().unwrap();
+                // It has none, as a rule.
+                self.ask_all([free_console(), attach_console(process), console_event(event), free_console()]);
+            };
+            match breaking {
+                Break::CtrlC => event(0),
+                Break::CtrlBreak => event(1),
+                Break::Keys(keys) => {
+                    let (bridge, keys) = (self.clone(), keys.clone());
+                    // It takes an answer to go on.
+                    std::thread::spawn(move || {
+                        let _console = bridge.console.lock().unwrap();
+                        let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+                        let keyboard = open_file("CONIN$", GENERIC_READ | GENERIC_WRITE, share, 0, false);
+                        let [_, _, opened] = bridge.ask_all([free_console(), attach_console(process), keyboard]);
+                        if let Some(keyboard) = opened.blocking_recv().ok().and_then(|it| it.worked().ok()) {
+                            let keyboard = keyboard.result;
+                            let typed = Message::new(method::WRITE_CONSOLE_INPUT).number(keyboard);
+                            let typed = typed.flat(&records(&keys)).number(keys.len() as u32);
+                            bridge.ask_all([typed, close(keyboard)]);
+                        }
+                        bridge.ask(free_console());
+                    });
+                }
+            }
+        }
+    }
+
+    /// Wait for what it says. The outer error is that it does not.
+    async fn answer(told: oneshot::Receiver<Answer>, limit: Duration) -> Result<io::Result<Answer>, String> {
+        let late = |_| "ssh-bridge does not answer".to_string();
+        let gone = |_| "ssh-bridge is gone".to_string();
+        Ok(tokio::time::timeout(limit, told).await.map_err(late)?.map_err(gone)?.worked())
     }
 
     /// Pass on what it says, until it is gone.
@@ -313,31 +446,20 @@ mod win {
         while let Ok((method, body)) = next() {
             let mut fields = Fields(&body);
             let mut waiting = waiting.lock().unwrap();
-            let Some((asked, exits)) = &mut *waiting else { break };
-            if method == method::PROCESS_EXITED {
-                let (process, code) = (fields.number(), fields.number() as i32);
-                if let Some(exit) = exits.remove(&process) {
-                    let _ = exit.send(code);
+            let Some(all) = &mut *waiting else { break };
+            if method == method::WAIT_OR_TIMER_CALLBACK {
+                if let Some(over) = all.waits.remove(&fields.number()) {
+                    let _ = over.send(());
                 }
                 continue;
             }
             // Its answers come in the order of the questions.
-            let Some((_, tell)) = asked.pop_front().filter(|(asked, _)| *asked == method) else { break };
+            let next = all.questions.pop_front().filter(|(asked, _)| *asked == method);
+            let Some((_, tell)) = next else { break };
             let (result, error) = (fields.number(), fields.number());
-            let output = fields.flat().to_vec();
-            let exit = (method == method::START_PROCESS && result != 0).then(|| {
-                let (tell, told) = oneshot::channel();
-                exits.insert(started(&output), tell);
-                told
-            });
-            let _ = tell.send(Answer { result, error, output, exit });
+            let _ = tell.send(Answer { result, error, output: fields.flat().to_vec() });
         }
         *waiting.lock().unwrap() = None;
-    }
-
-    /// `dwProcessId` of a `PROCESS_INFORMATION`.
-    fn started(information: &[u8]) -> u32 {
-        Fields(information.get(8..).unwrap_or_default()).number()
     }
 
     fn random_hex() -> Result<String, String> {
@@ -411,7 +533,7 @@ mod win {
         let waiting: Arc<Waiting> = Mutex::new(Some(Default::default())).into();
         let known = waiting.clone();
         std::thread::spawn(move || listen(from, known));
-        Ok(Some(Bridge { to: to.into(), waiting, process }))
+        Ok(Some(Bridge { to: to.into(), waiting, process, console: Mutex::new(()) }))
     }
 
     /// Wait for the process that was started. Another program that finds the pipes
@@ -500,86 +622,168 @@ mod win {
         start_with(own(start.limit).await?, start).await
     }
 
-    /// Ends a shell that nobody has any use for, but not what it has started.
-    struct Ends {
-        bridge: Arc<Bridge>,
+    /// What there is of a shell in ssh-bridge.
+    struct Handles {
         process: u32,
+        /// With all that it starts.
+        job: u32,
+        wait: u32,
     }
 
-    impl Drop for Ends {
+    /// A shell. Once this is dropped, it ends, but not what it has started.
+    struct Held {
+        bridge: Arc<Bridge>,
+        /// Nothing once they are closed. Others may have the same numbers then.
+        handles: Arc<Mutex<Option<Handles>>>,
+    }
+
+    impl Drop for Held {
         fn drop(&mut self) {
-            // Also if it has ended already, so that ssh-bridge can forget it.
-            self.bridge.ask(end(self.process, false));
+            if let Some(Handles { process, job, wait }) = self.handles.lock().unwrap().take() {
+                self.bridge.ask_all([
+                    Message::new(method::UNREGISTER_WAIT).number(wait),
+                    limit(job, false),
+                    // It may have ended already.
+                    terminate(process),
+                    close(job),
+                    close(process),
+                ]);
+            }
         }
+    }
+
+    fn terminate(process: u32) -> Message {
+        Message::new(method::TERMINATE_PROCESS).number(process).number(1)
     }
 
     /// Have `bridge` start a shell.
     pub async fn start_with(bridge: Arc<Bridge>, start: Start<'_>) -> Result<Process, String> {
-        let name = new_pipe()?;
-        let limit = start.limit.unwrap_or(Duration::MAX);
-        let server = |what: &str, is_input: bool| {
-            ServerOptions::new()
-                .first_pipe_instance(true)
-                .max_instances(1)
-                .access_inbound(!is_input)
-                .access_outbound(is_input)
-                .create(format!("{name}{what}"))
-                .map_err(|e| format!("no named pipe: {e}"))
+        let shell = NewShell {
+            line: command_line(&start.shell.program, &start.shell.args, start.shell.verbatim),
+            env: environment_block(last_of_each(start.env)),
+            dir: without_verbatim_prefix(start.cwd).to_string_lossy().into_owned(),
+            program: start.shell.program.clone(),
+            breaking: start.breaking,
+            limit: start.limit.unwrap_or(Duration::MAX),
         };
-        let (input, output) = (server("-in", true)?, server("-out", false)?);
-        // As Windows itself opens the two ends of a pipe without a name.
-        let come = async |pipe: &NamedPipeServer, what: &str, access: u32| -> Result<u32, String> {
-            let open = Message::new(method::CREATE_FILE)
-                .text(&format!("{name}{what}"))
-                .number(access)
-                .number(0)
-                .flat(&[])
-                .number(OPEN_EXISTING)
-                .number(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
-                .number(0);
-            let there = bridge.does(open, limit).await?;
-            if there.result == u32::MAX {
-                return Err(io::Error::from_raw_os_error(there.error as i32).to_string());
+        // To its end, also if nobody waits for it any more: what it gives then ends what has begun.
+        tokio::spawn(shell.open(bridge)).await.map_err(|e| e.to_string())?
+    }
+
+    struct NewShell {
+        line: String,
+        env: Vec<u16>,
+        dir: String,
+        program: PathBuf,
+        breaking: Break,
+        limit: Duration,
+    }
+
+    impl NewShell {
+        async fn open(self, bridge: Arc<Bridge>) -> Result<Process, String> {
+            let mut handles = Vec::new();
+            let opened = self.open_with(&bridge, &mut handles).await;
+            // The shell has its own of them.
+            for handle in handles {
+                bridge.ask(close(handle));
             }
-            let late = |_| "ssh-bridge does not answer".to_string();
-            tokio::time::timeout(limit, pipe.connect()).await.map_err(late)?.map_err(|e| e.to_string())?;
-            if client(pipe) != Some(bridge.process) {
-                return Err("another program has taken a pipe of the shell".to_string());
-            }
-            Ok(there.result)
-        };
-        let from = come(&input, "-in", GENERIC_READ | FILE_WRITE_ATTRIBUTES).await?;
-        let to = come(&output, "-out", GENERIC_WRITE | FILE_READ_ATTRIBUTES).await?;
-        let line = command_line(&start.shell.program, &start.shell.args, start.shell.verbatim);
-        let dir = without_verbatim_prefix(start.cwd);
-        let env = environment_block(last_of_each(start.env));
-        let begun = bridge.does(start_process(&line, &env, &dir.to_string_lossy(), from, to), limit).await;
-        for handle in [from, to] {
-            bridge.ask(Message::new(method::CLOSE_HANDLE).number(handle));
+            opened
         }
-        let begun = begun?;
-        let Some(exit) = begun.exit else {
-            let why = io::Error::from_raw_os_error(begun.error as i32);
-            return Err(format!("could not run {}: {why}", start.shell.program.display()));
-        };
-        let pid = started(&begun.output);
-        let ends = Ends { bridge: bridge.clone(), process: pid };
-        let (all, breaking) = (bridge.clone(), start.breaking);
-        Ok(Process {
-            pid,
-            input: Box::new(input),
-            output: Box::new(output),
-            exit: Box::pin(async move {
-                let _ends = ends;
-                exit.await.ok()
-            }),
-            kill: Arc::new(move |is_tree| drop(all.ask(end(pid, is_tree)))),
-            interrupt: Arc::new(move || {
-                // In the AppContainer, `pid` is only the one that waits for the shell.
-                let shell = started_by_helper(pid).unwrap_or(pid);
-                drop(bridge.ask(stop(shell, &breaking)));
-            }),
-        })
+
+        /// `handles` are those to be closed after this.
+        async fn open_with(mut self, bridge: &Arc<Bridge>, handles: &mut Vec<u32>) -> Result<Process, String> {
+            let limit_of_time = self.limit;
+            let name = new_pipe()?;
+            let server = |what: &str, is_input: bool| {
+                ServerOptions::new()
+                    .first_pipe_instance(true)
+                    .max_instances(1)
+                    .access_inbound(!is_input)
+                    .access_outbound(is_input)
+                    .create(format!("{name}{what}"))
+                    .map_err(|e| format!("no named pipe: {e}"))
+            };
+            let (input, output) = (server("-in", true)?, server("-out", false)?);
+            // As Windows itself opens the two ends of a pipe without a name.
+            let come = async |pipe: &NamedPipeServer, what: &str, access: u32| -> Result<u32, String> {
+                let flags = SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
+                let open = open_file(&format!("{name}{what}"), access, 0, flags, false);
+                let there = bridge.does(open, limit_of_time).await?.map_err(|e| e.to_string())?;
+                let late = |_| "ssh-bridge does not answer".to_string();
+                let connected = tokio::time::timeout(limit_of_time, pipe.connect()).await;
+                connected.map_err(late)?.map_err(|e| e.to_string())?;
+                if client(pipe) != Some(bridge.process) {
+                    return Err("another program has taken a pipe of the shell".to_string());
+                }
+                Ok(there.result)
+            };
+            let from = come(&input, "-in", GENERIC_READ | FILE_WRITE_ATTRIBUTES).await?;
+            handles.push(from);
+            let to = come(&output, "-out", GENERIC_WRITE | FILE_READ_ATTRIBUTES).await?;
+            handles.push(to);
+            let mut stdin = from;
+            if self.line.contains(PIPE_MACRO) {
+                self.line = self.line.replace(PIPE_MACRO, &from.to_string());
+                let nothing = open_file("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, true);
+                stdin = bridge.does(nothing, limit_of_time).await?.map_err(|e| e.to_string())?.result;
+                handles.push(stdin);
+            }
+            let job = Message::new(method::CREATE_JOB_OBJECT).flat(&[]).flat(&[]);
+            let job = bridge.does(job, limit_of_time).await?.map_err(|e| e.to_string())?.result;
+            // With nothing in between, so that no other shell gets these handles.
+            let create = create_process(&self.line, &self.env, &self.dir, stdin, to);
+            let [_, _, begun, _, _] = bridge.ask_all([inherit(from), inherit(to), create, close(from), close(to)]);
+            handles.retain(|handle| ![from, to].contains(handle));
+            let begun = match answer(begun, limit_of_time).await? {
+                Ok(begun) => begun,
+                Err(why) => {
+                    bridge.ask(close(job));
+                    return Err(format!("could not run {}: {why}", self.program.display()));
+                }
+            };
+            // PROCESS_INFORMATION
+            let mut fields = Fields(&begun.output);
+            let (process, thread, pid) = (fields.number(), fields.number(), fields.number());
+            static CONTEXT: AtomicU32 = AtomicU32::new(1);
+            let context = CONTEXT.fetch_add(1, Ordering::Relaxed);
+            let over = bridge.until(context);
+            let assign = Message::new(method::ASSIGN_PROCESS_TO_JOB_OBJECT).number(job).number(process);
+            let resume = Message::new(method::RESUME_THREAD).number(thread);
+            let [_, _, wait, _, _] =
+                bridge.ask_all([limit(job, true), assign, wait_for(process, context), resume, close(thread)]);
+            let all = Arc::new(Mutex::new(Some(Handles { process, job, wait: 0 })));
+            let held = Held { bridge: bridge.clone(), handles: all.clone() };
+            let wait = answer(wait, limit_of_time).await?.map_err(|e| e.to_string())?;
+            if let Some(handles) = &mut *all.lock().unwrap() {
+                handles.wait = Fields(&wait.output).number();
+            }
+            let (killer, presser) = (bridge.clone(), bridge.clone());
+            let breaking = self.breaking;
+            Ok(Process {
+                pid,
+                input: Box::new(input),
+                output: Box::new(output),
+                exit: Box::pin(async move {
+                    over.await.ok()?;
+                    let code = Message::new(method::GET_EXIT_CODE_PROCESS).number(process);
+                    let code = held.bridge.does(code, limit_of_time).await.ok()?.ok()?;
+                    Some(Fields(&code.output).number() as i32)
+                }),
+                kill: Arc::new(move |is_tree| {
+                    if let Some(Handles { process, job, .. }) = &*all.lock().unwrap() {
+                        killer.ask(match is_tree {
+                            true => Message::new(method::TERMINATE_JOB_OBJECT).number(*job).number(1),
+                            false => terminate(*process),
+                        });
+                    }
+                }),
+                interrupt: Arc::new(move || {
+                    // In the AppContainer, `pid` is only the one that waits for the shell.
+                    let shell = started_by_helper(pid).unwrap_or(pid);
+                    presser.clone().stop(shell, &breaking);
+                }),
+            })
+        }
     }
 
     /// Of a variable that is there twice, the last one counts. Windows does not tell capital
@@ -639,12 +843,23 @@ mod tests {
     fn methods_have_the_numbers_of_their_names() {
         for (name, number) in [
             ("Hello", method::HELLO),
-            ("StartProcess", method::START_PROCESS),
-            ("ProcessExited", method::PROCESS_EXITED),
-            ("GenerateConsoleCtrlEvent", method::GENERATE_CONSOLE_CTRL_EVENT),
-            ("WriteConsoleInput", method::WRITE_CONSOLE_INPUT),
+            ("CreateProcessW", method::CREATE_PROCESS),
             ("TerminateProcess", method::TERMINATE_PROCESS),
-            ("CreateFile", method::CREATE_FILE),
+            ("GetExitCodeProcess", method::GET_EXIT_CODE_PROCESS),
+            ("RegisterWaitForSingleObject", method::REGISTER_WAIT_FOR_SINGLE_OBJECT),
+            ("WaitOrTimerCallback", method::WAIT_OR_TIMER_CALLBACK),
+            ("UnregisterWait", method::UNREGISTER_WAIT),
+            ("ResumeThread", method::RESUME_THREAD),
+            ("CreateJobObjectW", method::CREATE_JOB_OBJECT),
+            ("SetInformationJobObject", method::SET_INFORMATION_JOB_OBJECT),
+            ("AssignProcessToJobObject", method::ASSIGN_PROCESS_TO_JOB_OBJECT),
+            ("TerminateJobObject", method::TERMINATE_JOB_OBJECT),
+            ("AttachConsole", method::ATTACH_CONSOLE),
+            ("FreeConsole", method::FREE_CONSOLE),
+            ("GenerateConsoleCtrlEvent", method::GENERATE_CONSOLE_CTRL_EVENT),
+            ("WriteConsoleInputW", method::WRITE_CONSOLE_INPUT),
+            ("SetHandleInformation", method::SET_HANDLE_INFORMATION),
+            ("CreateFileW", method::CREATE_FILE),
             ("CloseHandle", method::CLOSE_HANDLE),
         ] {
             assert_eq!(crc_of(name), number, "{name}");
@@ -654,12 +869,13 @@ mod tests {
     #[test]
     fn pointers_are_laid_flat() {
         let message = Message::new(method::CREATE_FILE).text("é").flat(&[]).number(7).finished();
-        assert_eq!(message, [0x49, 0x32, 14, 0, 0, 0, 2, 0, 0, 0, 0xe9, 0, 0, 0, 0, 0, 7, 0, 0, 0]);
+        assert_eq!(message, [0xCD, 0x1C, 14, 0, 0, 0, 2, 0, 0, 0, 0xe9, 0, 0, 0, 0, 0, 7, 0, 0, 0]);
         let mut fields = Fields(&message[6..]);
         assert_eq!((fields.flat(), fields.flat(), fields.number()), (&[0xe9, 0][..], &[][..], 7));
         // There is no more.
         assert_eq!((fields.number(), fields.flat()), (0, &[][..]));
         assert_eq!(startup(1, 2).len(), 68);
+        assert_eq!(limit(1, true).0[6 + 4 + 4 + 4 + 16..][..4], [0, 0x20, 0, 0]);
     }
 
     #[test]

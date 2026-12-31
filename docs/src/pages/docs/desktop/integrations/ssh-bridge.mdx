@@ -242,7 +242,7 @@ class Reader:
 
 
 def read_exactly(count):
-    """Not one byte more: what comes after StartProcess is for the shell."""
+    """Not one byte more: what comes after CreateProcessW is for the shell."""
     data = b""
     while len(data) < count:
         more = os.read(0, count - len(data))
@@ -252,29 +252,51 @@ def read_exactly(count):
     return data
 
 
-def write(data):
+def write(data, file=1):
     while data:
-        data = data[os.write(1, data) :]
+        data = data[os.write(file, data) :]
 
 
-folder = None
-watched = set()
+FAILED = 0xFFFFFFFF  # INVALID_HANDLE_VALUE, and WAIT_FAILED
+console = None  # whose group is at it
+handles = {}  # of processes and jobs. Those of files are what they are here
+inherited = set()
+made = {}  # files and folders that go with this, and how
 become = None
 
 
-def temp_folder():
-    global folder
-    folder = folder or tempfile.mkdtemp(prefix="jan-ssh-")
-    return folder
+def new_handle(it):
+    number = max(handles, default=1023) + 1
+    handles[number] = it
+    return number
 
 
-def in_folder(name):
-    if not name or name[0] == "." or "/" in name:
-        raise Failure(87)
-    return os.path.join(temp_folder(), name)
+def of(kind, number):
+    if not isinstance(handles.get(number), kind):
+        raise Failure(6)  # ERROR_INVALID_HANDLE
+    return handles[number]
 
 
-def start_process(ask):
+class Process:
+    def __init__(self, id):
+        self.id = id
+
+
+class Job:
+    """All that is in the group of its process."""
+
+    process = None
+    ends_with_this = False
+
+    def end(self):
+        try:
+            if self.process:
+                os.killpg(self.process, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # it is gone already
+
+
+def create_process(ask):
     global become
     application, line = ask.text(), ask.text()
     ask.flat(), ask.flat()  # security attributes
@@ -284,8 +306,10 @@ def start_process(ask):
     startup.number(), startup.flat(), startup.flat(), startup.flat()
     flags = [startup.number() for _ in range(8)][7]
     startup.number(), startup.flat()
-    if flags & 0x100 and (startup.number(), startup.number()) != (2**32 - 10, 2**32 - 11):
-        raise Failure(6)  # ERROR_INVALID_HANDLE: they can only be those of this connection
+    files = [startup.number() for _ in range(3)]
+    # STARTF_USESTDHANDLES. As this becomes the process, that has to have the connection.
+    if not flags & 0x100 or files[1] != 4:
+        raise Failure(6)
     # The first word is the program again, or its only name.
     line = line.lstrip(" ")
     first, _, rest = line[1:].partition('"') if line[:1] == '"' else line.partition(" ")
@@ -298,66 +322,165 @@ def start_process(ask):
         except OSError:
             raise Failure(267)  # ERROR_DIRECTORY
     environment = dict(one.split("=", 1) for one in variables.split("\0") if one) or os.environ
-    try:
-        os.setsid()  # a group of its own, by which all it starts is found
-    except OSError:
-        pass  # it is the first of one already
-    has_pipe = "\1PIPE\1" in rest
-    script = 'exec "$0" ' + rest.replace("\1PIPE\1", "3")
-    become = has_pipe, ["sh", "-c", script, program], environment
-    return [u32(0, 0, os.getpid(), 0)]  # PROCESS_INFORMATION
+    become = files, ["sh", "-c", 'exec "$0" ' + rest, program], environment
+    return 1, u32(0, 0, os.getpid(), 0)  # PROCESS_INFORMATION
 
 
-def generate_console_ctrl_event(ask):
-    process, event = ask.number(), ask.number()
-    os.killpg(process, signal.SIGQUIT if event else signal.SIGINT)
+def open_process(ask):
+    _, _, process = ask.number(), ask.number(), ask.number()
+    os.kill(process, 0)
+    return new_handle(Process(process))
 
 
 def terminate_process(ask):
-    process, _, is_tree, milliseconds = (ask.number() for _ in range(4))
-    end = os.killpg if is_tree else os.kill
+    os.kill(of(Process, ask.number()).id, signal.SIGKILL)
+
+
+def wait_for_single_object(ask):
+    process, milliseconds = of(Process, ask.number()).id, ask.number()
     until = time.monotonic() + milliseconds / 1000
-    try:
-        end(process, signal.SIGKILL)
-        while time.monotonic() < until:
-            end(process, 0)
-            time.sleep(0.01)
-    except ProcessLookupError:
-        return
-    raise Failure(258)  # WAIT_TIMEOUT
+    while True:
+        try:
+            os.kill(process, 0)
+        except ProcessLookupError:
+            return 0  # WAIT_OBJECT_0
+        if time.monotonic() >= until:
+            return 258  # WAIT_TIMEOUT
+        time.sleep(0.01)
 
 
-def watch_process(ask):
-    process, is_on = ask.number(), ask.number()
-    (watched.add if is_on else watched.discard)(process)
+def set_information_job_object(ask):
+    job, _, limits = of(Job, ask.number()), ask.number(), ask.flat()
+    # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, in LimitFlags of JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    job.ends_with_this = bool(struct.unpack_from("<I", limits, 16)[0] & 0x2000)
 
 
-def save_file(ask):
-    name, content = ask.text(), ask.flat()
-    with open(in_folder(name), "wb") as file:
-        file.write(content)
+def assign_process_to_job_object(ask):
+    job, process = of(Job, ask.number()), of(Process, ask.number())
+    os.killpg(process.id, 0)
+    job.process = process.id
+
+
+def attach_console(ask):
+    global console
+    process = ask.number()
+    os.killpg(process, 0)
+    console = process
+
+
+def free_console(ask):
+    global console
+    if not console:
+        raise Failure(87)
+    console = None
+
+
+def generate_console_ctrl_event(ask):
+    event, group = ask.number(), ask.number()
+    if not console:
+        raise Failure(6)
+    os.killpg(group or console, signal.SIGQUIT if event else signal.SIGINT)
+
+
+def set_handle_information(ask):
+    handle, _, flags = ask.number(), ask.number(), ask.number()
+    if handle > 1023:
+        raise Failure(6)
+    (inherited.add if flags & 1 else inherited.discard)(handle)  # HANDLE_FLAG_INHERIT
+
+
+def create_file(ask):
+    name, access, _, _ = ask.text(), ask.number(), ask.number(), ask.flat()
+    way, flags, _ = ask.number(), ask.number(), ask.number()
+    # CREATE_NEW, CREATE_ALWAYS, OPEN_EXISTING, OPEN_ALWAYS and TRUNCATE_EXISTING
+    ways = [os.O_CREAT | os.O_EXCL, os.O_CREAT | os.O_TRUNC, 0, os.O_CREAT, os.O_TRUNC]
+    # GENERIC_READ and GENERIC_WRITE
+    writes = os.O_RDWR if access & 0x80000000 else os.O_WRONLY
+    how = ways[way - 1] | (writes if access & 0x40000000 else os.O_RDONLY)
+    file = os.open("/dev/null" if name == "NUL" else name, how, 0o600)
+    if flags & 0x100:  # FILE_ATTRIBUTE_TEMPORARY
+        made[name] = os.remove
+    return file
+
+
+def write_file(ask):
+    file, content, count = ask.number(), ask.flat(), ask.number()
+    if file > 1023:
+        raise Failure(6)
+    write(content[:count], file)
+    return 1, u32(count)
+
+
+def close_handle(ask):
+    number = ask.number()
+    if number < 1024:
+        inherited.discard(number)
+        return os.close(number)
+    of((Process, Job), number)
+    it = handles.pop(number)
+    if isinstance(it, Job) and it.ends_with_this:
+        it.end()
+
+
+def get_temp_path(ask):
+    return text(os.path.join(tempfile.gettempdir(), ""), ask.number())
+
+
+def create_directory(ask):
+    name = ask.text()
+    os.mkdir(name, 0o700)
+    made[name] = os.rmdir
+
+
+def remove(how):
+    def run(ask):
+        name = ask.text()
+        how(name)
+        made.pop(name, None)
+
+    return run
 
 
 def get_environment_variable(ask):
-    name = ask.text()
+    name, room = ask.text(), ask.number()
     if name not in os.environ:
         raise Failure(203)  # ERROR_ENVVAR_NOT_FOUND
-    return [os.environ[name]]
+    return text(os.environ[name], room)
+
+
+def text(it, room):
+    """How long it is, and the text itself, or how much room it would take."""
+    data = it.encode("utf-16-le", "surrogatepass")
+    count = len(data) // 2
+    return (count, data) if count < room else (count + 1, b"")
 
 
 METHODS = {
-    "StartProcess": start_process,
-    "GenerateConsoleCtrlEvent": generate_console_ctrl_event,
+    "CreateProcessW": create_process,
+    "OpenProcess": open_process,
     "TerminateProcess": terminate_process,
-    "WatchProcess": watch_process,
-    "GetTempFolder": lambda ask: [temp_folder()],
-    "SaveFile": save_file,
-    "DeleteFile": lambda ask: os.remove(in_folder(ask.text())),
-    "GetEnvironmentVariable": get_environment_variable,
-    "GetShortPathName": lambda ask: [ask.text()],
+    "WaitForSingleObject": wait_for_single_object,
+    "CreateJobObjectW": lambda ask: new_handle(Job()),
+    "SetInformationJobObject": set_information_job_object,
+    "AssignProcessToJobObject": assign_process_to_job_object,
+    "TerminateJobObject": lambda ask: of(Job, ask.number()).end(),
+    "AttachConsole": attach_console,
+    "FreeConsole": free_console,
+    "GenerateConsoleCtrlEvent": generate_console_ctrl_event,
+    # STD_INPUT_HANDLE is -10, and the two others come after it
+    "GetStdHandle": lambda ask: 3 + (-10 - ask.number()) % 2**32,
+    "SetHandleInformation": set_handle_information,
+    "CreateFileW": create_file,
+    "WriteFile": write_file,
+    "CloseHandle": close_handle,
+    "DeleteFileW": remove(os.remove),
+    "GetTempPathW": get_temp_path,
+    "CreateDirectoryW": create_directory,
+    "RemoveDirectoryW": remove(os.rmdir),
+    "GetEnvironmentVariableW": get_environment_variable,
 }
 BY_CRC = {crc(name): method for name, method in METHODS.items()}
-ERRORS = {errno.ENOENT: 2, errno.EACCES: 5, errno.ESRCH: 87, errno.ENOSPC: 112}
+ERRORS = {errno.ENOENT: 2, errno.EACCES: 5, errno.EBADF: 6, errno.ESRCH: 87, errno.ENOSPC: 112, errno.EEXIST: 183}
 
 
 def message(method, body):
@@ -365,16 +488,19 @@ def message(method, body):
 
 
 def answer(method, body):
-    """BOOL Return, DWORD LastError, and what the function writes to its pointers."""
+    """DWORD Return, DWORD LastError, and what the function writes to its pointer."""
     try:
         if method not in BY_CRC:
             raise Failure(120)  # ERROR_CALL_NOT_IMPLEMENTED
-        output = BY_CRC[method](Reader(body)) or []
-        message(method, u32(1, 0) + b"".join(map(flat, output)))
+        result = BY_CRC[method](Reader(body))
+        result, *output = result if isinstance(result, tuple) else (1 if result is None else result,)
+        return message(method, u32(result, 0) + b"".join(map(flat, output)))
     except Failure as failure:
-        message(method, u32(0, failure.args[0]))
-    except OSError as error:
-        message(method, u32(0, ERRORS.get(error.errno, 31)))
+        error = failure.args[0]
+    except OSError as failure:
+        error = ERRORS.get(failure.errno, 31)
+    handle = method in (crc("CreateFileW"), crc("WaitForSingleObject"))
+    message(method, u32(FAILED if handle else 0, error))
 
 
 if len(sys.argv) > 1:
@@ -383,6 +509,12 @@ if len(sys.argv) > 1:
 # It ends when the connection does, and then takes with it whatever is to go.
 for one in signal.SIGHUP, signal.SIGTERM:
     signal.signal(one, signal.SIG_IGN)
+for file in 0, 1, 2:
+    os.dup2(file, file + 3)  # the handles of the connection. After CreateProcessW, 0 to 2 may be others
+try:
+    os.setsid()  # a group of its own, by which all it starts is found
+except OSError:
+    pass  # it is the first of one already
 known = b"".join(struct.pack("<H", method) for method in BY_CRC)
 message(crc("Hello"), u32(0x42485353, 1, os.getpid()) + flat(known) + flat(""))
 try:
@@ -390,19 +522,28 @@ try:
         method, length = struct.unpack("<HI", read_exactly(6))
         answer(method, read_exactly(length))
 except EOFError:
-    for process in watched:
+    for job in handles.values():
+        if isinstance(job, Job) and job.ends_with_this:
+            job.end()
+    # The folders come after what is in them.
+    for name, remove_it in sorted(made.items(), key=lambda one: one[1] is os.rmdir):
         try:
-            os.killpg(process, signal.SIGKILL)
+            remove_it(name)
         except OSError:
             pass
-    if folder:
-        shutil.rmtree(folder, ignore_errors=True)
     sys.exit()
-has_pipe, arguments, environment = become
-if has_pipe:
-    os.dup2(0, 3)
-    os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
-os.dup2(1, 2)
+files, arguments, environment = become
+for number, file in enumerate(files):
+    os.dup2(file, number)
+for file in range(3, 64):
+    # What it has at 0 to 2, it has only there.
+    if file in files or file not in inherited:
+        try:
+            os.close(file)
+        except OSError:
+            pass
+    else:
+        os.set_inheritable(file, True)
 for one in signal.SIGHUP, signal.SIGTERM, signal.SIGPIPE:
     signal.signal(one, signal.SIG_DFL)
 os.execve("/bin/sh", arguments, environment)

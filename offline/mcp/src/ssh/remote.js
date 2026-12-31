@@ -12,15 +12,16 @@ export const within = (milliseconds, promise) => {
 };
 
 /**
- * Runs `command` on the other computer until it ends. `onData` gets what it prints, and `onNoise`
- * all bytes there were on its stderr. A line there that begins with the character 1 is for us, a word and the rest: see `heard`.
+ * Runs `command` on the other computer until it ends. `onData` gets what it prints.
+ * A line on its stderr that begins with the character 1 is for us, a word and the rest: see `heard`.
  * With `isShell`, its exit code is that of the shell.
  */
 export class Channel {
   constructor(conn, command, { isShell, ...options } = {}) {
     this.onData = () => {};
-    this.onNoise = () => {};
     this.onEnd = () => {};
+    /** Gives the exit code, if somebody knows it better than what the server has said. */
+    this.exact = async (code) => code;
     /** Whether the shell has ended, and with what exit code. The channel may be open for longer. */
     this.hasEnded = false;
     this.code = undefined;
@@ -34,7 +35,6 @@ export class Channel {
     this.stopping = new AbortController();
     const decoder = new StringDecoder("utf8");
     let line = "";
-    let noise = Buffer.alloc(0);
     const hear = (text) => {
       const [, word, rest] = /^\u0001(\S+) ?(.*)$/.exec(text) || [];
       if (word) this.said.push([word, rest]);
@@ -49,7 +49,7 @@ export class Channel {
           signal: this.stopping.signal,
           attach: (to) => {
             // It may be open for longer than the shell runs. (The program ssh does not tell.)
-            if (isShell && to.on) to.on("exit", (code) => typeof code === "number" && this.end(code | 0));
+            if (isShell && to.on) to.on("exit", (code) => typeof code === "number" && this.exited(code | 0));
             resolve(to);
           },
           onStdout: (data) => this.onData(data),
@@ -57,24 +57,26 @@ export class Channel {
             const lines = (line + decoder.write(data)).split("\n");
             line = lines.pop();
             for (const text of lines) hear(text.replace(/\r$/, ""));
-            noise = Buffer.concat([noise, data]).slice(-4096);
-            this.onNoise(noise);
           },
         })
         .catch((error) => {
           if (!this.stopping.signal.aborted) this.error = error;
         })
-        .then((result) => {
+        .then(async (result) => {
           this.noise += line;
           this.isClosed = true;
-          this.end(isShell && result && typeof result.exitCode === "number" ? result.exitCode | 0 : undefined);
+          await this.exited(isShell && result && typeof result.exitCode === "number" ? result.exitCode | 0 : undefined);
           for (const look of this.listening) look();
         });
     });
     this.sending = this.input;
   }
 
-  /** The shell has ended. */
+  /** The shell has ended, which may be said in more than one way. */
+  exited(code) {
+    if (!this.exiting) this.exiting = this.exact(code).then((exact) => this.end(exact));
+    return this.exiting;
+  }
   end(code) {
     if (code !== undefined && !this.hasEnded) this.code = code;
     this.hasEnded = true;

@@ -5,7 +5,9 @@
 
 #define O_RDONLY 0
 #define O_WRONLY 1
+#define O_RDWR 2
 #define O_CREAT 0x200
+#define O_EXCL 0x800
 #define O_TRUNC 0x400
 #define X_OK 1
 #define SIGHUP 1
@@ -19,6 +21,8 @@
 #define ENOENT 2
 #define ESRCH 3
 #define EACCES 13
+#define EEXIST 17
+#define ENOTDIR 20
 #define ENOSPC 28
 
 static int errno;
