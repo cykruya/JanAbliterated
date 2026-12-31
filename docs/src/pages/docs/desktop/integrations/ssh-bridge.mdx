@@ -1,0 +1,415 @@
+---
+title: The Protocol of ssh-bridge
+description: What JanAbliterated and ssh-bridge tell each other, and how to write or build an ssh-bridge for another system
+keywords: [JanAbliterated, SSH, ssh-bridge, protocol, CreateProcessW, StartProcess, FlatPtr, MethodCRC, port, shell]
+---
+
+import { Callout } from 'nextra/components'
+
+# The Protocol of ssh-bridge
+
+ssh-bridge is the small program that starts the shells for JanAbliterated, presses Ctrl+C in them, and ends them. It does so on
+other computers, where it comes to over SSH, and on this one. This page is for those who want one for a system that
+JanAbliterated has none for, or one that does something else.
+
+JanAbliterated comes with three of them, all for i386 and without any library:
+
+| File | Runs on |
+| --- | --- |
+| `ssh-bridge-windows.exe` | Windows 2000 and later |
+| `ssh-bridge-linux` | Linux 2.4 and later, also with an x64 processor |
+| `ssh-bridge-macos` | macOS 10.5 to 10.14. Later versions do not run programs of 32 bits |
+
+For any other system, build it from the source in the folder `resources\ssh-bridge` of JanAbliterated. All it takes is a compiler for C:
+
+```bash
+cc -O2 -o ssh-bridge bridge.c
+```
+
+Then enter the full path of the file under **Bridge files** in the
+[case for that computer](/docs/desktop/integrations/mcp-servers#choose-the-connection). It works on processors with the bytes in the
+other order as well. If you would rather write your own, in any language, all it has to know is on this page. At the end, there is a
+[complete one](#a-complete-example) in Python.
+
+<Callout type="info">
+Only the ssh-bridge for SSH can be exchanged. The one for this computer is always the one that was installed: otherwise,
+everybody who can change a setting could have a program of their own started with the rights of an administrator.
+</Callout>
+
+## How it is used
+
+- Over each connection, JanAbliterated starts ssh-bridge with the **Bridge command**, and talks to it over stdin and stdout.
+- One of them stays. It is asked for everything but a shell, by all chats that use the same account of the same computer.
+- For each shell, there is another one, over a connection of its own. It gets one question, `StartProcess`, and then hands its stdin and
+  stdout over to the shell. From then on, nobody is between JanAbliterated and the shell.
+- Both are the same program and are started in the same way. What it is asked makes the difference.
+- When its stdin ends, the one that stays ends all processes it was told to watch, deletes its files, and ends.
+- With any argument, it only prints what it is, and ends.
+
+## Messages
+
+What goes back and forth are calls of Windows, on every system. All numbers are little-endian, and nothing is between them.
+`BOOL`, `DWORD` and `HANDLE` have 4 bytes, and `WORD` has 2. All texts are UTF-16LE.
+
+No pointer means anything to the other side. So what it leads to is there in its place, also within a structure:
+
+```cpp
+struct FlatPtr {
+    uint32_t      DataLength;         // 0 is nullptr
+    unsigned char Data[DataLength];
+};
+```
+
+Every message begins with what it is, and how much there is to pass over if nobody knows that:
+
+```cpp
+struct UnknownCommand {
+    uint16_t MethodCRC;
+    uint32_t ParamLength;             // of what comes after these 6 bytes
+};
+```
+
+`MethodCRC` is the CRC-32 of the name in UTF-16LE, without a 0 at the end, as ZIP files have it (polynomial `0xEDB88320`). Its two halves
+are put together with xor.
+
+JanAbliterated asks one thing after the other, and there is one answer to each, in the same order and with the same `MethodCRC`.
+Whatever a function writes to where a pointer leads is not in the question, but in the answer, in the order of the parameters:
+
+```cpp
+struct Result {
+    UnknownCommand Identifier;
+    BOOL    Return;                   // or what else the function returns
+    DWORD   LastError;                // of Windows, on every system
+    FlatPtr ...;                      // only if it has worked
+};
+```
+
+For a method it does not know, ssh-bridge answers `0` and the error `120`. Of the errors, JanAbliterated only tells `2` and `3` from all
+others: there is no such program.
+
+### Hello
+
+The first message is from ssh-bridge. Whatever else the start of a shell on the other computer prints may be before it.
+
+```cpp
+struct Hello {                        // 6B40
+    UnknownCommand Identifier;
+    DWORD   dwMagic;                  // 0x42485353, which is SSHB
+    DWORD   dwVersion;                // 1
+    DWORD   dwProcessId;              // its own
+    FlatPtr lpMethods;                // WORD[]: each MethodCRC it knows
+    FlatPtr lpToken;                  // nothing over SSH
+};
+```
+
+### StartProcess
+
+The parameters are those of `CreateProcessW`:
+
+```cpp
+struct StartProcess {                 // FE02
+    UnknownCommand Identifier;
+    FlatPtr lpApplicationName;
+    FlatPtr lpCommandLine;
+    FlatPtr lpProcessAttributes;      // SECURITY_ATTRIBUTES
+    FlatPtr lpThreadAttributes;
+    BOOL    bInheritHandles;
+    DWORD   dwCreationFlags;
+    FlatPtr lpEnvironment;            // A=1\0B=2\0\0
+    FlatPtr lpCurrentDirectory;
+    FlatPtr lpStartupInfo;            // STARTUPINFOW
+};                                    // Result: FlatPtr lpProcessInformation
+
+struct SECURITY_ATTRIBUTES {
+    DWORD   nLength;
+    FlatPtr lpSecurityDescriptor;
+    BOOL    bInheritHandle;
+};
+
+struct STARTUPINFOW {
+    DWORD   cb;
+    FlatPtr lpReserved, lpDesktop, lpTitle;
+    DWORD   dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+    WORD    wShowWindow, cbReserved2;
+    FlatPtr lpReserved2;
+    HANDLE  hStdInput, hStdOutput, hStdError;
+};
+
+struct PROCESS_INFORMATION {
+    HANDLE  hProcess, hThread;
+    DWORD   dwProcessId, dwThreadId;
+};
+```
+
+- Over SSH, JanAbliterated gives the program and its parameters in `lpCommandLine`, with the program in quotes, and nothing in
+  `lpApplicationName` and `lpEnvironment`. The program is to be found in the folders of `PATH`.
+- The standard handles are `STD_INPUT_HANDLE` (`-10`) and `STD_OUTPUT_HANDLE` (`-11`): those of ssh-bridge itself. So **the connection
+  belongs to the new process** from then on. Everything after the last byte of the answer is what that prints, and everything after the
+  question is what it is to read. So do not read further than to the end of a message. Error messages go to the same place as the output.
+- `dwProcessId` is the number by which JanAbliterated asks the one that stays for the process.
+- If the system lets ssh-bridge become the process, as with `exec`, do that. An SSH server closes the connection once the
+  program that it has started is gone, so where that is not possible, ssh-bridge has to wait for the end of the process and end with its
+  exit code. As not every server passes that on as it is, it also says `ProcessExited` on stderr then.
+- On systems with process groups, the new process has to be the first of one, as Ctrl+C and the end are for the whole group.
+- `$(PIPE)` in **Parameters** arrives as `PIPE` between two characters with the number 1. It stands for the number of a handle, or file
+  descriptor, from which the shell can read, and its standard input is empty then.
+
+### All others
+
+| Method | MethodCRC | Parameters | What it does |
+| --- | --- | --- | --- |
+| `GenerateConsoleCtrlEvent` | `D33A` | `DWORD dwProcessId, dwCtrlEvent` | Presses Ctrl+C (`0`) or Ctrl+Break (`1`) at the console of that process. Without consoles, these are `SIGINT` and `SIGQUIT` for its group |
+| `WriteConsoleInput` | `D92D` | `DWORD dwProcessId`, `FlatPtr lpBuffer` | Types these keys there: `INPUT_RECORD[]`, of 20 bytes each. Leave it out where there are no consoles |
+| `TerminateProcess` | `78DD` | `DWORD dwProcessId, uExitCode`, `BOOL bTree`, `DWORD dwMilliseconds` | Ends the process by force, and if `bTree`, all that it has started. Waits for so long until it is gone, and says error `258` if it is not |
+| `WatchProcess` | `6189` | `DWORD dwProcessId`, `BOOL bWatch` | Whether the process is to end, with all that it has started, when this connection does |
+| `GetTempFolder` | `252C` | – | A new folder for the files of the next two. Result: `FlatPtr lpBuffer` |
+| `SaveFile` | `B92F` | `FlatPtr lpFileName, lpBuffer` | Writes a file there, also while a program reads it |
+| `DeleteFile` | `A97D` | `FlatPtr lpFileName` | Deletes it |
+| `GetEnvironmentVariable` | `584C` | `FlatPtr lpName` | Result: `FlatPtr lpBuffer`. Error `203` if there is none |
+| `GetShortPathName` | `6D60` | `FlatPtr lpszLongPath` | The path in ASCII, if the system has such a name for it, and otherwise as it is. Result: `FlatPtr lpszShortPath` |
+| `CreateFile` | `3249` | those of `CreateFileW` | Only for this computer. `Return` is the handle |
+| `CloseHandle` | `81A7` | `HANDLE hObject` | Only for this computer |
+
+On its own, ssh-bridge says when a process has ended that it has started with other handles than its own:
+
+```cpp
+struct ProcessExited {                // 9CF5
+    UnknownCommand Identifier;
+    DWORD dwProcessId, dwExitCode;
+};
+```
+
+### An example
+
+JanAbliterated presses Ctrl+C at the console of process 1234, and that has worked:
+
+```text
+to ssh-bridge     3A D3  08 00 00 00  D2 04 00 00  00 00 00 00
+from ssh-bridge   3A D3  08 00 00 00  01 00 00 00  00 00 00 00
+```
+
+## A complete example
+
+This one runs wherever there is Python 3.6 or later and a shell in `/bin/sh`. Enter its path under **Bridge files**, and as the
+**Bridge command**:
+
+```bash
+exec python3 "$(BRIDGEFOLDER)/$(BRIDGEFILE)"
+```
+
+```python
+#!/usr/bin/env python3
+import errno, os, shutil, signal, struct, sys, tempfile, time, zlib
+
+
+def crc(name):
+    whole = zlib.crc32(name.encode("utf-16-le"))
+    return whole & 0xFFFF ^ whole >> 16
+
+
+def u32(*numbers):
+    return b"".join(struct.pack("<I", number & 0xFFFFFFFF) for number in numbers)
+
+
+def flat(data):
+    if isinstance(data, str):
+        data = data.encode("utf-16-le", "surrogatepass")
+    return u32(len(data)) + data
+
+
+class Failure(Exception):
+    """LastError, as Windows counts them."""
+
+
+class Reader:
+    def __init__(self, data):
+        self.data = data
+
+    def take(self, count):
+        if count > len(self.data):
+            raise Failure(87)  # ERROR_INVALID_PARAMETER
+        now, self.data = self.data[:count], self.data[count:]
+        return now
+
+    def number(self):
+        return struct.unpack("<I", self.take(4))[0]
+
+    def flat(self):
+        return self.take(self.number())
+
+    def text(self):
+        return self.flat().decode("utf-16-le", "surrogatepass")
+
+
+def read_exactly(count):
+    """Not one byte more: what comes after StartProcess is for the shell."""
+    data = b""
+    while len(data) < count:
+        more = os.read(0, count - len(data))
+        if not more:
+            raise EOFError
+        data += more
+    return data
+
+
+def write(data):
+    while data:
+        data = data[os.write(1, data) :]
+
+
+folder = None
+watched = set()
+become = None
+
+
+def temp_folder():
+    global folder
+    folder = folder or tempfile.mkdtemp(prefix="jan-ssh-")
+    return folder
+
+
+def in_folder(name):
+    if not name or name[0] == "." or "/" in name:
+        raise Failure(87)
+    return os.path.join(temp_folder(), name)
+
+
+def start_process(ask):
+    global become
+    application, line = ask.text(), ask.text()
+    ask.flat(), ask.flat()  # security attributes
+    ask.number(), ask.number()  # bInheritHandles, dwCreationFlags
+    variables, directory = ask.text(), ask.text()
+    startup = Reader(ask.flat())
+    startup.number(), startup.flat(), startup.flat(), startup.flat()
+    flags = [startup.number() for _ in range(8)][7]
+    startup.number(), startup.flat()
+    if flags & 0x100 and (startup.number(), startup.number()) != (2**32 - 10, 2**32 - 11):
+        raise Failure(6)  # ERROR_INVALID_HANDLE: they can only be those of this connection
+    # The first word is the program again, or its only name.
+    line = line.lstrip(" ")
+    first, _, rest = line[1:].partition('"') if line[:1] == '"' else line.partition(" ")
+    program = shutil.which(application or first)
+    if not program:
+        raise Failure(2)  # ERROR_FILE_NOT_FOUND
+    if directory:
+        try:
+            os.chdir(directory)
+        except OSError:
+            raise Failure(267)  # ERROR_DIRECTORY
+    environment = dict(one.split("=", 1) for one in variables.split("\0") if one) or os.environ
+    try:
+        os.setsid()  # a group of its own, by which all it starts is found
+    except OSError:
+        pass  # it is the first of one already
+    has_pipe = "\1PIPE\1" in rest
+    script = 'exec "$0" ' + rest.replace("\1PIPE\1", "3")
+    become = has_pipe, ["sh", "-c", script, program], environment
+    return [u32(0, 0, os.getpid(), 0)]  # PROCESS_INFORMATION
+
+
+def generate_console_ctrl_event(ask):
+    process, event = ask.number(), ask.number()
+    os.killpg(process, signal.SIGQUIT if event else signal.SIGINT)
+
+
+def terminate_process(ask):
+    process, _, is_tree, milliseconds = (ask.number() for _ in range(4))
+    end = os.killpg if is_tree else os.kill
+    until = time.monotonic() + milliseconds / 1000
+    try:
+        end(process, signal.SIGKILL)
+        while time.monotonic() < until:
+            end(process, 0)
+            time.sleep(0.01)
+    except ProcessLookupError:
+        return
+    raise Failure(258)  # WAIT_TIMEOUT
+
+
+def watch_process(ask):
+    process, is_on = ask.number(), ask.number()
+    (watched.add if is_on else watched.discard)(process)
+
+
+def save_file(ask):
+    name, content = ask.text(), ask.flat()
+    with open(in_folder(name), "wb") as file:
+        file.write(content)
+
+
+def get_environment_variable(ask):
+    name = ask.text()
+    if name not in os.environ:
+        raise Failure(203)  # ERROR_ENVVAR_NOT_FOUND
+    return [os.environ[name]]
+
+
+METHODS = {
+    "StartProcess": start_process,
+    "GenerateConsoleCtrlEvent": generate_console_ctrl_event,
+    "TerminateProcess": terminate_process,
+    "WatchProcess": watch_process,
+    "GetTempFolder": lambda ask: [temp_folder()],
+    "SaveFile": save_file,
+    "DeleteFile": lambda ask: os.remove(in_folder(ask.text())),
+    "GetEnvironmentVariable": get_environment_variable,
+    "GetShortPathName": lambda ask: [ask.text()],
+}
+BY_CRC = {crc(name): method for name, method in METHODS.items()}
+ERRORS = {errno.ENOENT: 2, errno.EACCES: 5, errno.ESRCH: 87, errno.ENOSPC: 112}
+
+
+def message(method, body):
+    write(struct.pack("<HI", method, len(body)) + body)
+
+
+def answer(method, body):
+    """BOOL Return, DWORD LastError, and what the function writes to its pointers."""
+    try:
+        if method not in BY_CRC:
+            raise Failure(120)  # ERROR_CALL_NOT_IMPLEMENTED
+        output = BY_CRC[method](Reader(body)) or []
+        message(method, u32(1, 0) + b"".join(map(flat, output)))
+    except Failure as failure:
+        message(method, u32(0, failure.args[0]))
+    except OSError as error:
+        message(method, u32(0, ERRORS.get(error.errno, 31)))
+
+
+if len(sys.argv) > 1:
+    print("ssh-bridge 1")
+    sys.exit()
+# It ends when the connection does, and then takes with it whatever is to go.
+for one in signal.SIGHUP, signal.SIGTERM:
+    signal.signal(one, signal.SIG_IGN)
+known = b"".join(struct.pack("<H", method) for method in BY_CRC)
+message(crc("Hello"), u32(0x42485353, 1, os.getpid()) + flat(known) + flat(""))
+try:
+    while not become:
+        method, length = struct.unpack("<HI", read_exactly(6))
+        answer(method, read_exactly(length))
+except EOFError:
+    for process in watched:
+        try:
+            os.killpg(process, signal.SIGKILL)
+        except OSError:
+            pass
+    if folder:
+        shutil.rmtree(folder, ignore_errors=True)
+    sys.exit()
+has_pipe, arguments, environment = become
+if has_pipe:
+    os.dup2(0, 3)
+    os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+os.dup2(1, 2)
+for one in signal.SIGHUP, signal.SIGTERM, signal.SIGPIPE:
+    signal.signal(one, signal.SIG_DFL)
+os.execve("/bin/sh", arguments, environment)
+```
+
+The source has a test that does not need SSH, for those who have Node.js. It works with every ssh-bridge:
+
+```bash
+node test.mjs ./my-ssh-bridge
+```

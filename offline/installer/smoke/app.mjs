@@ -351,10 +351,8 @@ try {
     assert.equal(await page.getByTestId('shell-mode-appcontainer').getAttribute('aria-checked'), 'true')
     await page.screenshot({ path: path.join(opt.out, '10-shell.png') })
 
-    // The process that starts and ends the shells with more rights than Jan. Jan is
-    // an administrator itself here, so it takes one for TrustedInstaller only.
-    const killers = () =>
-      powershell(`@(Get-CimInstance Win32_Process | Where-Object CommandLine -Like '*JanAbliterated.exe*--internal-elevated-killer*' | Where-Object Name -Like 'Jan*').Count`)
+    // What starts and ends the shells, as long as there are any.
+    const bridges = () => powershell(`@(Get-Process ssh-bridge-windows -ErrorAction SilentlyContinue).Count`)
     const runs = (id) => powershell(`@(Get-Process -Id ${id} -ErrorAction SilentlyContinue).Count`) === '1'
 
     // The runner has PowerShell 7 too.
@@ -381,7 +379,7 @@ try {
       await page.getByTestId('shell-confirm-switch').click()
       await page.getByTestId('shell-warning').waitFor()
       await sleep(500)
-      assert.equal(killers(), '0')
+      await until('end of the shells before', 10_000, () => bridges() === '0')
       await page.screenshot({ path: path.join(opt.out, `10-shell-${mode}.png`) })
 
       assert.match(await shell(mode, version), /PowerShell 5\.1/)
@@ -406,15 +404,15 @@ try {
       await running
       assert.ok(Date.now() - stopped < 20_000, 'the command ends at once')
       fs.rmSync(marker)
-      assert.equal(killers(), mode === 'trustedinstaller' ? '1' : '0')
       const next = await shell(mode, '"$kept|shell=$PID"')
+      assert.equal(bridges(), '1')
       assert.match(next, /^\[new shell\]\r?\n\|shell=/)
       last = next.match(/shell=(\d+)/)[1]
     }
     // Another mode ends it.
     assert.ok(runs(last))
     await page.getByTestId('shell-mode-appcontainer').click()
-    await until('end of the shell', 10_000, () => !runs(last) && killers() === '0')
+    await until('end of the shell', 10_000, () => !runs(last) && bridges() === '0')
 
     // Any other shell, by a preset that fills in the form, or by hand.
     const field = (name) => page.getByTestId(`shell-${name}`)

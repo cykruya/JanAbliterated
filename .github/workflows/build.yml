@@ -230,6 +230,9 @@ jobs:
           # As whoever wants it for another system would build it.
           cc -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/ssh-bridge" offline/bridge/bridge.c
           node offline/bridge/test.mjs "$RUNNER_TEMP/ssh-bridge"
+          # And the one in the help.
+          sed -n '/^```python$/,/^```$/{//!p}' docs/src/pages/docs/desktop/integrations/ssh-bridge.mdx > "$RUNNER_TEMP/my-ssh-bridge"
+          chmod +x "$RUNNER_TEMP/my-ssh-bridge" && node offline/bridge/test.mjs "$RUNNER_TEMP/my-ssh-bridge"
       - name: MCP servers
         run: |
           cd offline/mcp && npm ci --ignore-scripts --no-audit --no-fund && npm run build

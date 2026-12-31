@@ -86,7 +86,7 @@ The server knows no operating system and does not guess. Under **Cases by addres
 | **Refuse to connect** | There is no connection |
 | **Let the model find out** | The model can run commands there with the tool `ssh_probe`, as the SSH server itself runs them, and then fill in the form below with `ssh_connect`. This is kept until the server ends |
 
-At first, there are two cases without an address, **Windows** and **Linux / macOS**, which are tried in this order. So most
+At first, there are two cases without an address, **Windows** and **Linux**, which are tried in this order. So most
 computers work without a setting. With an address in the right case, connecting takes less time.
 
 If you use computers of many kinds and want to keep them apart, you can also add this server more than once, each with
@@ -96,7 +96,7 @@ settings of its own.
 
 A preset fills in all of it, and you can change every field. **Shell program** is the same form as that of the shell on
 this computer. See [Choose the shell](/docs/desktop/shell#choose-the-shell) for what the fields mean. The programs are those of
-the other computer, and so are the environment variables in macros. **Linux / macOS** and the same with command file use the
+the other computer, and so are the environment variables in macros. **Linux**, **macOS** and the same with command file use the
 login shell of the account, whose path is in `$(SHELL)`, and work with every usual one. With command file, Ctrl+C stops the whole
 command, but if a function runs at that moment, not every shell skips the rest of it. Without, what comes after the part that
 runs still runs, also on the same line.
@@ -104,7 +104,7 @@ runs still runs, also on the same line.
 **Files and folders** says how the other computer writes its paths. Files are read, written and searched with SFTP, on every
 computer:
 
-| Field | Windows | Linux / macOS | Meaning |
+| Field | Windows | Linux, macOS | Meaning |
 | --- | --- | --- | --- |
 | **Path separator** | `\` | `/` | What is between the folders in a path |
 | **Absolute paths** | `?:* \* /*` | `/*` | What a path looks like that is not in the folder of the chat |
@@ -134,17 +134,19 @@ to draw a screen. **Connection**, which each case has for itself, is how JanAbli
 
 | Connection | How it works | What it needs there |
 | --- | --- | --- |
-| **ssh-bridge** | JanAbliterated puts a small program on the other computer, which starts the shell and presses Ctrl+C for it | A program that runs there. JanAbliterated has it for Windows since 2000, for Linux since 2.4 with an x86, ARM, MIPS or RISC-V processor, and for macOS |
-| **Two channels** | The shell is at a terminal, but reads and prints through another channel | Commands for that. The presets for **Linux / macOS** have some, which need `sh` and `mkfifo` |
+| **ssh-bridge** | JanAbliterated puts a small program on the other computer. It starts the shell, hands the connection over to it, and is gone or only waits. Another one stays there to press Ctrl+C and to end what is left | A program that runs there. JanAbliterated has it for Windows 2000 and later, Linux 2.4 and later, and macOS 10.5 to 10.14, each with an x86 or x64 processor |
+| **Two channels** | The shell is at a terminal, but reads and prints through another channel | Commands for that. The presets for **Linux** and **macOS** have some, which need `sh` and `mkfifo` |
 | **One terminal** | Everything goes through one terminal | Nothing. On Windows, the output is hard to read and long lines are broken |
 
 - **Bridge files** are the files of your computer that are put there. A name without a folder is one of those that come with
-  JanAbliterated. You can enter the full path of another program, such as one you have built from the source in `offline/bridge`
-  for a processor that is not in the list. It only has to speak the same protocol, which the beginning of `bridge.c` explains.
+  JanAbliterated: `ssh-bridge-windows.exe`, `ssh-bridge-linux` and `ssh-bridge-macos`. For any other system, such as a newer macOS or one
+  with an ARM processor, use one of the other two connections, or build it from the source that comes with JanAbliterated and enter the full path
+  of the file. See [The Protocol of ssh-bridge](/docs/desktop/integrations/ssh-bridge), also if you want to write one yourself.
 - **Bridge folder** is where they go. With `$(BRIDGEHASH)` in its name, each version has a folder of its own, and the older one is
   deleted. Some computers do not let programs run in the folder of the user: choose another one then.
-- **Bridge command** starts it. If there are several commands with an empty line between them, they are tried in this order: not every
-  shell that a server uses for that writes paths in the same way. The preset for **Linux / macOS** asks `uname` for the processor and starts the program for that.
+- **Bridge command** starts it. `$(BRIDGEFOLDER)` is that folder, and `$(BRIDGEFILE)` is the name of the first of the files. If there are
+  several commands with an empty line between them, they are tried in this order: not every shell that a server uses for that writes
+  paths in the same way.
 - If the field for the files is empty, nothing is put there, and the command starts what you have put there yourself.
 - **Variable command** is for the connections without ssh-bridge, which cannot ask for environment variables. It prints the one
   called `$(NAME)`.
@@ -164,6 +166,7 @@ The fields under **Limits** apply to this server only. `0` lifts a limit, and an
 | **Close an unused connection after** | No limit | It counts as used as long as a shell on that computer runs a command. The shells there end with it |
 | **Wait after Ctrl+C** | 5 seconds | If a command whose time is up has not ended by then, its shell is ended with it |
 | **Wait after the Terminator**, **Wait after the shell has ended** | 200 and 1000 milliseconds | As for the [shell on this computer](/docs/desktop/shell#limits). With `0`, there is no wait |
+| **Time for a shell to end** | 3000 milliseconds | A shell that is no longer needed has this long to end by itself. Then it is ended by force, and once more this long is waited until it is gone |
 
 A command does not have to end within the **Tool call timeout** of JanAbliterated; see
 [Calls that take long](#calls-that-take-long). The model then gets what the command has printed so far, and the rest when it
@@ -188,14 +191,14 @@ The model opens shells on the other computer and says for every command which on
 `ssh_NewShell`, `ssh_RunCommand`, `ssh_QueryShells`, `ssh_QueryShellStatus`, `ssh_InterruptShell` and `ssh_KillShell`.
 
 - Each shell has an SSH connection of its own. Files are read, written and sent over another one, so they do not get in the
-  way of commands.
+  way of commands. The ssh-bridge that stays has one, too, and all chats share it.
 - The folder a command changes to, and the variables it sets, are there for the next one in the same shell.
 - A shell stays until it ends itself, for example with `exit`, until the model ends it by force, or until its connection is
   lost. It also ends when the chat is
   deleted, the server is turned off, JanAbliterated is closed, or the model closes everything on that computer with the tool
   `ssh_disconnect`. The number of a shell is never used again in the same chat.
-- `ssh_KillShell` has ssh-bridge end the shell and everything that was started in it, and then closes the connection of that
-  shell. Without ssh-bridge, only the connection is closed. As a rule, what runs there ends with it, but a program can ignore
+- `ssh_KillShell` has the ssh-bridge that stays end the shell and everything that was started in it. The same happens if the connection of
+  the shell is lost. Without ssh-bridge, only the connection is closed. As a rule, what runs there ends with it, but a program can ignore
   that, and the model is told so.
 - If you change the settings, the shells that are open stay as they are, and the next one is as you have set it. Only
   another address, user name or password, or another answer to who decides where to connect and what happens when a computer is

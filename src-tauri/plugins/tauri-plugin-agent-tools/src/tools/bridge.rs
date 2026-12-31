@@ -239,7 +239,7 @@ mod win {
     };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, OPEN_EXISTING,
-        PIPE_ACCESS_INBOUND, PIPE_ACCESS_OUTBOUND, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -361,13 +361,14 @@ mod win {
     }
 
     /// By default, such a pipe is open to the user, administrators and the
-    /// system only, which is who the other side can be.
-    fn create_pipe(name: &str, access: u32) -> Result<File, String> {
+    /// system only, which is who the other side can be. Each is only used in one direction, but
+    /// one that can only be read cannot be told to wait later on.
+    fn create_pipe(name: &str) -> Result<File, String> {
         let name: Vec<u16> = OsStr::new(name).encode_wide().chain([0]).collect();
         let pipe = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
-                access | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
                 1,
                 64 * 1024,
@@ -401,8 +402,8 @@ mod win {
             return Err(note("nsudoMissing", &[program.display().to_string().into()]));
         }
         let (name, token) = (new_pipe()?, random_hex()?);
-        let to = create_pipe(&format!("{name}-in"), PIPE_ACCESS_OUTBOUND)?;
-        let from = create_pipe(&format!("{name}-out"), PIPE_ACCESS_INBOUND)?;
+        let to = create_pipe(&format!("{name}-in"))?;
+        let from = create_pipe(&format!("{name}-out"))?;
         if !launch(&program, &format!("{name} {token}"))? {
             return Ok(None);
         }
@@ -658,7 +659,7 @@ mod tests {
         assert_eq!((fields.flat(), fields.flat(), fields.number()), (&[0xe9, 0][..], &[][..], 7));
         // There is no more.
         assert_eq!((fields.number(), fields.flat()), (0, &[][..]));
-        assert_eq!(startup(1, 2).len(), 72);
+        assert_eq!(startup(1, 2).len(), 68);
     }
 
     #[test]

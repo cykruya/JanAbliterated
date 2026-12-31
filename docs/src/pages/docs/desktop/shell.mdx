@@ -206,6 +206,7 @@ shell:
 | **Prefix** | What it sends before every command |
 | **Postfix** | What it sends after every command |
 | **Terminator** | The text that ends the output of a command |
+| **Break event** | What is done when a command is stopped with Ctrl+C. See [Choose what Ctrl+C does](#choose-what-ctrlc-does) |
 | **On Ctrl+C** | What it writes to `$(TERMINATERESPONSE)` when a command is stopped, for a shell that then asks something |
 | **Instructions** | What the model is told about writing commands for this shell. JanAbliterated knows nothing about the shell itself, so if this is empty, the model has to guess |
 
@@ -221,6 +222,7 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 | **Prefix** | |
 | **Postfix** | `@echo off`<br/>`echo $(RNG)` |
 | **Terminator** | `$(RNG)` |
+| **Break event** | `GenerateConsoleCtrlEvent(CTRL_C_EVENT)` |
 | **On Ctrl+C** | |
 | **Instructions** | `Commands are typed into cmd.exe.` |
 
@@ -311,7 +313,8 @@ There are two for each shell. The plain one sends the command to the shell line 
 - **Git Bash** only notices Ctrl+C if it knows of a terminal, and here its input and output are pipes. So the presets start
   it through `cmd.exe`, which connects its error messages to the console with `2<CON`: this is how it finds the terminal.
   `exec 2>&1` in its Initialize then brings the error messages back to where the model reads them, and `read … </dev/tty`
-  before each command has it listen to the keyboard. Nobody can type anything there: a program that asks for a
+  before each command has it listen to the keyboard. Its own programs, such as `sleep`, then take no notice of what Windows says of Ctrl+C, so its
+  **Break event** is the character of Ctrl+C, typed at the console. Nobody else can type anything there: a program that asks for a
   password at the terminal waits until the command is stopped.
 - **Python** reads its commands from `$(PIPE)`, so that neither it nor what it starts can take them for input. With a command
   file, only what the code prints is shown.
@@ -319,6 +322,33 @@ There are two for each shell. The plain one sends the command to the shell line 
   enter another shell, write there what the model has to know. The rest of what it is told about the tool is the same for every
   shell, and can be edited in [**Settings > Prompts**](/docs/desktop/settings#prompts). The model gets both, the
   **Instructions** first.
+
+### Choose what Ctrl+C does
+
+Every shell has a console of its own, whose window is hidden. **Break event** says what is done there when the model or you stop a command:
+
+| Choice | What it does |
+| --- | --- |
+| `GenerateConsoleCtrlEvent(CTRL_C_EVENT)` | Windows tells every program at the console that Ctrl+C was pressed. This is what most programs expect |
+| `GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT)` | The same for Ctrl+Break. No program takes that for copying, but those that are not prepared for it end at once, maybe even the shell |
+| `WriteConsoleInputW(…)` | Puts the keys you enter into the input of the console, for programs that read the keys themselves |
+
+For the last one, enter one key event on each line, with the names Windows has for the parts of a `KEY_EVENT_RECORD`. What you leave out is
+`0`, but `wRepeatCount` is `1`. Numbers can be decimal or, with `0x` in front, hexadecimal:
+
+```text
+bKeyDown=1 UnicodeChar=0x03
+```
+
+This is the character of Ctrl+C without any key, so no program can take it for the keys to copy. For a program that you leave with
+Alt+F and then X, it is:
+
+```text
+bKeyDown=1 wVirtualKeyCode=0x46 wVirtualScanCode=0x21 UnicodeChar=0x66 dwControlKeyState=0x02
+bKeyDown=1 wVirtualKeyCode=0x58 wVirtualScanCode=0x2D UnicodeChar=0x78
+```
+
+If nothing helps, the model can end the shell by force with `KillShell`.
 
 ### Save tokens by omitting CR
 
