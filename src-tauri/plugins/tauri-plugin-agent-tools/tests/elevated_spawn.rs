@@ -281,7 +281,7 @@ mod windows {
             assert!(out.contains(&format!("in shell {second}.")), "{out}");
             let list = tool("QueryShells", json!({}));
             assert_eq!(list.matches(" has been at this command for ").count(), 2, "{list}");
-            assert!(run(second, "echo its turn", 0).starts_with("[Not started after 0 seconds"));
+            assert!(run(second, "echo its-turn", 0).starts_with("[Not started after 0 seconds"));
             let out = tool("InterruptShell", json!({ "shell": first, "timeout": 40 }));
             assert!(!out.contains("still runs"), "{out}");
             let out = tool("QueryShellStatus", json!({ "shell": second }));
@@ -289,7 +289,7 @@ mod windows {
             let out = tool("QueryShellStatus", json!({ "shell": second, "timeout": 60 }));
             assert!(out.contains("Received = 12") && out.contains("\n\nExit code: 0"), "{out}");
             let out = tool("QueryShellStatus", json!({ "shell": second, "timeout": 60 }));
-            assert!(out.contains("its turn"), "{out}");
+            assert!(out.contains("its-turn"), "{out}");
             assert_eq!(run(second, "exit 5", 60), "[exit 5]");
             assert!(tool("QueryShellStatus", json!({ "shell": second })).starts_with("ERROR: there is no shell"));
             session::close(Some("several"));
