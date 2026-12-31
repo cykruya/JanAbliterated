@@ -169,6 +169,16 @@ await test("ends it all when nobody is there any more", async (it) => {
   assert.ok(Date.now() - begun < 6000);
   if (!windows) assert.equal(isThere(`sleep\0${long}\0`), false);
 });
+await test("takes its files with it when it is told to end", async (it) => {
+  if (windows) return;
+  it.send("S", shell, line, here);
+  await it.heard("ready");
+  it.process.kill("SIGHUP");
+  it.process.kill("SIGTERM");
+  it.process.stdin.end();
+  assert.equal(await it.ended, 0);
+  assert.equal(fs.existsSync(it.folder), false);
+});
 await test("ends it at once", async (it) => {
   it.send("S", shell, line, here);
   await it.heard("ready");

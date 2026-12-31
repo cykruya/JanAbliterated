@@ -10,7 +10,7 @@ export interface CPU {
   extensions: string[]
   name: string
   usage: number
-  instructions?: string[] // Cortex migration: ensure instructions data ready
+  instructions?: string[]
 }
 
 export interface GPUAdditionalInfo {

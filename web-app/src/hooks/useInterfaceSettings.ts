@@ -291,11 +291,6 @@ export const useInterfaceSettings = create<InterfaceSettingsState>()(
       // Apply settings when hydrating from storage
       onRehydrateStorage: () => (state) => {
         if (state) {
-          // Migrate old font size value '15px' to '16px'
-          if ((state.fontSize as FontSize) === '15px') {
-            state.fontSize = '16px'
-          }
-
           // Apply font size from storage
           document.documentElement.style.setProperty(
             '--font-size-base',

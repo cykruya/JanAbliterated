@@ -16,9 +16,11 @@
 #define POLLERR 8
 #define POLLHUP 16
 #define POLLNVAL 32
+#define SIGHUP 1
 #define SIGINT 2
 #define SIGKILL 9
 #define SIGPIPE 13
+#define SIGTERM 15
 #define SIGCHLD 17
 #define SIG_DFL 0
 #define SIG_IGN 1

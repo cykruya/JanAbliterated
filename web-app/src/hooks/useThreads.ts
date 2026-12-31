@@ -98,25 +98,7 @@ export const useThreads = create<ThreadState>()((set, get) => ({
   setThreads: (threads) => {
     const threadMap = threads.reduce(
       (acc: Record<string, Thread>, thread) => {
-        acc[thread.id] = {
-          ...thread,
-          model: thread.model
-            ? {
-                provider:
-                  thread.model?.provider?.replace('llama.cpp', 'llamacpp') ??
-                  'llamacpp',
-                // Cortex migration: take first two parts of the ID (the last is file name which is not needed)
-                id:
-                  thread.model?.provider === 'llama.cpp' ||
-                  thread.model?.provider === 'llamacpp'
-                    ? thread.model?.id
-                        ?.split(':')
-                        .slice(0, 2)
-                        .join(getServiceHub().path().sep())
-                    : thread.model?.id,
-              }
-            : undefined,
-        }
+        acc[thread.id] = thread
         return acc
       },
       {} as Record<string, Thread>

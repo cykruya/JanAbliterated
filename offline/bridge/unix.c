@@ -159,6 +159,8 @@ static int start_shell(const char *name, struct part line, const char *where) {
       dup2(1, 2);
       for (code = has_number ? 4 : 3; code < 32; code++) close(code);
       signal(SIGPIPE, SIG_DFL);
+      signal(SIGTERM, SIG_DFL);
+      signal(SIGHUP, SIG_DFL);
       signal(SIGINT, SIG_DFL);
       execve("/bin/sh", arguments, environment);
       _exit(127);
@@ -214,6 +216,9 @@ static int bridge(void) {
   int is_open = 1, code = 0;
   char number[16];
   signal(SIGPIPE, SIG_IGN);
+  /* It ends by itself when the channel does, and then takes its files with it. */
+  signal(SIGTERM, SIG_IGN);
+  signal(SIGHUP, SIG_IGN);
   make_folder();
   if (!folder[0]) return write_all(2, "There is no folder for temporary files.\n", 40), 1;
   say("hello", folder);
