@@ -511,12 +511,19 @@ const tests = {
     fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
     fs.mkdirSync(there);
     const password = 'pä "$s';
-    const keys = {
-      ed25519: utils.generateKeyPairSync("ed25519"),
-      ecdsa: utils.generateKeyPairSync("ecdsa", { bits: 256 }),
-      other: utils.generateKeyPairSync("ed25519"),
+    /** Now and then, ssh2 makes one that it cannot read itself. */
+    const makeKey = (kind, more = {}) => {
+      for (;;) {
+        const key = utils.generateKeyPairSync(kind, more);
+        if (!(utils.parseKey(key.private, more.passphrase) instanceof Error)) return key;
+      }
     };
-    const user = utils.generateKeyPairSync("ed25519", { passphrase: "pass é", cipher: "aes256-ctr" });
+    const keys = {
+      ed25519: makeKey("ed25519"),
+      ecdsa: makeKey("ecdsa", { bits: 256 }),
+      other: makeKey("ed25519"),
+    };
+    const user = makeKey("ed25519", { passphrase: "pass é", cipher: "aes256-ctr" });
     const userKey = utils.parseKey(user.private, "pass é");
     const keyFile = path.join(home, ".ssh", "id_test");
     fs.writeFileSync(keyFile, user.private);
@@ -1168,7 +1175,7 @@ const tests = {
       });
 
       await test("talks to a server from the time of Linux 2.4", async () => {
-        const old = new Server({ hostKeys: [utils.generateKeyPairSync("rsa", { bits: 1024 }).private], algorithms: { kex: ["diffie-hellman-group1-sha1"], serverHostKey: ["ssh-rsa"], cipher: ["3des-cbc"], hmac: ["hmac-md5"] } }, serve);
+        const old = new Server({ hostKeys: [makeKey("rsa", { bits: 1024 }).private], algorithms: { kex: ["diffie-hellman-group1-sha1"], serverHostKey: ["ssh-rsa"], cipher: ["3des-cbc"], hmac: ["hmac-md5"] } }, serve);
         const at = await listen(old);
         await saysHello(ssh({ SSH_REMOTE_MCP_HOST: `127.0.0.1:${at}` }));
         await saysHello(ssh({ SSH_REMOTE_MCP_HOST: `127.0.0.1:${at}`, PATH: path.join(home, "none") }));

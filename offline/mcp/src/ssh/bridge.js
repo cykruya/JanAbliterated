@@ -40,37 +40,54 @@ function load(which) {
   return { name: `ssh-bridge-${hash}${path.extname(which)}`, bytes };
 }
 
-/** A place for it, with the ways to start it from there and one to put it there. */
-const onWindows = ({ name, bytes }) => [
-  {
-    // What starts a command is cmd, PowerShell or bash, and there is no path that all of them take.
-    starts: [`AppData\\\\Local\\\\JanAbliterated\\\\${name}`, `./AppData/Local/JanAbliterated/${name}`],
-    put: (conn) =>
-      conn.client.withSftp(async (sftp) => {
-        const ask = (what, ...given) => new Promise((resolve, reject) => sftp[what](...given, (error, result) => (error ? reject(error) : resolve(result))));
-        let folder = "";
-        for (const part of ["AppData", "Local", "JanAbliterated"]) {
-          folder += `${part}/`;
-          // It may be there, which not every server says in the same way.
-          await ask("mkdir", folder.slice(0, -1)).catch(() => {});
-        }
-        // What an earlier version has left there, unless it still runs.
-        for (const { filename } of await ask("readdir", folder)) if (/^ssh-bridge-|-ssh-bridge-/.test(filename)) await ask("unlink", folder + filename).catch(() => {});
-        const arriving = `${folder}${Date.now()}-${name}`;
-        await ask("writeFile", arriving, bytes);
-        await ask("rename", arriving, folder + name);
-      }).catch((error) => {
-        // Without SFTP, the way that writes other files there.
-        if (!conn.adapter || conn.adapter.hasPowerShell === false) throw error;
-        return conn.adapter.writeFileAtomic(`${conn.environment.home}\\AppData\\Local\\JanAbliterated\\${name}`, bytes, { overwrite: true });
-      }),
-  },
-];
-const onUnix = ({ name, bytes }) =>
+/** The places for it, each with the ways to start it from there and one to put it there. */
+const onWindows = ({ name, bytes }, conn) => {
+  const parts = ["AppData", "Local", "JanAbliterated"];
+  const { home } = conn.environment;
+  return [
+    {
+      // It costs less to look than to try them all.
+      looksFirst: true,
+      starts: [
+        // What starts a command is cmd, PowerShell or bash, and there is no path that all of them take. As a rule, it does so in the folder of the user.
+        `${parts.join("\\\\")}\\\\${name}`,
+        `"%USERPROFILE%\\${parts.join("\\")}\\${name}"`,
+        `& "$env:USERPROFILE\\${parts.join("\\")}\\${name}"`,
+        `./${parts.join("/")}/${name}`,
+      ],
+      put: () =>
+        conn.client
+          .withSftp(async (sftp) => {
+            const ask = (what, ...given) => new Promise((resolve, reject) => sftp[what](...given, (error, result) => (error ? reject(error) : resolve(result))));
+            let folder = home ? `/${home.replace(/\\/g, "/")}/` : "";
+            const place = `${folder}${parts.join("/")}/${name}`;
+            const isThere = await ask("stat", place).then(({ size }) => size === bytes.length, () => false);
+            if (isThere) return;
+            for (const part of parts) {
+              folder += `${part}/`;
+              // It may be there, which not every server says in the same way.
+              await ask("mkdir", folder.slice(0, -1)).catch(() => {});
+            }
+            // What an earlier version has left there, unless it still runs.
+            for (const { filename } of await ask("readdir", folder)) if (/ssh-bridge-/.test(filename)) await ask("unlink", folder + filename).catch(() => {});
+            const arriving = `${folder}${Date.now()}-${name}`;
+            await ask("writeFile", arriving, bytes);
+            await ask("rename", arriving, place);
+          })
+          .catch(async (error) => {
+            // Without SFTP, the way that writes other files there.
+            if (!home || !conn.adapter || conn.adapter.hasPowerShell === false) throw error;
+            const place = [home, ...parts, name].join("\\");
+            if ((await conn.adapter.stat(place)).size !== bytes.length) await conn.adapter.writeFileAtomic(place, bytes, { overwrite: true });
+          }),
+    },
+  ];
+};
+const onUnix = ({ name, bytes }, conn) =>
   // There are computers where nothing runs that is in the user's folder. Everybody can write to the other place, so what is there has to be the user's own.
   ['"${XDG_DATA_HOME:-$HOME/.local/share}/JanAbliterated"', '"${TMPDIR:-/tmp}/jan-ssh-$(id -u)"'].map((folder) => ({
     starts: [`exec sh -c ${shellQuote(`d=${folder}; [ -O "$d" ] && exec "$d/${name}"`)}`],
-    put: async (conn) => {
+    put: async () => {
       // Not every one of these has SFTP.
       const script = `umask 077; d=${folder}; mkdir -p "$d" && [ -O "$d" ] && cat > "$d/$$" && chmod 700 "$d/$$" && rm -f "$d"/ssh-bridge-* && mv -f "$d/$$" "$d/${name}"`;
       const { exitCode, stderr } = await conn.client.run(`exec sh -c ${shellQuote(script)}`, { input: bytes, timeoutSeconds: limits.fileSeconds(60) });
@@ -106,16 +123,13 @@ async function open(conn) {
   const files = names.map(load).filter(Boolean);
   const why = new Set();
   for (const file of files) {
-    for (const { starts, put } of placesOf(file)) {
-      const there = await start(starts);
+    for (const { looksFirst, starts, put } of placesOf(file, conn)) {
+      const there = !looksFirst && (await start(starts));
       if (there) return there;
-      try {
-        await put(conn);
-        const now = await start(starts);
-        if (now) return now;
-      } catch (error) {
-        noise = [error.message];
-      }
+      // It may run all the same.
+      await put().catch((error) => why.add(error.message));
+      const now = await start(starts);
+      if (now) return now;
       for (const text of noise) if (text) why.add(text);
     }
   }

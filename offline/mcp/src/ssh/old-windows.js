@@ -31,7 +31,10 @@ export class WindowsBySftp {
   async inspectEnvironment() {
     const { stdout } = await this.client.run("cmd /c ver", { timeoutSeconds: limits.whileConnecting(15) });
     if (!/windows/i.test(stdout.toString())) throw new Error("It does not say that it is Windows");
-    const bridge = await new Bridge({ client: this.client, environment: { platform: this.platform } }).open();
+    // Where the folder of the user is, if that can be told before the bridge does: the characters of cmd are not ours.
+    const { stdout: said } = await this.client.run("cmd /c echo %USERPROFILE%", { timeoutSeconds: limits.whileConnecting(15) });
+    const [, folder] = /^([a-z]:\\[\x20-\x7e]+?)\s*$/i.exec(said.toString("latin1")) || [];
+    const bridge = await new Bridge({ client: this.client, environment: { platform: this.platform, home: folder } }).open();
     const { USERPROFILE: home, APPDATA: data } = await bridge.environment(["USERPROFILE", "APPDATA"]);
     bridge.close();
     if (!win32.isAbsolute(home)) throw new Error("It does not say where the folder of the user is");
