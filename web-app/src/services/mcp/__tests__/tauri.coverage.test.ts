@@ -147,22 +147,13 @@ describe('TauriMCPService – coverage', () => {
       })
     })
 
-    it('handles config with no mcpServers key (legacy format)', async () => {
-      const legacy = { myServer: { command: 'node', args: ['s.js'] } }
-      mockCore.api.getMcpConfigs.mockResolvedValue(JSON.stringify(legacy))
-
-      const result = await svc.getMCPConfig()
-
-      expect(result.mcpServers).toEqual(legacy)
-    })
-
     it('handles config where mcpServers is not an object', async () => {
-      const config = { mcpServers: 'invalid', legacyServer: { command: 'x' } }
+      const config = { mcpServers: 'invalid' }
       mockCore.api.getMcpConfigs.mockResolvedValue(JSON.stringify(config))
 
       const result = await svc.getMCPConfig()
 
-      expect(result.mcpServers).toEqual({ legacyServer: { command: 'x' } })
+      expect(result.mcpServers).toEqual({})
     })
 
     it('handles config where mcpSettings is not an object', async () => {
@@ -174,7 +165,7 @@ describe('TauriMCPService – coverage', () => {
       expect(result.mcpSettings).toEqual({ ...DEFAULT_MCP_SETTINGS })
     })
 
-    it('returns empty servers when no legacy and mcpServers is null', async () => {
+    it('returns empty servers when mcpServers is null', async () => {
       const config = { mcpServers: null }
       mockCore.api.getMcpConfigs.mockResolvedValue(JSON.stringify(config))
 
