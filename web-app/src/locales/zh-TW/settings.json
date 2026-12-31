@@ -322,9 +322,9 @@
     "startSeconds": "等待 Shell 啟動的時間（秒）",
     "startSecondsDesc": "從啟動到第一次出現 Terminator 為止。超過這個時間就不執行命令。",
     "terminatorMilliseconds": "Terminator 之後的等待（毫秒）",
-    "terminatorMillisecondsDesc": "等待 shell 在此之後還會輸出的內容（例如提示字元），以免算進下一條命令的輸出。如果 shell 在那裡不輸出任何內容，從第二條命令起就不再等待。設為 0 則完全不等待。",
-    "endMilliseconds": "shell 結束後的等待（毫秒）",
-    "endMillisecondsDesc": "shell 結束時（例如執行了 exit）可能還有輸出在路上，等它到達。設為 0 則不等待。"
+    "terminatorMillisecondsDesc": "等待 Shell 在此之後還會輸出的內容（例如提示字元），以免算進下一條命令的輸出。如果 Shell 在那裡不輸出任何內容，從第二條命令起就不再等待。設為 0 則完全不等待。",
+    "endMilliseconds": "Shell 結束後的等待（毫秒）",
+    "endMillisecondsDesc": "Shell 結束時（例如執行了 exit）可能還有輸出在路上，等它到達。設為 0 則不等待。"
   },
   "prompts": {
     "description": "JanAbliterated 自己告訴模型的所有內容。沒有在這裡改過的文字會一直跟隨預設值。",

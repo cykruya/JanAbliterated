@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 use super::calls::own_answer;
-use super::helpers::connect_mcp_server;
+use super::helpers::{connect_mcp_server, emit_mcp_update_event};
 use super::models::ToolWithServer;
 use super::progress::MCP_SETTINGS_EVENT;
 use crate::core::state::{AppState, RunningMcpService};
@@ -164,6 +164,8 @@ pub async fn close_mcp_server_settings<R: Runtime>(
         if let Some(changes) = changed_settings(&peer, limit).await {
             let told = app.emit(MCP_SETTINGS_EVENT, json!({ "server": name, "changes": changes }));
             told.map_err(|e| e.to_string())?;
+            // The tools may depend on them.
+            emit_mcp_update_event(&app, &name);
         }
     }
     if let Some(service) = service {

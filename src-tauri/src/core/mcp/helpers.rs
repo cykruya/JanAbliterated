@@ -803,7 +803,7 @@ where
     Err(error.to_string())
 }
 
-fn emit_mcp_update_event<R: Runtime>(app: &AppHandle<R>, name: &str) {
+pub(super) fn emit_mcp_update_event<R: Runtime>(app: &AppHandle<R>, name: &str) {
     if let Err(e) = app.emit(
         "mcp-update",
         serde_json::json!({

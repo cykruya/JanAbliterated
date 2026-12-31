@@ -290,6 +290,7 @@ async fn a_server_with_nothing_but_the_newest_protocol() {
     }
     tokio::time::sleep(Duration::from_millis(300)).await;
     let changes = json!({ "server": "shared", "changes": { "headers": { "x-greeting": "Servus" } } });
-    assert_eq!(anna.take_told(), [("mcp-settings-changed", changes)]);
+    let update = json!({ "server": "shared" });
+    assert_eq!(anna.take_told(), [("mcp-settings-changed", changes), ("mcp-update", update)]);
     assert!(ben.take_told().is_empty());
 }
