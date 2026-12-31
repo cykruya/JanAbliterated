@@ -1,7 +1,7 @@
 import type { ToolUIPart } from 'ai'
 import type { ToolOrigin } from './toolOrigin'
 import { takeNote } from '@/hooks/usePrompts'
-import { SHELL_TOOL } from '@/lib/agentTools'
+import { RUN_COMMAND_TOOL } from '@/lib/agentTools'
 import type { NoteId } from '@/lib/notes'
 
 /** The call is still being written or executed: no result yet. */
@@ -64,7 +64,7 @@ export function describeNativeToolCall(
         : undefined,
     }
   }
-  if (origin.kind === 'agent' && toolName === SHELL_TOOL) {
+  if (origin.kind === 'agent' && toolName === RUN_COMMAND_TOOL) {
     return { variant: 'terminal', command: asString(args.command) }
   }
   return undefined

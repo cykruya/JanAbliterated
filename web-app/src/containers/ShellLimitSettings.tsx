@@ -7,6 +7,7 @@ import { useTranslation } from '@/i18n/react-i18next-compat'
 
 /** The fields, and which text says what they are for. */
 const FIELDS: [keyof ShellLimits, string][] = [
+  ['mostShells', 'mostShellsDesc'],
   ['waitSeconds', 'waitSecondsDesc'],
   ['outputLines', 'outputDesc'],
   ['outputKilobytes', 'outputDesc'],
@@ -15,7 +16,7 @@ const FIELDS: [keyof ShellLimits, string][] = [
   ['endMilliseconds', 'endMillisecondsDesc'],
 ]
 
-/** How long to wait for the shell of the chats, and how much of its output counts. */
+/** How many shells a chat may have, how long to wait for them, and how much of their output counts. */
 export function ShellLimitSettings() {
   const { t } = useTranslation()
   const { limits, setLimits } = useChatShell()

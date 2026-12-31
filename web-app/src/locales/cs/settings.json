@@ -281,7 +281,7 @@
     "initializeDesc": "Odešle se do shellu jen jednou, po jeho spuštění a před prvním příkazem. Co přitom vypíše, model neuvidí.",
     "prefixDesc": "Odesílá se do shellu před každým příkazem. $(RNG) znamená náhodné číslo.",
     "postfixDesc": "Odesílá se do shellu po každém příkazu. Musí vypsat Terminator, a také návratový kód, má-li ho model vidět. $(RNG) znamená náhodné číslo.",
-    "terminatorDesc": "Výstup příkazu končí tam, kde se objeví tento text. Je-li pole prázdné, shell se pro každý příkaz spustí znovu.",
+    "terminatorDesc": "Výstup příkazu končí tam, kde se objeví tento text. Je-li pole prázdné, shell vykoná jediný příkaz a skončí s ním.",
     "interruptDesc": "Zapíše se do $(TERMINATERESPONSE), když se příkaz zastaví pomocí Ctrl+C, pro shell, který se pak na něco ptá. Některé se ptají, zda mají ukončit to, co běží, a bez kladné odpovědi pokračují dalším řádkem.",
     "writeToFileDesc": "Příkaz se zapíše do souboru $(COMMANDFILE)$(COMMANDEXT) a neposílá se přímo shellu. Po Prefixu pak hned následuje Postfix, takže jeden z nich musí soubor spustit, například pomocí call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Čím končí název souboru, pro shell, který spouští jen soubory s určitou příponou. Zastupuje ji $(COMMANDEXT).",
@@ -308,13 +308,15 @@
     "outputKilobytes": "Výstup pro model (KB)",
     "outputDesc": "Z delšího výstupu dostane model konec a cestu k souboru s celým výstupem.",
     "startSeconds": "Čekání na spuštění shellu (sekundy)",
-    "startSecondsDesc": "Než poprvé vypíše Terminator. Pokud to trvá déle, příkaz se nespustí.",
+    "startSecondsDesc": "Než poprvé vypíše Terminator. Pokud to trvá déle, shell se neotevře.",
     "terminatorMilliseconds": "Čekání po Terminatoru (milisekundy)",
     "terminatorMillisecondsDesc": "Na to, co shell ještě vypíše potom, třeba výzvu, aby se to nepočítalo do výstupu dalšího příkazu. Pokud tam shell nic nevypisuje, od druhého příkazu se už nečeká. Při hodnotě 0 se nečeká vůbec.",
     "endMilliseconds": "Čekání po ukončení shellu (milisekundy)",
     "endMillisecondsDesc": "Na výstup, který je ještě na cestě, když shell skončí, například příkazem exit. Při hodnotě 0 se nečeká.",
     "variables": "Proměnné prostředí",
-    "variablesDesc": "Které proměnné prostředí této aplikace dostanou příkazy v AppContaineru, oddělené mezerami. * znamená všechny, mezi nimiž mohou být klíče a hesla. Dočasné složky jsou vždy ty z AppContaineru."
+    "variablesDesc": "Které proměnné prostředí této aplikace dostanou příkazy v AppContaineru, oddělené mezerami. * znamená všechny, mezi nimiž mohou být klíče a hesla. Dočasné složky jsou vždy ty z AppContaineru.",
+    "mostShells": "Maximum shellů na konverzaci",
+    "mostShellsDesc": "Kolik jich model smí mít v jedné konverzaci otevřených najednou. Sám rozhoduje, kdy nějaký otevře a ve kterém příkaz poběží. S hodnotou 1 musí počkat na konec příkazu, než spustí další."
   },
   "prompts": {
     "description": "Vše, co modelu říká sám JanAbliterated. Text se řídí výchozím zněním, dokud ho zde nezměníte.",

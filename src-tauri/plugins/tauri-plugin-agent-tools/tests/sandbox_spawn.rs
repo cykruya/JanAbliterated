@@ -24,14 +24,18 @@ fn main() {
     eprintln!("sandbox_spawn: AppContainer only, nothing to run on this platform");
 }
 
+#[cfg(windows)]
+mod model;
+
 /// A chat that runs its commands in there.
 #[cfg(windows)]
 mod chat {
     use serde_json::{json, Value};
     use std::path::Path;
-    use tauri_plugin_agent_tools::tools::shell::{self, Sandbox, ShellContext};
+    use tauri_plugin_agent_tools::tools::shell::{Sandbox, ShellContext};
     use tauri_plugin_agent_tools::tools::terminal::{preset, Terminal};
-    use tauri_plugin_agent_tools::tools::{calls, session, ShellLimits};
+    use tauri_plugin_agent_tools::tools::{proc, session, ShellLimits};
+    use super::model;
 
     #[derive(Clone)]
     pub struct Chat<'a> {
@@ -46,8 +50,16 @@ mod chat {
     impl<'a> Chat<'a> {
         /// With one of the presets, which also gives it its name.
         pub fn new(rt: &'a tokio::runtime::Runtime, id: &str, workspace: &'a Path, scratch: &'a Path) -> Self {
-            let sandbox =
-                Sandbox { scratch, data_folder: None, network: false, local_network: false, git: false };
+            static VARIABLES: std::sync::LazyLock<Vec<String>> =
+                std::sync::LazyLock::new(|| proc::CONFINED_ENV.iter().map(|name| name.to_string()).collect());
+            let sandbox = Sandbox {
+                scratch,
+                data_folder: None,
+                network: false,
+                local_network: false,
+                git: false,
+                variables: &VARIABLES,
+            };
             let terminal = preset(id).unwrap_or_else(|| panic!("no preset {id}"));
             Chat { rt, thread: id.into(), terminal, workspace, sandbox, keep_cr: false }
         }
@@ -63,7 +75,7 @@ mod chat {
                 limits: ShellLimits::default(),
             };
             let started = std::time::Instant::now();
-            let out = self.rt.block_on(shell::run(&args, &ctx));
+            let out = self.rt.block_on(model::run(args, &ctx));
             eprintln!("  {} {:.2} s: {out:?}", self.thread, started.elapsed().as_secs_f32());
             out
         }
@@ -72,8 +84,8 @@ mod chat {
             self.call(json!({ "command": command, "timeout": 90 }))
         }
 
-        pub fn running_call(&self, args: Value) -> String {
-            self.rt.block_on(calls::running_call(Some(&self.thread), &args)).text
+        pub fn rest(&self, stop: bool, seconds: u64) -> String {
+            self.rt.block_on(model::rest(&self.thread, stop, seconds))
         }
 
         pub fn close(&self) {
@@ -179,7 +191,7 @@ mod network {
     }
 }
 
-/// The `shell` tool end to end on Windows: the sandbox, the shell and what the model gets. Mirrors the lib unit tests that are ignored on
+/// The tools of the shells end to end on Windows: the sandbox, the shell and what the model gets. Mirrors the lib unit tests that are ignored on
 /// Windows because they would re-exec libtest as the helper.
 #[cfg(windows)]
 mod shell_tool {
@@ -203,8 +215,8 @@ mod shell_tool {
         let out = one.run("echo hi\nexit 3");
         assert!(out.contains("hi") && out.contains("[exit 3]"), "{out}");
         let started = one.call(json!({ "command": "echo one\nping -n 3 localhost > nul\necho two\nexit 0", "timeout": 0 }));
-        assert!(started.contains("Get the rest, or stop it, with `running_call`"), "{started}");
-        let rest = one.running_call(json!({ "timeout": 60 }));
+        assert!(started.contains("Get the rest with QueryShellStatus, or stop it with InterruptShell"), "{started}");
+        let rest = one.rest(false, 60);
         assert!(rest.contains("two") && rest.contains("[exit 0]"), "{rest}");
 
         // The shells the user can choose, which stay.
@@ -239,10 +251,10 @@ mod shell_tool {
             assert_eq!(run(name, set), "[new shell]\n\nExit code: 0", "{name}");
             let out = chat(name).call(json!({ "command": command, "timeout": 3 }));
             let started = out.starts_with("on\n\n[Still running after 3 seconds");
-            let out = chat(name).running_call(json!({ "action": "stop", "timeout": 40 }));
+            let out = chat(name).rest(true, 40);
             let next = run(name, get);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
-            let stopped = !out.contains("still running") && !ws.join("no.txt").exists();
+            let stopped = !out.contains("still runs") && !ws.join("no.txt").exists();
             let stays = name == "cmd-file" || next == "5\n\nExit code: 0";
             if !(started && stopped && stays) {
                 wrong.push(name);
@@ -348,7 +360,7 @@ mod shell_tool {
         // What is said if the shell cannot start in there.
         let out = chat("bash-file").run("echo hi");
         assert!(
-            out.starts_with("ERROR: the command was not run, because the shell ") && !out.contains("\nhi"),
+            out.starts_with("ERROR: the shell was not opened, because it ") && !out.contains("\nhi"),
             "unexpected: {out}"
         );
         eprintln!("sandbox_spawn: Git's bash in there: {out}");

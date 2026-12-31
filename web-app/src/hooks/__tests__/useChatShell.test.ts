@@ -57,7 +57,7 @@ describe('useChatShell', () => {
     expect(chatShellMode('t1')).toBe('disabled')
   })
 
-  describe('the shell a conversation keeps', () => {
+  describe('the shells a conversation keeps', () => {
     beforeEach(() => {
       const { setMode, setShellEnabled } = useChatShell.getState()
       setMode('administrator')
@@ -65,7 +65,7 @@ describe('useChatShell', () => {
       closeShell.mockReset()
     })
 
-    it('ends for a conversation once its shell is turned off', () => {
+    it('ends for a conversation once its switch is off', () => {
       const { setShellEnabled, removeThread } = useChatShell.getState()
       setShellEnabled('t1', false)
       expect(closeShell.mock.calls).toEqual([['t1']])
@@ -81,16 +81,22 @@ describe('useChatShell', () => {
       expect(closeShell.mock.calls).toEqual([[undefined]])
     })
 
-    it.each(Object.keys(DEFAULT_TERMINAL))(
-      'ends for all with another %s, not with the same one',
-      (field) => {
-        const { terminal, setTerminal } = useChatShell.getState()
-        setTerminal({ ...terminal })
-        expect(closeShell).not.toHaveBeenCalled()
-        setTerminal({ [field]: 'x' })
-        expect(closeShell.mock.calls).toEqual([[undefined]])
-      }
-    )
+    it('ends for all when they may do something else', () => {
+      const { setMode, setAllowNetwork, setAllowGit } = useChatShell.getState()
+      setMode('appcontainer')
+      closeShell.mockReset()
+      setAllowNetwork(false)
+      setAllowGit(false)
+      expect(closeShell.mock.calls).toEqual([[undefined], [undefined]])
+      setAllowNetwork(true)
+      setAllowGit(true)
+    })
+
+    // How a shell is started only counts for the next one.
+    it.each(Object.keys(DEFAULT_TERMINAL))('goes on with another %s', (field) => {
+      useChatShell.getState().setTerminal({ [field]: 'x' })
+      expect(closeShell).not.toHaveBeenCalled()
+    })
 
     it('does not get in the way when it cannot be ended', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

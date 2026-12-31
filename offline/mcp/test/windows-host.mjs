@@ -124,6 +124,22 @@ async function useHost(server, account) {
     await server.call("ssh_disconnect", {});
     assert.equal((await exec(server, tell)).out, `[] ${folder}`);
   });
+  await test("has several shells at the same time, and presses Ctrl+C in one of them only", async () => {
+    const [first, second] = await Promise.all([1, 2].map(async () => Number(/^Shell (\d+) is open\.$/.exec(await server.call("ssh_NewShell", {}))[1])));
+    const run = (shell, command) => server.request("tools/call", { name: "ssh_RunCommand", arguments: { shell, command } }).then(({ content: [{ text }] }) => parts(text));
+    const long = run(first, "ping -n 60 127.0.0.1; 'on'");
+    const other = run(second, "$JanTest = 2; ping -n 8 127.0.0.1; \"has $JanTest\"");
+    await sleep(3000);
+    const list = await server.call("ssh_QueryShells", {});
+    for (const shell of [first, second]) assert.match(list, new RegExp(`\\[Shell ${shell} has been at this command for \\d+ seconds: `));
+    assert.match(await server.call("ssh_QueryShellStatus", { shell: first }), /127\.0\.0\.1[^]*has been at this command/);
+    assert.equal(await server.call("ssh_InterruptShell", { shell: first }), `[Shell ${first} is free.]`);
+    assert.doesNotMatch((await long).out, /^on$/m);
+    assert.match(await server.call("ssh_QueryShellStatus", { shell: second }), /has been at this command/);
+    assert.match((await other).out, /has 2$/);
+    for (const shell of [first, second]) assert.deepEqual(await run(shell, "exit 5").then(({ code, hasEnded }) => [code, hasEnded]), ["5", true]);
+    assert.doesNotMatch(await server.call("ssh_QueryShells", {}), new RegExp(`Shell (${first}|${second}) `));
+  });
   await test("gives every chat its own, also at the same time", async () => {
     const inChat = async (id, command) => parts((await server.request("tools/call", { name: "ssh_exec", arguments: { command }, _meta: { "jan/chat": { id } } })).content[0].text).out;
     await Promise.all(["a", "b"].map((id) => inChat(id, `$JanTest = '${id}'; $PID`)));

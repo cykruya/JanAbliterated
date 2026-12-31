@@ -134,7 +134,7 @@ const agent = { kind: 'agent' } as const
 
 describe('describeNativeToolCall for agent tools', () => {
   it('builds a terminal from the command', () => {
-    expect(describeNativeToolCall(agent, 'shell', { command: 'ls -la' })).toEqual({
+    expect(describeNativeToolCall(agent, 'RunCommand', { command: 'ls -la' })).toEqual({
       variant: 'terminal',
       command: 'ls -la',
     })
@@ -142,7 +142,7 @@ describe('describeNativeToolCall for agent tools', () => {
 
   // The command streams in like any other argument, so a partial one must show.
   it('accepts a partially streamed command', () => {
-    expect(describeNativeToolCall(agent, 'shell', { command: 'git pu' })).toEqual({
+    expect(describeNativeToolCall(agent, 'RunCommand', { command: 'git pu' })).toEqual({
       variant: 'terminal',
       command: 'git pu',
     })

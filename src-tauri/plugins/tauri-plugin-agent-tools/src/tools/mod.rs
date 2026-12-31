@@ -19,11 +19,22 @@ pub mod session;
 pub mod shell;
 pub mod terminal;
 
-/// Runs a command in the shell the user has set.
-pub const SHELL_TOOL: &str = "shell";
+/// Opens a shell as the user has set it, and says its handle.
+pub const NEW_SHELL_TOOL: &str = "NewShell";
+/// Runs a command in the shell with this handle.
+pub const RUN_COMMAND_TOOL: &str = "RunCommand";
+/// Says which shells are open, and what they are at.
+pub const QUERY_SHELLS_TOOL: &str = "QueryShells";
+/// Says what a shell has printed since the last time, and what it is at.
+pub const QUERY_SHELL_STATUS_TOOL: &str = "QueryShellStatus";
+/// Presses Ctrl+C in a shell.
+pub const INTERRUPT_SHELL_TOOL: &str = "InterruptShell";
+/// All of these. See [`session`].
+pub const SHELL_TOOLS: [&str; 5] =
+    [NEW_SHELL_TOOL, RUN_COMMAND_TOOL, QUERY_SHELLS_TOOL, QUERY_SHELL_STATUS_TOOL, INTERRUPT_SHELL_TOOL];
 
-/// Waits for a call that was still running when the model stopped waiting for it, be it
-/// of the shell or of an MCP server, or stops it. See [`calls`].
+/// Waits for a call of an MCP server that was still running when the model stopped waiting
+/// for it, or stops it. See [`calls`].
 pub const RUNNING_CALL_TOOL: &str = "running_call";
 
 /// An image in the result of a tool, as a model that can see gets it.
@@ -35,10 +46,12 @@ pub struct ImageContentPart {
     pub name: String,
 }
 
-/// What the user allows `shell`, see Settings > Shell. With 0, there is no limit.
+/// What the user allows the shells, see Settings > Shell. With 0, there is no limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShellLimits {
+    /// How many a conversation may have open at the same time.
+    pub most_shells: u64,
     /// For a shell that stays: until it is ready for the first command. For an elevated
     /// one, also until the process that starts it is there, and until it has done so.
     pub start_seconds: u64,
@@ -59,6 +72,7 @@ pub struct ShellLimits {
 impl Default for ShellLimits {
     fn default() -> Self {
         Self {
+            most_shells: 10,
             start_seconds: 60,
             wait_seconds: 15,
             terminator_milliseconds: 200,

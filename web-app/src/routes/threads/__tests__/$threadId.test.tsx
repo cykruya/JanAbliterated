@@ -425,7 +425,8 @@ vi.mock('@/hooks/useChatShell', () => ({
 }))
 vi.mock('@/lib/agentTools', () => ({
   RUNNING_CALL_TOOL: 'running_call',
-  CHAT_AGENT_TOOL_NAMES: new Set(['shell', 'running_call']),
+  RUN_COMMAND_TOOL: 'RunCommand',
+  CHAT_AGENT_TOOL_NAMES: new Set(['NewShell', 'RunCommand', 'running_call']),
   executeAgentTool: shell.execute,
 }))
 vi.mock('@/hooks/useToolApproval', () => ({ useToolApproval: h.useToolApprovalMock }))
@@ -1207,7 +1208,7 @@ describe('ThreadDetail route', () => {
 
   describe('the chat shell switch at execution time', () => {
     const shellCall = (id: string) => ({
-      toolCall: { toolCallId: id, toolName: 'shell', input: { command: 'ls' } },
+      toolCall: { toolCallId: id, toolName: 'RunCommand', input: { command: 'ls' } },
     })
     const finish = () =>
       (h as any).capturedOnFinish({
@@ -1251,11 +1252,11 @@ describe('ThreadDetail route', () => {
       expect(h.mockAddToolOutput).toHaveBeenCalledWith(
         expect.objectContaining({
           toolCallId: 'sh2',
-          tool: 'shell',
+          tool: 'RunCommand',
           state: 'output-error',
           // What the model reads on its next turn: why the call did not run, and
           // that calling it again cannot succeed.
-          errorText: expect.stringMatching(/turned off.*Do not call the shell again/s),
+          errorText: expect.stringMatching(/turned off.*Do not call the tools of the shell again/s),
         })
       )
     })
@@ -1287,7 +1288,7 @@ describe('ThreadDetail route', () => {
       })
       expect(h.toolApprovalState.requestApproval).toHaveBeenCalledExactlyOnceWith(
         'sh5',
-        'shell',
+        'RunCommand',
         expect.any(String),
         undefined,
         'administrator'
@@ -1308,12 +1309,27 @@ describe('ThreadDetail route', () => {
       expect(shell.execute).toHaveBeenCalledTimes(1)
     })
 
+    it('does not ask for what runs no command', async () => {
+      shell.mode = 'administrator'
+      renderComponent()
+      await act(async () => {
+        await (h as any).capturedOnToolCall({
+          toolCall: { toolCallId: 'sh7', toolName: 'NewShell', input: {} },
+        })
+      })
+      await act(async () => {
+        await finish()
+      })
+      expect(h.toolApprovalState.requestApproval).not.toHaveBeenCalled()
+      expect(shell.execute).toHaveBeenCalledTimes(1)
+    })
+
     // Turning the built-in off must not break a user's own MCP tool that happens
-    // to be called `shell`: it is not offered by the built-in any more, so the
+    // to be called `RunCommand`: it is not offered by the built-in any more, so the
     // call is served by the MCP server and prompts like any MCP call.
-    it('serves an MCP tool named shell while the switch is off', async () => {
+    it('serves an MCP tool with the name of ours while the switch is off', async () => {
       shell.mode = 'disabled'
-      h.appStateState.tools = [{ name: 'shell', server: 'their-server' }]
+      h.appStateState.tools = [{ name: 'RunCommand', server: 'their-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       const callTool = vi.fn().mockResolvedValue({ error: '', content: [] })
       hub.mcp = () =>

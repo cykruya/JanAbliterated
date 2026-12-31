@@ -1,10 +1,11 @@
-// What each conversation has for itself: its connections with their shells. Jan says which conversation a call is from, and when one is over
+// What each conversation has for itself: its connections and its shells. Jan says which conversation a call is from, and when one is over
 // ("jan/chat", an extension of MCP). For a client that does not, there is only one, which
 // ends with this server.
 import { AsyncLocalStorage } from "async_hooks";
+import { parseSshTarget } from "ssh-remote-mcp/dist/config/target.js";
 import { deleteFolders } from "./chat-folder.js";
 import { opening, settle } from "./connection.js";
-import { closeShells } from "./session.js";
+import { closeRefused, closeShells, isUsed } from "./session.js";
 
 const CHAT = "jan/chat";
 const CLOSED = "jan/chat/closed";
@@ -14,16 +15,19 @@ const calling = new AsyncLocalStorage();
 let make;
 
 const chat = (id) => {
-  if (!chats.has(id)) chats.set(id, { ...make(), id });
+  if (!chats.has(id)) chats.set(id, Object.assign(make(), { id }));
   return chats.get(id);
 };
 
-/** The conversation of the call this runs for: `{ id, pool, last }`, with the target it has used last. */
+/** What of it has a value. */
+const definedOf = (all = {}) => Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined));
+
+/** The conversation of the call this runs for: `{ id, pool, shells, last }`, with the target it has used last. */
 export const here = () => calling.getStore() || chat(undefined);
 
 /** Whatever is used as one of these is that of the conversation. */
 export function perChat(ConnectionPool, options = {}) {
-  /** Nothing closes a connection without the shells there, and the commands that run in them. */
+  /** Its connections are for the files. The shells have others. */
   class Pool extends ConnectionPool {
     /** One is only there once it is known how to talk to the computer. */
     async openEntry(key, parsed, ...rest) {
@@ -36,16 +40,43 @@ export function perChat(ConnectionPool, options = {}) {
       }
       return conn;
     }
+    /** Another connection to the same computer, for a shell. */
+    async another({ key, parsed, janForm }) {
+      const { raw: alias, username = "", host, port = 22 } = parsed;
+      const policy = this.policyStore.getHostPolicy({ alias, username, host, port });
+      const { transport, shell, sshConfig } = { ...policy, ...definedOf(this.targetOverrides.get(key)) };
+      const { client } = await opening.run(alias, () => super.openEntry(key, parsed, policy, transport, shell, sshConfig));
+      client.options.janForm = janForm;
+      return client;
+    }
+    /** Whoever closes one that still works means the computer, with the shells there. */
     async evictSpecificEntry(key, entry, isForced) {
-      if (isForced && this.entries.get(key) === entry) await closeShells(entry);
+      const isMeant = isForced && this.entries.get(key) === entry && entry.client.isConnected();
+      if (isMeant) await closeShells(this.chat, key);
       return super.evictSpecificEntry(key, entry, isForced);
+    }
+    /** One counts as used as long as a shell there is. */
+    async evictIdle() {
+      for (const [key, entry] of this.entries) if (isUsed(this.chat, key, this.effectiveIdleTimeoutMs)) entry.lastUsedAt = Date.now();
+      return super.evictIdle();
+    }
+    // The one for the files may have been lost before, or the shells are there without it.
+    async disconnectTarget(target) {
+      const shells = await closeShells(this.chat, this.buildPoolKey(parseSshTarget(target)));
+      return shells + (await super.disconnectTarget(target));
+    }
+    async disconnectAll() {
+      const shells = await closeShells(this.chat);
+      return shells + (await super.disconnectAll());
     }
   }
   let { policyStore } = options;
   make = () => {
     const pool = new Pool({ ...options, policyStore, selectAdapter: async () => ({}) });
     policyStore = pool.policyStore;
-    return { pool, last: undefined };
+    const chat = { pool, shells: new Map(), lastHandle: 0, last: undefined };
+    pool.chat = chat;
+    return chat;
   };
   return new Proxy({}, {
     get(_, key) {
@@ -61,13 +92,22 @@ async function close(id, isOver) {
   chats.delete(id);
   const conns = closed ? [...closed.pool.entries.values()] : [];
   if (isOver) {
-    await Promise.all(conns.map(closeShells));
+    if (closed) await closeShells(closed);
     await deleteFolders(id, conns);
   }
   if (closed) await closed.pool.dispose();
 }
 
 export const closeAll = () => Promise.all([...chats.keys()].map((id) => close(id)));
+
+/** To be called when the settings have changed: the shells that are open stay as they are, but whatever comes next is as the settings are now. */
+export const renewAll = () =>
+  Promise.all(
+    [...chats.values()].map(async (chat) => {
+      for (const [key, entry] of chat.pool.entries) await chat.pool.evictSpecificEntry(key, entry, false);
+      await closeRefused(chat);
+    }),
+  );
 
 /** Lets `server` keep the conversations apart. `z` is its zod. */
 export function offerChats(server, z) {

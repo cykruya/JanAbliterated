@@ -222,12 +222,12 @@ const PATCHES = {
     // Another configuration could name a ProxyCommand, which runs here.
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
-    // See src/ssh/settings.js, src/ssh/progress.js, src/ssh/chats.js and src/ssh/session.js.
-    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { shellOf, syntax } from ${sshFile("terminal.js")};\nimport { known, probe, ready } from ${sshFile("connection.js")};\nimport { otherwise } from ${sshFile("cases.js")};\nimport { onlyTarget } from ${sshFile("settings.js")};\nimport { GO_BACK } from ${sshFile("chat-folder.js")};\n${importRemotePath()}`],
+    // See src/ssh/settings.js, src/ssh/progress.js, src/ssh/chats.js and src/ssh/shell-tools.js.
+    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { offerShells } from ${sshFile("shell-tools.js")};\nimport { shellOf } from ${sshFile("terminal.js")};\nimport { known, probe, ready } from ${sshFile("connection.js")};\nimport { otherwise } from ${sshFile("cases.js")};\nimport { GO_BACK } from ${sshFile("chat-folder.js")};\n${importRemotePath()}`],
     ["const pool = options.pool ?? new ConnectionPool(options.poolOptions);\n    const bgManager = new BackgroundJobManager();", () => "const pool = perChat(ConnectionPool, options.poolOptions);"],
     ["await pool.dispose();", () => "await closeAll();"],
     ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(offerProgress(offerChats(new McpServer(").replace(/\);$/, "), z), z), z);")],
-    [/const cwd = resolveExplicitRemotePath\([^\n]*\n\s+const result = await conn\.adapter\.exec\([^]*?return okText\(parts\.join\("\\n"\)\);/, () => "await runInShell(conn, args.command, { output: extra.call.watch(args.max_output_bytes), call: extra.call, seconds: args.timeout_seconds ?? limits.commandSeconds, signal: extra.signal });\n        return okText(extra.call.untold());"],
+    [/    \/\/ 10\. ssh_exec\n[^]*?(?=    \/\/ 11\. ssh_upload\n)/, () => "    offerShells(server, { z, pool, runTool, attachConnection, okText, targetText: TARGET_DESC });\n"],
     // Only when it is asked for, but for the end.
     [/void extra\s+\.sendNotification\(\{\s+method: "notifications\/progress",\s+params: (\{[^]*?\n {12}\}),\s+\}\)\s+\.catch\([^]*?\n {8}\}\);/, (all, params) => `extra.call.progress = ${params.replace(/\s+progressToken: token,/, "")};`],
     [/const token = extra\._meta\?\.progressToken;\s+if \(token === undefined\)\s+return undefined;/, () => ""],
@@ -251,12 +251,12 @@ const PATCHES = {
             return okText(await probe(conn, args.command, extra.signal));
         }));
     }\n${all}`],
-    [/"Execute a command synchronously on a remote Unix [^\n]*?on timeout or cancellation\."/, () => '"Run a command on the remote computer, in the shell the user has set, and get what it prints. " + syntax(onlyTarget())'],
-    ["- ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.", () => "- ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command."],
+    ["call ssh_read/ssh_edit/ssh_exec/ssh_upload/ssh_download directly with explicit `target`", () => "call ssh_read/ssh_edit/ssh_NewShell/ssh_upload/ssh_download directly with explicit `target`"],
+    ["- ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.", () => "- ssh_NewShell opens a shell that starts in that folder, and ssh_RunCommand runs commands in it: `cd` holds for the next command there."],
     ["- All remote paths MUST be explicit absolute paths (/etc/..., C:\\\\...) or home-relative ~/... paths.", () => "- Remote paths are absolute (/etc/..., C:\\\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation."],
     [/const REMOTE_PATH_DESC = .*/, () => 'const REMOTE_PATH_DESC = "Path on the remote computer: absolute (e.g. /etc/nginx/nginx.conf or C:\\\\Services\\\\app.json), ~/..., or relative to the folder of this conversation, in which the shell starts";'],
-    [/const REMOTE_CWD_DESC = .*/, () => 'const REMOTE_CWD_DESC = "Folder on the remote computer to start in: absolute, ~/... or relative to the folder of this conversation (default: that folder). Aborts if it does not exist.";'],
-    // Every command of ssh_exec can go on in the background, so there is one way to run them.
+    [/const REMOTE_CWD_DESC = .*\n/, () => ""],
+    // Every command can go on in the background, so there is one way to run them.
     ['import { BackgroundJobManager } from "./ops/background.js";\n', () => ""],
     [/    \/\/ 13\. ssh_bg_start\n[^]*?(?=    const dispose = )/, () => ""],
     ["return { server, pool, bgManager, audit, dispose };", () => "return { server, pool, audit, dispose };"],
@@ -267,8 +267,6 @@ const PATCHES = {
     ['z.string().describe("Full UTF-8 text content to write")', () => 'z.string().describe("Full text content to write")'],
     ['            eol: z\n                .enum(["preserve", "lf", "crlf"])', (all) => `            encoding: z.enum(["utf-8", "utf-16le"]).optional().default("utf-8").describe("Encoding of the file (default: utf-8)"),\n${all}`],
     ["            eol: args.eol,\n", (all) => `            encoding: args.encoding,\n${all}`],
-    [/\.max\(600\)(\s+\.optional\(\)\s+)\.default\(60\)(\s+)\.describe\("Timeout in seconds \(default: 60, max: 600\)"\)/, (all, a) => `.max(limits.mostCommandSeconds)${a}.describe(limits.commandText)`],
-    [/\.max\(4 \* 1024 \* 1024\)(\s+\.optional\(\)\s+)\.default\(256 \* 1024\)(\s+)\.describe\("Max stdout\/stderr bytes captured per stream \(default: 262144\)"\)/, (all, a, b) => `.max(limits.mostOutputBytes)${a}.default(limits.outputBytes)${b}.describe(\`Bytes of the output to keep, half of them from its beginning and half from its end (default: \${limits.outputBytes})\`)`],
     inChatFolder,
     [/    "Tool bug reporting \(IMPORTANT\):",\n.*\n.*\n/, () => "    GO_BACK,\n"],
   ],

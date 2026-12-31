@@ -9,7 +9,7 @@ import { output } from "./settings.js";
 const PROGRESS = "jan/progress";
 
 /** What a command prints, from the last time on: the beginning and the end of it, if it is too much. */
-class Printed {
+export class Printed {
   constructor(most) {
     this.first = Math.ceil(most / 2);
     this.last = most - this.first;
@@ -80,11 +80,17 @@ class Call {
     return text || (this.hasTold ? "" : said("noOutput"));
   }
 
+  /** What a command has printed that nobody has been told of. */
+  news() {
+    const text = this.printed ? this.printed.take(false) : "";
+    if (text) this.hasTold = true;
+    return text;
+  }
+
   soFar() {
     this.isLeft = true;
     for (const tell of this.leaving.splice(0)) tell();
-    const message = this.printed ? this.printed.take(false) : "";
-    if (message) this.hasTold = true;
+    const message = this.news();
     return { ...this.progress, ...(message ? { message } : {}) };
   }
 

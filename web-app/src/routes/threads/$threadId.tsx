@@ -111,6 +111,7 @@ import { mcpToolOf } from '@/lib/mcpToolNames'
 import {
   CHAT_AGENT_TOOL_NAMES,
   executeAgentTool,
+  RUN_COMMAND_TOOL,
   RUNNING_CALL_TOOL,
 } from '@/lib/agentTools'
 import DropdownModelProvider from '@/containers/DropdownModelProvider'
@@ -235,18 +236,22 @@ function builtInTool(
 ): BuiltInTool | undefined {
   if (isWebTool(toolName)) return toolName as BuiltInTool
   if (useAppState.getState().ragToolNames.has(toolName)) return 'documents'
-  // Without a sandbox, the shell always asks.
+  // Without a sandbox, a command always asks.
   return chatShellRoute(toolName, threadId) === 'builtin' &&
-    toolName !== RUNNING_CALL_TOOL &&
+    toolName === RUN_COMMAND_TOOL &&
     !isUnconfined(chatShellMode(threadId))
     ? 'shell'
     : undefined
 }
 
-// The app's own tools do not prompt unless the user wants that. What is about a running
-// call only goes on with what the user has allowed.
+// The app's own tools do not prompt unless the user wants that. Of those of the shells, only
+// a command needs it: the others open one, look at it, or stop what the user has allowed.
 function isAutoAllowedTool(toolName: string, threadId: string): boolean {
-  if (toolName === RUNNING_CALL_TOOL) return true
+  if (
+    toolName !== RUN_COMMAND_TOOL &&
+    chatShellRoute(toolName, threadId) === 'builtin'
+  )
+    return true
   const tool = builtInTool(toolName, threadId)
   return !!tool && !useToolApproval.getState().asksFirst[tool]
 }

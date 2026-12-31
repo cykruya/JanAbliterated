@@ -145,7 +145,7 @@ export type Terminal = {
   prefix: string
   /** And after it. */
   postfix: string
-  /** Where the output ends. Without one, the shell is started anew for each command. */
+  /** Where the output ends. Without one, a shell takes one command and ends with it. */
   terminator: string
   /** What `$(TERMINATERESPONSE)` contains once a command was stopped with Ctrl+C. */
   interrupt: string
@@ -155,8 +155,10 @@ export type Terminal = {
 
 export type LineEnd = 'lf' | 'crlf' | 'cr'
 
-/** What the user allows the `shell` tool. With 0, there is no limit. */
+/** What the user allows the shells of a chat. With 0, there is no limit. */
 export type ShellLimits = {
+  /** How many a conversation may have open at the same time. */
+  mostShells: number
   /** For a shell that stays: until it is ready for the first command. */
   startSeconds: number
   /** For what the shell prints after the Terminator, such as a prompt. Without a wait if 0. */
@@ -217,7 +219,7 @@ export async function sandboxStatus(): Promise<SandboxStatus> {
 }
 
 /**
- * Execute one of the tools chats have, `shell` or `running_call`, in `threadId`'s
+ * Execute one of the tools chats have in `threadId`'s
  * sandbox, which is created on demand.
  *
  * In the mode `appcontainer`, a command runs only under an enforcing OS sandbox; see
@@ -292,9 +294,9 @@ export async function cancelThreadShell(threadId: string): Promise<void> {
 }
 
 /**
- * End the shell a chat keeps, or those of all chats without an id, with the
- * command it is at. The next command starts another one, which brings up the UAC
- * prompt again if the shell is to have more rights than Jan.
+ * End the shells of a chat, or those of all chats without an id, with the commands
+ * they are at. The next shell brings up the UAC prompt again if it is to have more
+ * rights than Jan.
  */
 export async function closeShell(threadId?: string): Promise<void> {
   await invoke('plugin:agent-tools|close_shell', { threadId })

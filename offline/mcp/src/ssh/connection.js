@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from "async_hooks";
 import { allCases, caseFor, FIELDS, otherwise, Paths, presets } from "./cases.js";
 import { SftpFiles } from "./files.js";
 import { said } from "./said.js";
-import { closeShells, readyShell } from "./session.js";
+import { tryShell } from "./session.js";
 import { limits } from "./settings.js";
 
 /** The forms the model has filled in, by target. In memory only. */
@@ -13,13 +13,17 @@ const chosen = new Map();
 /** The target there is a connection made to, not those on the way there. */
 export const opening = new AsyncLocalStorage();
 
+/** Whether there is to be no connection to a computer with this address. */
+export const isRefused = (identity) => otherwise() === "refuse" && !caseFor(identity);
+
 /** To be called with what an address comes to, before there is a connection. */
 export function admit(identity) {
-  if (opening.getStore() !== identity.alias || otherwise() !== "refuse" || caseFor(identity)) return;
+  if (opening.getStore() !== identity.alias || !isRefused(identity)) return;
   throw Object.assign(new Error(said("noCase")), { noFallback: true });
 }
 
-const identityOf = ({ client, parsed }) => {
+/** What the address of a connection has come to. */
+export const identityOf = ({ client, parsed }) => {
   const { username, host, port } = (client.resolvedIdentities || []).slice(-1)[0] || parsed;
   return { alias: parsed.raw, username, host, port };
 };
@@ -57,10 +61,9 @@ async function use(conn, form) {
 
 /** Takes back what trying a form has left there, and here. */
 async function forget(conn) {
-  await closeShells(conn);
   // Only what this has made itself: the conversation may have had its folder there for long.
   await conn.adapter.takeBack().catch(() => {});
-  for (const name of ["janForm", "janProblem", "janShells", "janFolder", "janKeep", "janBridge", "janEnvironment"]) delete conn[name];
+  for (const name of ["janForm", "janProblem", "janFolder", "janKeep", "janBridge", "janEnvironment"]) delete conn[name];
 }
 
 /** Finds out how to talk to the computer of a new connection. */
@@ -71,7 +74,7 @@ export async function settle(conn) {
     if (chosen.delete(raw)) throw new Error(said("hasCase"));
     return use(conn, own.form);
   }
-  if (otherwise() === "refuse") throw new Error(said("noCase"));
+  if (isRefused(identityOf(conn))) throw new Error(said("noCase"));
   if (otherwise() === "model") {
     conn.environment = {};
     return chosen.has(raw) ? use(conn, chosen.get(raw)) : undefined;
@@ -81,7 +84,7 @@ export async function settle(conn) {
   for (const { name, form } of allCases().filter(({ isTried }) => isTried)) {
     try {
       await use(conn, form);
-      await readyShell(conn);
+      await tryShell(conn);
       conn.janIsTried = false;
       if (conn.janKeep) conn.janKeep();
       return undefined;

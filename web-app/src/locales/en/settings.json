@@ -388,7 +388,7 @@
     "initializeDesc": "Sent to the shell once, when it has started and before the first command. The model does not see what this prints.",
     "prefixDesc": "Sent to the shell before every command. $(RNG) for random number.",
     "postfixDesc": "Sent to the shell after every command. It has to print the Terminator, and the exit code if the model is to see that. $(RNG) for random number.",
-    "terminatorDesc": "The output of a command ends where this text appears. If this is empty, the shell is started anew for every command.",
+    "terminatorDesc": "The output of a command ends where this text appears. If this is empty, a shell takes one command and ends with it.",
     "interruptDesc": "Written to $(TERMINATERESPONSE) when a command is stopped with Ctrl+C, for a shell that then asks something. Some ask whether to terminate what runs, and go on with its next line unless they read a yes.",
     "writeToFileDesc": "The command is written to the file $(COMMANDFILE)$(COMMANDEXT) instead of being sent to the shell. The Postfix then follows the Prefix at once, so one of them has to run the file, for example with call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "What the name of the file ends with, for a shell that only runs files with a certain ending. $(COMMANDEXT) stands for it.",
@@ -415,13 +415,15 @@
     "outputKilobytes": "Output for the model (KB)",
     "outputDesc": "Of longer output, the model gets the end, and the path of a file with all of it.",
     "startSeconds": "Wait for the shell to start (seconds)",
-    "startSecondsDesc": "Until it prints the Terminator for the first time. If that takes longer, the command is not run.",
+    "startSecondsDesc": "Until it prints the Terminator for the first time. If that takes longer, the shell is not opened.",
     "terminatorMilliseconds": "Wait after the Terminator (milliseconds)",
     "terminatorMillisecondsDesc": "For what the shell still prints then, such as a prompt, so that it does not count as output of the next command. If the shell prints nothing there, there is no wait from the second command on. With 0, there is none at all.",
     "endMilliseconds": "Wait after the shell has ended (milliseconds)",
     "endMillisecondsDesc": "For output that is still on its way when the shell ends, for example with exit. With 0, there is no wait.",
     "variables": "Environment variables",
-    "variablesDesc": "What commands in the AppContainer get of the environment variables of this app, separated by spaces. * stands for all of them, which may include keys and passwords. The folders for temporary files are always those of the AppContainer."
+    "variablesDesc": "What commands in the AppContainer get of the environment variables of this app, separated by spaces. * stands for all of them, which may include keys and passwords. The folders for temporary files are always those of the AppContainer.",
+    "mostShells": "Max shells per conversation",
+    "mostShellsDesc": "How many the model may have open at the same time in one conversation. The model decides when to open one and which of them a command is for. With 1, it has to wait for a command to end before it can run the next one."
   },
   "prompts": {
     "description": "Everything JanAbliterated itself tells the model. A text follows its default until you change it here.",

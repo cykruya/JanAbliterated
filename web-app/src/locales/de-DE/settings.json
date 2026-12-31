@@ -249,7 +249,7 @@
     "initializeDesc": "Wird einmal an die Shell gesendet, wenn sie gestartet ist, vor dem ersten Befehl. Was sie dabei ausgibt, sieht das Modell nicht.",
     "prefixDesc": "Wird vor jedem Befehl an die Shell gesendet. $(RNG) steht für eine Zufallszahl.",
     "postfixDesc": "Wird nach jedem Befehl an die Shell gesendet. Es muss den Terminator ausgeben, und auch den Exitcode, wenn das Modell ihn sehen soll. $(RNG) steht für eine Zufallszahl.",
-    "terminatorDesc": "Die Ausgabe eines Befehls endet, wo dieser Text erscheint. Ist das Feld leer, wird die Shell für jeden Befehl neu gestartet.",
+    "terminatorDesc": "Die Ausgabe eines Befehls endet, wo dieser Text erscheint. Ist das Feld leer, nimmt eine Shell nur einen Befehl an und endet mit ihm.",
     "interruptDesc": "Wird in $(TERMINATERESPONSE) geschrieben, wenn ein Befehl mit Strg+C gestoppt wird, für eine Shell, die dann etwas fragt. Manche fragen, ob das Laufende abgebrochen werden soll, und machen ohne ein Ja mit der nächsten Zeile weiter.",
     "writeToFileDesc": "Der Befehl wird in die Datei $(COMMANDFILE)$(COMMANDEXT) geschrieben und nicht an die Shell gesendet. Auf den Prefix folgt dann sofort der Postfix. Einer von beiden muss die Datei also ausführen, etwa mit call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Womit der Name der Datei endet, für eine Shell, die nur Dateien mit einer bestimmten Endung ausführt. $(COMMANDEXT) steht dafür.",
@@ -276,13 +276,15 @@
     "outputKilobytes": "Ausgabe für das Modell (KB)",
     "outputDesc": "Von einer längeren Ausgabe bekommt das Modell das Ende und den Pfad einer Datei mit der ganzen Ausgabe.",
     "startSeconds": "Auf den Start der Shell warten (Sekunden)",
-    "startSecondsDesc": "Bis sie zum ersten Mal den Terminator ausgibt. Dauert es länger, wird der Befehl nicht ausgeführt.",
+    "startSecondsDesc": "Bis sie zum ersten Mal den Terminator ausgibt. Dauert es länger, wird die Shell nicht geöffnet.",
     "terminatorMilliseconds": "Warten nach dem Terminator (Millisekunden)",
     "terminatorMillisecondsDesc": "Auf das, was die Shell danach noch ausgibt, etwa eine Eingabeaufforderung, damit es nicht zur Ausgabe des nächsten Befehls zählt. Gibt die Shell dort nichts aus, entfällt das Warten ab dem zweiten Befehl. Mit 0 entfällt es ganz.",
     "endMilliseconds": "Warten nach dem Ende der Shell (Millisekunden)",
     "endMillisecondsDesc": "Auf Ausgaben, die noch unterwegs sind, wenn die Shell endet, zum Beispiel mit exit. Mit 0 wird nicht gewartet.",
     "variables": "Umgebungsvariablen",
-    "variablesDesc": "Welche Umgebungsvariablen dieser App Befehle im AppContainer bekommen, durch Leerzeichen getrennt. * steht für alle, worunter Schlüssel und Passwörter sein können. Die Ordner für temporäre Dateien sind immer die des AppContainers."
+    "variablesDesc": "Welche Umgebungsvariablen dieser App Befehle im AppContainer bekommen, durch Leerzeichen getrennt. * steht für alle, worunter Schlüssel und Passwörter sein können. Die Ordner für temporäre Dateien sind immer die des AppContainers.",
+    "mostShells": "Max. Shells pro Unterhaltung",
+    "mostShellsDesc": "So viele darf das Modell in einer Unterhaltung gleichzeitig offen haben. Es entscheidet selbst, wann es eine öffnet und in welcher ein Befehl läuft. Bei 1 muss es auf das Ende eines Befehls warten, bevor es den nächsten ausführen kann."
   },
   "prompts": {
     "description": "Alles, was JanAbliterated selbst dem Modell mitteilt. Ein Text folgt seiner Vorgabe, bis du ihn hier änderst.",

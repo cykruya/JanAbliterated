@@ -83,26 +83,46 @@ cannot see what is in them.
 JanAbliterated itself runs with ordinary rights. If you start it with more, because UAC is off, or as administrator, or
 with NSudo, the shell has them as well, and a mode whose rights are already there works without a prompt.
 
-## One shell for each chat
+### What else commands get
 
-The first command in a chat starts the shell, and it stays open for the next ones, as a terminal window does. The
-current folder, variables and functions that one command sets are there for the next one. No other chat sees them.
+- **Ask before a command** has JanAbliterated ask you before every command in the app container, as in the other modes. It
+  is off unless you turn it on.
+- **Environment variables** says which of the environment variables of JanAbliterated commands in the app container get,
+  separated by spaces. By default, these are the ones that Windows and most programs need. `*` stands for all of them,
+  which may include keys or passwords. In the other modes, commands get all of them.
 
-The shell ends, together with the command it is running, when you:
+## The shells of a chat
+
+The model opens shells itself, and says for every command which one it is for. A shell stays open for the next command, as
+a terminal window does: the current folder, variables and functions that one command sets are there for the next one in the
+same shell. Another shell does not have them, and no other chat sees any of it.
+
+These are the tools it has for that:
+
+| Tool | What it does |
+| --- | --- |
+| **NewShell** | Opens a shell and returns its handle, a number |
+| **RunCommand** | Runs a command in the shell with that handle |
+| **QueryShells** | Lists the handles of the shells that are open, and what each of them is doing |
+| **QueryShellStatus** | Shows what a shell has printed since the last time, and whether it is still running a command |
+| **InterruptShell** | Presses Ctrl+C in a shell. The shell itself stays open |
+
+- **Max shells per conversation** under [**Limits**](#limits) says how many a chat can have at the same time. The model
+  decides when to open one. With `1`, it has to wait for a command to end, or stop it, before it can run the next one.
+- A shell runs one command at a time. As long as it does, it takes no other one, and the model is told so.
+- A number is never used again in the same chat. So the model cannot take a new shell for one that has ended.
+
+A shell stays until it ends itself, for example because the model runs `exit`, `quit()` in Python, or `taskkill`.
+JanAbliterated only ends the shells, together with the commands they are running, when you:
 
 - turn the shell off in this chat
-- choose another mode, turn one of the three switches on or off, or change anything about the shell program, which ends it in
-  all chats
+- choose another mode, or change what commands in the app container may do or get, which ends the shells of all chats
 - delete the chat
 - close JanAbliterated
 
-Programs that a finished command has started, such as an editor, stay open.
-
-The next command then starts a new shell, and the model sees `[new shell]` in front of the output. That also happens:
-
-- after **Stop**, which ends the shell if a command is running in it
-- after a command that ends the shell, such as `exit` in `cmd.exe` and Bash or `quit()` in Python
-- while a [command that takes long](#commands-that-take-long) goes on in the old shell
+**Stop** ends the shells that are running a command. If you change anything about the shell program, the shells that are open
+stay as they are, and the next one is started in the new way. Programs that a finished command has started, such as an
+editor, stay open in any case.
 
 ### Going back in a chat
 
@@ -119,28 +139,28 @@ not come with JanAbliterated, so you have to install it. In the app container, i
   files are always those that belong to what you see.
 - If you change files in the scratch folder yourself, commit that, and then edit the last reply: replace the hash on
   its last line with that of your commit. Otherwise, the model discards your changes.
-- What it does elsewhere does not go back, and neither does the shell with its variables.
+- What it does elsewhere does not go back, and neither do the shells with their variables.
 - Without Git, the model is only told that files it cannot explain may be its own work, and to ask you about them.
 
-This is a part of the description of the tool **shell**. To change it or to do without it, edit that text in
+This is a part of the description of the tool **RunCommand**. To change it or to do without it, edit that text in
 [**Settings > Prompts**](/docs/desktop/settings#prompts). For computers that are reached over SSH, the model is
 asked to do the same with the [folder of the chat](/docs/desktop/integrations/mcp-servers#fill-in-the-form-of-a-case) on that computer.
 That text is in the **General instructions** of the **ssh** server, see its settings under **Settings > MCP Servers**.
 
 ## When Windows asks
 
-In the last two modes, Windows asks for permission (UAC) before the first command in a chat.
+In the last two modes, Windows asks for permission (UAC) before the first shell of a chat is opened.
 
-- **Yes** holds for this chat. Its next commands run without another prompt, also when you open a different chat and
+- **Yes** holds for this chat. Its next shells are opened without another prompt, also when you open a different chat and
   come back, or while the chat goes on in the background. Every other chat asks for itself.
-- **No** holds for this one command. It does not run and the model is told so. The next command asks again.
+- **No** holds for this one shell. It is not opened and the model is told so. The next one asks again.
 
-The permission ends when the shell of the chat is closed for one of the reasons in the first list
-[above](#one-shell-for-each-chat). **Stop**, or a shell that ends itself, does not cost it.
+The permission ends when the shells of the chat are closed for one of the reasons in the list
+[above](#the-shells-of-a-chat). **Stop**, or a shell that ends itself, does not cost it.
 
 While any chat has permission, a second `JanAbliterated.exe` runs in the background with these rights. It starts the
 shells of all these chats and ends them, which Windows does not let an ordinary program do. If you end it in the Task
-Manager, the shells end with it and the next command asks again.
+Manager, the shells end with it and the next one asks again.
 
 <Callout type="error">
 **Unrestricted**, **Administrator** and **TrustedInstaller** are not isolated. Models make mistakes, and text they
@@ -213,11 +233,12 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
   bracket is missing in a command, the line is shown all the same, so JanAbliterated takes a command for finished that the
   Command Prompt still waits for the rest of. With `/Q`, the line is never shown, not even after `@echo on`, and the shell
   counts as one that does not start.
-- When the shell starts, JanAbliterated sends Initialize, and then the Prefix and the Postfix without a command, and
+- When a shell is opened, JanAbliterated sends Initialize, and then the Prefix and the Postfix without a command, and
   waits up to a minute ([you can change that](#limits)) for the Terminator. This skips the greeting of the shell and all that Initialize prints. If the
-  Terminator does not come, no command is run, and the model is told what the shell printed instead.
-- Without a Terminator, JanAbliterated cannot tell when a command is finished. The shell is then started anew for every
-  command and gets the end of its input after it, and its output ends when the shell does. What Initialize prints is
+  Terminator does not come, the shell is not opened, and the model is told what it printed instead.
+- Without a Terminator, JanAbliterated cannot tell when a command is finished. A shell then takes a single
+  command and gets the end of its input after it, and the output ends when the shell does. The model has to open another
+  one for the next command. What Initialize prints is
   then a part of the output.
 
 ### Commands in a file
@@ -262,14 +283,14 @@ There are two for each shell. The plain one sends the command to the shell line 
 | --- | --- | --- |
 | Files | None | One for each command, deleted afterwards |
 | Ctrl+C | Stops the line that runs. The lines after it still run | Stops the whole command |
-| A bracket or quote is missing | The shell waits for the rest. The model has to stop the command, or gets a new shell | An error at once |
+| A bracket or quote is missing | The shell waits for the rest. The model has to stop the command, or open another shell | An error at once |
 | Empty lines | PowerShell loses those within a here-string, and in Python one ends a block | Stay as they are |
 | Characters outside ASCII | Lost in the **Command Prompt** | Work in all shells |
 | A loop in the **Command Prompt** | `%i` | `%%i`, as in every batch file |
 | A program that reads its input | May take the lines that come after the command | Finds nothing to read, except in PowerShell |
 
 - In PowerShell, a program that waits for input waits until the command is stopped, as nobody can type anything.
-- `exit` ends the shell in all presets. The next command gets a new one, without what earlier commands had set.
+- `exit` ends the shell in all presets.
 - The Postfix of PowerShell and Python begins with an empty line where commands are typed. This is how they notice that a
   block is complete.
 - The plain presets of PowerShell start it through `cmd.exe`, which first switches to UTF-8 with `chcp 65001`. PowerShell
@@ -313,9 +334,10 @@ lifts a limit, and an empty field goes back to the default.
 
 | Setting | Default | What happens then |
 | --- | --- | --- |
+| **Max shells per conversation** | 10 | The model is told that there are as many as you allow, and which ones they are. It can use one of them, or have one end itself |
 | **Wait for a command** | 15 seconds | The command is not ended, and the model gets what it has printed so far; see [Commands that take long](#commands-that-take-long). The model knows this limit and can ask for another time for a single command |
 | **Output for the model** | 2000 lines and 64 KB | The model gets the end of the output, and the path of a file with all of it. The limit reached first counts |
-| **Wait for the shell to start** | 60 seconds | The command is not run, and the model is told what the shell has printed so far |
+| **Wait for the shell to start** | 60 seconds | The shell is not opened, and the model is told what the shell has printed so far |
 | **Wait after the Terminator** | 200 milliseconds | The model gets the output. What the shell prints until then, such as a prompt, is thrown away, and what comes later may end up in the output of the next command. If nothing comes the first time, there is no wait from then on |
 | **Wait after the shell has ended** | 1000 milliseconds | The model gets the output. This is for what is still on its way when the shell ends |
 
@@ -332,18 +354,18 @@ A command that takes longer than the wait goes on in its shell:
 - The model gets what the command has printed so far, and is told that it still runs. It can go on with something else.
 - What the command prints from then on, the model gets when the command has ended: with the next result of a tool, or in a
   message of its own if it has ended its reply. If the chat is closed by then, that happens when you open it again.
-- The model can also wait for the command again, look at what it has printed since, or stop it with Ctrl+C. The shell
+- The model can also look at what the command has printed since, wait for it, or stop it with Ctrl+C. The shell
   stays as it is then, as in a terminal window.
 - Above the message box, you see which commands still run, and can stop them yourself in the same way.
-- If the model runs another command meanwhile, that one gets a new shell, and the old one ends with its command.
-  Otherwise the shell stays the one of the chat.
+- If the model wants to run another command meanwhile, it opens another shell for that.
 
 What applies to MCP servers is set in
 [**Settings > MCP Servers**](/docs/desktop/integrations/mcp-servers#settings-for-all-servers).
 
 ## Allow a command
 
-In the last three modes, JanAbliterated shows every command and waits for your answer before it runs:
+In the last three modes, JanAbliterated shows every command and waits for your answer before it runs. To open a shell, to
+look at it or to press Ctrl+C, the model does not need that.
 
 - **Allow Once**: only this command
 - **Allow in thread**: all shell commands in this chat, as long as the mode stays the same
@@ -351,15 +373,15 @@ In the last three modes, JanAbliterated shows every command and waits for your a
 - **Deny**: the command does not run
 
 **Allow All MCP Tool Permissions** in **Settings > MCP Servers** does not cover these modes. Commands in the app
-container run without asking.
+container run without asking, unless you turn on **Ask before a command**.
 
 ## Good to know
 
 - Commands start in the chat's scratch folder in the [JanAbliterated Data Folder](/docs/desktop/data-folder), in every mode.
 - Commands get all environment variables of JanAbliterated, so `PATH` is the one you know. In the app container, they only get those
-  that Windows and most programs need, as others may contain keys or passwords.
+  you [have chosen](#what-else-commands-get).
 - Commands have no window and nobody can type into them. A program that waits for input does not continue.
-- **Stop** ends a running command together with the programs that were started in this shell.
+- **Stop** ends the running commands together with the programs that were started in these shells.
 - As TrustedInstaller, `whoami` shows `nt authority\system`: TrustedInstaller is a group this account then
   belongs to.
 - To avoid the UAC prompts altogether in a virtual machine, lower the level in Windows under **Change User Account
@@ -367,7 +389,7 @@ container run without asking.
 
 ## Troubleshooting
 
-- **"The command was not run, because the shell …"**: the shell did not start, or the Terminator did not appear after its
+- **"The shell was not opened, because it …"**: it did not start, or the Terminator did not appear after its
   start. The message shows what the shell printed. Choose a preset again, or check **Postfix** and **Terminator**.
 - **"… was not found in the folders of PATH"**: enter the full path of the program as **Shell**.
 - **The button is missing**: check that the mode is not **Disabled** and that **Tools** is turned on for the model.

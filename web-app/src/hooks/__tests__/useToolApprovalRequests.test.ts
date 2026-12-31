@@ -63,9 +63,9 @@ describe('useToolApprovalRequests', () => {
   it('asks for an unconfined shell even when allowAllMCPPermissions is set', () => {
     useToolApproval.setState({ allowAllMCPPermissions: true })
     const { requestApproval } = useToolApprovalRequests.getState()
-    void requestApproval('tc1', 'shell', 't1', undefined, 'administrator')
+    void requestApproval('tc1', 'RunCommand', 't1', undefined, 'administrator')
     expect(useToolApprovalRequests.getState().pending['tc1']).toMatchObject({
-      toolName: 'shell (Administrator)',
+      toolName: 'RunCommand (Administrator)',
       shellMode: 'administrator',
     })
   })
@@ -74,15 +74,15 @@ describe('useToolApprovalRequests', () => {
     const { requestApproval, resolveApproval } =
       useToolApprovalRequests.getState()
     const pending = () => Object.keys(useToolApprovalRequests.getState().pending)
-    const first = requestApproval('tc1', 'shell', 't1', undefined, 'unrestricted')
+    const first = requestApproval('tc1', 'RunCommand', 't1', undefined, 'unrestricted')
     resolveApproval('tc1', 'allow-always')
     await expect(first).resolves.toBe(true)
 
-    void requestApproval('tc2', 'shell', 't1', undefined, 'unrestricted')
+    void requestApproval('tc2', 'RunCommand', 't1', undefined, 'unrestricted')
     expect(pending()).toEqual([])
-    void requestApproval('tc3', 'shell', 't1', undefined, 'trustedinstaller')
+    void requestApproval('tc3', 'RunCommand', 't1', undefined, 'trustedinstaller')
     // An MCP tool that happens to have the same name.
-    void requestApproval('tc4', 'shell', 't1')
+    void requestApproval('tc4', 'RunCommand', 't1')
     expect(pending()).toEqual(['tc3', 'tc4'])
   })
 

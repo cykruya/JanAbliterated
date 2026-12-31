@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const toolSchemas = vi.fn()
 const LIMITS = (waitSeconds = 15) => ({
+  mostShells: 10,
   startSeconds: 60,
   waitSeconds,
   terminatorMilliseconds: 200,
@@ -52,22 +53,29 @@ describe('agentTools', () => {
     getJanDataFolder.mockReset().mockResolvedValue('/data')
   })
 
-  it('offers the shell, and what waits for calls that take long, alone', async () => {
+  it('offers the shells, and what waits for calls that take long, alone', async () => {
     const { CHAT_AGENT_TOOL_NAMES } = await import('../agentTools')
-    expect([...CHAT_AGENT_TOOL_NAMES]).toEqual(['shell', 'running_call'])
+    expect([...CHAT_AGENT_TOOL_NAMES]).toEqual([
+      'NewShell',
+      'RunCommand',
+      'QueryShells',
+      'QueryShellStatus',
+      'InterruptShell',
+      'running_call',
+    ])
   })
 
   it('filters Rust schemas down to the advertised subset', async () => {
     toolSchemas.mockResolvedValue([
       schemaFor('read'),
-      schemaFor('shell'),
+      schemaFor('RunCommand'),
       schemaFor('memory_write'),
       schemaFor('running_call'),
       schemaFor('web_search'),
     ])
     const { getAgentToolSchemas } = await import('../agentTools')
     const names = (await getAgentToolSchemas()).map((s) => s.function.name)
-    expect(names).toEqual(['shell', 'running_call'])
+    expect(names).toEqual(['RunCommand', 'running_call'])
   })
 
   it('passes returned images through, dropping an empty list', async () => {
@@ -79,31 +87,31 @@ describe('agentTools', () => {
     })
     const { executeAgentTool } = await import('../agentTools')
     expect(
-      (await executeAgentTool('shell', { command: 'x' }, 'thread-1')).images
+      (await executeAgentTool('RunCommand', { command: 'x' }, 'thread-1')).images
     ).toEqual(images)
     executeTool.mockResolvedValue({ content: 'x', isError: false })
     expect(
-      (await executeAgentTool('shell', { command: 'y' }, 'thread-1')).images
+      (await executeAgentTool('RunCommand', { command: 'y' }, 'thread-1')).images
     ).toBeUndefined()
   })
 
-  it('offers shell when the sandbox can enforce', async () => {
+  it('offers shells when the sandbox can enforce', async () => {
     toolSchemas.mockResolvedValue([
       schemaFor('running_call'),
-      schemaFor('shell'),
+      schemaFor('RunCommand'),
     ])
     const { getAgentToolSchemas } = await import('../agentTools')
     const names = (await getAgentToolSchemas()).map((s) => s.function.name)
-    expect(names).toEqual(['running_call', 'shell'])
+    expect(names).toEqual(['running_call', 'RunCommand'])
   })
 
   // Offering a tool the executor will always refuse wastes a model turn, so an
-  // unconfinable host must not see shell at all.
-  it('withholds shell when no sandbox backend exists', async () => {
+  // unconfinable host must not see them at all.
+  it('withholds shells when no sandbox backend exists', async () => {
     sandboxStatus.mockResolvedValue({ backend: 'none', enforces: false })
     toolSchemas.mockResolvedValue([
       schemaFor('running_call'),
-      schemaFor('shell'),
+      schemaFor('RunCommand'),
     ])
     const { getAgentToolSchemas } = await import('../agentTools')
     const names = (await getAgentToolSchemas()).map((s) => s.function.name)
@@ -114,12 +122,12 @@ describe('agentTools', () => {
     sandboxStatus.mockResolvedValue({ backend: 'none', enforces: false })
     toolSchemas.mockResolvedValue([
       schemaFor('running_call'),
-      schemaFor('shell'),
+      schemaFor('RunCommand'),
     ])
     const { getAgentToolSchemas } = await import('../agentTools')
     const names = async (unconfined: boolean) =>
       (await getAgentToolSchemas(unconfined)).map((s) => s.function.name)
-    expect(await names(true)).toEqual(['running_call', 'shell'])
+    expect(await names(true)).toEqual(['running_call', 'RunCommand'])
     expect(await names(false)).toEqual(['running_call'])
   })
 
@@ -134,12 +142,12 @@ describe('agentTools', () => {
       '@/constants/shell'
     )
     await expect(
-      executeAgentTool('shell', { command: 'dir' }, 'thread-1')
+      executeAgentTool('RunCommand', { command: 'dir' }, 'thread-1')
     ).resolves.toEqual({ content: 'hello' })
     expect(executeTool).toHaveBeenLastCalledWith(
       '/data',
       'thread-1',
-      'shell',
+      'RunCommand',
       { command: 'dir' },
       {
         shellMode: 'appcontainer',
@@ -154,7 +162,7 @@ describe('agentTools', () => {
     )
 
     const settings = async () => {
-      await executeAgentTool('shell', { command: 'dir' }, 'thread-1')
+      await executeAgentTool('RunCommand', { command: 'dir' }, 'thread-1')
       return executeTool.mock.calls.at(-1)?.[4]
     }
     useChatShell.getState().setAllowNetwork(false)
@@ -173,7 +181,7 @@ describe('agentTools', () => {
   // The schema states them, so it cannot be the one from before.
   it('asks for the schemas anew when the user changes the limits', async () => {
     sandboxStatus.mockResolvedValue({ backend: 'appcontainer', enforces: true })
-    toolSchemas.mockResolvedValue([schemaFor('shell')])
+    toolSchemas.mockResolvedValue([schemaFor('RunCommand')])
     const { getAgentToolSchemas } = await import('../agentTools')
     const { useChatShell } = await import('@/hooks/useChatShell')
     await getAgentToolSchemas()
@@ -185,11 +193,11 @@ describe('agentTools', () => {
     expect(toolSchemas).toHaveBeenLastCalledWith(undefined, LIMITS(0))
   })
 
-  it('withholds shell when the sandbox probe itself fails', async () => {
+  it('withholds shells when the sandbox probe itself fails', async () => {
     sandboxStatus.mockRejectedValue(new Error('probe exploded'))
     toolSchemas.mockResolvedValue([
       schemaFor('running_call'),
-      schemaFor('shell'),
+      schemaFor('RunCommand'),
     ])
     const { getAgentToolSchemas, sandboxEnforces } =
       await import('../agentTools')
@@ -199,7 +207,7 @@ describe('agentTools', () => {
   })
 
   it('caches the schemas so every turn does not re-cross IPC', async () => {
-    toolSchemas.mockResolvedValue([schemaFor('shell')])
+    toolSchemas.mockResolvedValue([schemaFor('RunCommand')])
     const { getAgentToolSchemas } = await import('../agentTools')
     await getAgentToolSchemas()
     await getAgentToolSchemas()
@@ -209,9 +217,9 @@ describe('agentTools', () => {
   it('asks again for another shell, which the description is about', async () => {
     toolSchemas.mockImplementation(async (terminal?: { shell: string }) => [
       {
-        ...schemaFor('shell'),
+        ...schemaFor('RunCommand'),
         function: {
-          ...schemaFor('shell').function,
+          ...schemaFor('RunCommand').function,
           description: terminal?.shell,
         },
       },

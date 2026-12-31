@@ -20,6 +20,8 @@ export class Client {
     this.notifications = [];
     this.problems = [];
     this.nextId = 1;
+    /** The shells used last, see runCommand. */
+    this.shells = new Map();
     this.stderr = "";
     this.rest = "";
     this.child = spawn(command, args, { env: cleanEnvironment(env), cwd, stdio: "pipe", windowsHide: true });
@@ -72,6 +74,7 @@ export class Client {
 
   /** The whole answer, { result } or { error }. */
   async exchange(method, params = {}, timeoutMs = 60_000) {
+    if (method === "tools/call" && params.name === "ssh_exec") return this.runCommand(params, timeoutMs);
     const id = this.nextId++;
     let timer;
     try {
@@ -84,6 +87,30 @@ export class Client {
       clearTimeout(timer);
       this.pending.delete(id);
     }
+  }
+
+  /**
+   * `ssh_exec` is no tool of the server. It runs a command as a model does that works with one
+   * shell at a time on each computer, and opens another one once that has ended. Then the output
+   * starts with `[new shell]`, if the shell is one that stays for the next command.
+   */
+  async runCommand({ arguments: { target, ...args }, _meta }, timeoutMs) {
+    const { progressToken, ...rest } = _meta || {};
+    const use = (name, args, _meta = rest) => this.exchange("tools/call", { name, arguments: args, _meta }, timeoutMs);
+    const key = JSON.stringify([rest, target]);
+    const open = this.shells.has(key) ? (await use("ssh_QueryShells", {})).result.content[0].text : "";
+    let isNew = false;
+    if (!open.includes(`[Shell ${this.shells.get(key)} `)) {
+      const opened = await use("ssh_NewShell", { target });
+      const [, handle] = /^Shell (\d+) is open\.$/.exec(opened.result && opened.result.content[0].text) || [];
+      if (!handle) return opened;
+      this.shells.set(key, Number(handle));
+      const { tools } = await this.request("tools/list");
+      isNew = !tools.find(({ name }) => name === "ssh_RunCommand").description.includes("A shell takes one command and ends with it");
+    }
+    const answer = await use("ssh_RunCommand", { shell: this.shells.get(key), ...args }, _meta);
+    if (isNew && answer.result) answer.result.content[0].text = `[new shell]\n${answer.result.content[0].text}`;
+    return answer;
   }
 
   async request(method, params, timeoutMs) {

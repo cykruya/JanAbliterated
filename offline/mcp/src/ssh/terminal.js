@@ -95,8 +95,8 @@ export class Terminal {
 /** What to call the shell where the model reads of it. */
 export const shellOf = (form) => replaced(form.shell, "%$1%");
 
-/** What the model is told of a shell that is the same for every command, or of one that is not. */
-const staying = (form) => (form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
+/** What the model is told of a shell that stays for the next command, or of one that does not. */
+const staying = (form) => (form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it. The folder and the variables a command sets are there for the next one in the same shell." : "A shell takes one command and ends with it, so open another one for the next.");
 
 /** What the forms for the computer say about writing commands, as long as nobody knows which of them it is. */
 export function note(target) {

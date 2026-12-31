@@ -17,32 +17,37 @@ import {
 import { getServiceHub } from '@/hooks/useServiceHub'
 import { chatShellMode, chatTerminal, useChatShell } from '@/hooks/useChatShell'
 
-/** Runs a command in the shell of Settings > Shell. */
-export const SHELL_TOOL = 'shell'
+/** Runs a command in one of the shells of the chat. */
+export const RUN_COMMAND_TOOL = 'RunCommand'
 
-/** Offered with the shell and with the tools of MCP servers, whose calls it is about. */
+/** The tools of the shells, which are as Settings > Shell says. */
+export const SHELL_TOOLS: ReadonlySet<string> = new Set([
+  'NewShell',
+  RUN_COMMAND_TOOL,
+  'QueryShells',
+  'QueryShellStatus',
+  'InterruptShell',
+])
+
+/** Offered with the tools of MCP servers, whose calls it is about. */
 export const RUNNING_CALL_TOOL = 'running_call'
 
 /**
- * The built-in tools of the plugin that chats offer: the shell, as Settings > Shell
- * says, and what is about its calls. `web_search` and `web_fetch` come from another
- * plugin (see `webSearchTool.ts`).
+ * The built-in tools of the plugin that chats offer. `web_search` and `web_fetch` come
+ * from another plugin (see `webSearchTool.ts`).
  */
-export const CHAT_AGENT_TOOL_NAMES = new Set([SHELL_TOOL, RUNNING_CALL_TOOL])
+export const CHAT_AGENT_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...SHELL_TOOLS,
+  RUNNING_CALL_TOOL,
+])
 
-/**
- * Tools that only run under an enforcing OS sandbox. They are held back from the
- * advertised schemas when no backend can confine them.
- */
-const SANDBOX_REQUIRED_TOOLS = new Set([SHELL_TOOL])
-
-/** By the settings of the shell, which the description of `shell` depends on. */
+/** By the settings of the shell, which the descriptions depend on. */
 let schemaCache: Record<string, ToolSchema[]> = {}
 let statusCache: Promise<SandboxStatus> | null = null
 
 /**
  * The sandbox backend for this machine, fetched once. A failure is treated as
- * "no sandbox", which withholds `shell` rather than offering something that
+ * "no sandbox", which withholds the shells rather than offering something that
  * cannot run.
  */
 export function getSandboxStatus(): Promise<SandboxStatus> {
@@ -63,7 +68,7 @@ let enforcesNow = false
 /**
  * Re-probe the sandbox, dropping both caches. Installing a backend (bubblewrap
  * on Linux) cannot take effect otherwise: `statusCache` is module-level, and
- * leaving `schemaCache` behind would keep `shell` withheld even once a backend
+ * leaving `schemaCache` behind would keep the shells withheld even once a backend
  * enforces.
  */
 export function refreshSandboxStatus(): Promise<SandboxStatus> {
@@ -83,9 +88,9 @@ export function sandboxEnforces(): boolean {
 
 /**
  * Schemas for the advertised subset. Rust's `schema.rs` is the only source, and
- * the sandbox decides whether `shell` is among them, unless it is to run
- * `unconfined`. It says in which `shell` commands are to be written, and what the
- * limits of the settings are.
+ * the sandbox decides whether the shells are among them, unless they are to run
+ * `unconfined`. They say how commands are to be written, and what the limits of the
+ * settings are.
  */
 export async function getAgentToolSchemas(
   unconfined = false,
@@ -98,7 +103,7 @@ export async function getAgentToolSchemas(
   ).filter((s) => CHAT_AGENT_TOOL_NAMES.has(s.function.name)))
   return unconfined || sandbox.enforces
     ? schemas
-    : schemas.filter((s) => !SANDBOX_REQUIRED_TOOLS.has(s.function.name))
+    : schemas.filter((s) => !SHELL_TOOLS.has(s.function.name))
 }
 
 export type { ToolImage }

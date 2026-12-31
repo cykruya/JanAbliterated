@@ -1,5 +1,5 @@
-//! Runs the commands of a chat in its shell, which is what the user has set in
-//! Settings > Shell, and collects what comes of them.
+//! The tools with which a model opens shells and runs commands in them. What a shell is, the
+//! user has set in Settings > Shell.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
 use super::elevated::Elevation;
-use super::session::{Running, Turn, Wanted};
+use super::session::{self, Running, Wanted};
 use super::terminal::Terminal;
 use super::{calls, jail, proc, ShellLimits};
 use crate::notes::{note, with_note};
@@ -45,62 +45,52 @@ pub struct Sandbox<'a> {
     pub variables: &'a [String],
 }
 
-/// What the model gets for `args`, those of the shell tool.
-pub async fn run(args: &serde_json::Value, ctx: &ShellContext<'_>) -> String {
-    let command = args.get("command").and_then(|v| v.as_str());
-    let Some(command) = command.filter(|command| !command.trim().is_empty()) else {
-        return "ERROR: missing required argument 'command'".to_string();
-    };
-    let limit = args.get("timeout").and_then(|v| v.as_u64());
-    let limit = limit.map(std::time::Duration::from_secs).or_else(|| ctx.limits.wait());
-    if !ctx.workspace.is_dir() {
-        return format!("ERROR: working directory does not exist: {}", ctx.workspace.display());
-    }
-
-    let scratch = ctx.sandbox.map(|sandbox| sandbox.scratch.to_path_buf());
-    let output = Collector::shared(scratch, ctx.keep_cr, ctx.limits);
-    let (running, turn, policy) = match start(command, ctx, output.clone()).await {
-        Ok(started) => started,
-        Err(e) => return e,
-    };
-    let Running { interrupt, result: text, .. } = running;
-
-    let (done, result) = oneshot::channel();
-    tokio::spawn(async move {
-        let mut text =
-            text.await.unwrap_or_else(|_| format!("ERROR: {}", note("shellGone", &[])));
-        // Otherwise it tries again and again what the sandbox does not let it do.
-        if let Some(policy) = policy.filter(|_| jail::looks_denied(&text)) {
-            text = with_note(text, "\n", &jail::denial_hint(&policy));
-        }
-        let failed = text.starts_with("ERROR");
-        done.send(calls::Outcome { text, failed, images: Vec::new() })
-    });
-    let call = calls::Call {
-        kind: calls::Kind::Command,
-        what: command.to_string(),
-        wait: ctx.limits.wait(),
-        so_far: Arc::new(move || {
-            let text = output.lock().unwrap().take();
-            Box::pin(async move { text })
-        }),
-        stop: interrupt,
-        result,
-        tell: calls::Tell::App,
-    };
-    let waited = calls::attend(Some(ctx.thread), call, limit).await;
-    // If the command still runs, the next one gets another shell.
-    drop(turn);
-    waited.outcome().text
+fn failed(text: String) -> calls::Outcome {
+    calls::Outcome { text, failed: true, images: Vec::new() }
 }
 
-/// Start `command` in the shell of its conversation. Also returns its turn at that, which has
-/// to last as long as the command does, and what it is confined by.
-async fn start(
-    command: &str,
-    ctx: &ShellContext<'_>,
-    output: Output,
-) -> Result<(Running, Turn, Option<jail::Policy>), String> {
+/// The handle in `args`. Models like to quote numbers.
+fn handle(args: &serde_json::Value) -> Result<u64, calls::Outcome> {
+    let given = args.get("shell");
+    let number = given.and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()));
+    number.ok_or_else(|| failed("ERROR: missing required argument 'shell', the handle NewShell has returned".into()))
+}
+
+fn seconds(args: &serde_json::Value) -> Option<std::time::Duration> {
+    let given = args.get("timeout")?;
+    given.as_u64().or_else(|| given.as_str()?.trim().parse().ok()).map(std::time::Duration::from_secs)
+}
+
+/// The tools of the shells. Those that open one, or give it a command, do so as `ctx` says.
+pub async fn use_tool(name: &str, args: &serde_json::Value, ctx: &ShellContext<'_>) -> calls::Outcome {
+    let done = |text| calls::Outcome { text, ..Default::default() };
+    let status = |stop, limit| async move {
+        match handle(args) {
+            Ok(shell) => session::status(ctx.thread, shell, stop, limit).await.unwrap_or_else(failed),
+            Err(e) => e,
+        }
+    };
+    match name {
+        super::NEW_SHELL_TOOL => match open(ctx).await {
+            Ok(shell) => done(note("shellOpened", &[shell.into()])),
+            Err(e) => failed(e),
+        },
+        super::QUERY_SHELLS_TOOL => done(session::list(ctx.thread)),
+        // It is a look, unless the model wants to wait.
+        super::QUERY_SHELL_STATUS_TOOL => status(false, seconds(args).or(Some(Default::default()))).await,
+        super::INTERRUPT_SHELL_TOOL => status(true, seconds(args).or(ctx.limits.wait())).await,
+        _ => match handle(args) {
+            Ok(shell) => run(shell, args, ctx).await,
+            Err(e) => e,
+        },
+    }
+}
+
+/// Opens a shell, and gives its handle.
+pub async fn open(ctx: &ShellContext<'_>) -> Result<u64, String> {
+    if !ctx.workspace.is_dir() {
+        return Err(format!("ERROR: working directory does not exist: {}", ctx.workspace.display()));
+    }
     let chosen = ctx.terminal.program(ctx.workspace).map_err(|e| {
         format!("ERROR: {}", note("shellUnusable", &[e.into()]))
     })?;
@@ -123,18 +113,64 @@ async fn start(
     // In a sandbox, the same folder may have another path.
     let scratch_there =
         policy.as_ref().and_then(|policy| jail::scratch_env_path(jail::backend(), policy));
+    let env = proc::environment(scratch_there.as_deref().zip(ctx.sandbox.map(|sandbox| sandbox.variables)));
     let wanted = Wanted {
         terminal: ctx.terminal.clone(),
         shell,
         elevation: ctx.elevation.clone().filter(|_| policy.is_none()),
         cwd: ctx.workspace.to_path_buf(),
         folder: ctx.sandbox.map_or_else(std::env::temp_dir, |s| s.scratch.to_path_buf()),
-        folder_there: scratch_there.clone(),
+        folder_there: scratch_there,
+        policy,
     };
-    let env = proc::environment(scratch_there.as_deref().zip(ctx.sandbox.map(|sandbox| sandbox.variables)));
-    let mut turn = Turn::new(ctx.thread).await?;
-    let running = turn.run(wanted, ctx.limits, env, command, output).await?;
-    Ok((running, turn, policy))
+    session::open(ctx.thread, wanted, ctx.limits, env, collector(ctx)).await
+}
+
+fn collector(ctx: &ShellContext<'_>) -> Output {
+    let scratch = ctx.sandbox.map(|sandbox| sandbox.scratch.to_path_buf());
+    Collector::shared(scratch, ctx.keep_cr, ctx.limits)
+}
+
+/// Runs the command in `args` in the shell with this handle.
+pub async fn run(shell: u64, args: &serde_json::Value, ctx: &ShellContext<'_>) -> calls::Outcome {
+    let command = args.get("command").and_then(|v| v.as_str());
+    let Some(command) = command.filter(|command| !command.trim().is_empty()) else {
+        return failed("ERROR: missing required argument 'command'".to_string());
+    };
+    let limit = seconds(args).or_else(|| ctx.limits.wait());
+    // Lasts as long as the command is waited for: another one that has come with it is next then.
+    let turn = match session::Turn::new(ctx.thread, shell).await {
+        Ok(turn) => turn,
+        Err(e) => return failed(e),
+    };
+    let output = collector(ctx);
+    let Running { interrupt, result: text, policy } = turn.run(ctx.thread, ctx.limits, command, output.clone());
+
+    let (done, result) = oneshot::channel();
+    tokio::spawn(async move {
+        let mut text =
+            text.await.unwrap_or_else(|_| format!("ERROR: {}", note("shellGone", &[])));
+        // Otherwise it tries again and again what the sandbox does not let it do.
+        if let Some(policy) = policy.filter(|_| jail::looks_denied(&text)) {
+            text = with_note(text, "\n", &jail::denial_hint(&policy));
+        }
+        let failed = text.starts_with("ERROR");
+        done.send(calls::Outcome { text, failed, images: Vec::new() })
+    });
+    let call = calls::Call {
+        kind: calls::Kind::Command,
+        what: command.to_string(),
+        shell: Some(shell),
+        wait: ctx.limits.wait(),
+        so_far: Arc::new(move || {
+            let text = output.lock().unwrap().take();
+            Box::pin(async move { text })
+        }),
+        stop: interrupt,
+        result,
+        tell: calls::Tell::App,
+    };
+    calls::attend(Some(ctx.thread), call, limit).await.outcome()
 }
 
 /// Takes a command's output as it comes, stdout and stderr in the order they
@@ -144,8 +180,6 @@ async fn start(
 pub(super) struct Collector {
     /// What the model has not been told yet.
     cap: Capture,
-    /// In front of the first the model is told.
-    pub head: String,
 }
 
 /// Shared by the one that reads the output and by those that want to know how far it is.
@@ -154,7 +188,7 @@ pub(super) type Output = Arc<Mutex<Collector>>;
 impl Collector {
     pub fn shared(scratch: Option<PathBuf>, keep_cr: bool, limits: ShellLimits) -> Output {
         let cap = Capture::new(scratch, keep_cr, limits);
-        Arc::new(Collector { cap, head: String::new() }.into())
+        Arc::new(Collector { cap }.into())
     }
 
     /// What has come since the last time, or since the beginning.
@@ -162,7 +196,7 @@ impl Collector {
         let next = self.cap.empty();
         let mut cap = std::mem::replace(&mut self.cap, next);
         self.cap.push(&cap.cut_character());
-        format!("{}{}", std::mem::take(&mut self.head), cap.text(None))
+        cap.text(None)
     }
 
     pub fn push(&mut self, bytes: &[u8]) {
@@ -173,7 +207,7 @@ impl Collector {
     pub fn finish(&mut self, ending: Ending) -> String {
         let next = self.cap.empty();
         let cap = std::mem::replace(&mut self.cap, next);
-        format!("{}{}", std::mem::take(&mut self.head), cap.text(Some(ending)))
+        cap.text(Some(ending))
     }
 }
 
@@ -430,15 +464,13 @@ mod tests {
         for cut in 0..text.len() {
             let output = Collector::shared(None, false, ShellLimits::default());
             let mut output = output.lock().unwrap();
-            output.head = "[new shell]\n".into();
             let (one, two) = text.as_bytes().split_at(cut);
             output.push(one);
             let first = output.take();
             output.push(two);
             let second = output.finish(Ending::Exit(0));
-            assert!(first.starts_with("[new shell]\n") && !second.contains("[new shell]"));
             assert!(!format!("{first}{second}").contains('\u{fffd}'), "{first:?} {second:?}");
-            let all = format!("{}{second}", &first[12..]).replace(['\n', '\r'], "");
+            let all = format!("{first}{second}").replace(['\n', '\r'], "");
             assert_eq!(all, "a\u{4e2d}\u{1f600}\u{e9}blast[exit 0]", "cut at {cut}: {first:?} {second:?}");
         }
     }
@@ -499,7 +531,10 @@ mod tests {
                 keep_cr: false,
                 limits,
             };
-            run(&args, &ctx).await
+            match open(&ctx).await {
+                Ok(shell) => run(shell, &args, &ctx).await.text,
+                Err(e) => e,
+            }
         }
 
         async fn say(command: &str) -> String {
@@ -542,14 +577,14 @@ mod tests {
         async fn a_command_that_takes_longer_goes_on() {
             let args = json!({ "command": "echo one; sleep 1; echo two", "timeout": 0 });
             let out = run_with(ShellLimits::default(), args).await;
-            assert!(out.contains("Get the rest, or stop it, with `running_call`"), "{out}");
-            let id = out.split("as call ").nth(1).unwrap().split('.').next().unwrap();
-            let thread = Some("one of the tests of shell.rs");
-            let rest = calls::running_call(thread, &json!({ "id": id, "timeout": 60 })).await.text;
+            assert!(out.contains("Get the rest with QueryShellStatus, or stop it"), "{out}");
+            let shell = out.split("in shell ").nth(1).unwrap().split('.').next().unwrap().parse().unwrap();
+            let thread = "one of the tests of shell.rs";
+            let rest = session::status(thread, shell, false, None).await.unwrap().text;
             let all = format!("{out}\n{rest}");
             assert!(all.matches("one").count() == 1 && rest.contains("two\n[exit 0]"), "{all}");
-            let again = calls::running_call(thread, &json!({ "id": id })).await;
-            assert!(again.failed && again.text.starts_with("ERROR"), "{again:?}");
+            let again = session::status(thread, shell, false, None).await.unwrap_err();
+            assert!(again.starts_with("ERROR: there is no shell"), "{again}");
         }
     }
 }

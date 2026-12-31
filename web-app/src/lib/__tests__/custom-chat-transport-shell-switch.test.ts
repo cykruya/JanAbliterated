@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/agentTools', () => ({
-  SHELL_TOOL: 'shell',
+  SHELL_TOOLS: new Set(['NewShell', 'RunCommand']),
   RUNNING_CALL_TOOL: 'running_call',
   getAgentToolSchemas: h.schemas,
   sandboxEnforces: () => h.sandbox,
@@ -84,7 +84,7 @@ describe('chat shell switch (#9222)', () => {
     h.sandbox = true
     h.schemas.mockReset()
     h.schemas.mockResolvedValue(
-      ['shell', 'running_call', 'read'].map((name) => ({
+      ['NewShell', 'RunCommand', 'running_call', 'read'].map((name) => ({
         type: 'function',
         function: {
           name,
@@ -99,7 +99,7 @@ describe('chat shell switch (#9222)', () => {
 
   it('offers the shell and describes it while the switch is on', async () => {
     await transport.refreshTools()
-    expect(Object.keys(transport.getTools())).toContain('shell')
+    expect(Object.keys(transport.getTools())).toContain('RunCommand')
     expect(transport.buildAgentToolsSystemInstruction()).toContain('# Shell')
   })
 
@@ -122,7 +122,7 @@ describe('chat shell switch (#9222)', () => {
   it('withholds the shell and its prompt text once the switch is off', async () => {
     switchOff()
     await transport.refreshTools()
-    expect(Object.keys(transport.getTools())).not.toContain('shell')
+    expect(Object.keys(transport.getTools())).not.toContain('RunCommand')
     expect(transport.buildAgentToolsSystemInstruction()).toBe('')
   })
 
@@ -134,24 +134,24 @@ describe('chat shell switch (#9222)', () => {
 
   it('takes effect on the very next send without a new transport', async () => {
     await transport.refreshTools()
-    expect(Object.keys(transport.getTools())).toContain('shell')
+    expect(Object.keys(transport.getTools())).toContain('RunCommand')
     switchOff()
     await transport.refreshTools()
-    expect(Object.keys(transport.getTools())).not.toContain('shell')
+    expect(Object.keys(transport.getTools())).not.toContain('RunCommand')
   })
 
-  // What takes long goes on without the model, commands and tools of MCP servers.
-  it('offers what waits for a running call along with what can start one', async () => {
+  // The shells have tools of their own for a command that takes long.
+  it('offers what waits for a running call along with the tools of MCP servers', async () => {
     const offered = async () => {
       await transport.refreshTools()
       return Object.keys(transport.getTools())
     }
-    expect(await offered()).toEqual(['shell', 'running_call'])
-    switchOff()
-    expect(await offered()).toEqual([])
+    expect(await offered()).toEqual(['NewShell', 'RunCommand'])
     h.mcpTools = [
       { name: 'look', description: 'x', inputSchema: {}, server: 'eye' },
     ]
+    expect(await offered()).toEqual(['look', 'NewShell', 'RunCommand', 'running_call'])
+    switchOff()
     expect(await offered()).toEqual(['look', 'running_call'])
   })
 
@@ -160,7 +160,7 @@ describe('chat shell switch (#9222)', () => {
       {
         type: 'function',
         function: {
-          name: 'shell',
+          name: 'RunCommand',
           description: 'run',
           parameters: { type: 'object' },
         },
@@ -181,13 +181,13 @@ describe('chat shell switch (#9222)', () => {
       return transport.getTools()[name].description
     }
     h.schemas.mockResolvedValue(shells('Write PowerShell.'))
-    expect(await told('shell')).toBe('Write PowerShell.\n\nrun')
+    expect(await told('RunCommand')).toBe('Write PowerShell.\n\nrun')
     expect(await told('ssh_exec')).toBe('Write Nu.\n\nRuns it. It stays.')
     const { setToolText } = usePrompts.getState()
-    setToolText('chat', 'shell', '', 'run it')
+    setToolText('chat', 'RunCommand', '', 'run it')
     setToolText('mcp:ssh', 'ssh_exec', '', 'Mine.')
     h.schemas.mockResolvedValue(shells('Write bash.'))
-    expect(await told('shell')).toBe('Write bash.\n\nrun it')
+    expect(await told('RunCommand')).toBe('Write bash.\n\nrun it')
     expect(await told('ssh_exec')).toBe('Write Nu.\n\nMine.')
     usePrompts.setState({ texts: {}, tools: {} })
   })
@@ -224,7 +224,7 @@ describe('chat shell switch (#9222)', () => {
   it("is not affected by another conversation's switch", async () => {
     switchOff('thread-2')
     await transport.refreshTools()
-    expect(Object.keys(transport.getTools())).toContain('shell')
+    expect(Object.keys(transport.getTools())).toContain('RunCommand')
   })
 
   it('withholds the shell in every conversation when it is disabled', async () => {

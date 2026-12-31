@@ -148,7 +148,6 @@ to draw a screen. **Connection**, which each case has for itself, is how JanAbli
 - If the field for the files is empty, nothing is put there, and the command starts what you have put there yourself.
 - **Variable command** is for the connections without ssh-bridge, which cannot ask for environment variables. It prints the one
   called `$(NAME)`.
-- With **Two channels**, there can be fewer shells at the same time, as an SSH server usually allows ten channels.
 
 #### Set limits
 
@@ -156,12 +155,13 @@ The fields under **Limits** apply to this server only. `0` lifts a limit, and an
 
 | Setting | Default | |
 | --- | --- | --- |
+| **Max shells per conversation** | 10 | On all computers together. The model decides when to open one. With `1`, it has to wait for a command to end, or stop it, before it can run the next one |
 | **Time limit for a command** | No limit | The command is then stopped with Ctrl+C, and the shell stays. The model can ask for less, but not for more |
 | **Output kept of a command** | 256 KB | Half of it from the beginning and half from the end. The model can ask for less, but not for more |
 | **Time limit for work with files** | 15 to 180 seconds | For each step in reading, writing and searching files. Sending and saving whole files may take longer, as long as data keeps arriving |
 | **Time limit for connecting** | 10 seconds | Some of the steps have up to 20 seconds, or what you enter, if that is more |
 | **Give up a silent connection after** | 45 seconds | If the other computer does not answer at all for so long, the connection is lost, and its shells end. If the field is empty, `ServerAliveInterval` and `ServerAliveCountMax` in `.ssh\config` count as well |
-| **Close an unused connection after** | No limit | The shells of the connection end with it. It is opened again when it is needed |
+| **Close an unused connection after** | No limit | It counts as used as long as a shell on that computer runs a command. The shells there end with it |
 | **Wait after Ctrl+C** | 5 seconds | If a command whose time is up has not ended by then, its shell is ended with it |
 | **Wait after the Terminator**, **Wait after the shell has ended** | 200 and 1000 milliseconds | As for the [shell on this computer](/docs/desktop/shell#limits). With `0`, there is no wait |
 
@@ -172,27 +172,31 @@ has ended. JanAbliterated passes on only as much as **Max tool output characters
 
 #### Change what the model is told
 
-**Texts for the model** has what this server adds to its results, such as `[new shell]`, and what it says when something goes
+**Texts for the model** has what this server adds to its results, such as that a shell is free, and what it says when something goes
 wrong, such as whom to ask about a wrong password. You can edit every one of them. A text that you leave empty is left out. What
 it says of its tools is further down, under **Prompts**.
 
 #### Save and turn it on
 
 Click **Save**, turn the server on and ask for something in a chat, for example "How full are the disks of my server?"
-JanAbliterated asks before each command.
+JanAbliterated asks before each use of a tool. With **Allow in thread** or **Always allow**, it does not ask again for this tool.
 
 </Steps>
 
-Every chat has a connection and a shell of its own on the other computer. They stay until the chat is deleted, the server
-is turned off or JanAbliterated is closed, or until the model closes the connection with the tool `ssh_disconnect`:
+The model opens shells on the other computer and says for every command which one it is for, as it does with
+[those on this computer](/docs/desktop/shell#the-shells-of-a-chat). The tools are the same, with `ssh_` in front:
+`ssh_NewShell`, `ssh_RunCommand`, `ssh_QueryShells`, `ssh_QueryShellStatus` and `ssh_InterruptShell`.
 
-- The folder a command changes to, and the variables it sets, are still there for the next one.
-- A command waits until the one before it has ended. If that one takes longer than the **Tool call timeout**, the next
-  one gets a new shell, and the old one ends with its command. There can be 5 shells at the same time.
-- When the shell has ended, because of `exit` or because the connection was lost, the next command starts a new one.
-- The output of the first command in a new shell begins with the line `[new shell]`, so the model knows that folder and
-  variables are those of the start.
-- A command goes on when the model no longer waits for it, but ends with the connection.
+- Each shell has an SSH connection of its own. Files are read, written and sent over another one, so they do not get in the
+  way of commands.
+- The folder a command changes to, and the variables it sets, are there for the next one in the same shell.
+- A shell stays until it ends itself, for example with `exit`, or until its connection is lost. It also ends when the chat is
+  deleted, the server is turned off, JanAbliterated is closed, or the model closes everything on that computer with the tool
+  `ssh_disconnect`. The number of a shell is never used again in the same chat.
+- If you change the settings, the shells that are open stay as they are, and the next one is as you have set it. Only
+  another address, user name or password, or another answer to who decides where to connect and what happens when a computer is
+  new, ends all of them.
+- A command goes on when the model no longer waits for it. If it wants to run another one meanwhile, it opens another shell.
 
 To send files, choose **Let MCP handle file uploads > ssh** in
 [**Settings > Attachments**](/docs/desktop/file-upload#what-happens-to-a-document). What you attach to a message then goes
@@ -297,8 +301,8 @@ the server in front, such as `my_server_search`. It is the same with the [local 
 The gear next to a server opens its settings. A server that is off runs for as long as they are open.
 
 - At the top, there is the server's own settings page, if it has one. The page comes from the server itself, and what you do
-  there is between you and it. That of the **ssh** server saves what you change once you click **Save**. It holds at once, and
-  closes the connections there are.
+  there is between you and it. That of the **ssh** server saves what you change once you click **Save**. It holds at once.
+  What that means for shells that are open is said [above](#ssh).
 - Below, under **Prompts**, you can edit what the model is told. **General instructions** are about the server as a whole,
   and part of the system prompt while the model gets tools of this server. If the server has none, you can write your own.
   Then there is each tool, with everything it takes. The

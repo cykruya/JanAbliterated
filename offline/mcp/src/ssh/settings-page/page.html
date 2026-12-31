@@ -178,6 +178,10 @@
   <p data-text="searchSkipsDesc"></p>
 </div>
 <div class="field">
+  <div class="row"><label for="mostShells" data-text="mostShells"></label><input class="text number" id="mostShells" placeholder="10"></div>
+  <p data-text="mostShellsDesc"></p>
+</div>
+<div class="field">
   <div class="row"><label for="commandTimeout" data-text="commandTimeout"></label><input class="text number" id="commandTimeout" placeholder="0"></div>
   <p data-text="commandTimeoutDesc"></p>
 </div>
@@ -224,9 +228,9 @@ const VARIABLES = /*variables*/{};
 /** What the server tells the model: the name of the variable, and the text as it comes. */
 const SAID = /*said*/[];
 const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", otherwise: "OTHERWISE", newComputers: "NEW_COMPUTERS", searchSkips: "SEARCH_SKIPS",
-  commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT",
+  mostShells: "MOST_SHELLS", commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT",
   silenceTimeout: "SILENCE_TIMEOUT", interruptTimeout: "INTERRUPT_TIMEOUT", terminatorMilliseconds: "TERMINATOR_MILLISECONDS", endMilliseconds: "END_MILLISECONDS" };
-const NUMBERS = ["commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "silenceTimeout", "idleTimeout", "interruptTimeout", "terminatorMilliseconds", "endMilliseconds"];
+const NUMBERS = ["mostShells", "commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "silenceTimeout", "idleTimeout", "interruptTimeout", "terminatorMilliseconds", "endMilliseconds"];
 // The fields as they are called everywhere, in every language, with the lines they have at least,
 // if they are for a text of several, or with what there is to choose from.
 const FIELDS = {

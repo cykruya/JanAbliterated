@@ -1,24 +1,22 @@
-//! The shell each conversation keeps.
+//! The shells of a conversation.
 //!
-//! The `shell` tool of the desktop's chats does not start a shell for every
-//! command, but writes the commands to one that stays, as a terminal does. So the
-//! folder and the variables a command sets are there for the next one, without
-//! anybody saving and restoring them.
+//! The model opens them, and it decides which of them a command is for: each has a handle, a
+//! number that no other one of that conversation gets. The user says how many there may be. As
+//! in a terminal, the commands go to a shell that stays, so the folder and the variables a
+//! command sets are there for the next one in the same shell.
 //!
-//! A shell stays until the conversation is over, its switch is turned off or the
-//! settings of the shell change ([`close`]). It may also end itself, with `exit`,
-//! or with a command the user stops; the next command then starts another. While
-//! a command goes on after the model has stopped waiting for it, the next one gets a
-//! new shell, and the old one ends with its command. If there is none in the meantime,
-//! the shell stays.
+//! A shell stays until it ends itself, with `exit`, say, or because the model has killed it.
+//! Jan only ends it when the conversation is over, when its switch is turned off, when the
+//! user changes what a shell may do ([`close`]), or with a command the user stops.
 //!
 //! What Jan has to do to run a command in it, and to tell where its output ends, is
-//! what the user has set, see [`Terminal`].
+//! what the user has set, see [`Terminal`]. One without a terminator takes one command and
+//! ends with it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -27,41 +25,60 @@ use tokio::time::Instant;
 
 use super::elevated::{self, Elevation};
 use super::calls;
+use super::jail;
 use super::shell::{open_new, Ending, Output};
 use super::proc::{self, Interrupt, Kill, Listed, Process, ShellConfig};
 use super::terminal::{self, Terminal};
 use super::ShellLimits;
-use crate::notes::note;
+use crate::notes::{note, with_note};
 
-/// Where the shell of a conversation is, if it has one. Commands of the same
-/// conversation wait here for each other.
-type Place = tokio::sync::Mutex<Option<Shell>>;
-
-/// By conversation. A place that is no longer in here has been closed, even if a
-/// command still waits at it.
-fn places() -> &'static Mutex<HashMap<String, Arc<Place>>> {
-    static PLACES: OnceLock<Mutex<HashMap<String, Arc<Place>>>> = OnceLock::new();
-    PLACES.get_or_init(Default::default)
+/// The shells of a conversation, by their handles. One that has yet to start is `None`.
+#[derive(Default)]
+struct Chat {
+    shells: BTreeMap<u64, Option<Arc<Shell>>>,
+    /// How often the user has pressed Stop. What waits since before that must not run.
+    stops: u64,
 }
 
-const TAKEN_BACK: &str = "ERROR: the shell of this conversation was stopped or turned off before the \
-                          command ran, so it was not run.";
+impl Chat {
+    fn forget_ended(&mut self) {
+        self.shells.retain(|_, shell| shell.as_ref().is_none_or(|shell| shell.runs()));
+    }
+}
 
-/// End the shell of one conversation, or of all of them, together with the command
-/// that runs in it. Programs that earlier commands have started go on, as they do
+/// By conversation. One that is no longer in here has been closed.
+fn chats() -> MutexGuard<'static, HashMap<String, Chat>> {
+    static CHATS: OnceLock<Mutex<HashMap<String, Chat>>> = OnceLock::new();
+    CHATS.get_or_init(Default::default).lock().unwrap()
+}
+
+/// A handle that conversation has not had yet, also if all of its shells were closed since: what
+/// the model remembers must not be another shell now.
+fn next_handle(thread: &str) -> u64 {
+    static LAST: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    let mut last = LAST.get_or_init(Default::default).lock().unwrap();
+    let last = last.entry(thread.to_string()).or_default();
+    *last += 1;
+    *last
+}
+
+fn taken_back() -> String {
+    "ERROR: the shell was stopped or turned off before that, so nothing was run.".to_string()
+}
+
+/// End the shells of one conversation, or of all of them, together with the commands
+/// that run in them. Programs that earlier commands have started go on, as they do
 /// when a terminal is closed. Rights the user gave are taken back.
 pub fn close(thread: Option<&str>) {
     let closed: Vec<_> = {
-        let mut places = places().lock().unwrap();
+        let mut chats = chats();
         match thread {
-            Some(thread) => places.remove_entry(thread).into_iter().collect(),
-            None => places.drain().collect(),
+            Some(thread) => chats.remove_entry(thread).into_iter().collect(),
+            None => chats.drain().collect(),
         }
     };
-    for (thread, place) in &closed {
-        if let Some(shell) = place.try_lock().ok().and_then(|mut shell| shell.take()) {
-            shell.end();
-        }
+    for (thread, chat) in &closed {
+        chat.shells.values().flatten().filter(|shell| !shell.busy()).for_each(|shell| shell.end());
         proc::kill_thread(thread);
         calls::close(Some(thread), Some(calls::Kind::Command));
     }
@@ -78,23 +95,18 @@ pub fn close_all() {
 /// or for the answer to a UAC prompt, must not run. [`proc::kill_thread`] ends the
 /// ones that run. A shell without a command stays.
 pub fn cancel(thread: &str) {
-    let mut places = places().lock().unwrap();
-    if places.get(thread).is_some_and(|place| place.try_lock().is_err()) {
-        places.remove(thread);
+    if let Some(chat) = chats().get_mut(thread) {
+        chat.stops += 1;
     }
 }
 
-/// Tells the model that nothing of what earlier commands have set is there. In
-/// front of the first output of a shell.
-fn new_shell_note() -> String {
-    match note("newShell", &[]) {
-        note if note.is_empty() => note,
-        note => note + "\n",
-    }
+/// Whether nobody has pressed Stop or closed the shells since there were so many `stops`.
+fn is_wanted(thread: &str, stops: u64) -> bool {
+    chats().get(thread).is_some_and(|chat| chat.stops == stops)
 }
 
-/// What a command needs its shell to be.
-#[derive(Clone, PartialEq, Eq)]
+/// What a shell is to be.
+#[derive(Clone)]
 pub(super) struct Wanted {
     pub terminal: Terminal,
     /// Its program, already in the wrapper of the sandbox, if there is one.
@@ -106,6 +118,128 @@ pub(super) struct Wanted {
     pub folder: PathBuf,
     /// Where the shell finds that, if not at the same path.
     pub folder_there: Option<PathBuf>,
+    /// What it is confined by, if it is.
+    pub policy: Option<jail::Policy>,
+}
+
+/// The place of a shell that has yet to start. Without this, there is none.
+struct Starting<'a> {
+    thread: &'a str,
+    handle: u64,
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        if let Some(chat) = chats().get_mut(self.thread) {
+            if matches!(chat.shells.get(&self.handle), Some(None)) {
+                chat.shells.remove(&self.handle);
+            }
+        }
+    }
+}
+
+/// Opens a shell, and gives its handle once it is ready for a command. `idle` gets what it
+/// prints while it is at none.
+pub(super) async fn open(
+    thread: &str,
+    wanted: Wanted,
+    limits: ShellLimits,
+    env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    idle: Output,
+) -> Result<u64, String> {
+    let (handle, stops) = {
+        let mut chats = chats();
+        let chat = chats.entry(thread.to_string()).or_default();
+        chat.forget_ended();
+        if limits.most_shells > 0 && chat.shells.len() as u64 >= limits.most_shells {
+            drop(chats);
+            return Err(format!("ERROR: {}", note("tooManyShells", &[limits.most_shells.into(), list(thread).into()])));
+        }
+        let handle = next_handle(thread);
+        chat.shells.insert(handle, None);
+        (handle, chat.stops)
+    };
+    let _starting = Starting { thread, handle };
+    let is_wanted = || is_wanted(thread, stops);
+    let process = match &wanted.elevation {
+        Some(elevation) => {
+            let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env, limit: limits.start() };
+            elevated::start(start, elevation, thread, &is_wanted).await
+        }
+        None => proc::open(&wanted.shell, &wanted.cwd, env).map_err(|e| e.to_string()),
+    };
+    let process = process.map_err(failed)?;
+    // From here on, Stop finds it.
+    let kill = process.kill.clone();
+    let listed = Listed::new(thread, process.pid, kill.clone());
+    if !is_wanted() {
+        kill(true);
+        return Err(taken_back());
+    }
+    let (shell, ready) = Shell::new(wanted, process, limits, idle);
+    ready.await.unwrap_or_else(|_| Err(taken_back()))?;
+    drop(listed);
+    let mut chats = chats();
+    match chats.get_mut(thread).filter(|chat| chat.stops == stops) {
+        Some(chat) => {
+            chat.shells.insert(handle, Some(Arc::new(shell)));
+            Ok(handle)
+        }
+        None => {
+            kill(true);
+            Err(taken_back())
+        }
+    }
+}
+
+/// One of the shells that are open, or what to tell the model if it is not.
+fn shell(thread: &str, handle: u64) -> Result<Arc<Shell>, String> {
+    let found = chats().get(thread).and_then(|chat| chat.shells.get(&handle).cloned().flatten());
+    found
+        .filter(|shell| shell.runs())
+        .ok_or_else(|| format!("ERROR: {}", note("noSuchShell", &[handle.into(), list(thread).into()])))
+}
+
+/// The shells of a conversation, a line for each, with what it is at.
+pub fn list(thread: &str) -> String {
+    let handles: Vec<u64> = match chats().get_mut(thread) {
+        None => Vec::new(),
+        Some(chat) => {
+            chat.forget_ended();
+            chat.shells.iter().filter(|(_, shell)| shell.is_some()).map(|(handle, _)| *handle).collect()
+        }
+    };
+    if handles.is_empty() {
+        return note("noShells", &[]);
+    }
+    let lines = handles.into_iter().map(|handle| state(thread, handle));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the shell is at a command, and at which.
+fn state(thread: &str, handle: u64) -> String {
+    match shell(thread, handle).is_ok_and(|shell| shell.busy()).then(|| calls::of_shell(thread, handle)).flatten() {
+        Some((_, what, seconds)) => note("shellRuns", &[handle.into(), what.into(), seconds.into()]),
+        None => note("shellIsFree", &[handle.into()]),
+    }
+}
+
+/// What a shell has printed since the model has last heard of it, and whether it is at a
+/// command. With a `limit`, a command has that long to end. If `stop`, Ctrl+C is pressed first.
+pub async fn status(
+    thread: &str,
+    handle: u64,
+    stop: bool,
+    limit: Option<Duration>,
+) -> Result<calls::Outcome, String> {
+    // First, as a shell that has ended with its command may have left something to read.
+    if let Some((id, ..)) = calls::of_shell(thread, handle) {
+        return Ok(calls::again(Some(thread), Some(id), stop, limit).await);
+    }
+    let shell = shell(thread, handle)?;
+    let idle = shell.idle.lock().unwrap().take();
+    let text = with_note(idle.trim_end(), "\n\n", &state(thread, handle));
+    Ok(calls::Outcome { text, ..Default::default() })
 }
 
 /// A command that runs.
@@ -114,106 +248,40 @@ pub(super) struct Running {
     pub interrupt: Interrupt,
     /// What the model gets to read, once the command has ended.
     pub result: oneshot::Receiver<String>,
+    pub policy: Option<jail::Policy>,
 }
 
-/// The turn of one command at the shell of its conversation.
+/// The turn of one command at a shell. Another one the model has given it at the same time
+/// waits as long as this is there.
 pub(super) struct Turn {
-    thread: String,
-    place: Arc<Place>,
-    shell: OwnedMutexGuard<Option<Shell>>,
+    shell: Arc<Shell>,
+    _turn: OwnedMutexGuard<()>,
 }
 
 impl Turn {
-    pub async fn new(thread: &str) -> Result<Turn, String> {
-        let place = places().lock().unwrap().entry(thread.to_string()).or_default().clone();
-        let shell = place.clone().lock_owned().await;
-        let turn = Turn { thread: thread.to_string(), place, shell };
-        turn.wanted().then_some(turn).ok_or_else(|| TAKEN_BACK.to_string())
-    }
-
-    /// Whether nobody has pressed Stop or closed the shell since.
-    fn wanted(&self) -> bool {
-        let places = places().lock().unwrap();
-        places.get(&self.thread).is_some_and(|now| Arc::ptr_eq(now, &self.place))
-    }
-
-    /// Run `command` in the conversation's shell, and start that if need be.
-    pub async fn run(
-        &mut self,
-        wanted: Wanted,
-        limits: ShellLimits,
-        env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
-        command: &str,
-        output: Output,
-    ) -> Result<Running, String> {
-        if let Some(old) = self.shell.take() {
-            match (old.busy(), old.wanted == wanted && old.runs()) {
-                // Without this, it ends once it is done.
-                (true, _) => {}
-                (false, true) => *self.shell = Some(old),
-                (false, false) => old.end(),
-            }
+    /// Refused if the shell is still at a command that nobody waits for any more.
+    pub async fn new(thread: &str, handle: u64) -> Result<Turn, String> {
+        let one = shell(thread, handle)?;
+        let stops = chats().get(thread).map(|chat| chat.stops).unwrap_or_default();
+        let turn = one.turn.clone().lock_owned().await;
+        if !is_wanted(thread, stops) {
+            return Err(taken_back());
         }
+        let shell = shell(thread, handle)?;
+        if shell.busy() {
+            return Err(format!("ERROR: {}", note("shellBusy", &[state(thread, handle).into()])));
+        }
+        Ok(Turn { shell, _turn: turn })
+    }
+
+    pub fn run(&self, thread: &str, limits: ShellLimits, command: &str, output: Output) -> Running {
+        let shell = &self.shell;
         let (done, result) = oneshot::channel();
-        let answer = self.shell.as_ref().map(|shell| shell.answer.clone()).unwrap_or_default();
-        let new_shell = self.shell.is_none() && wanted.terminal.stays();
-        let (pid, kill, interrupt, once) = match self.shell.as_ref() {
-            Some(shell) => (shell.pid, shell.kill.clone(), shell.interrupt.clone(), None),
-            None => {
-                let process = self.start(&wanted, limits.start(), env).await?;
-                let (pid, kill) = (process.pid, process.kill.clone());
-                let interrupt = process.interrupt.clone();
-                if new_shell {
-                    output.lock().unwrap().head = new_shell_note();
-                    *self.shell = Some(Shell::new(wanted.clone(), process, answer.clone()));
-                    (pid, kill, interrupt, None)
-                } else {
-                    (pid, kill, interrupt, Some(process))
-                }
-            }
-        };
-        // From here on, Stop finds it.
-        let listed = Listed::new(&self.thread, pid, kill.clone());
-        if !self.wanted() {
-            kill(true);
-            return Err(TAKEN_BACK.to_string());
-        }
-        match (once, self.shell.as_ref()) {
-            (Some(process), _) => {
-                let text = Text::new(&wanted, true, Some(command));
-                *answer.lock().unwrap() = text.as_ref().ok().and_then(Text::answer);
-                tokio::spawn(async move {
-                    let said = match text {
-                        Ok(text) => run_once(process, &text.lines, output).await,
-                        Err(e) => failed(e),
-                    };
-                    drop(listed);
-                    done.send(said)
-                });
-            }
-            // If the shell is gone, `done` is dropped, which says so.
-            (None, shell) => {
-                let job = Job { command: command.to_string(), limits, output, done, listed };
-                let _ = shell.map(|shell| shell.give(job));
-            }
-        }
-        Ok(Running { interrupt: stopper(interrupt, answer), result })
-    }
-
-    async fn start(
-        &self,
-        wanted: &Wanted,
-        limit: Option<Duration>,
-        env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
-    ) -> Result<Process, String> {
-        let process = match &wanted.elevation {
-            Some(elevation) => {
-                let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env, limit };
-                elevated::start(start, elevation, &self.thread, &|| self.wanted()).await
-            }
-            None => proc::open(&wanted.shell, &wanted.cwd, env).map_err(|e| e.to_string()),
-        };
-        process.map_err(failed)
+        let listed = Listed::new(thread, shell.pid, shell.kill.clone());
+        // If the shell is gone, `done` is dropped, which says so.
+        shell.give(Job { command: command.to_string(), limits, output, done, listed });
+        let interrupt = stopper(shell.interrupt.clone(), shell.answer.clone());
+        Running { interrupt, result, policy: shell.policy.clone() }
     }
 }
 
@@ -312,9 +380,8 @@ fn stopper(press: Interrupt, answer: Answer) -> Interrupt {
     })
 }
 
-/// A shell that stays. Without this, it still finishes the command it is at.
+/// A shell that is open.
 struct Shell {
-    wanted: Wanted,
     pid: u32,
     kill: Kill,
     interrupt: Interrupt,
@@ -322,6 +389,11 @@ struct Shell {
     jobs: mpsc::UnboundedSender<Job>,
     /// Whether it is at a command.
     busy: Arc<AtomicBool>,
+    /// What it prints while it is at none: of programs in the background, say.
+    idle: Output,
+    /// Commands the model has given it at the same time wait here for each other.
+    turn: Arc<tokio::sync::Mutex<()>>,
+    policy: Option<jail::Policy>,
 }
 
 struct Job {
@@ -333,14 +405,24 @@ struct Job {
 }
 
 impl Shell {
-    fn new(wanted: Wanted, process: Process, answer: Answer) -> Shell {
+    /// Also gives whether it does what it is set to, once that is known.
+    fn new(
+        wanted: Wanted,
+        process: Process,
+        limits: ShellLimits,
+        idle: Output,
+    ) -> (Shell, oneshot::Receiver<Result<(), String>>) {
         let (jobs, queue) = mpsc::unbounded_channel();
         let (pid, kill) = (process.pid, process.kill.clone());
         let interrupt = process.interrupt.clone();
         let busy = Arc::new(AtomicBool::new(false));
-        let talk = Talk::new(process, wanted.clone(), answer.clone());
-        tokio::spawn(attend(talk, queue, busy.clone()));
-        Shell { wanted, pid, kill, interrupt, answer, jobs, busy }
+        let answer = Answer::default();
+        let policy = wanted.policy.clone();
+        let (ready, is_ready) = oneshot::channel();
+        let talk = Talk::new(process, wanted, answer.clone(), limits, idle.clone());
+        tokio::spawn(attend(talk, queue, busy.clone(), ready));
+        let turn = Default::default();
+        (Shell { pid, kill, interrupt, answer, jobs, busy, idle, turn, policy }, is_ready)
     }
 
     fn give(&self, job: Job) {
@@ -358,22 +440,43 @@ impl Shell {
 
     /// End it now, but not what it has started. Not left to [`attend`], which may
     /// not get to it before Jan itself has ended.
-    fn end(self) {
+    fn end(&self) {
         if self.runs() {
             (self.kill)(false);
         }
     }
 }
 
-/// Hand the shell its commands, until it ends or nobody has any more for it, which
-/// ends it.
+/// Get the shell ready and hand it its commands, until it ends or nobody has any more for it,
+/// which ends it.
 async fn attend(
     mut talk: Talk,
     mut jobs: mpsc::UnboundedReceiver<Job>,
     busy: Arc<AtomicBool>,
+    ready: oneshot::Sender<Result<(), String>>,
 ) {
+    let stays = talk.wanted.terminal.stays();
+    let is_ready = if stays { talk.start(talk.limits.start()).await } else { Ok(()) };
+    let failed = is_ready.is_err();
+    let _ = ready.send(is_ready);
+    if failed {
+        (talk.process.kill)(true);
+        return;
+    }
     while let Some(Job { command, limits, output, done, listed }) = talk.next(&mut jobs).await {
         talk.limits = limits;
+        if !stays {
+            jobs.close();
+            let text = Text::new(&talk.wanted, true, Some(&command));
+            *talk.answer.lock().unwrap() = text.as_ref().ok().and_then(Text::answer);
+            let said = match text {
+                Ok(text) => run_once(talk.process, &text.lines, output).await,
+                Err(e) => self::failed(e),
+            };
+            drop(listed);
+            let _ = done.send(said);
+            return;
+        }
         let (text, stays) = talk.run(&command, &output).await;
         // Whoever hears that the command has ended may give it the next one at once.
         if !stays {
@@ -394,13 +497,12 @@ struct Talk {
     wanted: Wanted,
     /// Whether there may be more to read.
     open: bool,
-    /// Whether it does what it is set to.
-    ready: bool,
     /// Whether it prints something after the line with the terminator, such as a prompt.
     /// Assumed until it is known.
     prompts: bool,
     answer: Answer,
     limits: ShellLimits,
+    idle: Output,
 }
 
 /// How the shell has reacted to a [`Text`].
@@ -414,9 +516,8 @@ enum Said {
 }
 
 impl Talk {
-    fn new(process: Process, wanted: Wanted, answer: Answer) -> Talk {
-        let limits = ShellLimits::default();
-        Talk { process, wanted, open: true, ready: false, prompts: true, answer, limits }
+    fn new(process: Process, wanted: Wanted, answer: Answer, limits: ShellLimits, idle: Output) -> Talk {
+        Talk { process, wanted, open: true, prompts: true, answer, limits, idle }
     }
 
     /// The next command. Until there is one, what still runs in the background may go
@@ -427,8 +528,9 @@ impl Talk {
             tokio::select! {
                 job = jobs.recv() => return job,
                 _ = &mut self.process.exit => return None,
-                n = self.process.output.read(&mut buffer), if self.open => {
-                    self.open = matches!(n, Ok(1..));
+                n = self.process.output.read(&mut buffer), if self.open => match n {
+                    Ok(n @ 1..) => self.idle.lock().unwrap().push(&buffer[..n]),
+                    _ => self.open = false,
                 }
             }
         }
@@ -436,12 +538,6 @@ impl Talk {
 
     /// Run a command. Gives what there is to say about it, and whether the shell stays.
     async fn run(&mut self, command: &str, output: &Output) -> (String, bool) {
-        if !self.ready {
-            if let Err(e) = self.start(self.limits.start()).await {
-                (self.process.kill)(true);
-                return (e, false);
-            }
-        }
         let text = match Text::new(&self.wanted, false, Some(command)) {
             Ok(text) => text,
             Err(e) => return (failed(e), true),
@@ -474,10 +570,7 @@ impl Talk {
             })
             .await;
         let what = match said {
-            Said::All => {
-                self.ready = true;
-                return Ok(());
-            }
+            Said::All => return Ok(()),
             Said::Ended(Some(code)) => format!("ended with exit code {code} right after its start"),
             Said::Ended(None) => "ended right after its start".to_string(),
             Said::TooLate => format!(
@@ -637,6 +730,7 @@ mod tests {
             cwd: folder.to_path_buf(),
             folder: folder.to_path_buf(),
             folder_there: None,
+            policy: None,
         }
     }
 
@@ -699,6 +793,8 @@ mod tests {
             terminal: Terminal,
             sandbox: bool,
             limits: ShellLimits,
+            /// The shell for the next command.
+            shell: std::sync::atomic::AtomicU64,
         }
 
         impl Chat {
@@ -735,26 +831,37 @@ mod tests {
                 let folder = std::env::temp_dir().join(format!("jan session é {thread}"));
                 terminal.program(&folder).ok()?;
                 std::fs::create_dir_all(&folder).unwrap();
-                Some(Chat { thread, folder, terminal, sandbox: false, limits: ShellLimits::default() })
+                Some(Chat { thread, folder, terminal, sandbox: false, limits: ShellLimits::default(), shell: 0.into() })
             }
 
             async fn run_for(&self, command: &str, timeout: u64) -> String {
                 self.call(json!({ "command": command, "timeout": timeout })).await
             }
 
-            async fn call(&self, args: serde_json::Value) -> String {
-                self.use_tool("shell", args).await
+            /// Runs a command in the shell used last, or in a new one if that has ended.
+            async fn call(&self, mut args: serde_json::Value) -> String {
+                let mut new = "";
+                if shell(&self.thread, self.shell.load(Ordering::SeqCst)).is_err() {
+                    let opened = self.use_tool("NewShell", json!({})).await;
+                    let Some(handle) = opened.strip_prefix("Shell ").and_then(|rest| rest.strip_suffix(" is open.")) else {
+                        return opened;
+                    };
+                    self.shell.store(handle.parse().unwrap(), Ordering::SeqCst);
+                    if self.terminal.stays() {
+                        new = "[new shell]\n";
+                    }
+                }
+                args["shell"] = self.shell.load(Ordering::SeqCst).into();
+                format!("{new}{}", self.use_tool("RunCommand", args).await)
             }
 
-            async fn running_call(&self, action: &str, timeout: u64) -> String {
-                let args = json!({ "action": action, "timeout": timeout });
-                self.use_tool("running_call", args).await
+            /// What comes of the command that goes on in that shell.
+            async fn rest(&self, stop: bool, timeout: u64) -> String {
+                let args = json!({ "shell": self.shell.load(Ordering::SeqCst), "timeout": timeout });
+                self.use_tool(if stop { "InterruptShell" } else { "QueryShellStatus" }, args).await
             }
 
             async fn use_tool(&self, tool: &str, args: serde_json::Value) -> String {
-                if tool == "running_call" {
-                    return calls::running_call(Some(&self.thread), &args).await.text;
-                }
                 // Otherwise .NET reserves a file larger than a shell on Linux may write.
                 std::env::set_var("DOTNET_EnableWriteXorExecute", "0");
                 let variables: Vec<String> = proc::CONFINED_ENV.iter().map(|name| name.to_string()).collect();
@@ -775,7 +882,7 @@ mod tests {
                     keep_cr: false,
                     limits: self.limits,
                 };
-                shell::run(&args, &ctx).await
+                shell::use_tool(tool, &args, &ctx).await.text
             }
 
             async fn run(&self, command: &str) -> String {
@@ -901,7 +1008,7 @@ mod tests {
                 .await;
                 let out = chat.run_for("echo on; sleep 79.25\necho goes on", 1).await;
                 assert!(out.starts_with("on\n\n[Still running"), "{out}");
-                let out = chat.running_call("stop", 30).await;
+                let out = chat.rest(true, 30).await;
                 // Maybe with the lines after this one.
                 assert!(["Exit code: 130", "goes on\n\nExit code: 0"].contains(&out.trim_start()), "{out}");
             }
@@ -1041,13 +1148,13 @@ mod tests {
             let form = terminal("sh", ["-c 'echo oops >&2; exit 4'", "", "echo $(RNG)", "$(RNG)"]);
             let Some(mut chat) = Chat::with(form) else { return };
             let out = chat.run("touch it").await;
-            assert!(out.starts_with("ERROR: the command was not run"), "{out}");
+            assert!(out.starts_with("ERROR: the shell was not opened"), "{out}");
             for part in ["exit code 4", "Settings > Shell", "It printed:\noops"] {
                 assert!(out.contains(part), "{out}");
             }
             chat.terminal.shell = "no-such-shell".to_string();
             let out = chat.run("touch it").await;
-            assert!(out.contains("was not run") && out.contains("no-such-shell was not found"), "{out}");
+            assert!(out.contains("was not opened") && out.contains("no-such-shell was not found"), "{out}");
             assert!(!chat.folder.join("it").exists());
         }
 
@@ -1071,10 +1178,11 @@ mod tests {
             chat.limits = ShellLimits { wait_seconds: 1, output_lines: 3, ..chat.limits };
             let started = std::time::Instant::now();
             let out = chat.call(json!({ "command": "sleep 5" })).await;
-            assert!(out.contains("Still running after 1 seconds,") && started.elapsed().as_secs() < 4, "{out}");
+            assert!(out.contains("Still running after 1 seconds in shell 1.") && started.elapsed().as_secs() < 4, "{out}");
+            assert!(chat.rest(true, 30).await.contains("Exit code: 130"));
             // The model may ask for another time.
             let out = chat.run_for("sleep 1.5; seq 9", 60).await;
-            assert!(out.starts_with("[new shell]\n9\n\nExit code: 0\n[output truncated"), "{out}");
+            assert!(out.starts_with("9\n\nExit code: 0\n[output truncated"), "{out}");
 
             chat.limits = ShellLimits { wait_seconds: 0, output_lines: 0, output_kilobytes: 1, ..chat.limits };
             let out = chat.call(json!({ "command": "sleep 1.5; seq 9999" })).await;
@@ -1092,7 +1200,7 @@ mod tests {
             chat.limits.start_seconds = 1;
             let started = std::time::Instant::now();
             let out = chat.run("touch it").await;
-            assert!(out.starts_with("ERROR: the command was not run") && out.contains("so far"), "{out}");
+            assert!(out.starts_with("ERROR: the shell was not opened") && out.contains("so far"), "{out}");
             assert!(started.elapsed().as_secs() < 10, "{out}");
         }
 
@@ -1117,17 +1225,88 @@ mod tests {
             let Some(chat) = Chat::new("bash-file") else { return };
             chat.run("x=5").await;
             let out = chat.run_for("echo first; sleep 2; echo \"x is $x\"; x=6", 1).await;
-            assert!(out.starts_with("first\n\n[Still running after 1 seconds, as call "), "{out}");
-            let rest = chat.running_call("wait", 60).await;
-            assert_eq!(rest, "x is 5\n\nExit code: 0");
-            // Nothing else was run meanwhile, so it is the same shell.
+            assert!(out.starts_with("first\n\n[Still running after 1 seconds in shell 1."), "{out}");
+            // It takes no other one until then.
+            let busy = chat.run("touch it").await;
+            assert!(busy.starts_with("ERROR: the command was not run") && busy.contains("echo first; sleep 2;"), "{busy}");
+            let looked = chat.rest(false, 0).await;
+            assert!(looked.starts_with("[Shell 1 has been at this command for"), "{looked}");
+            assert_eq!(chat.rest(false, 60).await, "x is 5\n\nExit code: 0");
+            assert_eq!(chat.rest(false, 60).await, "[Shell 1 is free.]");
             assert_eq!(chat.run("echo \"[$x]\"").await, "[6]\n\nExit code: 0");
+            assert!(!chat.folder.join("it").exists());
+        }
 
-            chat.run_for("sleep 1; echo \"x is $x\"", 0).await;
-            assert_eq!(chat.run("echo \"[$x]\"").await, "[new shell]\n[]\n\nExit code: 0");
-            assert_eq!(chat.running_call("wait", 60).await, "x is 6\n\nExit code: 0");
-            assert!(chat.running_call("wait", 60).await.contains("No call is running"));
-            assert_eq!(chat.run("echo \"[$x]\"").await, "[]\n\nExit code: 0");
+        #[tokio::test]
+        async fn the_model_opens_as_many_shells_as_the_user_allows() {
+            let Some(mut chat) = Chat::new("bash-file") else { return };
+            chat.limits.most_shells = 2;
+            let open = || chat.use_tool("NewShell", json!({}));
+            let run = |shell: u64, command: &'static str, timeout: u64| {
+                chat.use_tool("RunCommand", json!({ "shell": shell, "command": command, "timeout": timeout }))
+            };
+            let list = || chat.use_tool("QueryShells", json!({}));
+            assert_eq!(list().await, "No shell is open. NewShell opens one.");
+            assert!(run(1, "true", 9).await.contains("there is no shell 1"));
+            // At the same time, there are no more either.
+            let (first, second, third) = tokio::join!(open(), open(), open());
+            let opened = [&first, &second, &third].into_iter().filter(|text| text.ends_with(" is open.")).count();
+            assert_eq!(opened, 2, "{first} {second} {third}");
+            let refused = [first, second, third].into_iter().find(|text| text.starts_with("ERROR")).unwrap();
+            assert!(refused.contains("as many shells as the user allows (2)"), "{refused}");
+            let handles: Vec<u64> = chats()[&chat.thread].shells.keys().copied().collect();
+            let [a, b] = handles[..] else { panic!("{handles:?}") };
+
+            // Each has its own, and one does not wait for the other.
+            assert_eq!(run(a, "x=1; cd /", 9).await, "\nExit code: 0");
+            assert_eq!(run(b, "echo \"[$x]\"", 9).await, "[]\n\nExit code: 0");
+            assert!(run(a, "sleep 78.25; echo $x", 0).await.contains(&format!("in shell {a}.")));
+            assert_eq!(run(b, "x=2; echo \"$x\"", 9).await, "2\n\nExit code: 0");
+            let all = list().await;
+            let busy = format!("[Shell {a} has been at this command for 0 seconds: sleep 78.25; echo $x]");
+            assert_eq!(all, format!("{busy}\n[Shell {b} is free.]"));
+            assert!(open().await.contains(&busy));
+            // Ctrl+C is for this one only.
+            let out = chat.use_tool("InterruptShell", json!({ "shell": a.to_string() })).await;
+            assert!(out.contains("Exit code: 130"), "{out}");
+            assert!(chat.use_tool("InterruptShell", json!({})).await.starts_with("ERROR: missing required argument 'shell'"));
+
+            // What it prints meanwhile is not lost, and does not get into the next command.
+            run(b, "(sleep 0.2; echo from behind) &", 9).await;
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            let status = |shell: u64| chat.use_tool("QueryShellStatus", json!({ "shell": shell }));
+            assert_eq!(status(b).await, format!("from behind\n\n[Shell {b} is free.]"));
+            assert_eq!(status(b).await, format!("[Shell {b} is free.]"));
+
+            // Nothing but the shell itself ends it, and then there is room for another one.
+            assert_eq!(run(a, "exit 5", 9).await, "[exit 5]");
+            assert!(run(a, "true", 9).await.contains(&format!("there is no shell {a}, or it has ended. [Shell {b} is free.]")));
+            run(b, "(sleep 0.2; kill -9 $$) &", 9).await;
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            assert_eq!(list().await, "No shell is open. NewShell opens one.");
+            let next: String = open().await;
+            let next: u64 = next.trim_start_matches("Shell ").trim_end_matches(" is open.").parse().unwrap();
+            assert_eq!(next, b + 1, "a handle is not used twice, and a refused one does not count");
+
+            // One at a time: the next command has to wait, or the model stops the first.
+            chat.limits.most_shells = 1;
+            assert!(chat.use_tool("NewShell", json!({})).await.contains("allows (1)"));
+            chat.limits.most_shells = 0;
+            for _ in 0..12 {
+                assert!(chat.use_tool("NewShell", json!({})).await.ends_with(" is open."));
+            }
+        }
+
+        /// Commands that come together, as the calls of one answer of the model do.
+        #[tokio::test]
+        async fn commands_for_the_same_shell_wait_for_each_other() {
+            let Some(chat) = Chat::new("bash-file") else { return };
+            chat.run("x=0").await;
+            let next = "x=$((x + 1)); sleep 0.2; echo $x";
+            let (one, two, three) = tokio::join!(chat.run(next), chat.run(next), chat.run(next));
+            let mut all = [one, two, three];
+            all.sort();
+            assert_eq!(all, ["1", "2", "3"].map(|n| format!("{n}\n\nExit code: 0")));
         }
 
         /// PowerShell only stays on Windows, see `tests/elevated_spawn.rs`.
@@ -1154,7 +1333,7 @@ mod tests {
                 let out = chat.run_for(command, 1).await;
                 assert!(out.starts_with("on\n\n[Still running"), "{shell}: {out}");
                 let started = std::time::Instant::now();
-                let out = chat.running_call("stop", 30).await;
+                let out = chat.rest(true, 30).await;
                 assert!(out.ends_with(stopped) && !out.contains("no\n"), "{shell}: {out}");
                 assert!(started.elapsed().as_secs() < 20, "{shell}");
                 assert_eq!(chat.run(get).await, "5\n\nExit code: 0", "{shell}");
@@ -1173,7 +1352,7 @@ mod tests {
             let ask = "trap 'read a; read b; echo \"[$a] [$b]\"; exit 3' INT";
             let out = chat.run_for(&format!("{ask}; cat; echo on; sleep 77.25; echo no"), 1).await;
             assert!(out.contains("on\n\n[Still running"), "{out}");
-            let out = chat.running_call("stop", 30).await;
+            let out = chat.rest(true, 30).await;
             assert_eq!(out.trim_start(), format!("[Y] [{}/]\n[exit 3]", chat.folder.display()));
         }
 
@@ -1201,10 +1380,11 @@ mod tests {
                 cancel(&chat.thread);
                 proc::kill_thread(&chat.thread);
             };
+            chat.run("true").await;
             let (first, second, ()) =
                 tokio::join!(chat.run("sleep 71.25"), chat.run("touch second"), stop);
             assert!(first.contains("[terminated by signal]"), "{first}");
-            assert!(second.contains("was not run"), "{second}");
+            assert!(second.contains("nothing was run"), "{second}");
             assert!(!chat.folder.join("second").exists());
             assert!(until(|| !runs("sleep 71.25")).await);
 
@@ -1228,6 +1408,7 @@ mod tests {
             let _ = std::process::Command::new("pkill").args(["-f", "sleep 72.25"]).status();
 
             chat.run_for("sleep 73.25", 0).await;
+            chat.shell.store(0, Ordering::SeqCst);
             let end = async {
                 assert!(until(|| runs("sleep 74.25")).await);
                 close(Some(&chat.thread));
@@ -1244,8 +1425,11 @@ mod tests {
             chat.run("x=5").await;
             assert_eq!(other.run("echo \"[$x]\"").await, "[new shell]\n[]\n\nExit code: 0");
             assert_eq!(chat.run("echo \"[$x]\"").await, "[5]\n\nExit code: 0");
-            chat.terminal.prefix.insert_str(0, "true\n");
-            assert_eq!(chat.run("echo \"[$x]\"").await, "[new shell]\n[]\n\nExit code: 0");
+            // Those that are open stay as they are.
+            chat.terminal.initialize.push_str("\nx=7");
+            assert_eq!(chat.run("echo \"[$x]\"").await, "[5]\n\nExit code: 0");
+            chat.run("exit").await;
+            assert_eq!(chat.run("echo \"[$x]\"").await, "[new shell]\n[7]\n\nExit code: 0");
         }
 
         #[tokio::test]

@@ -413,6 +413,6 @@ mod tests {
         assert_eq!(form("", "end").note(), None);
         assert_eq!(form(" Write Nu. ", "end").note().unwrap(), "Write Nu.");
         let once = form("Write Nu.", "").note().unwrap();
-        assert!(once.starts_with("Write Nu. The shell is started anew"), "{once}");
+        assert!(once.starts_with("Write Nu. A shell takes one command"), "{once}");
     }
 }

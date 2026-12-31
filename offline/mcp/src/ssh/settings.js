@@ -51,6 +51,10 @@ function pause(name, usual) {
 
 const inWords = (seconds) => (seconds === FOREVER ? "no limit" : seconds);
 export const limits = {
+  /** SSH_REMOTE_MCP_MOST_SHELLS: how many a conversation may have open at the same time. */
+  get mostShells() {
+    return limit("MOST_SHELLS", 10, Infinity);
+  },
   /** SSH_REMOTE_MCP_COMMAND_TIMEOUT: the seconds a command may take, and the most the model may ask for. The client need not wait for it: see progress.js. */
   get commandSeconds() {
     return limit("COMMAND_TIMEOUT", 0, FOREVER);
@@ -92,7 +96,7 @@ export const limits = {
   get endMilliseconds() {
     return pause("END_MILLISECONDS", 1000);
   },
-  /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when a connection nobody uses is closed, together with its shell. */
+  /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when the connections to a computer nobody uses are closed, together with the shells there. */
   get idleSeconds() {
     return limit("IDLE_TIMEOUT", 0, FOREVER);
   },
@@ -192,7 +196,7 @@ export function explained(category, message) {
 const DESCRIPTIONS = {
   ssh_connect: "Connect to the other computer, or check the connection to it. The user has set which computer that is. Returns what is known of the shell there. The other tools connect by themselves.",
   ssh_probe: "Run a command on the other computer as the SSH server does it, without a shell that stays, to find out what kind of computer it is. For one the user has no settings for yet: then ssh_connect needs them from you.",
-  ssh_disconnect: "Close the connection to the other computer, together with the shell there and what runs in it.",
+  ssh_disconnect: "Close the connections to the other computer, together with the shells there and what runs in them.",
 };
 
 
@@ -214,9 +218,8 @@ export function adapt(server, z) {
     });
   server.registerTool = (name, { inputSchema, ...config }, handle) => {
     const asked = { ...inputSchema };
-    // The shell stays, and so does the folder it is in.
-    if (name === "ssh_exec") delete asked.cwd;
-    const instructions = name === "ssh_exec" && note(onlyTarget());
+    if (name === "ssh_hosts" && !modelDecides()) return undefined;
+    const instructions = name === "ssh_RunCommand" && note(onlyTarget());
     if (instructions) config._meta = { [NOTE]: instructions };
     if (name === "ssh_upload") {
       asked.remote_path = asked.remote_path.optional().describe(`${asked.remote_path.description} Default: the name of the file, in the folder of this conversation`);
@@ -231,6 +234,7 @@ export function adapt(server, z) {
         return connect({ ...args, reconnect: args.reconnect || Boolean(settings) }, extra);
       };
     }
+    if (!asked.target) return register(name, { ...config, inputSchema: asked }, handle);
     if (modelDecides()) {
       if (name === "ssh_upload") {
         // Jan does not know which computer the model is on.
@@ -248,7 +252,6 @@ export function adapt(server, z) {
         return handle({ ...args, reconnect: args.reconnect || isNew }, extra);
       });
     }
-    if (name === "ssh_hosts") return undefined;
     const { target, transport, ...rest } = asked;
     return register(name, { ...config, description: DESCRIPTIONS[name] || config.description, inputSchema: rest }, async (args, extra) => {
       const mine = own();

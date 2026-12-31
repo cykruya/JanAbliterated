@@ -309,17 +309,34 @@ try {
     return Object.fromEntries(Object.entries(form).map(([field, value]) => [field, Array.isArray(value) ? value.join('\n') : value]))
   }
 
+  // Like a model that works with one shell at a time: it opens another one once that has ended,
+  // or if the next command needs another kind of shell.
+  const last = {}
+  const runCommand = async (command, chat) => {
+    const tool = async (name, args) =>
+      (await invoke('plugin:agent-tools|execute_tool', { ...chat, name, args })).content
+    const kind = JSON.stringify(chat)
+    let start = ''
+    if (last.kind !== kind || !(await tool('QueryShells', {})).includes(`[Shell ${last.shell} `)) {
+      const opened = await tool('NewShell', {})
+      last.shell = Number(/^Shell (\d+) is open\.$/.exec(opened)?.[1])
+      assert.ok(last.shell, opened)
+      last.kind = kind
+      start = '[new shell]\n'
+    }
+    return start + (await tool('RunCommand', { shell: last.shell, command }))
+  }
+
   await step('shell modes', async () => {
-    const call = {
+    const chat = {
       dataFolder: await invoke('get_jan_data_folder_path', {}),
       threadId: 'smoke-shell',
-      name: 'shell',
       terminal: first(),
     }
     // As the chat does it for the model. The runner elevates without asking.
     const shell = async (shellMode, command) => {
       const started = Date.now()
-      const { content } = await invoke('plugin:agent-tools|execute_tool', { ...call, args: { command }, shellMode })
+      const content = await runCommand(command, { ...chat, shellMode })
       console.log(`      ${shellMode}: ${command.slice(0, 60)} (${((Date.now() - started) / 1000).toFixed(1)} s)`)
       return content
     }
@@ -347,8 +364,8 @@ try {
     assert.equal(await page.getByTestId('shell-git').getAttribute('aria-checked'), 'true')
     assert.equal(await page.getByTestId('shell-git-missing').count(), 0)
     assert.doesNotMatch(await shell('appcontainer', 'git --version'), /git version/)
-    const allowed = { ...call, args: { command: 'git --version; git init -q; git status --short; cmd /c "echo x>nul && echo nul works"' }, shellMode: 'appcontainer', allowGit: true }
-    assert.match((await invoke('plugin:agent-tools|execute_tool', allowed)).content, /git version \d[^]*nul works[^]*\nExit code: 0$/)
+    const git = 'git --version; git init -q; git status --short; cmd /c "echo x>nul && echo nul works"'
+    assert.match(await runCommand(git, { ...chat, shellMode: 'appcontainer', allowGit: true }), /git version \d[^]*nul works[^]*\nExit code: 0$/)
     let last
     const confined = await shell('appcontainer', write(mine))
     assert.match(confined, /\nExit code: 1(\n|$)/)
@@ -385,7 +402,7 @@ try {
       desktop(`10-shell-${mode}-runs`)
       assert.equal(windows(), before)
       const stopped = Date.now()
-      await invoke('plugin:agent-tools|cancel_thread_shell', { threadId: call.threadId })
+      await invoke('plugin:agent-tools|cancel_thread_shell', { threadId: chat.threadId })
       await running
       assert.ok(Date.now() - stopped < 20_000, 'the command ends at once')
       fs.rmSync(marker)
@@ -432,11 +449,12 @@ try {
       ['unrestricted', 'Windows PowerShell 5.1', script, 'foreach ($i in 1..2)\n{\n\n  "n $i"\n}', /^\[new shell\]\r?\nn 1\r?\nn 2$/],
       ['unrestricted', 'Command Prompt', simple, 'echo one two', /^\[new shell\]\r?\none two$/],
     ]) {
-      const args = { ...call, args: { command }, shellMode: mode, terminal: await terminal(preset, values) }
-      // Every change in the form has ended the shells.
-      await sleep(500)
-      const { content } = await invoke('plugin:agent-tools|execute_tool', args)
+      const content = await runCommand(command, { ...chat, shellMode: mode, terminal: await terminal(preset, values) })
       assert.match(content, expected, `${preset} (${mode})`)
+      // A change in the form only counts for the next shell.
+      if (!content.includes('[exit ')) {
+        assert.doesNotMatch(await runCommand('echo again', JSON.parse(last.kind)), /new shell/)
+      }
       console.log(`      ${mode}: ${preset} ${Object.keys(values)}`)
     }
     // It shows what the macros come to.
@@ -461,9 +479,8 @@ try {
     // The container, whose folder there is only now, can read and change the copy.
     const source = attached('smoke 文件 é.csv', 'a;1')
     const copy = await invoke('plugin:agent-tools|copy_to_workspace', { dataFolder, ...chat, source })
-    const { content } = await invoke('plugin:agent-tools|execute_tool', {
-      dataFolder, ...chat, name: 'shell', shellMode: 'appcontainer', terminal: first(),
-      args: { command: `Get-Content '${copy}'; Set-Content '${path.basename(copy)}' changed` },
+    const content = await runCommand(`Get-Content '${copy}'; Set-Content '${path.basename(copy)}' changed`, {
+      dataFolder, ...chat, shellMode: 'appcontainer', terminal: first(),
     })
     assert.match(content, /a;1[^]*\nExit code: 0$/)
     assert.match(fs.readFileSync(copy, 'utf8'), /changed/)

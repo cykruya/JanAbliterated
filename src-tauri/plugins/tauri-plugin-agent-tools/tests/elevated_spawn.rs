@@ -15,14 +15,18 @@ fn main() {
 }
 
 #[cfg(windows)]
+mod model;
+
+#[cfg(windows)]
 mod windows {
-    use serde_json::json;
+    use super::model;
+    use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
     use tauri_plugin_agent_tools::tools::elevated::{Elevation, ShellMode};
     use tauri_plugin_agent_tools::tools::shell::{self, ShellContext};
     use tauri_plugin_agent_tools::tools::terminal::{preset, Terminal};
-    use tauri_plugin_agent_tools::tools::{calls, proc, session, ShellLimits};
+    use tauri_plugin_agent_tools::tools::{proc, session, ShellLimits};
 
     const TRUSTED_INSTALLER: &str =
         "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
@@ -62,25 +66,27 @@ mod windows {
         ) -> String {
             let args = json!({ "command": command, "timeout": timeout });
             let ws = self.ws();
-            let ctx = ShellContext {
-                thread,
-                workspace: &ws,
-                terminal,
-                sandbox: None,
-                elevation: self.elevation.clone(),
-                keep_cr: false,
-                limits: ShellLimits::default(),
-            };
             let started = Instant::now();
-            let out = self.rt.block_on(shell::run(&args, &ctx));
+            let out = self.rt.block_on(model::run(args, &self.context(&ws, terminal, thread)));
             let what = command.lines().next().unwrap_or_default();
             eprintln!("  {:.1} s  {what}", started.elapsed().as_secs_f32());
             out
         }
 
+        fn context<'a>(&self, ws: &'a Path, terminal: Terminal, thread: &'a str) -> ShellContext<'a> {
+            ShellContext {
+                thread,
+                workspace: ws,
+                terminal,
+                sandbox: None,
+                elevation: self.elevation.clone(),
+                keep_cr: false,
+                limits: ShellLimits { most_shells: 0, ..Default::default() },
+            }
+        }
+
         fn stop(&self, thread: &str) -> String {
-            let args = json!({ "action": "stop", "timeout": 40 });
-            self.rt.block_on(calls::running_call(Some(thread), &args)).text
+            self.rt.block_on(model::rest(thread, true, 40))
         }
     }
 
@@ -118,6 +124,7 @@ mod windows {
             check(&shell);
             check_state(&shell);
             check_programs(&shell);
+            check_several(&shell);
             check_ctrl_c(&shell);
             check_typed(&shell);
             check_git(&shell);
@@ -257,6 +264,37 @@ mod windows {
         session::close(Some("state"));
     }
 
+    /// Two shells of a conversation are at a command at the same time, and Ctrl+C is for one of
+    /// them only.
+    fn check_several(shell: &Shell) {
+        let ws = shell.ws();
+        for preset in ["powershell-file", "cmd-file"].map(|id| self::preset(id).unwrap()) {
+            let ctx = shell.context(&ws, preset, "several");
+            let [first, second] = [(); 2].map(|()| shell.rt.block_on(model::open(&ctx)).unwrap());
+            let tool = |name: &str, args: Value| shell.rt.block_on(shell::use_tool(name, &args, &ctx)).text;
+            let run = |shell: u64, command: &str, timeout: u64| {
+                tool("RunCommand", json!({ "shell": shell, "command": command, "timeout": timeout }))
+            };
+            let out = run(first, "ping -n 60 127.0.0.1", 2);
+            assert!(out.contains(&format!("in shell {first}.")), "{out}");
+            let out = run(second, "ping -n 12 127.0.0.1", 2);
+            assert!(out.contains(&format!("in shell {second}.")), "{out}");
+            let list = tool("QueryShells", json!({}));
+            assert_eq!(list.matches(" has been at this command for ").count(), 2, "{list}");
+            assert!(run(second, "echo no", 2).starts_with("ERROR: the command was not run"));
+            let out = tool("InterruptShell", json!({ "shell": first, "timeout": 40 }));
+            assert!(!out.contains("still runs"), "{out}");
+            let out = tool("QueryShellStatus", json!({ "shell": second }));
+            assert!(out.contains(&format!("[Shell {second} has been at")), "Ctrl+C in the other one: {out}");
+            let out = tool("QueryShellStatus", json!({ "shell": second, "timeout": 60 }));
+            assert!(out.contains("Received = 12") && out.ends_with("\n\nExit code: 0"), "{out}");
+            assert_eq!(run(second, "exit 5", 60), "[exit 5]");
+            assert!(tool("QueryShellStatus", json!({ "shell": second })).starts_with("ERROR: there is no shell"));
+            session::close(Some("several"));
+        }
+        eprintln!("  two shells at the same time");
+    }
+
     /// The model presses Ctrl+C, which ends the command, but not every shell. (`echo on`
     /// is a command of its own for cmd.)
     fn check_ctrl_c(shell: &Shell) {
@@ -281,12 +319,12 @@ mod windows {
             let run = |command, timeout| shell.run_with(preset(name).unwrap(), "ctrl-c", command, timeout);
             run(set, 90);
             let out = run(command, 3);
-            let started = out.starts_with("on\n\n[Still running after 3 seconds, as call ");
+            let started = out.starts_with("on\n\n[Still running after 3 seconds in shell ");
             eprintln!("  {name}: {out:?}");
             let out = shell.stop("ctrl-c");
             let next = run(get, 90);
             eprintln!("  {name}, stopped: {out:?}, then: {next:?}");
-            let stopped = !out.contains("still running") && !out.ends_with("Exit code: 0") && !no.exists();
+            let stopped = !out.contains("still runs") && !out.ends_with("Exit code: 0") && !no.exists();
             let goes_on = match stays {
                 true => next == "5\n\nExit code: 0",
                 false => next.ends_with("\n\nExit code: 0"),
@@ -375,7 +413,7 @@ mod windows {
             assert!(out.starts_with("on\n\n[Still running after 3 seconds"), "{name}: {out}");
             let out = shell.stop("typed");
             eprintln!("  {name}, typed, stopped: {out:?}");
-            assert!(!out.contains("still running") && out.contains("\nExit code: "), "{name}: {out}");
+            assert!(!out.contains("still runs") && out.contains("\nExit code: "), "{name}: {out}");
             assert_eq!(run(commands[1].0, 90), commands[1].1, "{name}, afterwards");
             session::close(Some("typed"));
         }

@@ -14,7 +14,7 @@ use crate::tools::elevated::ShellMode;
 use crate::tools::shell::{self, Sandbox, ShellContext};
 use crate::tools::terminal::Terminal;
 use crate::tools::{calls, jail, proc, schema, session};
-use crate::tools::{ImageContentPart, ShellLimits, RUNNING_CALL_TOOL, SHELL_TOOL};
+use crate::tools::{ImageContentPart, ShellLimits, RUNNING_CALL_TOOL, SHELL_TOOLS};
 use crate::workspace;
 
 #[derive(Debug, Clone, Serialize, thiserror::Error)]
@@ -234,8 +234,8 @@ pub async fn copy_to_workspace(
     Ok(copy.to_string_lossy().into_owned())
 }
 
-/// End what runs in the shell of a chat, also what goes on in the background: the user has
-/// pressed Stop. The shell itself stays if it is not at a command (see [`session`]).
+/// End what runs in the shells of a chat, also what goes on without the model: the user has
+/// pressed Stop. A shell that is at no command stays (see [`session`]).
 #[tauri::command]
 pub async fn cancel_thread_shell(thread_id: String) -> Result<(), AgentToolsError> {
     session::cancel(&thread_id);
@@ -296,9 +296,8 @@ pub async fn allow_git() -> Result<bool, AgentToolsError> {
         .map_err(AgentToolsError::from)
 }
 
-/// End the shell of a chat, or those of all chats, with the command it is at. The
-/// next command starts another one, which brings up the UAC prompt again if the
-/// shell is to have more rights than Jan.
+/// End the shells of a chat, or those of all chats, with the commands they are at. The
+/// next shell brings up the UAC prompt again if it is to have more rights than Jan.
 #[tauri::command]
 pub async fn close_shell(thread_id: Option<String>) -> Result<(), AgentToolsError> {
     session::close(thread_id.as_deref());
@@ -328,7 +327,7 @@ pub async fn execute_tool(
 ) -> Result<ToolResult, AgentToolsError> {
     let calls::Outcome { text: content, images, failed } = match &*name {
         RUNNING_CALL_TOOL => calls::running_call(Some(&thread_id), &args).await,
-        SHELL_TOOL => {
+        name if SHELL_TOOLS.contains(&name) => {
             let mode = shell_mode.unwrap_or_default();
             if mode == ShellMode::Disabled {
                 return Err(format!("tool '{name}' is turned off in the settings").into());
@@ -355,9 +354,7 @@ pub async fn execute_tool(
                 keep_cr: omit_cr == Some(false),
                 limits: limits.unwrap_or_default(),
             };
-            let text = shell::run(&args, &ctx).await;
-            let failed = text.starts_with("ERROR");
-            calls::Outcome { text, failed, images: Vec::new() }
+            shell::use_tool(name, &args, &ctx).await
         }
         _ => return Err(format!("unknown built-in tool '{name}'").into()),
     };
@@ -379,7 +376,8 @@ mod tests {
         std::env::temp_dir().join(format!("jan_cmd_test_{}_{}", std::process::id(), n))
     }
 
-    /// [`execute_tool`] with the settings of a fresh installation, other than the mode.
+    /// [`execute_tool`] with the settings of a fresh installation, other than the mode. A
+    /// command gets a shell of its own.
     async fn execute(
         data: &Path,
         thread: &str,
@@ -387,9 +385,30 @@ mod tests {
         args: serde_json::Value,
         mode: Option<ShellMode>,
     ) -> Result<ToolResult, AgentToolsError> {
+        execute_in(unix_preset("bash-file", "bash"), None, data, thread, name, args, mode).await
+    }
+
+    async fn execute_in(
+        terminal: Terminal,
+        omit_cr: Option<bool>,
+        data: &Path,
+        thread: &str,
+        name: &str,
+        mut args: serde_json::Value,
+        mode: Option<ShellMode>,
+    ) -> Result<ToolResult, AgentToolsError> {
         let data = data.to_string_lossy().to_string();
-        let terminal = unix_preset("bash-file", "bash");
-        execute_tool(data, thread.into(), name.into(), args, mode, None, None, None, None, terminal, None, None).await
+        let run = |name: &str, args| {
+            execute_tool(data.clone(), thread.into(), name.into(), args, mode, None, None, None, None, terminal.clone(), omit_cr, None)
+        };
+        if name == "RunCommand" {
+            let opened = run("NewShell", json!({})).await?;
+            if opened.is_error {
+                return Ok(opened);
+            }
+            args["shell"] = opened.content.split(' ').nth(1).unwrap().into();
+        }
+        run(name, args).await
     }
 
     const T1: &str = "thread-one";
@@ -434,7 +453,7 @@ mod tests {
     )]
     async fn the_shell_runs_only_when_the_sandbox_can_enforce() {
         let data = unique_data_folder();
-        let result = execute(&data, "thread-sandbox", "shell", json!({"command": "echo hi"}), None).await;
+        let result = execute(&data, "thread-sandbox", "RunCommand", json!({"command": "echo hi"}), None).await;
 
         if jail::backend().enforces() {
             let out = result.expect("a sandboxed command should run");
@@ -463,19 +482,19 @@ mod tests {
             "command": format!("echo hi > '{}'; exit 3", outside.display()),
         });
 
-        let err = run(ShellMode::Disabled, "shell", command.clone()).await.unwrap_err();
+        let err = run(ShellMode::Disabled, "RunCommand", command.clone()).await.unwrap_err();
         assert!(err.message.contains("turned off"), "{}", err.message);
         assert!(run(ShellMode::Disabled, "running_call", json!({})).await.is_ok());
-        run(ShellMode::AppContainer, "shell", command.clone()).await.unwrap();
+        run(ShellMode::AppContainer, "RunCommand", command.clone()).await.unwrap();
         assert!(!outside.exists());
 
-        let out = run(ShellMode::Unrestricted, "shell", command.clone()).await.unwrap();
+        let out = run(ShellMode::Unrestricted, "RunCommand", command.clone()).await.unwrap();
         assert!(out.content.contains("[exit 3]"), "{}", out.content);
         assert!(outside.exists(), "{}", out.content);
 
         #[cfg(not(windows))]
         for mode in [ShellMode::Administrator, ShellMode::TrustedInstaller] {
-            let out = run(mode, "shell", command.clone()).await.unwrap();
+            let out = run(mode, "RunCommand", command.clone()).await.unwrap();
             assert!(out.is_error && out.content.contains("Windows only"), "{}", out.content);
         }
 
@@ -492,25 +511,11 @@ mod tests {
             (Some(true), "a\n30%\nend"),
             (Some(false), "a\r\n10%\r20%\r30%\r\nend"),
         ] {
-            let out = execute_tool(
-                data.to_string_lossy().to_string(),
-                "thread-cr".into(),
-                "shell".into(),
-                json!({ "command": "printf 'a\\r\\n10%%\\r20%%\\r\\00730%%\\r\\nend'" }),
-                Some(ShellMode::Unrestricted),
-                None,
-                None,
-                None,
-                None,
-                unix_preset("bash", "bash"),
-                omit_cr,
-                None,
-            )
-            .await
-            .unwrap();
+            let command = json!({ "command": "printf 'a\\r\\n10%%\\r20%%\\r\\00730%%\\r\\nend'" });
+            let mode = Some(ShellMode::Unrestricted);
+            let out = execute_in(unix_preset("bash", "bash"), omit_cr, &data, "thread-cr", "RunCommand", command, mode).await.unwrap();
             assert!(!out.is_error, "{:?}", out.content);
-            let output = out.content.trim_start_matches("[new shell]\n");
-            assert_eq!(output, format!("{expected}\nExit code: 0"), "{omit_cr:?}");
+            assert_eq!(out.content, format!("{expected}\nExit code: 0"), "{omit_cr:?}");
         }
         crate::tools::session::close(Some("thread-cr"));
         let _ = std::fs::remove_dir_all(&data);
@@ -521,29 +526,16 @@ mod tests {
     async fn the_shell_is_the_one_the_user_has_set() {
         let data = unique_data_folder();
         let run = |shell: &str| {
-            let df = data.to_string_lossy().to_string();
-            let terminal = unix_preset("bash", shell);
-            execute_tool(
-                df,
-                "thread-shell-choice".into(),
-                "shell".into(),
-                json!({ "command": "echo \"$0\"; exit" }),
-                Some(ShellMode::Unrestricted),
-                None,
-                None,
-                None,
-                None,
-                terminal,
-                None,
-                None,
-            )
+            let command = json!({ "command": "echo \"$0\"; exit" });
+            let mode = Some(ShellMode::Unrestricted);
+            execute_in(unix_preset("bash", shell), None, &data, "thread-shell-choice", "RunCommand", command, mode)
         };
         let bash = proc::find_program("bash").unwrap().display().to_string();
         let out = run(&bash).await.unwrap();
         assert!(out.content.contains(&format!("{bash}\n")), "{}", out.content);
         let out = run("/no/such/shell").await.unwrap();
         assert!(out.is_error, "{}", out.content);
-        for part in ["was not run", "/no/such/shell was not found"] {
+        for part in ["was not opened", "/no/such/shell was not found"] {
             assert!(out.content.contains(part), "{}", out.content);
         }
 
@@ -562,7 +554,7 @@ mod tests {
         let missing = Terminal { instructions: "Write $(NOTHING)Nu.".into(), ..missing };
         let schemas = of(missing);
         let note = schemas.iter().find_map(|schema| schema["note"].as_str()).unwrap();
-        assert!(note.starts_with("Write Nu. The shell is started anew"), "{note}");
+        assert!(note.starts_with("Write Nu. A shell takes one command"), "{note}");
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -577,7 +569,7 @@ mod tests {
         }
         let data = unique_data_folder();
         let command = json!({"command": "exec 3<>/dev/tcp/1.1.1.1/53 && echo connected"});
-        let out = execute(&data, "thread-network", "shell", command, None).await.unwrap();
+        let out = execute(&data, "thread-network", "RunCommand", command, None).await.unwrap();
 
         assert!(!out.content.contains("connected"), "got: {}", out.content);
         assert!(
@@ -640,7 +632,7 @@ mod tests {
         let df = data.to_string_lossy().to_string();
         for bad in ["../../..", "a/b", ""] {
             assert!(
-                execute(&data, bad, "shell", json!({"command": "echo"}), None).await.is_err(),
+                execute(&data, bad, "RunCommand", json!({"command": "echo"}), None).await.is_err(),
                 "expected {bad:?} to be rejected"
             );
             assert!(thread_workspace_delete(df.clone(), bad.into()).await.is_err(), "{bad:?}");

@@ -555,6 +555,8 @@ const tests = {
     /** Nor is there any system that this one could not have. Here, all is in what a computer has shared. */
     let shared = false;
     let connections = 0;
+    /** How many commands a connection has had at the same time. */
+    let mostAtOnce = 0;
     const serveFiles = (sftp) => {
       const { STATUS_CODE: STATUS, OPEN_MODE } = utils.sftp;
       // Without a whole path, it begins in the folder of the user.
@@ -631,6 +633,10 @@ const tests = {
         session.on("pty", (acceptPty) => ((hasTerminal = true), acceptPty && acceptPty()));
         session.on("exec", (acceptExec, reject, { command }) => {
           const channel = acceptExec();
+          // A connection never has more than one shell. (Without ssh-bridge, one takes two channels, and one that is only tried goes at once.)
+          client.commands = (client.commands || 0) + 1;
+          mostAtOnce = Math.max(mostAtOnce, client.commands);
+          channel.on("close", () => client.commands--);
           const environment = { ...process.env, HOME: there, XDG_DATA_HOME: "", TMPDIR: temp };
           const run = hasTerminal
             ? // Everything goes through a terminal, with its own output for errors as well.
@@ -709,15 +715,26 @@ const tests = {
             const before = "ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.";
             assert.ok(info.instructions.includes(before));
             info.instructions = info.instructions
-              .replace(before, "ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command.")
+              .replace("call ssh_read/ssh_edit/ssh_exec/", "call ssh_read/ssh_edit/ssh_NewShell/")
+              .replace(before, "ssh_NewShell opens a shell that starts in that folder, and ssh_RunCommand runs commands in it: `cd` holds for the next command there.")
               .replace("- All remote paths MUST be explicit absolute paths (/etc/..., C:\\...) or home-relative ~/... paths.", "- Remote paths are absolute (/etc/..., C:\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation.");
             // Every command can go on in the background.
             tools.tools = tools.tools.filter(({ name }) => !name.startsWith("ssh_bg_"));
-            const shell = `in the shell the user has set. It depends on the computer, and ssh_connect says which of these it is:\n- Windows: ${preset("powershell-file").instructions}\n- Linux / macOS: ${preset("unix-file").instructions} `;
+            // Commands run in shells that stay.
+            const ours = mine.tools.tools.filter(({ name }) => /^ssh_[A-Z]/.test(name));
+            assert.deepEqual(ours.map(({ name, inputSchema: { required = [] } }) => [name, ...required]), [["ssh_NewShell", "target"], ["ssh_RunCommand", "shell", "command"], ["ssh_QueryShells"], ["ssh_QueryShellStatus", "shell"], ["ssh_InterruptShell", "shell"]]);
+            const { description, _meta, inputSchema: { properties: { timeout_seconds: time, max_output_bytes: output } } } = ours[1];
+            const syntax = `It depends on the computer, and ssh_connect says which of these it is:\n- Windows: ${preset("powershell-file").instructions}\n- Linux / macOS: ${preset("unix-file").instructions}`;
+            assert.equal(_meta["jan/note"], syntax);
+            assert.ok(description.endsWith(` ${syntax} The shell starts in a folder of this conversation, which is deleted together with it. The folder and the variables a command sets are there for the next one in the same shell.`), description);
+            assert.deepEqual([time.maximum, time.description], [2000000, "Stop the command after this many seconds (default: no limit, max: no limit)"]);
+            assert.deepEqual([output.default, output.maximum], [262144, 262144]);
+            tools.tools.splice(tools.tools.findIndex(({ name }) => name === "ssh_exec"), 1, ...ours);
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
+              if (ours.includes(tool)) continue;
               assert.equal("ssh_config" in properties, ["ssh_hosts", "ssh_connect"].includes(name), name);
-              assert.equal("shell" in properties, ["ssh_connect", "ssh_exec"].includes(name), name);
+              assert.equal("shell" in properties, name === "ssh_connect", name);
               delete properties.ssh_config;
               delete properties.shell;
               for (const key of ["path", "remote_path"]) {
@@ -733,20 +750,6 @@ const tests = {
               if (name === "ssh_write") {
                 properties.content.description = properties.content.description.replace("UTF-8 ", "");
                 properties.encoding = { type: "string", enum: ["utf-8", "utf-16le"], default: "utf-8", description: "Encoding of the file (default: utf-8)" };
-              }
-              if (name === "ssh_exec") {
-                const { description, _meta } = mine.tools.tools.find((one) => one.name === name);
-                assert.ok(shell.includes(_meta["jan/note"]) && description.includes(_meta["jan/note"]), description);
-                tool._meta = _meta;
-              }
-              if (name === "ssh_exec") {
-                delete properties.timeout_seconds.default;
-                Object.assign(properties.timeout_seconds, { maximum: 2000000, description: "Stop the command after this many seconds (default: no limit, max: no limit)" });
-                properties.max_output_bytes.maximum = properties.max_output_bytes.default; // what the user has set
-                properties.max_output_bytes.description = "Bytes of the output to keep, half of them from its beginning and half from its end (default: 262144)";
-                delete properties.cwd;
-                tool.inputSchema.required = tool.inputSchema.required.filter((key) => key !== "cwd");
-                tool.description = `Run a command on the remote computer, in the shell the user has set, and get what it prints. ${shell.split("set. ")[1]}The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set.`;
               }
               if (name === "ssh_connect") properties.password = { type: "string", description: "Password of the account. Needed once for each target, unless an SSH key logs in there" };
             }
@@ -801,17 +804,28 @@ const tests = {
           assert.equal(await targets(), 0);
           assert.equal(server.notifications.length, 4);
           // A text can be empty, or go back to how it comes.
-          const note = "SSH_REMOTE_MCP_TEXT_NEW_SHELL";
-          assert.ok((await ask(url)).text.includes(`["${note}","[new shell]"]`));
+          const note = "SSH_REMOTE_MCP_TEXT_NO_SHELLS";
+          assert.ok((await ask(url)).text.includes(`["${note}","No shell is open. ssh_NewShell opens one."]`));
           assert.equal((await save({ [note]: "" })).status, 204);
-          assert.match(await server.call("ssh_exec", { command: windows ? "'one'" : "echo one" }), /^one/);
+          assert.equal(await server.call("ssh_QueryShells", {}), "");
           assert.equal((await save({ [note]: null })).status, 204);
           assert.deepEqual(server.notifications.slice(4).filter(({ params }) => params).map(({ params }) => params.env), [{ [note]: "" }, { [note]: null }]);
           // To search everything is something else than what it leaves out as it comes.
           for (let n = 0; n < 2; n++) assert.equal((await save({ SSH_REMOTE_MCP_SEARCH_SKIPS: "", SSH_REMOTE_MCP_USER: "tester", SSH_REMOTE_MCP_FILE_TIMEOUT: "" })).status, 204);
           assert.deepEqual(server.notifications.slice(8).filter(({ params }) => params).map(({ params }) => params.env), [{ SSH_REMOTE_MCP_SEARCH_SKIPS: "" }]);
-          // The connection from before is closed, like the shell there.
-          assert.match(await server.call("ssh_exec", { command: windows ? "'two'" : "echo two" }), /^\[new shell\]\r?\ntwo/);
+          // How a shell is started only counts for the next one, and those that are open stay.
+          const [set, tell] = windows ? ["$JanTest = 5", "\"[$JanTest]\""] : ["jan_test=5", 'echo "[$jan_test]"'];
+          const { id } = { id: await server.call("ssh_exec", { command: set }) };
+          assert.match(id, /^\[new shell\]/);
+          assert.equal((await save({ SSH_REMOTE_MCP_CASES: "1", ...settingsFor({ ...preset(system), name: "all", address: "*", initialize: windows ? "$JanTest = 6" : "jan_test=6" }) })).status, 204);
+          assert.match(await server.call("ssh_exec", { command: tell }), /^\[5\]/);
+          await server.call("ssh_NewShell", {});
+          const handle = Math.max(...(await server.call("ssh_QueryShells", {})).match(/\d+(?= is free)/g));
+          assert.match(await server.call("ssh_RunCommand", { shell: handle, command: tell }), /^\[6\]/);
+          // Unless it is about where to connect, or as whom.
+          assert.equal((await save({ SSH_REMOTE_MCP_PASSWORD: "wrong" })).status, 204);
+          assert.equal(await server.call("ssh_QueryShells", {}), "No shell is open. ssh_NewShell opens one.");
+          assert.match(await server.callError("ssh_exec", { command: tell }), /AUTH_OR_HOSTKEY_ERROR/);
           assert.equal((await save("{")).status, 400);
           assert.equal((await save("x".repeat(2_000_000))).status, 400);
         }));
@@ -824,7 +838,7 @@ const tests = {
           const { tools } = tellsNothing(await server.request("tools/list"));
           assert.ok(tools.length > 10 && !tools.some(({ name }) => name === "ssh_hosts"));
           for (const { name, inputSchema } of tools) {
-            assert.deepEqual(Object.keys(inputSchema.properties).filter((key) => ["target", "transport", "ssh_config", "shell", "password"].includes(key)), [], name);
+            assert.deepEqual(Object.keys(inputSchema.properties).filter((key) => ["target", "transport", "ssh_config", "password", ...(/^ssh_[A-Z]/.test(name) ? [] : ["shell"])].includes(key)), [], name);
           }
           const { instructions, shell } = tellsNothing(JSON.parse(await server.call("ssh_connect", {})));
           assert.deepEqual([instructions, shell], [preset(system).instructions, windows ? "powershell.exe" : "%SHELL%"]);
@@ -1123,15 +1137,94 @@ const tests = {
         const tell = { command: windows ? "\"is $JanTest\"" : 'echo "is $jan_test"' };
         await withServer(ssh(), async (server) => {
           const text = await server.callError("ssh_exec", { command: wait, timeout_seconds: 2 });
-          assert.match(text, /timed out after 2s, and was stopped with Ctrl\+C[^]*\[new shell\]\r?\nbegun\r?\n/);
+          assert.match(text, /timed out after 2s, and was stopped with Ctrl\+C[^]*\nbegun\r?\n/);
           assert.doesNotMatch(text, /\bno\b/);
           assert.match(await server.call("ssh_exec", tell), /^is 7\r?\n/);
           // So does the model, or the user.
           const requestId = server.nextId++;
-          server.send({ id: requestId, method: "tools/call", params: { name: "ssh_exec", arguments: { command: wait.replace("7", "8") } } });
+          server.send({ id: requestId, method: "tools/call", params: { name: "ssh_RunCommand", arguments: { shell: 1, command: wait.replace("7", "8") } } });
           await new Promise((resolve) => setTimeout(resolve, 1500));
           server.send({ method: "notifications/cancelled", params: { requestId } });
           assert.match(await server.call("ssh_exec", tell), /^is 8\r?\n/);
+        });
+      });
+
+      await test("lets the model open as many shells as the user allows, each with a connection of its own", async () => {
+        const [set, tell, sleep] = windows ? ["$JanTest = ", '"[$JanTest]"', "Start-Sleep"] : ["jan_test=", 'echo "[$jan_test]"', "sleep"];
+        const says = windows ? (text) => `'${text}'` : (text) => `echo ${text}`;
+        mostAtOnce = 0;
+        await withServer(ssh({ SSH_REMOTE_MCP_MOST_SHELLS: "2" }), async (server) => {
+          const open = () => server.exchange("tools/call", { name: "ssh_NewShell", arguments: {} }).then(({ result }) => result.content[0].text);
+          const run = (shell, command) => server.call("ssh_RunCommand", { shell, command });
+          const list = () => server.call("ssh_QueryShells", {});
+          assert.equal(await list(), "No shell is open. ssh_NewShell opens one.");
+          assert.match(await server.callError("ssh_RunCommand", { shell: 1, command: tell }), /There is no shell 1, or it has ended\. No shell is open/);
+          // Also at the same time, there are no more.
+          const opened = await Promise.all([open(), open(), open()]);
+          assert.deepEqual(opened.map((text) => /^Shell \d is open\.$/.test(text)).filter(Boolean).length, 2, String(opened));
+          assert.match(opened.find((text) => /ERROR/.test(text)), /as many shells as the user allows \(2\)/);
+          // One for each of them, and one for the files.
+          assert.equal(sessions.size, 3);
+          assert.match(tellsNothing(await list()), /^\[Shell 1 is free\.\]\n\[Shell 2 is free\.\]$/);
+
+          await run(1, `${set}1`);
+          assert.match(await run(2, tell), /^\[\]/);
+          const long = server.request("tools/call", { name: "ssh_RunCommand", arguments: { shell: 1, command: `${says("begun")}; ${sleep} 60; ${says("no")}` }, _meta: { progressToken: "long" } });
+          let looked = "";
+          for (let i = 0; i < 50 && !/begun/.test(looked); i++) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            looked = await server.call("ssh_QueryShellStatus", { shell: 1 });
+          }
+          assert.match(looked, /^begun\r?\n\r?\n\[Shell 1 has been at this command for \d seconds: .*begun/);
+          // It is told once, and the other one goes on.
+          assert.match(await server.call("ssh_QueryShellStatus", { shell: 1 }), /^\[Shell 1 has been at/);
+          assert.match(await run(2, `${set}2; ${tell}`), /^\[2\]/);
+          // As long as somebody waits for the first command, the next one does, too. Then it is refused.
+          const next = server.callError("ssh_RunCommand", { shell: 1, command: tell });
+          await server.request("jan/progress", { progressToken: "long" });
+          assert.match(await next, /The command was not run[^]*Shell 1 has been at this command/);
+          // Ctrl+C is for this one only.
+          const other = run(2, `${sleep} 2; ${says("went on")}`);
+          assert.match(await server.call("ssh_InterruptShell", { shell: 1 }), /^\[Shell 1 is free\.\]$/);
+          assert.doesNotMatch((await long).content[0].text, /begun|\bno\b/);
+          assert.match(await other, /^went on/);
+          assert.match(await run(1, tell), /^\[1\]/);
+
+          // What it prints while it is at no command is not lost, and no output of the next one.
+          if (!windows) {
+            await run(2, "(sleep 0.3; echo from behind) &");
+            await new Promise((resolve) => setTimeout(resolve, 900));
+            assert.equal(await server.call("ssh_QueryShellStatus", { shell: 2 }), "from behind\n\n[Shell 2 is free.]");
+            assert.equal(await server.call("ssh_QueryShellStatus", { shell: 2 }), "[Shell 2 is free.]");
+          }
+          // It ends itself, and its connection with it. No other one gets its number.
+          assert.match(await run(1, "exit 5"), /^\[exit 5\]$/);
+          assert.equal(await list(), "[Shell 2 is free.]");
+          for (let i = 0; i < 50 && sessions.size > 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.equal(sessions.size, 2);
+          assert.equal(await open(), "Shell 3 is open.");
+          assert.equal(mostAtOnce, 1);
+          // If the connection for the files is lost, there is another one when it is needed, and the shells stay.
+          [...sessions].find((client) => !client.commands).end();
+          for (let i = 0; i < 50 && sessions.size > 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          await server.call("ssh_ls", { path: "." });
+          assert.match(await run(2, tell), /^\[2\]/);
+          assert.equal(sessions.size, 3);
+          assert.equal(JSON.parse(await server.call("ssh_disconnect", {})).closedCount, 3);
+          assert.equal(await list(), "No shell is open. ssh_NewShell opens one.");
+          for (let i = 0; i < 50 && sessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.equal(sessions.size, 0);
+        });
+        // One at a time.
+        await withServer(ssh({ SSH_REMOTE_MCP_MOST_SHELLS: "1" }), async (server) => {
+          await server.call("ssh_NewShell", {});
+          assert.match(await server.callError("ssh_NewShell", {}), /allows \(1\)/);
+        });
+        await withServer(ssh({ SSH_REMOTE_MCP_MOST_SHELLS: "0", ...decides }), async (server) => {
+          await server.call("ssh_connect", { target, password });
+          await Promise.all(Array.from({ length: 12 }, () => server.call("ssh_NewShell", { target })));
+          const all = await server.call("ssh_QueryShells", {});
+          assert.equal(all.split("\n").filter((line) => line.includes(` on ${target} is free`)).length, 12, all);
         });
       });
 
@@ -1141,7 +1234,7 @@ const tests = {
         await withServer(ssh(), async (server) => {
           const inChat = async (id, args) => (await server.request("tools/call", { name: "ssh_exec", arguments: args, _meta: { "jan/chat": { id } } })).content[0].text;
           await Promise.all([inChat("a", set("of a")), inChat("b", set("of b"))].map((text) => text.then((is) => assert.match(is, /^\[new shell\]/))));
-          assert.equal(sessions.size, 2);
+          assert.equal(sessions.size, 4);
           assert.match(await inChat("a", tell), /^\[of a\]/);
           assert.match(await inChat("b", tell), /^\[of b\]/);
           // Each has a folder there, in which the shell is, and goes together with it.
@@ -1151,17 +1244,10 @@ const tests = {
           assert.match(text, /x/);
           const isThere = (id) => fs.existsSync(path.join(chatFolder(id), "a é.txt"));
           server.send({ method: "jan/chat/closed", params: { id: "a" } });
-          for (let i = 0; i < 100 && (sessions.size > 1 || fs.existsSync(chatFolder("a"))); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-          assert.deepEqual([sessions.size, fs.existsSync(chatFolder("a")), isThere("b")], [1, false, true]);
+          for (let i = 0; i < 100 && (sessions.size > 2 || fs.existsSync(chatFolder("a"))); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.deepEqual([sessions.size, fs.existsSync(chatFolder("a")), isThere("b")], [2, false, true]);
           assert.match(await inChat("b", tell), /^\[of b\]/);
           assert.match(await inChat("a", tell), /^\[new shell\]\r?\n\[\]/);
-          // While a command runs that the model no longer waits for, the next one gets another shell.
-          const long = server.request("tools/call", { name: "ssh_exec", arguments: { command: windows ? "Start-Sleep 5; $JanTest = 'late'" : "sleep 5; jan_test=late" }, _meta: { "jan/chat": { id: "b" }, progressToken: "long" } });
-          await new Promise((resolve) => setTimeout(resolve, 500));
-          const next = inChat("b", tell);
-          await server.request("jan/progress", { progressToken: "long" });
-          assert.match(await next, /^\[new shell\]\r?\n\[\]/);
-          await long;
           // The model can end it all, too.
           await server.request("tools/call", { name: "ssh_disconnect", arguments: {}, _meta: { "jan/chat": { id: "b" } } });
           assert.match(await inChat("b", tell), /^\[new shell\]\r?\n\[\]/);
@@ -1189,7 +1275,7 @@ const tests = {
         const says = (count) => ({ ...run, command: windows ? `[Console]::Out.Write('x' * ${count})` : `printf '%0${count}d' 0` });
         const limitsOf = async (server) => {
           const { tools } = await server.request("tools/list");
-          const { timeout_seconds: time, max_output_bytes: output } = tools.find(({ name }) => name === "ssh_exec").inputSchema.properties;
+          const { timeout_seconds: time, max_output_bytes: output } = tools.find(({ name }) => name === "ssh_RunCommand").inputSchema.properties;
           return [...time.description.match(/default: (.*), max: (.*)\)/).slice(1), time.maximum, output.default, output.maximum];
         };
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "2", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "1", SSH_REMOTE_MCP_FILE_TIMEOUT: "0.001", SSH_REMOTE_MCP_CONNECT_TIMEOUT: "0", SSH_REMOTE_MCP_IDLE_TIMEOUT: "0" }), async (server) => {

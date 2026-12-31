@@ -14,9 +14,9 @@ vi.mock('@/i18n/react-i18next-compat', () => ({
 vi.mock('@/containers/HeaderPage', () => ({ default: () => null }))
 vi.mock('@/containers/SettingsMenu', () => ({ default: () => null }))
 vi.mock('@/lib/agentTools', () => ({
-  CHAT_AGENT_TOOL_NAMES: new Set(['shell']),
+  CHAT_AGENT_TOOL_NAMES: new Set(['RunCommand']),
   getAgentToolSchemas: async () =>
-    ['shell'].map((name) => ({
+    ['RunCommand'].map((name) => ({
       function: {
         name,
         description: `The ${name}`,
@@ -71,10 +71,10 @@ describe('prompt settings', () => {
 
   it('changes what the model is told of a tool that chats have', async () => {
     renderPage()
-    const row = await open('tool-shell')
-    await userEvent.type(row.getByLabelText('shell command'), '!')
+    const row = await open('tool-RunCommand')
+    await userEvent.type(row.getByLabelText('RunCommand command'), '!')
     expect(usePrompts.getState().tools).toEqual({
-      chat: { shell: { command: 'What to run!' } },
+      chat: { RunCommand: { command: 'What to run!' } },
     })
     const reset = row.getAllByTitle('settings:prompts.reset')
     expect(reset[0]).toBeDisabled()
@@ -101,7 +101,7 @@ describe('prompt settings', () => {
 
   it('has the texts of all modes of the shell, and those of the web search', async () => {
     renderPage()
-    await screen.findByTestId('tool-shell')
+    await screen.findByTestId('tool-RunCommand')
     for (const id of [
       'prompt-shellAppcontainer',
       'prompt-shellOnline',

@@ -249,7 +249,7 @@
     "initializeDesc": "Dikirim ke shell satu kali saja, setelah shell dimulai dan sebelum perintah pertama. Model tidak melihat apa yang dicetaknya.",
     "prefixDesc": "Dikirim ke shell sebelum setiap perintah. $(RNG) berarti angka acak.",
     "postfixDesc": "Dikirim ke shell setelah setiap perintah. Isinya harus mencetak Terminator, dan juga kode keluar jika model perlu melihatnya. $(RNG) berarti angka acak.",
-    "terminatorDesc": "Keluaran perintah berakhir di tempat teks ini muncul. Jika kosong, shell dimulai ulang untuk setiap perintah.",
+    "terminatorDesc": "Keluaran perintah berakhir di tempat teks ini muncul. Jika kosong, satu shell hanya menjalankan satu perintah lalu berakhir.",
     "interruptDesc": "Ditulis ke $(TERMINATERESPONSE) saat perintah dihentikan dengan Ctrl+C, untuk shell yang lalu menanyakan sesuatu. Sebagian menanyakan apakah yang sedang berjalan harus dihentikan, dan tanpa jawaban ya melanjutkan ke baris berikutnya.",
     "writeToFileDesc": "Perintah ditulis ke file $(COMMANDFILE)$(COMMANDEXT), bukan dikirim ke shell. Postfix lalu langsung mengikuti Prefix, jadi salah satunya harus menjalankan file itu, misalnya dengan call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Akhir nama file, untuk shell yang hanya menjalankan file dengan akhiran tertentu. $(COMMANDEXT) mewakilinya.",
@@ -276,13 +276,15 @@
     "outputKilobytes": "Keluaran untuk model (KB)",
     "outputDesc": "Dari keluaran yang lebih panjang, model mendapat bagian akhirnya dan jalur file yang berisi semuanya.",
     "startSeconds": "Menunggu shell dimulai (detik)",
-    "startSecondsDesc": "Sampai shell menampilkan Terminator untuk pertama kali. Jika lebih lama, perintah tidak dijalankan.",
+    "startSecondsDesc": "Sampai shell menampilkan Terminator untuk pertama kali. Jika lebih lama, shell tidak dibuka.",
     "terminatorMilliseconds": "Tunggu setelah Terminator (milidetik)",
     "terminatorMillisecondsDesc": "Untuk yang masih dicetak shell sesudahnya, seperti prompt, agar tidak dihitung sebagai keluaran perintah berikutnya. Jika shell tidak mencetak apa pun di sana, mulai perintah kedua tidak ada penantian. Dengan 0, tidak ada sama sekali.",
     "endMilliseconds": "Tunggu setelah shell berakhir (milidetik)",
     "endMillisecondsDesc": "Untuk keluaran yang masih dalam perjalanan saat shell berakhir, misalnya dengan exit. Dengan 0, tidak menunggu.",
     "variables": "Variabel lingkungan",
-    "variablesDesc": "Variabel lingkungan aplikasi ini yang diterima perintah di AppContainer, dipisahkan spasi. * berarti semuanya, yang mungkin memuat kunci dan kata sandi. Folder sementara selalu milik AppContainer."
+    "variablesDesc": "Variabel lingkungan aplikasi ini yang diterima perintah di AppContainer, dipisahkan spasi. * berarti semuanya, yang mungkin memuat kunci dan kata sandi. Folder sementara selalu milik AppContainer.",
+    "mostShells": "Maks. shell per percakapan",
+    "mostShellsDesc": "Berapa banyak yang boleh dibuka model sekaligus dalam satu percakapan. Model menentukan kapan membuka shell dan di shell mana perintah dijalankan. Dengan 1, model harus menunggu perintah selesai sebelum menjalankan yang berikutnya."
   },
   "prompts": {
     "description": "Semua yang disampaikan JanAbliterated sendiri kepada model. Teks mengikuti bawaannya sampai Anda mengubahnya di sini.",

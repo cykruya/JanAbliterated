@@ -49,6 +49,7 @@ export const DEFAULT_SANDBOX_VARIABLES =
 
 /** Those of the backend, for a call that does not say. */
 export const DEFAULT_SHELL_LIMITS: ShellLimits = {
+  mostShells: 10,
   startSeconds: 60,
   waitSeconds: 15,
   terminatorMilliseconds: 200,

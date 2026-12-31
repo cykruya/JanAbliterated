@@ -49,7 +49,7 @@ import { WEB_TOOLS, webToolValues } from '@/lib/webSearchTool'
 import { fillMacros } from '@/lib/macros'
 import {
   RUNNING_CALL_TOOL,
-  SHELL_TOOL,
+  SHELL_TOOLS,
   getAgentToolSchemas,
   memoryDigestNow,
   refreshMemoryDigest,
@@ -1099,7 +1099,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
           const taken = new Set([
             ...useAppState.getState().ragToolNames,
             ...(isWebSearchActive() ? WEB_TOOLS.map(({ name }) => name) : []),
-            ...(chatShellMode(this.threadId) === 'disabled' ? [] : [SHELL_TOOL]),
+            ...(chatShellMode(this.threadId) === 'disabled' ? [] : SHELL_TOOLS),
             RUNNING_CALL_TOOL,
           ])
           mcpTools.forEach((tool) => {
@@ -1138,27 +1138,23 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         }
       }
 
-      // Chats offer the shell, by default sandboxed. Schemas come from Rust so they
-      // are never re-typed here, and `getAgentToolSchemas` already withholds shell when no
-      // sandbox backend can confine it. A user who switched it off (#9222) gets none
-      // of it. What takes too long goes on without the model, whether it is a command
-      // or a tool of an MCP server, so either brings the tool that waits for it.
+      // Chats offer shells, by default sandboxed. Schemas come from Rust so they
+      // are never re-typed here, and `getAgentToolSchemas` already withholds them when no
+      // sandbox backend can confine them. A user who switched them off (#9222) gets none
+      // of them. A tool of an MCP server that takes too long goes on without the model, so
+      // these servers bring the tool that waits for that.
       try {
         const mode = chatShellMode(this.threadId)
         const schemas =
           mode === 'disabled' && !hasMcpTools
             ? []
             : await getAgentToolSchemas(isUnconfined(mode), chatTerminal())
-        const hasShell =
-          mode !== 'disabled' &&
-          schemas.some((schema) => schema.function.name === SHELL_TOOL)
-        const offered: Record<string, boolean> = {
-          shell: hasShell,
-          [RUNNING_CALL_TOOL]: hasShell || hasMcpTools,
-        }
         for (const schema of schemas) {
           const { name, description, parameters } = schema.function
-          if (!offered[name]) continue
+          const isOffered = SHELL_TOOLS.has(name)
+            ? mode !== 'disabled'
+            : name === RUNNING_CALL_TOOL && hasMcpTools
+          if (!isOffered) continue
           toolsRecord[name] = toolFor(
             CHAT_TOOLS,
             name,
@@ -1660,13 +1656,13 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       ? prependContinuationToUIStream(uiStream, continueContent)
       : uiStream
 
-    // A call to the built-in shell while the user has it switched off is not in
+    // A call to a built-in shell while the user has them switched off is not in
     // `this.tools`, so the SDK would reject it and end the turn. Hand it to the
     // tool loop instead, which answers it with the "turned off" refusal.
     return routeRefusedToolCalls(
       continuedStream,
       (toolName) =>
-        toolName === SHELL_TOOL &&
+        SHELL_TOOLS.has(toolName) &&
         !(toolName in this.tools) &&
         chatShellMode(this.threadId) === 'disabled'
     )

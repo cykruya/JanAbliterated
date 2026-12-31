@@ -1,21 +1,23 @@
-// The shell a conversation keeps on each computer it is connected to. Commands are written
-// to it one after the other, as in a terminal, so the folder and the variables one of them
-// sets are there for the next. As in Jan's own shell: src-tauri/plugins/tauri-plugin-agent-
-// tools/src/tools/session.rs.
+// The shells of a conversation. The model opens them, and says which of them a command is for:
+// each has a handle, a number that no other one of that conversation gets. Commands are written
+// to it one after the other, as in a terminal, so the folder and the variables one of them sets
+// are there for the next. As in Jan's own: src-tauri/plugins/tauri-plugin-agent-tools/src/tools/
+// session.rs.
 //
-// A shell belongs to its connection and ends with it. It may also end itself, with `exit`;
-// the next command then starts another. While a command goes on that the client no longer
-// waits for, the next one gets a new shell, and the old one ends with its command. What has
-// to be done to run a command, and to tell where its output ends, says terminal.js.
+// Each has a connection of its own, and what is done with files goes over another one. It stays
+// until it ends itself, with `exit`, say, or until the user or the model closes the connection to
+// that computer, or the conversation is over. What has to be done to run a command, and to tell
+// where its output ends, says terminal.js.
 import { chatFolder } from "./chat-folder.js";
+import { here } from "./chats.js";
+import { identityOf, isRefused } from "./connection.js";
+import { Printed } from "./progress.js";
 import { Terminal, variables } from "./terminal.js";
-import { limits } from "./settings.js";
+import { limits, modelDecides } from "./settings.js";
 import { environmentOf, openShell } from "./remote-shell.js";
 import { said } from "./said.js";
-
-/** A connection has room for about ten things at a time, and the files need some, too. */
-const MOST_SHELLS = 5;
-
+import { within } from "./remote.js";
+import { withNote } from "../lib/said.js";
 
 /** Finds the end of the output in what the shell writes. */
 class Search {
@@ -64,11 +66,16 @@ class Shell {
   constructor(terminal, remote) {
     this.terminal = terminal;
     this.remote = remote;
-    /** The command it is at, or undefined. */
+    /** The command it is at, `{ command, call, started, ended }`, or undefined. */
     this.job = undefined;
+    /** What it prints while it is at none: of programs in the background, say. */
+    this.idle = new Printed(limits.outputBytes);
+    /** Commands wait here for each other, as long as there is somebody who waits for the one before. */
+    this.turn = Promise.resolve();
+    this.lastUsedAt = Date.now();
     /** Whether it prints something after the line with the terminator, such as a prompt. Assumed until it is known. */
     this.prompts = true;
-    remote.onData = (data) => this.reader && this.reader(data);
+    remote.onData = (data) => (this.reader ? this.reader(data) : this.idle.add(data));
     remote.onEnd = () => this.ended && this.ended();
   }
 
@@ -115,7 +122,6 @@ class Shell {
       printed = (printed + data).slice(-4096); // enough for an error message
     });
     if (answer === "all") return;
-    this.remote.close();
     const what =
       answer === "late"
         ? `did not print the terminator \`${this.terminal.form.terminator}\` within ${seconds} seconds after its start`
@@ -166,58 +172,112 @@ class Shell {
   }
 }
 
-/** The shells of a connection: the one for the next command, and all of them. */
-const shellsOf = (conn) => conn.janShells || (conn.janShells = { current: undefined, all: new Set(), turn: Promise.resolve() });
-
-async function start(conn, shells) {
-  for (const shell of shells.all) if (!shell.runs) shells.all.delete(shell);
-  if (shells.all.size >= MOST_SHELLS) {
-    throw new Error(said("tooManyShells", { SHELLS: shells.all.size }));
-  }
+/** Starts one on the computer of `conn`. */
+async function start(conn) {
   const form = conn.janForm;
   const folder = await chatFolder(conn);
   const remote = await openShell(conn);
-  const environment = await environmentOf(conn, variables(form), remote);
-  const terminal = new Terminal(form, conn.environment.platform, { environment, folder: folder && (await remote.ascii(folder)), files: remote.files });
-  const shell = new Shell(terminal, remote);
-  shells.all.add(shell);
   try {
+    const environment = await environmentOf(conn, variables(form), remote);
+    const terminal = new Terminal(form, conn.environment.platform, { environment, folder: folder && (await remote.ascii(folder)), files: remote.files });
+    const shell = new Shell(terminal, remote);
     await remote.start({ ...terminal.program(), folder });
     if (terminal.stays) await shell.start();
+    return shell;
   } catch (error) {
-    remote.close();
-    shells.all.delete(shell);
+    await remote.close();
     throw remote.error || error;
   }
+}
+
+/** Starts one to see whether the form is right for that, and ends it. */
+export const tryShell = async (conn) => (await start(conn)).close();
+
+/** `conn`, but whatever runs there does so over the connection of `client`. */
+const over = (conn, client) => new Proxy(conn, { get: (all, name) => (name === "client" ? client : all[name]) });
+
+/** Ends it, together with the command it is at if it `isNow`, and its connection. */
+async function end(shell, isNow) {
+  await (isNow ? shell.kill() : shell.close());
+  await shell.client.dispose().catch(() => {});
+}
+
+/** Those of the conversation that run, by their handles. */
+function running() {
+  const { shells } = here();
+  for (const [handle, shell] of shells) {
+    if (!shell || shell.runs || shell.job) continue;
+    shells.delete(handle);
+    end(shell).catch(() => {});
+  }
+  return shells;
+}
+
+/** Whether it is at a command, and at which. The model knows of the computer only if it has chosen it. */
+function state(handle, { job, target }) {
+  const values = { SHELL: handle, COMPUTER: modelDecides() ? ` on ${target}` : "" };
+  if (!job) return said("shellIsFree", values);
+  const command = job.command.trim().split("\n")[0].slice(0, 80);
+  return said("shellRuns", { ...values, SECONDS: Math.floor((Date.now() - job.started) / 1000), COMMAND: command });
+}
+
+/** What the model is told of all of them, a line for each. */
+export function listShells() {
+  const open = [...running()].filter(([, shell]) => shell);
+  return open.length > 0 ? open.map((one) => state(...one)).join("\n") : said("noShells");
+}
+
+/** One that runs, or an error that says which ones do. */
+export function shellWith(handle) {
+  const shell = running().get(handle);
+  if (!shell) throw new Error(said("noSuchShell", { SHELL: handle, SHELLS: listShells() }));
   return shell;
 }
 
-/** Has a shell there for the next command, if the form is right for that. */
-export async function readyShell(conn) {
-  const shells = shellsOf(conn);
-  const shell = await start(conn, shells);
-  if (shell.terminal.stays) Object.assign(shells, { current: shell, isNew: true });
-  else shell.close();
+/** Opens one on the computer of `conn`, and gives its handle. */
+export async function newShell(pool, conn) {
+  const chat = here();
+  const { shells } = chat;
+  if (running().size >= limits.mostShells) throw new Error(said("tooManyShells", { MOST: limits.mostShells, SHELLS: listShells() }));
+  const handle = ++chat.lastHandle;
+  // Its place, for as long as it starts.
+  shells.set(handle, undefined);
+  let client;
+  try {
+    client = await pool.another(conn);
+    const shell = await start(over(conn, client));
+    Object.assign(shell, { client, conn, target: conn.parsed.raw });
+    if (!shells.has(handle)) {
+      await end(shell, true);
+      throw new Error("The connection was closed.");
+    }
+    shells.set(handle, shell);
+    return handle;
+  } catch (error) {
+    shells.delete(handle);
+    if (client) await client.dispose().catch(() => {});
+    throw error;
+  }
 }
 
 /**
- * Runs a command in the shell of the connection. `output` gets what it prints, and `call` says
+ * Runs a command in the shell with this handle. `output` gets what it prints, and `call` says
  * when the client no longer waits for it. After so many `seconds`, it is stopped with Ctrl+C.
  */
-export async function runInShell(conn, command, { output, call, seconds, signal }) {
-  const shells = shellsOf(conn);
-  // Commands wait for each other, as long as there is somebody who waits for the one before.
-  const before = shells.turn;
+export async function runInShell(handle, command, { output, call, seconds, signal }) {
+  const shell = shellWith(handle);
+  const before = shell.turn;
   let done;
   const mine = new Promise((resolve) => (done = resolve));
-  shells.turn = before.then(() => mine);
+  shell.turn = before.then(() => mine);
   call.onLeft(done);
-  let shell;
   let timer;
   let given = () => {};
+  let ended;
+  let job;
   const stop = () => {
     given();
-    if (shell) shell.interrupt();
+    if (job) shell.interrupt();
     // There may be one that does not mind.
     setTimeout(done, limits.interruptSeconds * 1000);
   };
@@ -225,22 +285,13 @@ export async function runInShell(conn, command, { output, call, seconds, signal 
   try {
     await Promise.race([before, new Promise((resolve) => (given = resolve))]);
     if (signal.aborted) throw new Error("aborted");
-    if (shells.current && (shells.current.job || !shells.current.runs)) shells.current = undefined;
-    shell = shells.current;
-    if (!shell) {
-      shell = await start(conn, shells);
-      if (shell.terminal.stays) Object.assign(shells, { current: shell, isNew: true });
-    }
-    if (shells.isNew && shell === shells.current) {
-      shells.isNew = false;
-      const note = said("newShell");
-      if (note) output(Buffer.from(`${note}\n`));
-    }
-    if (signal.aborted) throw new Error("aborted");
-    shell.job = command;
+    shellWith(handle);
+    if (shell.job) throw new Error(said("shellBusy", { STATE: state(handle, shell) }));
+    job = { command, call, started: Date.now(), ended: new Promise((resolve) => (ended = resolve)) };
+    shell.job = job;
     let isLate = false;
     let hasPrinted = false;
-    const running = shell.run(command, (data) => {
+    const result = shell.run(command, (data) => {
       hasPrinted = true;
       output(data);
     });
@@ -255,24 +306,55 @@ export async function runInShell(conn, command, { output, call, seconds, signal 
         }, limits.interruptSeconds * 1000);
       }, seconds * 1000);
     });
-    const end = await Promise.race([running, late]);
+    const last = await Promise.race([result, late]);
     if (isLate) throw new Error(said(shell.runs ? "timedOut" : "timedOutForGood", { SECONDS: seconds }));
-    if (end) output(Buffer.from(hasPrinted ? `\n${end}` : end));
+    if (last) output(Buffer.from(hasPrinted ? `\n${last}` : last));
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", stop);
-    done();
-    if (shell) {
+    if (job) {
       shell.job = undefined;
-      // Whoever came in the meantime has got another one.
-      if (shell !== shells.current) shell.close();
-      if (!shell.runs) shells.all.delete(shell);
+      shell.lastUsedAt = Date.now();
+      ended();
     }
+    done();
+    running();
   }
 }
 
-/** Ends the shells of a connection, and the commands that run in them. */
-export async function closeShells(conn) {
-  if (!conn.janShells) return;
-  await Promise.all([...conn.janShells.all].map(({ job, remote }) => (job ? remote.kill() : remote.close())));
+/**
+ * What the shell with this handle has printed since the model has last heard of it, and whether
+ * it is at a command. That has so many `seconds` to end. With `isStopped`, Ctrl+C is pressed first.
+ */
+export async function lookAtShell(handle, { isStopped, seconds, signal }) {
+  const shell = shellWith(handle);
+  const { job } = shell;
+  if (!job) return withNote(shell.idle.take(false).trimEnd(), state(handle, shell), "\n\n");
+  if (isStopped) shell.interrupt();
+  const isLeft = new Promise((resolve) => signal.addEventListener("abort", resolve));
+  if (seconds > 0) await within(seconds * 1000, Promise.race([job.ended, isLeft]));
+  // The call that has given it the command says the rest once that has ended.
+  if (shell.job !== job) return shell.runs ? state(handle, shell) : said("shellHasEnded", { SHELL: handle });
+  const now = isStopped ? said("notStopped", { SHELL: handle, SECONDS: seconds }) : state(handle, shell);
+  return withNote(job.call.news().trimEnd(), now, "\n\n");
 }
+
+/** Ends the shells of this conversation, and the commands that run in them: all, or those on the computer with this key. Says how many. */
+export async function closeShells(chat, key) {
+  const closed = [...chat.shells].filter(([, shell]) => key === undefined || !shell || shell.conn.key === key);
+  for (const [handle] of closed) chat.shells.delete(handle);
+  await Promise.all(closed.map(([, shell]) => shell && end(shell, Boolean(shell.job))));
+  return closed.length;
+}
+
+/** Ends those on computers the user no longer has a case for, if that is what it takes. */
+export async function closeRefused(chat) {
+  for (const [handle, shell] of chat.shells) {
+    if (!shell || !isRefused(identityOf({ client: shell.client, parsed: shell.conn.parsed }))) continue;
+    chat.shells.delete(handle);
+    await end(shell, Boolean(shell.job));
+  }
+}
+
+/** Whether any shell on the computer with this key has been used in the last so many milliseconds, or is at a command. */
+export const isUsed = (chat, key, milliseconds) => [...chat.shells.values()].some((shell) => shell && shell.conn.key === key && (shell.job || Date.now() - shell.lastUsedAt < milliseconds));

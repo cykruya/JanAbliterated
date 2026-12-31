@@ -249,7 +249,7 @@
     "initializeDesc": "Wysyłane do powłoki tylko raz, po jej uruchomieniu i przed pierwszym poleceniem. Model nie widzi tego, co zostanie przy tym wypisane.",
     "prefixDesc": "Wysyłane do powłoki przed każdym poleceniem. $(RNG) oznacza liczbę losową.",
     "postfixDesc": "Wysyłane do powłoki po każdym poleceniu. Musi wypisać Terminator, a także kod wyjścia, jeśli model ma go widzieć. $(RNG) oznacza liczbę losową.",
-    "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka jest uruchamiana od nowa dla każdego polecenia.",
+    "terminatorDesc": "Wynik polecenia kończy się tam, gdzie pojawi się ten tekst. Jeśli pole jest puste, powłoka wykonuje jedno polecenie i kończy się razem z nim.",
     "interruptDesc": "Zapisywane do $(TERMINATERESPONSE), gdy polecenie zostaje zatrzymane przez Ctrl+C, dla powłoki, która wtedy o coś pyta. Niektóre pytają, czy zakończyć to, co działa, i bez odpowiedzi „tak” przechodzą do następnego wiersza.",
     "writeToFileDesc": "Polecenie jest zapisywane w pliku $(COMMANDFILE)$(COMMANDEXT), a nie wysyłane do powłoki. Po Prefix od razu następuje wtedy Postfix, więc jedno z nich musi uruchomić plik, na przykład przez call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Czym kończy się nazwa pliku, dla powłoki, która uruchamia tylko pliki o określonym zakończeniu. Oznacza ją $(COMMANDEXT).",
@@ -276,13 +276,15 @@
     "outputKilobytes": "Wynik dla modelu (KB)",
     "outputDesc": "Z dłuższego wyniku model dostaje koniec oraz ścieżkę pliku z całością.",
     "startSeconds": "Czekanie na uruchomienie powłoki (sekundy)",
-    "startSecondsDesc": "Dopóki po raz pierwszy nie wypisze Terminatora. Jeśli trwa to dłużej, polecenie nie jest wykonywane.",
+    "startSecondsDesc": "Dopóki po raz pierwszy nie wypisze Terminatora. Jeśli trwa to dłużej, powłoka nie zostaje otwarta.",
     "terminatorMilliseconds": "Czekanie po Terminatorze (milisekundy)",
     "terminatorMillisecondsDesc": "Na to, co powłoka jeszcze potem wypisuje, na przykład znak zachęty, aby nie liczyło się to do wyniku następnego polecenia. Jeśli powłoka nic tam nie wypisuje, od drugiego polecenia czekania już nie ma. Przy 0 nie ma go wcale.",
     "endMilliseconds": "Czekanie po zakończeniu powłoki (milisekundy)",
     "endMillisecondsDesc": "Na wynik, który jest jeszcze w drodze, gdy powłoka się kończy, na przykład przez exit. Przy 0 nie ma czekania.",
     "variables": "Zmienne środowiskowe",
-    "variablesDesc": "Zmienne środowiskowe tej aplikacji, które dostają polecenia w AppContainer, oddzielone spacjami. * oznacza wszystkie, a mogą wśród nich być klucze i hasła. Foldery tymczasowe są zawsze te z AppContainer."
+    "variablesDesc": "Zmienne środowiskowe tej aplikacji, które dostają polecenia w AppContainer, oddzielone spacjami. * oznacza wszystkie, a mogą wśród nich być klucze i hasła. Foldery tymczasowe są zawsze te z AppContainer.",
+    "mostShells": "Maks. liczba powłok na rozmowę",
+    "mostShellsDesc": "Ile z nich model może mieć jednocześnie otwartych w jednej rozmowie. Sam decyduje, kiedy otworzyć nową i w której uruchomić polecenie. Przy 1 musi poczekać na koniec polecenia, zanim uruchomi następne."
   },
   "prompts": {
     "description": "Wszystko, co JanAbliterated sam mówi modelowi. Tekst pozostaje domyślny, dopóki go tu nie zmienisz.",

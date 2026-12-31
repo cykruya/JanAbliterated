@@ -305,7 +305,7 @@
     "initializeDesc": "Inviato alla shell una sola volta, dopo l’avvio e prima del primo comando. Il modello non vede ciò che stampa.",
     "prefixDesc": "Inviato alla shell prima di ogni comando. $(RNG) indica un numero casuale.",
     "postfixDesc": "Inviato alla shell dopo ogni comando. Deve stampare il Terminator, e anche il codice di uscita se il modello deve vederlo. $(RNG) indica un numero casuale.",
-    "terminatorDesc": "L’output di un comando finisce dove compare questo testo. Se è vuoto, la shell viene riavviata per ogni comando.",
+    "terminatorDesc": "L’output di un comando finisce dove compare questo testo. Se è vuoto, una shell esegue un solo comando e termina con esso.",
     "interruptDesc": "Scritto in $(TERMINATERESPONSE) quando un comando viene fermato con Ctrl+C, per una shell che a quel punto chiede qualcosa. Alcune chiedono se terminare ciò che è in esecuzione e, senza un sì, proseguono con la riga successiva.",
     "writeToFileDesc": "Il comando viene scritto nel file $(COMMANDFILE)$(COMMANDEXT) invece di essere inviato alla shell. Il Postfix segue allora subito il Prefix, quindi uno dei due deve eseguire il file, ad esempio con call \"$(COMMANDFILE)$(COMMANDEXT)\".",
     "commandExtDesc": "Come termina il nome del file, per una shell che esegue solo file con una certa estensione. $(COMMANDEXT) lo rappresenta.",
@@ -332,13 +332,15 @@
     "outputKilobytes": "Output per il modello (KB)",
     "outputDesc": "Di un output più lungo il modello riceve la fine e il percorso di un file che lo contiene tutto.",
     "startSeconds": "Attesa dell’avvio della shell (secondi)",
-    "startSecondsDesc": "Finché non stampa il Terminator per la prima volta. Se ci vuole di più, il comando non viene eseguito.",
+    "startSecondsDesc": "Finché non stampa il Terminator per la prima volta. Se ci vuole di più, la shell non viene aperta.",
     "terminatorMilliseconds": "Attesa dopo il Terminator (millisecondi)",
     "terminatorMillisecondsDesc": "Per ciò che la shell stampa ancora dopo, come un prompt, in modo che non conti come output del comando successivo. Se la shell lì non stampa nulla, dal secondo comando non si attende più. Con 0 non si attende mai.",
     "endMilliseconds": "Attesa dopo la fine della shell (millisecondi)",
     "endMillisecondsDesc": "Per l’output ancora in arrivo quando la shell termina, ad esempio con exit. Con 0 non si attende.",
     "variables": "Variabili d’ambiente",
-    "variablesDesc": "Le variabili d’ambiente di questa app che ricevono i comandi nell’AppContainer, separate da spazi. * le rappresenta tutte, che possono includere chiavi e password. Le cartelle temporanee sono sempre quelle dell’AppContainer."
+    "variablesDesc": "Le variabili d’ambiente di questa app che ricevono i comandi nell’AppContainer, separate da spazi. * le rappresenta tutte, che possono includere chiavi e password. Le cartelle temporanee sono sempre quelle dell’AppContainer.",
+    "mostShells": "Numero massimo di shell per conversazione",
+    "mostShellsDesc": "Quante il modello può tenerne aperte contemporaneamente in una conversazione. È lui a decidere quando aprirne una e in quale eseguire un comando. Con 1 deve attendere la fine di un comando prima di eseguire il successivo."
   },
   "prompts": {
     "description": "Tutto ciò che JanAbliterated stesso dice al modello. Un testo segue il valore predefinito finché non lo modifichi qui.",

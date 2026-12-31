@@ -450,6 +450,7 @@ pub(crate) async fn call_tool(
     let call = running::Call {
         kind: running::Kind::Tool,
         what,
+        shell: None,
         wait: limits.wait,
         so_far: {
             let sent = sent.clone();

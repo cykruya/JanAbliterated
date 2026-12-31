@@ -304,7 +304,7 @@
     "initializeDesc": "Shell 启动后、第一条命令之前发送一次，之后不再执行。这时打印的内容不会给模型看。",
     "prefixDesc": "每条命令之前发送给 Shell 的内容。$(RNG) 表示随机数。",
     "postfixDesc": "每条命令之后发送给 Shell 的内容。它必须打印出 Terminator；想让模型看到返回值，也要在这里打印。$(RNG) 表示随机数。",
-    "terminatorDesc": "命令的输出到这段文字出现为止。留空则每条命令都重新启动一次 Shell。",
+    "terminatorDesc": "命令的输出到这段文字出现为止。留空则一个 Shell 只运行一条命令，随后结束。",
     "interruptDesc": "用 Ctrl+C 停止命令时写入 $(TERMINATERESPONSE) 的内容，供停止时会提问的 shell 读取。有的会问是否终止正在运行的内容，读不到“是”就继续执行下一行。",
     "writeToFileDesc": "命令会写入文件 $(COMMANDFILE)$(COMMANDEXT)，不再直接发送给 Shell。这时 Prefix 之后紧接着就是 Postfix，所以要在其中一处运行这个文件，例如 call \"$(COMMANDFILE)$(COMMANDEXT)\"。",
     "commandExtDesc": "文件名的结尾，供只运行特定扩展名文件的 shell 使用。用 $(COMMANDEXT) 表示。",
@@ -331,13 +331,15 @@
     "outputKilobytes": "给模型的输出（KB）",
     "outputDesc": "输出更长时，模型得到末尾的部分，以及保存了全部输出的文件路径。",
     "startSeconds": "等待 Shell 启动的时间（秒）",
-    "startSecondsDesc": "从启动到第一次出现 Terminator 为止。超过这个时间就不执行命令。",
+    "startSecondsDesc": "从启动到第一次出现 Terminator 为止。超过这个时间就算打开失败。",
     "terminatorMilliseconds": "Terminator 之后的等待（毫秒）",
     "terminatorMillisecondsDesc": "等待 Shell 在此之后还会输出的内容（例如提示符），以免算进下一条命令的输出。如果 Shell 在那里不输出任何内容，从第二条命令起就不再等待。设为 0 则完全不等待。",
     "endMilliseconds": "Shell 结束后的等待（毫秒）",
     "endMillisecondsDesc": "Shell 结束时（例如执行了 exit）可能还有输出在路上，等它到达。设为 0 则不等待。",
     "variables": "环境变量",
-    "variablesDesc": "AppContainer 里的命令能看到本程序的哪些环境变量，用空格隔开。* 代表全部，里面可能有密钥和密码。临时文件夹始终用 AppContainer 自己的。"
+    "variablesDesc": "AppContainer 里的命令能看到本程序的哪些环境变量，用空格隔开。* 代表全部，里面可能有密钥和密码。临时文件夹始终用 AppContainer 自己的。",
+    "mostShells": "每个对话的 Shell 数量上限",
+    "mostShellsDesc": "模型在一个对话里最多可以同时打开多少个。什么时候开新的、命令在哪个里运行，都由模型决定。设为 1 时，必须等上一条命令结束才能运行下一条。"
   },
   "prompts": {
     "description": "JanAbliterated 自己告诉模型的所有内容。没有在这里改过的文字始终跟随默认值。",

@@ -13,7 +13,6 @@ import {
   DEFAULT_SHELL_LIMITS,
   DEFAULT_TERMINAL,
   EMPTY_TERMINAL,
-  isSameTerminal,
 } from '@/constants/shell'
 import { backendStorage } from '@/lib/backendStorage'
 
@@ -148,9 +147,10 @@ export async function endShell(threadId?: string): Promise<void> {
   }
 }
 
-// A conversation keeps its shell as long as its switch is on and the settings
-// stay the same. Moving between conversations changes neither, so one that goes
-// on in the background keeps it. Deleting one is up to the backend.
+// A conversation keeps its shells as long as its switch is on and what they may do
+// stays the same. How a shell is started only counts for the next one. Moving between
+// conversations changes nothing, so one that goes on in the background keeps them.
+// Deleting one is up to the backend.
 useChatShell.subscribe((now, before) => {
   if (
     now.mode !== before.mode ||
@@ -158,8 +158,7 @@ useChatShell.subscribe((now, before) => {
       (now.allowNetwork !== before.allowNetwork ||
         now.allowLocalNetwork !== before.allowLocalNetwork ||
         now.allowGit !== before.allowGit ||
-        now.variables !== before.variables)) ||
-    !isSameTerminal(now.terminal, before.terminal)
+        now.variables !== before.variables))
   ) {
     void endShell()
     return
