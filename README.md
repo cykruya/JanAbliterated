@@ -19,7 +19,7 @@
 | VC++ 运行库 | v142 | 放在程序目录里，不改系统 |
 | WebView2 运行时 | 96 | 电脑上没有，或比 96 还旧时才安装 |
 | Node.js | 12.20.1 | 有 Visual Studio 2019 自带的 Node.js（≥ 12.20.1）时直接用它，否则释放到安装目录 |
-| MCP 服务器 | – | filesystem、sequential-thinking、fetch、serper、ssh（[ssh-remote-mcp](https://github.com/wcbup/ssh-remote-mcp)，对方可以是 Linux 或 Windows；默认只能连用户填好的那一台，模型看不到地址、用户名和密码），已移植到 Node.js 12.20.1 |
+| MCP 服务器 | – | filesystem、sequential-thinking、fetch、serper、ssh（[ssh-remote-mcp](https://github.com/wcbup/ssh-remote-mcp)，对方是什么系统都可以；默认只能连用户填好的那一台，模型看不到地址、用户名和密码），已移植到 Node.js 12.20.1 |
 | NSudo | 9.0 Preview 1 | Shell 的 TrustedInstaller 模式用它取得权限；个别杀毒软件可能会误报 |
 | 测试模型 | all-MiniLM-L6-v2 | 初次启动检测引擎时用，也负责文档检索的嵌入 |
 | 帮助 | CHM | 上游全部桌面版文档 |
@@ -37,7 +37,7 @@
 - **Shell**：设置 → Shell 里选全局的运行模式：Disabled、AppContainer（默认）、Unrestricted、Administrator、TrustedInstaller。用哪个 shell、怎么启动、每条命令前后加什么、怎么判断命令结束，要不要先把命令写进文件、用什么换行、怎么向模型介绍这个 shell，都在一张表单里填，可以用 `$(RNG)`、`$(CHATDIR)` 等宏，也可以从预设填入。每个 shell 有两个预设：一个把命令逐行送进去，一个先写进文件（with command file），默认是 Windows PowerShell 5.1 with command file。程序本身不认识任何 shell，对所有 shell 一视同仁。每个对话有一个常驻的 shell，命令从标准输入传给它，变量和当前目录会保留。程序用回车符（CR）反复重写的进度行，默认只把终端里最后显示的样子交给模型，可以用“省略 CR 以节省 token”关掉。AppContainer 里的命令默认能上网，局域网和本机要另外打开开关。
   后三种没有隔离：切换前要确认，每条命令要批准，输入框上方有警告；最后两种在每个对话的第一条命令前还会弹 UAC：点“是”只对这个对话有效，关掉它的 Shell、换模式、删除对话或退出程序就收回；点“否”只影响那一条命令。
   输入框旁的按钮只管当前对话开不开。
-- **SSH**：和本机的 Shell 一样，每个对话在对方电脑上有一个常驻的 shell，设置页里是同一张表单和同样的预设，多出 Linux / macOS 的两个。每个对话在那边也有自己的文件夹，规则和本机一样：shell 从那里启动，附件传到那里，对话删除时一起删掉。连接一直保持到模型主动断开、对话被删除或程序退出。
+- **SSH**：程序不认识任何操作系统，也不去猜。设置页里按地址分派：每一项填适用的地址（可以用 `*` 和 `?`）和一整套参数，包括和本机一样的 Shell 表单、路径怎么写、SFTP 怎么启动、用哪个 ssh-bridge、怎么启动它。预设有 Windows 的各种 shell 和 Linux / macOS。没有匹配的地址时，可以拒绝连接、按顺序依次尝试，或者让模型自己判断。每个对话在对方电脑上有一个常驻的 shell 和自己的文件夹，对话删除时一起删掉。文件一律走 SFTP。
 - **提示词**：程序自己发给模型的话全部能改，在 设置 → Prompts；MCP 工具的说明在各服务器的设置（齿轮）里改。只保存改过的，其余跟随默认值，旁边有还原按钮。
 - **宏**：凡是要由程序填入内容的地方都写 `$(NAME)`，规则同 Visual Studio 2019：提示词、助手指令、工具结果里的附注、网页搜索和 Shell 表单都一样。
 - **附件**：任何文件都能选。是不是文本看内容（UTF-8、UTF-16LE），不看后缀名。除了放进对话和建索引，还能复制到对话的工作目录，或者交给 MCP 服务器处理（内置的 ssh 会把它发到对方电脑上，成功后立刻删掉临时副本）。

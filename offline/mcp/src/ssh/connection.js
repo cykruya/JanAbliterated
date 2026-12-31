@@ -2,7 +2,6 @@
 // talked to, see cases.js.
 import { AsyncLocalStorage } from "async_hooks";
 import { allCases, caseFor, FIELDS, otherwise, Paths, presets } from "./cases.js";
-import { forgetFolder } from "./chat-folder.js";
 import { SftpFiles } from "./files.js";
 import { said } from "./said.js";
 import { closeShells, readyShell } from "./session.js";
@@ -59,9 +58,9 @@ async function use(conn, form) {
 /** Takes back what trying a form has left there, and here. */
 async function forget(conn) {
   await closeShells(conn);
-  await forgetFolder(conn).catch(() => {});
+  // Only what this has made itself: the conversation may have had its folder there for long.
   await conn.adapter.takeBack().catch(() => {});
-  for (const name of ["janForm", "janProblem", "janShells", "janFolder", "janBridge", "janEnvironment"]) delete conn[name];
+  for (const name of ["janForm", "janProblem", "janShells", "janFolder", "janKeep", "janEnvironment"]) delete conn[name];
 }
 
 /** Finds out how to talk to the computer of a new connection. */
@@ -78,10 +77,13 @@ export async function settle(conn) {
     return chosen.has(raw) ? use(conn, chosen.get(raw)) : undefined;
   }
   const problems = [];
+  conn.janIsTried = true;
   for (const { name, form } of allCases().filter(({ isTried }) => isTried)) {
     try {
       await use(conn, form);
       await readyShell(conn);
+      conn.janIsTried = false;
+      if (conn.janKeep) conn.janKeep();
       return undefined;
     } catch (error) {
       if (!conn.client.isConnected()) throw error;

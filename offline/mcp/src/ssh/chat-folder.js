@@ -58,7 +58,9 @@ async function make(conn, name) {
   await conn.adapter.mkdir(folder, undefined, limits.whileConnecting(20));
   const own = ownPart(fill, name, paths);
   // Without that, other conversations have the same one, and it stays.
-  if (own) note((all) => ((all[name] || (all[name] = { on: {} })).on[conn.key] = own));
+  conn.janKeep = () => own && note((all) => ((all[name] || (all[name] = { on: {} })).on[conn.key] = own));
+  // While a form is only tried, the folder may be another one next time: see settle in connection.js.
+  if (!conn.janIsTried) conn.janKeep();
   return folder;
 }
 
@@ -90,9 +92,6 @@ export function chatFolder(conn) {
     throw new Error(`The folder for this conversation cannot be made on that computer: ${message}`);
   });
 }
-
-/** As if it had not been made. */
-export const forgetFolder = (conn) => remove(conn, nameOf(here().id));
 
 /** A path the model has given: as it is, or in the folder of the conversation. */
 export async function remotePath(conn, value = ".") {

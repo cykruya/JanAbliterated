@@ -45,8 +45,8 @@ otherwise the one from JanAbliterated's own folder. Their first argument is the 
 ### SSH
 
 The **ssh** server ([ssh-remote-mcp](https://github.com/wcbup/ssh-remote-mcp)) lets a model work on another computer
-without giving it a [shell](/docs/desktop/shell) on yours. The other computer can run Linux, another Unix, or Windows
-with its OpenSSH server.
+without giving it a [shell](/docs/desktop/shell) on yours. It can be any computer with an SSH server: how to talk to it is
+up to you, with presets for Windows, Linux and macOS.
 
 <Steps>
 
@@ -69,27 +69,57 @@ If you turn the switch on, the model decides which computer it connects to and a
 address, the user name and the password: tell it in the chat, or in the instructions of the
 [assistant](/docs/desktop/assistants).
 
-#### Set up the shell
+#### Say how to talk to it
 
-**Shell program** is the same form as that of the shell on this computer, with the same presets, fields and macros. See
-[Choose the shell](/docs/desktop/shell#choose-the-shell) for what they mean. What is different here:
+The server knows no operating system and does not guess. Under **Cases by address** you say how to talk to which computer:
 
-- The programs are those of the other computer, and so are the environment variables in macros.
-- `$(CHATDIR)` is the folder of the chat on the other computer, by the same rule as on this one: every chat has its own, made
-  when it is first needed and deleted together with the chat. The shell starts in it, relative paths are in it, and files you
-  attach go there. On Windows, it is in `%APPDATA%\JanAbliterated\ssh-workspace\threads`, on others in
-  `~/.local/share/JanAbliterated/ssh-workspace/threads`. If there is no connection when you delete the chat, the folder is deleted
-  the next time JanAbliterated connects to that computer.
-- **Instructions** is told to the model before it knows what kind of computer it is. If **Shell** is a program of Windows,
-  it is also told to write for a login shell on others.
-- There are two more presets, **Linux / macOS** and the same with command file. They use the login shell of the account, whose path is in `$(SHELL)`, and
-  work with every usual one. With command file, Ctrl+C stops the whole command, but if a
-  function runs at that moment, not every shell skips the rest of it. Without, what comes after the part that runs still runs, also
-  on the same line.
-- If the other computer does not run Windows and **Shell** is a program of Windows, such as `powershell.exe`, the preset
-  **Linux / macOS with command file** is used instead. So with the default, both kinds of computers work.
-- A computer with Windows needs SFTP, which its OpenSSH server has. JanAbliterated reads, writes and searches files there with
-  it, and starts nothing but ssh-bridge and the shell you have set. On others, it uses `sh`, and SFTP if there is any.
+- Each case has **Addresses**: `[user@]host[:port]`, with `*` for anything and `?` for one character, separated by spaces.
+  `192.168.1.*` is a whole network, and `root@*.example.com:2222` is one account at one port of all computers of a domain. Both the
+  address as it was given and what `.ssh\config` makes of it count.
+- The first case with the address of the computer is used. **Move up** and **Move down** change the order.
+
+**If no case has the address** decides about all others:
+
+| Choice | What happens |
+| --- | --- |
+| **Try cases in this order** | The cases for which **Try this if no case has the address** is on are tried from top to bottom, until a shell is ready. What a failed attempt has put on the other computer is deleted again |
+| **Refuse to connect** | There is no connection |
+| **Let the model find out** | The model can run commands there with the tool `ssh_probe`, as the SSH server itself runs them, and then fill in the form below with `ssh_connect`. This is kept until the server ends |
+
+At first, there are two cases without an address, **Windows** and **Linux / macOS**, which are tried in this order. So most
+computers work without a setting. With an address in the right case, connecting takes less time.
+
+If you use computers of many kinds and want to keep them apart, you can also add this server more than once, each with
+settings of its own.
+
+#### Fill in the form of a case
+
+A preset fills in all of it, and you can change every field. **Shell program** is the same form as that of the shell on
+this computer. See [Choose the shell](/docs/desktop/shell#choose-the-shell) for what the fields mean. The programs are those of
+the other computer, and so are the environment variables in macros. **Linux / macOS** and the same with command file use the
+login shell of the account, whose path is in `$(SHELL)`, and work with every usual one. With command file, Ctrl+C stops the whole
+command, but if a function runs at that moment, not every shell skips the rest of it. Without, what comes after the part that
+runs still runs, also on the same line.
+
+**Files and folders** says how the other computer writes its paths. Files are read, written and searched with SFTP, on every
+computer:
+
+| Field | Windows | Linux / macOS | Meaning |
+| --- | --- | --- | --- |
+| **Path separator** | `\` | `/` | What is between the folders in a path |
+| **Absolute paths** | `?:* \* /*` | `/*` | What a path looks like that is not in the folder of the chat |
+| **Path for SFTP** | `/$(PATH)` | `$(PATH)` | How SFTP wants to have a path. `$(PATH)` is the path with `/` between the folders |
+| **SFTP server commands** | the places OpenSSH is in | – | How to start SFTP if the SSH server cannot do it by itself, one command on each line |
+| **Chat folder** | `$(HOME)\AppData\Roaming\…` | `$(HOME)/.local/share/…` | The folder of the chat |
+
+- The shell starts in the **Chat folder**, relative paths are in it, and files you attach go there. `$(HOME)` is the folder
+  SFTP begins in, and `$(CHATID)` is different in every chat. The folder is made when it is first needed and deleted together with the
+  chat, but only as far as `$(CHATID)` is in it: with a folder that all chats share, nothing is deleted. If there is no connection
+  when you delete the chat, that is done the next time.
+- Some SSH servers say no more than `/` when they are asked where SFTP begins. Then write the folders out instead of `$(HOME)`.
+- A computer without SFTP works as well, if **Chat folder** is empty, **Connection** is **One terminal** and **Write
+  commands to file** is off. The model then has the shell there, but not the tools for files.
+- A path in which a folder has the separator in its name cannot be written.
 
 #### Decide what happens to progress bars
 
@@ -100,19 +130,23 @@ progress bar is there only once. Turn it off to give the model exactly what was 
 #### Choose the connection
 
 An SSH server passes Ctrl+C on only where there is a terminal, and a terminal mixes what a command prints with what it takes
-to draw a screen. **Connection** is how JanAbliterated gets around that:
+to draw a screen. **Connection**, which each case has for itself, is how JanAbliterated gets around that:
 
 | Connection | How it works | What it needs there |
 | --- | --- | --- |
-| **ssh-bridge** | JanAbliterated puts a small program on the other computer, which starts the shell and presses Ctrl+C for it | Windows 2000 or later, Linux 2.4 or later with an x86, ARM, MIPS or RISC-V processor, or macOS |
-| **Two channels** | The shell is at a terminal, but reads and prints through another channel | `sh` and `mkfifo`, so it is not for Windows |
-| **One terminal** | Everything goes through one terminal | Nothing. On Windows, the output is hard to read and long lines are broken. On others, it is as with the other two |
+| **ssh-bridge** | JanAbliterated puts a small program on the other computer, which starts the shell and presses Ctrl+C for it | A program that runs there. JanAbliterated has it for Windows since 2000, for Linux since 2.4 with an x86, ARM, MIPS or RISC-V processor, and for macOS |
+| **Two channels** | The shell is at a terminal, but reads and prints through another channel | Commands for that. The presets for **Linux / macOS** have some, which need `sh` and `mkfifo` |
+| **One terminal** | Everything goes through one terminal | Nothing. On Windows, the output is hard to read and long lines are broken |
 
-- Leave it at **ssh-bridge** unless a command fails with a message that names it. Some computers do not let programs run that
-  come from outside, and a virus scanner may not like one it does not know.
-- ssh-bridge is less than 10 KB on Windows and Linux. It is in `AppData\Local\JanAbliterated` in the user folder there, on
-  others in `~/.local/share/JanAbliterated`, and stays there for the next time. You can delete it whenever nothing runs. Its
-  source is in `offline/bridge` in that of JanAbliterated.
+- **Bridge files** are the files of your computer that are put there. A name without a folder is one of those that come with
+  JanAbliterated. You can enter the full path of another program, such as one you have built from the source in `offline/bridge`
+  for a processor that is not in the list. It only has to speak the same protocol, which the beginning of `bridge.c` explains.
+- **Bridge folder** is where they go. With `$(BRIDGEHASH)` in its name, each version has a folder of its own, and the older one is
+  deleted. Some computers do not let programs run in the folder of the user: choose another one then.
+- **Bridge command** starts it. The preset for **Linux / macOS** asks `uname` for the processor and starts the program for that.
+- If the field for the files is empty, nothing is put there, and the command starts what you have put there yourself.
+- **Variable command** is for the connections without ssh-bridge, which cannot ask for environment variables. It prints the one
+  called `$(NAME)`.
 - With **Two channels**, there can be fewer shells at the same time, as an SSH server usually allows ten channels.
 
 #### Set limits
@@ -169,7 +203,7 @@ The server also works with computers of the time of Windows 2000 and Linux 2.4:
 
 - Ciphers and keys that `ssh` refuses today, such as `3des-cbc`, `diffie-hellman-group1-sha1` and `ssh-rsa`, are used if the
   other computer has nothing better. Anything newer comes first.
-- The first preset is for a shell that every Windows since 7 has. If it is older, choose one for the **Command Prompt**.
+- The case for **Windows** has a shell that every Windows since 7 has. If it is older, choose a preset for the **Command Prompt**.
 
 The first time, JanAbliterated accepts the key the other computer shows and remembers it in `.ssh\known_hosts` in your user folder.
 From then on it refuses to connect if the key is a different one. To check the key beforehand, connect once yourself

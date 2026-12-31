@@ -247,6 +247,7 @@ const PATCHES = {
         }, async (args, extra) => runTool("ssh_probe", args.target, { command: args.command }, async (ctx) => {
             const conn = await pool.acquire({ target: args.target });
             attachConnection(ctx, conn);
+            pool.assertWritable(conn, "ssh_probe");
             return okText(await probe(conn, args.command, extra.signal));
         }));
     }\n${all}`],

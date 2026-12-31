@@ -984,6 +984,12 @@ const tests = {
         const folder = `$(HOME)${windows ? "\\" : "/"}wrong`;
         await says(none("try", { ...wrong, isTried: true, chatFolder: `${folder}${windows ? "\\" : "/"}$(CHATID)` }, { ...right, address: "" }, { ...right, isTried: true }), /^\[new shell\]\r?\nhello/);
         assert.ok(!fs.existsSync(path.join(there, "wrong")));
+        // What the conversation has had there before stays.
+        const kept = path.join(chatFolder(), "kept.txt");
+        fs.writeFileSync(kept, "");
+        await says(none("try", { ...wrong, isTried: true }, { ...right, isTried: true }), /hello/);
+        await says(none("try", { ...wrong, isTried: true }), /None of the cases/);
+        fs.unlinkSync(kept);
         await says(none("try", { ...wrong, isTried: true }, right), /None of the cases[^]*wrong: [^]*no-such-shell(?![^]*right: )/);
         await says(none("try"), /None of the cases/);
         // The model looks for itself, and says how it is.
