@@ -277,6 +277,9 @@ static void limit_job(void) {
   SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
 }
 
+/** Neither Ctrl+C nor Ctrl+Break is for this. */
+static BOOL WINAPI ignore(DWORD event) { return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT; }
+
 static int start_shell(const char *name, struct part line, const char *where) {
   static WCHAR whole[LONG], given[LONG], dir[MAX_PATH];
   WCHAR *program = find(name), digits[16];
@@ -315,8 +318,7 @@ static int start_shell(const char *name, struct part line, const char *where) {
     CloseHandle(to_shell);
     return 0;
   }
-  /* Ctrl+C is not for this. */
-  SetConsoleCtrlHandler(0, TRUE);
+  SetConsoleCtrlHandler(ignore, TRUE);
   CloseHandle(from);
   CloseHandle(nothing);
   shell = it.hProcess;
@@ -348,27 +350,33 @@ static void end_input(void) {
   SetEvent(has_input);
 }
 
-/**
- * What that does depends on the console, as with a real keyboard: as a rule, Windows tells
- * all programs there. A program that wants to deal with the keys itself, as those of MSYS2 do,
- * turns that off, and gets the key instead.
- */
-static void press_ctrl_c(void) {
-  DWORD mode = 0, n;
-  if (GetConsoleMode(keyboard, &mode) && !(mode & ENABLE_PROCESSED_INPUT)) {
-    INPUT_RECORD keys[2];
-    memset(keys, 0, sizeof keys);
-    for (n = 0; n < 2; n++) {
-      keys[n].EventType = KEY_EVENT;
-      keys[n].Event.KeyEvent.bKeyDown = !n;
-      keys[n].Event.KeyEvent.wRepeatCount = 1;
-      keys[n].Event.KeyEvent.wVirtualKeyCode = 'C';
-      keys[n].Event.KeyEvent.wVirtualScanCode = 0x2E;
-      keys[n].Event.KeyEvent.uChar.UnicodeChar = 3;
-      keys[n].Event.KeyEvent.dwControlKeyState = LEFT_CTRL_PRESSED;
+/* Windows tells all programs at this console. */
+static void press_ctrl_c(void) { GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0); }
+static void press_ctrl_break(void) { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0); }
+
+/** What a program reads there, as if somebody had typed it. */
+static void type_keys(struct part keys) {
+  uint at = 0;
+  while (at < keys.length) {
+    DWORD number[6] = {0}, typed;
+    INPUT_RECORD key;
+    uint n = 0;
+    for (; at < keys.length && keys.bytes[at] != '\n'; at++) {
+      char c = keys.bytes[at];
+      if (c == ' ') n++;
+      else if (c >= '0' && c <= '9' && n < COUNT(number)) number[n] = number[n] * 10 + (c - '0');
     }
-    WriteConsoleInputW(keyboard, keys, 2, &n);
-  } else GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
+    at++;
+    memset(&key, 0, sizeof key);
+    key.EventType = KEY_EVENT;
+    key.Event.KeyEvent.bKeyDown = (BOOL)number[0];
+    key.Event.KeyEvent.wRepeatCount = (WORD)number[1];
+    key.Event.KeyEvent.wVirtualKeyCode = (WORD)number[2];
+    key.Event.KeyEvent.wVirtualScanCode = (WORD)number[3];
+    key.Event.KeyEvent.uChar.UnicodeChar = (WCHAR)number[4];
+    key.Event.KeyEvent.dwControlKeyState = number[5];
+    WriteConsoleInputW(keyboard, &key, 1, &typed);
+  }
 }
 
 /** Ends what the process has started, and then the process. */

@@ -47,6 +47,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::breaking::Break;
 use super::proc::{Process, ShellConfig};
 #[cfg(windows)]
 use crate::notes::note;
@@ -241,6 +242,7 @@ pub(super) struct Start<'a> {
     pub shell: &'a ShellConfig,
     pub cwd: &'a Path,
     pub env: Vec<(OsString, OsString)>,
+    pub breaking: Break,
     /// How long each step may take in which the elevated process does its part. The
     /// answer of the user is none of them.
     pub limit: Option<Duration>,
@@ -355,6 +357,8 @@ struct Request {
     verbatim: bool,
     dir: PathBuf,
     env: Vec<(String, String)>,
+    /// How to stop what it is at.
+    breaking: Break,
 }
 
 /// What each pipe of a shell is for.
@@ -585,6 +589,7 @@ mod win {
             verbatim: start.shell.verbatim,
             dir: without_verbatim_prefix(start.cwd),
             env: start.env.into_iter().map(|(k, v)| (string(k), string(v))).collect(),
+            breaking: start.breaking,
         };
         let server = |what: &str| {
             let to_shell = what == pipe::INPUT;
@@ -675,7 +680,8 @@ mod win {
                 let id = u64::from_le_bytes(body.try_into().map_err(|_| "no id".to_string())?);
                 if tag == tag::INTERRUPT {
                     if let Some(shell) = shells.get(&id) {
-                        interrupt(unsafe { GetProcessId(shell.process.as_raw_handle() as HANDLE) });
+                        let pid = unsafe { GetProcessId(shell.process.as_raw_handle() as HANDLE) };
+                        interrupt(pid, &shell.breaking);
                     }
                 } else if let Some(shell) = shells.remove(&id) {
                     shell.end(tag == tag::KILL);
@@ -715,7 +721,7 @@ mod win {
             }
             .spawn()?;
             let ends = console::EndsOnDrop(started.process.try_clone()?);
-            let shell = Shell::new(&started.process)?;
+            let shell = Shell::new(&started.process, request.breaking.clone())?;
             std::mem::forget(ends);
             Ok((started, shell))
         };
@@ -739,23 +745,24 @@ mod win {
         }
     }
 
-    /// What it takes to end a shell. If the killer goes without that, Windows ends
+    /// What it takes to stop and to end a shell. If the killer goes without that, Windows ends
     /// it, with all it has started.
     struct Shell {
         process: OwnedHandle,
         job: OwnedHandle,
+        breaking: Break,
     }
 
     impl Shell {
         /// The shell has not been told to do anything yet, so whatever it will start
         /// is going to be in the job, too.
-        fn new(process: &OwnedHandle) -> io::Result<Shell> {
+        fn new(process: &OwnedHandle, breaking: Break) -> io::Result<Shell> {
             let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if job.is_null() {
                 return Err(io::Error::last_os_error());
             }
             let job = unsafe { OwnedHandle::from_raw_handle(job as _) };
-            let shell = Shell { process: process.try_clone()?, job };
+            let shell = Shell { process: process.try_clone()?, job, breaking };
             shell.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
             let (job, process) = (shell.job.as_raw_handle(), shell.process.as_raw_handle());
             if unsafe { AssignProcessToJobObject(job as HANDLE, process as HANDLE) } == 0 {

@@ -2,11 +2,12 @@
 // The part of it that is about the shell is that of Settings > Shell in Jan, and works in the
 // same way: src-tauri/plugins/tauri-plugin-agent-tools/src/tools/terminal.rs.
 import { randomBytes } from "crypto";
+import { breaking } from "./break-event.js";
 import { likely } from "./cases.js";
 import { expand, macro, macros, replaced } from "./macros.js";
 
 /** The fields that make up what the shell reads. */
-const TEXTS = ["shell", "parameters", "initialize", "prefix", "postfix", "terminator", "interrupt"];
+const TEXTS = ["shell", "parameters", "initialize", "prefix", "postfix", "terminator", "breakKeys", "interrupt"];
 const OWN = ["RNG", "CHATDIR", "PIPE", "COMMANDFILE", "COMMANDEXT", "TERMINATERESPONSE"];
 
 /** The environment variables the form asks for. */
@@ -43,10 +44,14 @@ export class Terminal {
     return expand(text, { CHATDIR: this.folder, ...own }, this.environment);
   }
 
-  /** The program and the rest of its command line. */
+  /** The program, the rest of its command line, and how to stop what it is at. */
   program() {
     const own = { RNG: number, PIPE };
-    return { program: this.expand(this.form.shell, own).trim().replace(/^"(.*)"$/, "$1").trim(), parameters: this.expand(this.form.parameters, own).trim() };
+    return {
+      program: this.expand(this.form.shell, own).trim().replace(/^"(.*)"$/, "$1").trim(),
+      parameters: this.expand(this.form.parameters, own).trim(),
+      breaking: breaking(this.form.breakEvent, this.expand(this.form.breakKeys, own)),
+    };
   }
 
   /** `text` with all its lines ending as the user has set, also the last one. */

@@ -162,6 +162,7 @@ static int start_shell(const char *name, struct part line, const char *where) {
       signal(SIGTERM, SIG_DFL);
       signal(SIGHUP, SIG_DFL);
       signal(SIGINT, SIG_DFL);
+      signal(SIGQUIT, SIG_DFL);
       execve("/bin/sh", arguments, environment);
       _exit(127);
     }
@@ -193,7 +194,12 @@ static void give(const char *bytes, uint count) {
 
 static void end_input(void) { input_ends = 1; }
 
+/* The signals those keys stand for at a terminal. */
 static void press_ctrl_c(void) { kill(-shell, SIGINT); }
+static void press_ctrl_break(void) { kill(-shell, SIGQUIT); }
+
+/** There is no terminal at which anybody would read them. */
+static void type_keys(struct part keys) { (void)keys; }
 
 static void kill_shell(void) { kill(-shell, SIGKILL); }
 

@@ -158,6 +158,28 @@ await test("presses Ctrl+C, and the shell stays", async (it) => {
     await it.prints("later");
   }
 });
+await test("presses Ctrl+Break", async (it) => {
+  it.send("S", shell, line, here);
+  await it.heard("ready");
+  it.send("I", windows ? `ping -n 4 127.0.0.1${end}` : "trap : QUIT; sh -c 'trap \"echo told; exit\" QUIT; echo TTL=; while :; do sleep 0.1; done'\n");
+  await it.prints("TTL=");
+  it.send("B");
+  await it.prints(windows ? "Control-Break" : "told");
+  it.send("I", `echo later${end}`);
+  await it.prints("later");
+});
+await test("types keys where there is a console", async (it) => {
+  it.send("S", shell, line, here);
+  await it.heard("ready");
+  if (windows) {
+    it.send("I", `powershell -NoProfile -Command "'on'; 1..2 | %{ $k = [Console]::ReadKey($true); 'told ' + $k.Modifiers + ' ' + $k.Key }" <CON${end}`);
+    await it.prints("on\r\n");
+    it.send("T", "1 1 70 33 102 2\n1 1 88 0 120 0");
+    assert.match(await it.prints(" X"), /told Alt F\n/);
+  } else it.send("T", "1 1 0 0 3 0");
+  it.send("I", `echo later${end}`);
+  await it.prints("later");
+});
 await test("ends it all when nobody is there any more", async (it) => {
   it.send("S", shell, line, here);
   await it.heard("ready");

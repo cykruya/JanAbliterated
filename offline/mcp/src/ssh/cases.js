@@ -18,6 +18,8 @@ export const FIELDS = {
   prefix: "PREFIX",
   postfix: "POSTFIX",
   terminator: "TERMINATOR",
+  breakEvent: "BREAK_EVENT",
+  breakKeys: "BREAK_KEYS",
   interrupt: "INTERRUPT",
   instructions: "INSTRUCTIONS",
   connection: "CONNECTION",

@@ -133,8 +133,9 @@ export class Bridge extends Remote {
     return (await this.channel.heard("value"))[1];
   }
 
-  async start({ program, parameters, folder }) {
+  async start({ program, parameters, folder, breaking }) {
     if (!program) throw missing();
+    this.breaking = breaking;
     this.tell("S", program, parameters.replace(/\s*\r?\n\s*/g, " "), folder || ".");
     const [word, why] = await this.channel.heard("ready", "missing", "failed");
     if (word === "missing") throw missing(program);
@@ -151,9 +152,12 @@ export class Bridge extends Remote {
   endInput() {
     this.tell("E");
   }
-  /** Presses Ctrl+C, with the answer at hand to what the shell may ask then. */
+  /** Presses Ctrl+C, or does what the user has chosen instead, with the answer at hand to what the shell may ask then. */
   interrupt(answer) {
-    this.tell("C", ...(answer ? [answer.name, answer.text] : []));
+    const { event, keys } = this.breaking;
+    if (answer) this.tell("F", answer.name, answer.text);
+    if (event === "keys") this.tell("T", keys.map((key) => key.join(" ")).join("\n"));
+    else this.tell(event === "ctrl-break" ? "B" : "C");
   }
   leave() {
     this.channel.send();

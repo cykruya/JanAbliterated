@@ -23,6 +23,7 @@ mod windows {
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
+    use tauri_plugin_agent_tools::tools::breaking::BreakEvent;
     use tauri_plugin_agent_tools::tools::elevated::{Elevation, ShellMode};
     use tauri_plugin_agent_tools::tools::shell::{self, ShellContext};
     use tauri_plugin_agent_tools::tools::terminal::{preset, Terminal};
@@ -346,6 +347,27 @@ mod windows {
                 wrong.push(command);
             }
             let _ = std::fs::remove_file(&no);
+        }
+        // Or whatever the user has chosen instead. The keys go to whoever reads them there.
+        let node = "@node -e \"process.on('SIGBREAK', () => { console.log('told'); process.exit(4) }); console.log('on'); setTimeout(() => {}, 60000)\"";
+        let reads = "@powershell -NoProfile -Command \"'on'; 1..2 | %% { $k = [Console]::ReadKey($true); 'told ' + $k.Modifiers + ' ' + $k.Key }\" <CON";
+        let alt_f_x = "bKeyDown=1 wVirtualKeyCode=0x46 wVirtualScanCode=0x21 UnicodeChar=0x66 dwControlKeyState=0x02\n\
+                       bKeyDown=1, wVirtualKeyCode=88, UnicodeChar=0x78";
+        for (command, break_event, keys, told) in [
+            (node, BreakEvent::CtrlBreak, "", &["told"][..]),
+            (reads, BreakEvent::Keys, alt_f_x, &["told Alt F", " X"]),
+        ] {
+            let terminal = Terminal { break_event, break_keys: keys.into(), ..preset("cmd-file").unwrap() };
+            let run = |command, timeout| shell.run_with(terminal.clone(), "break", command, timeout);
+            let out = run(command, 6);
+            let started = out.starts_with("on\n\n[Still running");
+            let stopped = shell.stop("break");
+            let next = run("@echo next", 90);
+            eprintln!("  {break_event:?}: {out:?}, stopped: {stopped:?}, then: {next:?}");
+            if !(started && told.iter().all(|text| stopped.contains(text)) && next == "next\n\nExit code: 0") {
+                wrong.push(command);
+            }
+            session::close(Some("break"));
         }
         // A program that wants to clean up hears of it once, and is not hurried by a second.
         let count = "let n = 0\nprocess.on('SIGINT', () => n++)\nconsole.log('on')\n\

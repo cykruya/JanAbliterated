@@ -1115,7 +1115,9 @@ const tests = {
       // On Windows, windows-host.mjs does that.
       for (const way of windows ? [] : ["two-channels", "terminal"]) {
         await test(`can do without ssh-bridge: ${way}`, async () => {
-          await withServer(ssh(withForm({ ...preset("unix-file"), connection: way })), async (server) => {
+          // Of the keys, the terminal gets what they write.
+          const keys = { breakEvent: "keys", breakKeys: "bKeyDown=1, wVirtualKeyCode=0x43, UnicodeChar=0x03\nbKeyDown=0 UnicodeChar=0x41" };
+          await withServer(ssh(withForm({ ...preset("unix-file"), connection: way, ...(way === "terminal" ? keys : {}) })), async (server) => {
             assert.match(await server.call("ssh_exec", { command: "cd /; x='a  b'; echo 'some é output'; echo some error >&2; (exit 3)" }), /^\[new shell\]\nsome é output\nsome error\n\nExit code: 3$/);
             assert.match(await server.call("ssh_exec", { command: "pwd; echo \"$x\"" }), /^\/\na  b\n\nExit code: 0$/);
             assert.match(await server.call("ssh_exec", { command: `echo ${"x".repeat(60_000)} | wc -c` }), /^60001\n/);
@@ -1153,6 +1155,20 @@ const tests = {
           server.send({ method: "notifications/cancelled", params: { requestId } });
           assert.match(await server.call("ssh_exec", tell), /^is 8\r?\n/);
         });
+      });
+
+      // On Windows, windows-host.mjs does that.
+      if (!windows) await test("stops a command in the way the user has chosen", async () => {
+        const command = `sh -c 'trap "echo quit; exit 4" QUIT; echo on; while :; do sleep 0.1; done'`;
+        const usual = preset("unix-file");
+        const form = { ...usual, initialize: `${usual.initialize}\ntrap : QUIT`, breakEvent: "ctrl-break" };
+        await withServer(ssh(withForm(form)), async (server) => {
+          const text = await server.callError("ssh_exec", { command: `x=5; ${command}`, timeout_seconds: 1 });
+          assert.match(text, /\non\n(Quit.*\n)?quit\n\nExit code: 4$/);
+          assert.match(await server.call("ssh_exec", { command: 'echo "$x"' }), /^5\n/);
+        });
+        const keys = { ...usual, breakEvent: "keys", breakKeys: "bKeyDown=1 UnicodeChar=0x03\n\nCtrl+C" };
+        await withServer(ssh(withForm(keys)), async (server) => assert.match(await server.callError("ssh_exec", { command: "echo" }), /stopped with a key event that is none: Ctrl\+C\./));
       });
 
       await test("lets the model open as many shells as the user allows, each with a connection of its own", async () => {

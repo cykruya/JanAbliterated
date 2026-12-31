@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use super::breaking::{keys, Break, BreakEvent};
 use super::proc::{self, ShellConfig};
 use crate::macros::{fill, mentions};
 use crate::notes::note;
@@ -43,6 +44,10 @@ pub struct Terminal {
     /// Tells the end of the output. Without a terminator there is nothing to tell it but the end of
     /// the shell itself, so that every command gets one of its own.
     pub terminator: String,
+    /// How a command is stopped.
+    pub break_event: BreakEvent,
+    /// For [`BreakEvent::Keys`]: which ones, see [`keys`].
+    pub break_keys: String,
     /// What to write to the [`TERMINATERESPONSE`] when a command is stopped with Ctrl+C, for a
     /// shell that then asks something. May have several lines.
     pub interrupt: String,
@@ -91,6 +96,8 @@ pub struct Preset {
     prefix: Vec<String>,
     postfix: Vec<String>,
     terminator: String,
+    break_event: BreakEvent,
+    break_keys: Vec<String>,
     interrupt: Vec<String>,
     instructions: String,
 }
@@ -107,6 +114,8 @@ impl Preset {
             prefix: self.prefix.join("\n"),
             postfix: self.postfix.join("\n"),
             terminator: self.terminator.clone(),
+            break_event: self.break_event,
+            break_keys: self.break_keys.join("\n"),
             interrupt: self.interrupt.join("\n"),
             instructions: self.instructions.clone(),
         }
@@ -207,6 +216,19 @@ impl Terminal {
         Ok(ShellConfig::new(program, &expand(&self.parameters, &value)))
     }
 
+    /// What to do to stop a command. The error is about the first line that is no key event.
+    pub(crate) fn breaking(&self) -> Result<Break, String> {
+        Ok(match self.break_event {
+            BreakEvent::CtrlC => Break::CtrlC,
+            BreakEvent::CtrlBreak => Break::CtrlBreak,
+            BreakEvent::Keys => {
+                let text = expand(&self.break_keys, &|_| None);
+                let no_key = |line| format!("its Break event has a line that is no key event: {line}");
+                Break::Keys(keys(&text).map_err(no_key)?)
+            }
+        })
+    }
+
     /// The form for the command with this number, whose files are in `folder`.
     pub(super) fn frame(&self, chat: &Path, folder: &Path, number: &str) -> Terminal {
         self.expand(&|name| match name {
@@ -227,6 +249,7 @@ impl Terminal {
             prefix: expand(&self.prefix, value),
             postfix: expand(&self.postfix, value),
             terminator: expand(&self.terminator, value),
+            break_keys: expand(&self.break_keys, value),
             interrupt: expand(&self.interrupt, value),
             instructions: expand(&self.instructions, value),
             ..self.clone()
@@ -276,7 +299,9 @@ impl Terminal {
 #[cfg(all(test, unix))]
 pub(crate) fn unix_preset(id: &str, shell: &str) -> Terminal {
     let parameters = "--norc --noprofile --noediting -i".into();
-    Terminal { shell: shell.into(), parameters, ..preset(id).expect("there") }
+    // There is no console here that could take a key.
+    let break_event = BreakEvent::CtrlC;
+    Terminal { shell: shell.into(), parameters, break_event, ..preset(id).expect("there") }
 }
 
 #[cfg(test)]
@@ -363,6 +388,20 @@ mod tests {
     }
 
     #[test]
+    fn the_user_chooses_how_to_stop_a_command() {
+        let form = |break_event, keys: &str| Terminal { break_event, break_keys: keys.into(), ..Default::default() };
+        let of = |event, keys| form(event, keys).breaking();
+        // Those of another choice stay in the form.
+        assert_eq!(of(BreakEvent::CtrlC, "no key"), Ok(Break::CtrlC));
+        assert_eq!(of(BreakEvent::CtrlBreak, ""), Ok(Break::CtrlBreak));
+        let Break::Keys(keys) = of(BreakEvent::Keys, "bKeyDown=1$(NOTHING) UnicodeChar=3").unwrap() else { panic!() };
+        assert_eq!((keys.len(), keys[0].unicode_char), (1, 3));
+        assert!(of(BreakEvent::Keys, "Ctrl+C").unwrap_err().ends_with(": Ctrl+C"));
+        let saved: Terminal = serde_json::from_str(r#"{"breakEvent":"ctrl-break"}"#).unwrap();
+        assert_eq!(saved.break_event, BreakEvent::CtrlBreak);
+    }
+
+    #[test]
     fn the_settings_show_what_comes_out() {
         let (values, macros) = preset("cmd-file").unwrap().evaluated(Path::new("/chats/1"), Path::new("/temp"));
         let of = |name| &macros.iter().find(|(own, _)| *own == name).unwrap().1;
@@ -383,16 +422,18 @@ mod tests {
             assert!(terminal.stays() && mentions(&terminal.terminator, RNG), "{}", preset.name);
             assert!(terminal.postfix.contains(&terminal.terminator), "{}", preset.name);
             // Nothing to be mistaken for a macro by accident.
-            let Terminal { parameters, initialize, prefix, postfix, interrupt, .. } = &terminal;
+            let Terminal { parameters, initialize, prefix, postfix, break_keys, interrupt, .. } = &terminal;
             assert!(interrupt.is_empty() || terminal.wants_response(), "{}", preset.name);
             assert_eq!(terminal.write_to_file, mentions(prefix, COMMANDFILE), "{}", preset.name);
+            assert_eq!(terminal.break_event == BreakEvent::Keys, !break_keys.is_empty(), "{}", preset.name);
+            assert!(terminal.breaking().is_ok(), "{}", preset.name);
             assert!(terminal.instructions.starts_with("Commands "), "{}", preset.name);
             // Two for each shell: what is typed, and what is in a file.
             let (id, name) = (preset.id.trim_end_matches("-file"), &preset.name);
             assert_eq!(terminal.write_to_file, id != preset.id, "{name}");
             assert_eq!(terminal.write_to_file, name.ends_with(" with command file"), "{name}");
             assert!(super::preset(id).is_some(), "{name}");
-            for (_, _, name) in [parameters, initialize, prefix, postfix, interrupt]
+            for (_, _, name) in [parameters, initialize, prefix, postfix, break_keys, interrupt]
                 .into_iter()
                 .flat_map(|text| macros(text))
             {

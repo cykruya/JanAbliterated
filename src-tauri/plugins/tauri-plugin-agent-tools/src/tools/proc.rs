@@ -16,6 +16,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(unix)]
 use tokio::process::Command;
 
+use super::breaking::Break;
 #[cfg(windows)]
 use super::console;
 
@@ -250,8 +251,8 @@ pub(super) type Exit = Pin<Box<dyn Future<Output = Option<i32>> + Send>>;
 /// Ends a process, with everything it has started if `true`.
 pub(super) type Kill = Arc<dyn Fn(bool) + Send + Sync>;
 
-/// Presses Ctrl+C for a process and all that it has started. What they do then is up to
-/// them.
+/// Presses Ctrl+C for a process and all that it has started, or does what the user has chosen
+/// instead of that. What they do then is up to them.
 pub(super) type Interrupt = Arc<dyn Fn() + Send + Sync>;
 
 /// Stands in the arguments of a shell for the number of a handle that is open for
@@ -278,6 +279,7 @@ pub(super) fn open(
     cfg: &ShellConfig,
     cwd: &Path,
     env: Vec<(OsString, OsString)>,
+    breaking: Break,
 ) -> std::io::Result<Process> {
     #[cfg(unix)]
     use std::os::fd::OwnedFd as Owned;
@@ -296,7 +298,7 @@ pub(super) fn open(
         output: Box::new(tokio::process::ChildStdout::from_std(output)?),
         exit,
         kill: Arc::new(move |tree| if tree { kill_tree(pid) } else { kill_process(pid) }),
-        interrupt: Arc::new(move || interrupt(pid)),
+        interrupt: Arc::new(move || interrupt(pid, &breaking)),
     })
 }
 
@@ -354,24 +356,32 @@ fn start(
     Ok((started.pid, Box::pin(exit)))
 }
 
-/// Press Ctrl+C for the process `pid`, which [`open`] has started, and what that has.
+/// Stop what the process `pid`, which [`open`] has started, and what that has are at. There is no
+/// console here, but signals for the same keys.
 #[cfg(unix)]
-fn interrupt(pid: u32) {
+fn interrupt(pid: u32, breaking: &Break) {
     use nix::sys::signal::{killpg, Signal};
-    let _ = killpg(nix::unistd::Pid::from_raw(pid as i32), Signal::SIGINT);
+    let signal = match breaking {
+        Break::CtrlC => Signal::SIGINT,
+        Break::CtrlBreak => Signal::SIGQUIT,
+        // Nobody would read them.
+        Break::Keys(_) => return,
+    };
+    let _ = killpg(nix::unistd::Pid::from_raw(pid as i32), signal);
 }
 
-/// Press Ctrl+C for the process `pid`, which has a [console](super::console) of its own, and what that has
-/// started. Only a process that is at the same console can do that, and Jan is at
+/// Stop what the process `pid`, which has a [console](super::console) of its own, and what that has
+/// started are at. Only a process that is at the same console can do that, and Jan is at
 /// another one or at none. So this very binary is started to do it.
 #[cfg(windows)]
-pub(super) fn interrupt(pid: u32) {
+pub(super) fn interrupt(pid: u32, breaking: &Break) {
     use std::os::windows::process::CommandExt;
     use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
     let Ok(jan) = std::env::current_exe() else { return };
+    let Ok(breaking) = serde_json::to_string(breaking) else { return };
     // If that fails, the command goes on, which is what the model is told then.
     let _ = std::process::Command::new(jan)
-        .args([INTERRUPT_FLAG, &pid.to_string()])
+        .args([INTERRUPT_FLAG, &pid.to_string(), &breaking])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -380,9 +390,9 @@ pub(super) fn interrupt(pid: u32) {
 }
 
 #[cfg(windows)]
-const INTERRUPT_FLAG: &str = "--internal-ctrl-c";
+const INTERRUPT_FLAG: &str = "--internal-break";
 
-/// Press Ctrl+C and exit, if this process was started for that. Returns at once on an
+/// Do that and exit, if this process was started for it. Returns at once on an
 /// ordinary start.
 #[cfg(windows)]
 pub fn run_helper_if_requested() {
@@ -390,15 +400,17 @@ pub fn run_helper_if_requested() {
     if args.next().as_deref() != Some(INTERRUPT_FLAG) {
         return;
     }
-    let pressed = args.next().and_then(|pid| pid.parse().ok()).is_some_and(press_ctrl_c);
-    std::process::exit(if pressed { 0 } else { 1 });
+    let pid = args.next().and_then(|pid| pid.parse().ok());
+    let breaking = args.next().and_then(|text| serde_json::from_str(&text).ok());
+    let done = pid.zip(breaking).is_some_and(|(pid, breaking)| break_at_console_of(pid, &breaking));
+    std::process::exit(if done { 0 } else { 1 });
 }
 
 #[cfg(not(windows))]
 pub fn run_helper_if_requested() {}
 
 #[cfg(windows)]
-fn press_ctrl_c(pid: u32) -> bool {
+fn break_at_console_of(pid: u32, breaking: &Break) -> bool {
     use windows_sys::Win32::System::Console::{AttachConsole, FreeConsole};
     // In the AppContainer, `pid` is only the one that waits for the shell.
     let shell = started_by_helper(pid).unwrap_or(pid);
@@ -406,7 +418,7 @@ fn press_ctrl_c(pid: u32) -> bool {
         FreeConsole();
         AttachConsole(shell) != 0
     };
-    attached && console::press_ctrl_c()
+    attached && console::break_with(breaking)
 }
 
 /// The process that `pid` has started, if that is a helper of the AppContainer, which is

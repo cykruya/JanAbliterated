@@ -106,12 +106,15 @@ export function ready(conn) {
 
 const names = () => [...new Set([...allCases(), ...presets].map(({ name }) => name))];
 
+/** What there is to choose from. */
+const CHOICES = { lineEnd: "lf, crlf, cr", breakEvent: "ctrl-c, ctrl-break, keys", connection: "bridge, two-channels, terminal" };
+
 /** What the model can fill in: the fields as the settings page explains them. `z` is its zod. */
 export const settingsFor = (z, texts) =>
   z
     .object({
       like: z.string().optional().describe(`Take all of these from one that is known, and give only those that are different. By name: ${names().join("; ")}`),
-      ...Object.fromEntries(Object.keys(FIELDS).map((field) => [field, z.string().optional().describe(texts[`${field}Desc`] + (field === "connection" ? " One of: bridge, two-channels, terminal." : ""))])),
+      ...Object.fromEntries(Object.keys(FIELDS).map((field) => [field, z.string().optional().describe(texts[`${field}Desc`] + (CHOICES[field] ? ` One of: ${CHOICES[field]}.` : ""))])),
     })
     .optional()
     .describe("How to talk to a computer the user has no settings for. Find out what it is with ssh_probe first.");

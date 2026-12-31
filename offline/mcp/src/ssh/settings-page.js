@@ -10,6 +10,7 @@ import texts from "./settings-page/texts.json";
 import { variableOf } from "../lib/said.js";
 import { PREFIX } from "./said.js";
 import said from "./said.json";
+import { KEY } from "./break-event.js";
 import { FIELDS, presets } from "./cases.js";
 import { FIRST } from "./presets.js";
 
@@ -31,6 +32,7 @@ const html = () =>
     .replace("/*presets*/[]", () => inPage(presets))
     .replace("/*first*/[]", () => inPage(FIRST))
     .replace("/*variables*/{}", () => inPage(FIELDS))
+    .replace('/*key*/""', () => inPage(KEY))
     .replace("/*said*/[]", () => inPage(Object.entries(said).map(([id, text]) => [variableOf(PREFIX, id), text])))
     .replace("/*settings*/{}", () => inPage(settings()));
 

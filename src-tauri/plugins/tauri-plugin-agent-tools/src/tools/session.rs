@@ -26,6 +26,7 @@ use super::elevated::{self, Elevation};
 use super::calls;
 use super::jail;
 use super::shell::{open_new, Ending, Output};
+use super::breaking::Break;
 use super::proc::{self, Interrupt, Kill, Listed, Process, ShellConfig};
 use super::terminal::{self, Terminal};
 use super::ShellLimits;
@@ -110,6 +111,8 @@ pub(super) struct Wanted {
     pub terminal: Terminal,
     /// Its program, already in the wrapper of the sandbox, if there is one.
     pub shell: ShellConfig,
+    /// How to stop a command.
+    pub breaking: Break,
     pub elevation: Option<Elevation>,
     /// The folder of the chat.
     pub cwd: PathBuf,
@@ -162,10 +165,11 @@ pub(super) async fn open(
     let is_wanted = || is_wanted(thread, stops);
     let process = match &wanted.elevation {
         Some(elevation) => {
-            let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env, limit: limits.start() };
+            let breaking = wanted.breaking.clone();
+            let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env, breaking, limit: limits.start() };
             elevated::start(start, elevation, thread, &is_wanted).await
         }
-        None => proc::open(&wanted.shell, &wanted.cwd, env).map_err(|e| e.to_string()),
+        None => proc::open(&wanted.shell, &wanted.cwd, env, wanted.breaking.clone()).map_err(|e| e.to_string()),
     };
     let process = process.map_err(failed)?;
     // From here on, Stop finds it.
@@ -824,6 +828,7 @@ mod tests {
         Wanted {
             terminal,
             shell: ShellConfig::new("x.exe".into(), ""),
+            breaking: Break::CtrlC,
             elevation: None,
             cwd: folder.to_path_buf(),
             folder: folder.to_path_buf(),
@@ -881,6 +886,7 @@ mod tests {
     mod with_real_shells {
         use super::super::*;
         use crate::tools::shell::{self, Sandbox, ShellContext};
+        use crate::tools::breaking::BreakEvent;
         use crate::tools::terminal::unix_preset;
         use std::sync::atomic::Ordering;
         use serde_json::json;
@@ -1493,6 +1499,24 @@ mod tests {
                 assert_eq!(chat.run(get).await, "5\n\nExit code: 0", "{shell}");
             }
             assert!(!runs("sleep 75.25"));
+        }
+
+        #[tokio::test]
+        async fn the_user_chooses_what_stops_a_command() {
+            let Some(mut chat) = Chat::new("bash-file") else { return };
+            chat.terminal.break_event = BreakEvent::CtrlBreak;
+            let command = "sh -c 'trap \"echo quit; exit 4\" QUIT; echo on; while :; do sleep 0.1; done'";
+            let out = chat.run_for(command, 1).await;
+            assert!(out.contains("on\n\n[Still running"), "{out}");
+            assert!(chat.rest(true, 30).await.ends_with("quit\n\nExit code: 4"));
+            // Which shell that is, and how it is stopped, stays until its end.
+            chat.terminal.break_event = BreakEvent::Keys;
+            chat.terminal.break_keys = "Ctrl+C".into();
+            assert!(chat.run_for(command, 1).await.contains("[Still running"));
+            assert!(chat.rest(true, 30).await.ends_with("quit\n\nExit code: 4"));
+            chat.run("exit").await;
+            let out = chat.run("echo").await;
+            assert!(out.contains("Break event has a line that is no key event: Ctrl+C. Tell the user."), "{out}");
         }
 
         /// As cmd does within a batch file.

@@ -18,6 +18,7 @@
 #define POLLNVAL 32
 #define SIGHUP 1
 #define SIGINT 2
+#define SIGQUIT 3
 #define SIGKILL 9
 #define SIGPIPE 13
 #define SIGTERM 15

@@ -22,7 +22,10 @@
  *   E                       the end of its input
  *   F name bytes            write a file in the folder for that
  *   D name                  delete it
- *   C [name bytes]          press Ctrl+C, after writing to that file
+ *   C                       press Ctrl+C
+ *   B                       press Ctrl+Break
+ *   T keys                  type these keys, where there is a console: one on each line, as the six
+ *                           numbers of a KEY_EVENT_RECORD of Windows
  *   K                       end the shell and all it has started
  *   Q name                  ask for an environment variable
  *   A path                  ask how to write that path in ASCII
@@ -96,6 +99,8 @@ static void end_input(void);
 static void write_file(const char *name, struct part content);
 static void delete_file(const char *name);
 static void press_ctrl_c(void);
+static void press_ctrl_break(void);
+static void type_keys(struct part keys);
 static void kill_shell(void);
 
 /* ---------------------------------------------------------- messages -- */
@@ -157,10 +162,9 @@ static void handle(char what, struct part *part, uint parts) {
   if (what == 'I' && parts == 1) give(part[0].bytes, part[0].length);
   else if (what == 'E') end_input();
   else if (what == 'K') kill_shell();
-  else if (what == 'C') {
-    if (parts == 2 && is_name(part[0].bytes)) write_file(part[0].bytes, part[1]);
-    press_ctrl_c();
-  }
+  else if (what == 'C') press_ctrl_c();
+  else if (what == 'B') press_ctrl_break();
+  else if (what == 'T' && parts == 1) type_keys(part[0]);
 }
 
 /** Takes what has come, and does what is complete. */

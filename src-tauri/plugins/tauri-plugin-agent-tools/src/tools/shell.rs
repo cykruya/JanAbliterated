@@ -95,9 +95,9 @@ pub async fn open(ctx: &ShellContext<'_>) -> Result<u64, String> {
     if !ctx.workspace.is_dir() {
         return Err(format!("ERROR: working directory does not exist: {}", ctx.workspace.display()));
     }
-    let chosen = ctx.terminal.program(ctx.workspace).map_err(|e| {
-        format!("ERROR: {}", note("shellUnusable", &[e.into()]))
-    })?;
+    let unusable = |e: String| format!("ERROR: {}", note("shellUnusable", &[e.into()]));
+    let chosen = ctx.terminal.program(ctx.workspace).map_err(unusable)?;
+    let breaking = ctx.terminal.breaking().map_err(unusable)?;
     let policy = ctx.sandbox.map(|sandbox| jail::Policy {
         workspace: ctx.workspace.to_path_buf(),
         scratch_root: Some(sandbox.scratch.to_path_buf()),
@@ -121,6 +121,7 @@ pub async fn open(ctx: &ShellContext<'_>) -> Result<u64, String> {
     let wanted = Wanted {
         terminal: ctx.terminal.clone(),
         shell,
+        breaking,
         elevation: ctx.elevation.clone().filter(|_| policy.is_none()),
         cwd: ctx.workspace.to_path_buf(),
         folder: ctx.sandbox.map_or_else(std::env::temp_dir, |s| s.scratch.to_path_buf()),

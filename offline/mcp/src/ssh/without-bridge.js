@@ -2,6 +2,7 @@
 // where there is a terminal, but what goes through a terminal is not what the shell has
 // printed: it is broken into lines of the terminal, and there are signs in it that tell how to
 // draw a screen. The user chooses between two ways to live with that.
+import { typed } from "./break-event.js";
 import { chatFolder } from "./chat-folder.js";
 import { expand } from "./macros.js";
 import { Channel, missing, Remote } from "./remote.js";
@@ -89,7 +90,7 @@ class WithTerminal extends Remote {
   /** With the key, as somebody at the terminal would. */
   async interrupt(answer) {
     if (answer) await this.answer(answer).catch(() => {});
-    this.keys.send("\x03");
+    this.keys.send(typed(this.breaking));
   }
 
   endInput() {
@@ -101,7 +102,7 @@ class WithTerminal extends Remote {
 
   /** Takes the terminal away from the shell, as if somebody had hung up. That is all there is to be done from here, and a program may ignore it. */
   async kill() {
-    this.keys.send("\x03");
+    this.keys.send(typed(this.breaking));
     this.keys.abort();
     this.channel.abort();
     return false;
@@ -112,6 +113,7 @@ class WithTerminal extends Remote {
 export class OneTerminal extends WithTerminal {
   async start(shell) {
     if (!shell.program) throw missing();
+    this.breaking = shell.breaking;
     const { terminalStart } = this.conn.janForm;
     if (shell.parameters.includes(PIPE) || !terminalStart.trim()) throw needsOther();
     // Nobody says that it has started.
@@ -133,6 +135,7 @@ export class OneTerminal extends WithTerminal {
 export class TwoChannels extends WithTerminal {
   async start(shell) {
     if (!shell.program) throw missing();
+    this.breaking = shell.breaking;
     const { relayStart, channelStart } = this.conn.janForm;
     if (!relayStart.trim() || !channelStart.trim()) throw needsOther();
     // The first makes the way for it, and the second starts the shell there.

@@ -1,4 +1,5 @@
 import type {
+  BreakEvent,
   ShellLimits,
   Terminal,
 } from '@janhq/tauri-plugin-agent-tools-api'
@@ -14,6 +15,8 @@ export const SHELL_PRESETS = presets.map(({ id, name, ...preset }) => ({
     initialize: preset.initialize.join('\n'),
     prefix: preset.prefix.join('\n'),
     postfix: preset.postfix.join('\n'),
+    breakEvent: preset.breakEvent as BreakEvent,
+    breakKeys: preset.breakKeys.join('\n'),
     interrupt: preset.interrupt.join('\n'),
   } satisfies Terminal,
 }))
@@ -32,6 +35,8 @@ export const EMPTY_TERMINAL: Terminal = {
   prefix: '',
   postfix: '',
   terminator: '',
+  breakEvent: 'ctrl-c',
+  breakKeys: '',
   interrupt: '',
   instructions: '',
 }
@@ -41,6 +46,13 @@ export const LINE_ENDS: Record<Terminal['lineEnd'], string> = {
   lf: 'LF (Linux)',
   crlf: 'CRLF (Windows)',
   cr: 'CR (Mac OS)',
+}
+
+/** What can be done to stop a command, by the functions of Windows for that. */
+export const BREAK_EVENTS: Record<BreakEvent, string> = {
+  'ctrl-c': 'GenerateConsoleCtrlEvent(CTRL_C_EVENT)',
+  'ctrl-break': 'GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT)',
+  'keys': 'WriteConsoleInputW(…)',
 }
 
 /** What programs need to run at all, as in the backend (`CONFINED_ENV`). */

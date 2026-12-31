@@ -41,6 +41,7 @@ vi.mock('@janhq/tauri-plugin-agent-tools-api', () => ({
 
 import { Route } from '../shell'
 import {
+  BREAK_EVENTS,
   DEFAULT_SHELL_LIMITS,
   DEFAULT_TERMINAL,
   LINE_ENDS,
@@ -276,10 +277,13 @@ describe('shell settings', () => {
       for (const { name, terminal: values } of SHELL_PRESETS) {
         await choose(name)
         expect(terminal()).toEqual(values)
-        const { writeToFile, lineEnd, commandExt, ...texts } = values
+        const { writeToFile, lineEnd, commandExt, breakEvent, breakKeys, ...texts } = values
         for (const [key, value] of Object.entries(texts))
           expect(field(key)).toHaveValue(value)
         expect(field('lineEnd')).toHaveTextContent(LINE_ENDS[lineEnd])
+        expect(field('breakEvent')).toHaveTextContent(BREAK_EVENTS[breakEvent])
+        if (breakEvent === 'keys') expect(field('breakKeys')).toHaveValue(breakKeys)
+        else expect(screen.queryByTestId('shell-breakKeys')).not.toBeInTheDocument()
         if (writeToFile) {
           expect(field('writeToFile')).toBeChecked()
           expect(field('commandExt')).toHaveValue(commandExt)

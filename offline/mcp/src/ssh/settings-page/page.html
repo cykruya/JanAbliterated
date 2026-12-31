@@ -94,6 +94,7 @@
   .switch[aria-checked="true"]::after { transform: translateX(16px); }
   .bar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin: 0 -12px 0 -3px; padding: 12px 12px 12px 3px; background: var(--background); }
   .bar p { margin: 0; color: var(--danger); }
+  .wrong { color: var(--danger); }
   .save { height: 32px; padding: 0 16px; font: inherit; font-weight: 500; color: #fff; background: var(--accent); border: 0; border-radius: 16px; outline: none; cursor: pointer; }
   .save:disabled { opacity: .5; cursor: default; }
   .save:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
@@ -225,6 +226,8 @@ const PRESETS = /*presets*/[];
 /** The name and the preset of each case there is as long as nothing is set, and the end of each field's variable. */
 const FIRST = /*first*/[];
 const VARIABLES = /*variables*/{};
+/** What a line with a key event looks like. */
+const KEY = new RegExp(/*key*/"", "i");
 /** What the server tells the model: the name of the variable, and the text as it comes. */
 const SAID = /*said*/[];
 const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", otherwise: "OTHERWISE", newComputers: "NEW_COMPUTERS", searchSkips: "SEARCH_SKIPS",
@@ -237,7 +240,9 @@ const FIELDS = {
   shell: ["Shell"], parameters: ["Parameters"], initialize: ["Initialize", 1],
   writeToFile: ["Write commands to file", "switch"], commandExt: ["Extension"],
   lineEnd: ["Line endings", { lf: "LF (Linux)", crlf: "CRLF (Windows)", cr: "CR (Mac OS)" }],
-  prefix: ["Prefix", 1], postfix: ["Postfix", 3], terminator: ["Terminator"], interrupt: ["On Ctrl+C", 1], instructions: ["Instructions", 3],
+  prefix: ["Prefix", 1], postfix: ["Postfix", 3], terminator: ["Terminator"],
+  breakEvent: ["Break event", { "ctrl-c": "GenerateConsoleCtrlEvent(CTRL_C_EVENT)", "ctrl-break": "GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT)", keys: "WriteConsoleInputW(…)" }],
+  breakKeys: ["WriteConsoleInputW", 1], interrupt: ["On Ctrl+C", 1], instructions: ["Instructions", 3],
   connection: ["Connection", { bridge: "ssh-bridge", "two-channels": "Two channels", terminal: "One terminal" }],
   bridgeFiles: ["Bridge files", 1], bridgeFolder: ["Bridge folder"], bridgeStart: ["Bridge command", 1],
   terminalStart: ["Terminal command", 1], relayStart: ["Relay command", 1], channelStart: ["Shell command", 1], environmentStart: ["Variable command"],
@@ -358,10 +363,13 @@ function show() {
   const way = filled.connection.trim() || "bridge";
   $("writeToFile").setAttribute("aria-checked", filled.writeToFile);
   $("lineEnd").value = filled.lineEnd || "lf";
+  $("breakEvent").value = filled.breakEvent.trim() || "ctrl-c";
   $("connection").value = way;
   for (const field in ONLY) $(field).parentNode.hidden = !ONLY[field].includes(way);
   $("connection").parentNode.parentNode.nextSibling.textContent = text[{ "two-channels": "twoChannelsDesc", terminal: "terminalDesc" }[way] || "bridgeDesc"];
   $("commandExt").parentNode.hidden = filled.writeToFile !== "true";
+  $("breakKeys").parentNode.hidden = $("breakEvent").value !== "keys";
+  $("noKey").hidden = evaluated(filled.breakKeys, own).split("\n").every((line) => !line.trim() || KEY.test(line));
   for (const field in FIELDS) {
     if (!isText(field)) continue;
     const box = $(field);
@@ -479,6 +487,8 @@ for (const [field, [label, lines]] of Object.entries(FIELDS)) {
   add(value, "div", {}, { "data-text": "evaluated" });
   add(value, "pre", { className: "mono" });
 }
+
+add($("breakKeys").parentNode, "p", { id: "noKey", className: "wrong" }, { role: "alert", "data-text": "noKey" });
 
 // A preset writes into the same fields the user edits by hand, and nothing remembers that it was used.
 add($("preset"), "option", { id: "custom", value: "", hidden: true });

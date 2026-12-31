@@ -147,6 +147,10 @@ export type Terminal = {
   postfix: string
   /** Where the output ends. Without one, a shell takes one command and ends with it. */
   terminator: string
+  /** What is done to stop a command. */
+  breakEvent: BreakEvent
+  /** For `keys`: one `KEY_EVENT_RECORD` a line, such as `bKeyDown=1 UnicodeChar=0x03`. */
+  breakKeys: string
   /** What `$(TERMINATERESPONSE)` contains once a command was stopped with Ctrl+C. */
   interrupt: string
   /** What the model is told about writing commands for this shell. */
@@ -154,6 +158,9 @@ export type Terminal = {
 }
 
 export type LineEnd = 'lf' | 'crlf' | 'cr'
+
+/** Windows tells the programs, of Ctrl+C or of Ctrl+Break, or they get some keys. */
+export type BreakEvent = 'ctrl-c' | 'ctrl-break' | 'keys'
 
 /** What the user allows the shells of a chat. With 0, there is no limit. */
 export type ShellLimits = {
@@ -189,6 +196,8 @@ export type ShellCheck = {
   path: string | null
   /** Whether it can start inside the AppContainer. */
   runsInContainer: boolean
+  /** What is wrong with `breakKeys`, if they are used. */
+  breakProblem: string | null
   /** The settings with all macros replaced. */
   evaluated: Terminal
   /** The macros that are Jan's own, with an example of what they stand for. */

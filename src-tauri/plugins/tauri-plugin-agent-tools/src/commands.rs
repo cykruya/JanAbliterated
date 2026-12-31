@@ -167,6 +167,8 @@ pub struct ShellCheck {
     pub path: Option<String>,
     /// Whether that can start inside the AppContainer.
     pub runs_in_container: bool,
+    /// What is wrong with how a command is to be stopped, for as long as something is.
+    pub break_problem: Option<String>,
     /// The settings with all macros replaced.
     pub evaluated: Terminal,
     /// The macros that are Jan's own, with an example of what they stand for.
@@ -187,6 +189,7 @@ pub async fn check_shell(
     Ok(ShellCheck {
         path: program.as_ref().map(|shell| shell.program.to_string_lossy().into_owned()),
         runs_in_container: program.is_some_and(|shell| proc::runs_in_container(&shell.program)),
+        break_problem: terminal.breaking().err(),
         evaluated,
         macros,
     })

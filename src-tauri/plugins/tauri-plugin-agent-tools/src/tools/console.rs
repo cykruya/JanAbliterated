@@ -13,9 +13,8 @@ use std::path::Path;
 
 use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Console::{
-    GenerateConsoleCtrlEvent, GetConsoleMode, SetConsoleCtrlHandler, WriteConsoleInputW,
-    CTRL_C_EVENT, ENABLE_PROCESSED_INPUT, INPUT_RECORD, INPUT_RECORD_0, KEY_EVENT,
-    KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, LEFT_CTRL_PRESSED,
+    GenerateConsoleCtrlEvent, SetConsoleCtrlHandler, WriteConsoleInputW, CTRL_BREAK_EVENT,
+    CTRL_C_EVENT, INPUT_RECORD, INPUT_RECORD_0, KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0,
 };
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, GetExitCodeProcess, TerminateProcess, WaitForSingleObject, CREATE_NEW_CONSOLE,
@@ -25,6 +24,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 use super::appcontainer::{command_line, environment_block};
+use super::breaking::{Break, Key};
 use super::proc::{make_inheritable, without_verbatim_prefix};
 
 /// How to start a shell and what it is connected to.
@@ -136,40 +136,49 @@ impl Drop for EndsOnDrop {
     }
 }
 
-/// Press Ctrl+C at the console this process is attached to. This process does not care.
-/// What that does depends on the console, as with a real keyboard: as a rule, Windows tells
-/// all programs there. A program that wants to deal with the keys itself, as those of MSYS2 do,
-/// turns that off, and gets the key instead.
-pub(super) fn press_ctrl_c() -> bool {
-    let Ok(keyboard) = std::fs::File::options().read(true).write(true).open("CONIN$") else {
-        return false;
-    };
-    let mut mode = 0;
-    if unsafe {
-        SetConsoleCtrlHandler(None, 1) == 0
-            || GetConsoleMode(keyboard.as_raw_handle(), &mut mode) == 0
-    } {
+/// Do what stands for Ctrl+C at the console this process is attached to. Says whether that has
+/// worked, but not whether anybody has cared.
+pub(super) fn break_with(breaking: &Break) -> bool {
+    /// It is not for this process.
+    unsafe extern "system" fn ignore(_event: u32) -> i32 {
+        1
+    }
+    if unsafe { SetConsoleCtrlHandler(Some(ignore), 1) } == 0 {
         return false;
     }
-    if mode & ENABLE_PROCESSED_INPUT != 0 {
-        return unsafe { GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) } != 0;
+    // To all at this console.
+    let tell = |event| unsafe { GenerateConsoleCtrlEvent(event, 0) } != 0;
+    match breaking {
+        Break::CtrlC => tell(CTRL_C_EVENT),
+        Break::CtrlBreak => tell(CTRL_BREAK_EVENT),
+        Break::Keys(keys) => type_keys(keys).is_ok(),
     }
-    let key = |down| INPUT_RECORD {
-        EventType: KEY_EVENT as u16,
-        Event: INPUT_RECORD_0 {
-            KeyEvent: KEY_EVENT_RECORD {
-                bKeyDown: down,
-                wRepeatCount: 1,
-                wVirtualKeyCode: b'C'.into(),
-                wVirtualScanCode: 0x2e,
-                uChar: KEY_EVENT_RECORD_0 { UnicodeChar: 3 },
-                dwControlKeyState: LEFT_CTRL_PRESSED,
+}
+
+/// As if somebody had, but without any window: straight into what the programs at this console read.
+fn type_keys(keys: &[Key]) -> io::Result<()> {
+    let keyboard = std::fs::File::options().read(true).write(true).open("CONIN$")?;
+    let records: Vec<INPUT_RECORD> = keys
+        .iter()
+        .map(|key| INPUT_RECORD {
+            EventType: KEY_EVENT as u16,
+            Event: INPUT_RECORD_0 {
+                KeyEvent: KEY_EVENT_RECORD {
+                    bKeyDown: key.key_down as i32,
+                    wRepeatCount: key.repeat_count,
+                    wVirtualKeyCode: key.virtual_key_code,
+                    wVirtualScanCode: key.virtual_scan_code,
+                    uChar: KEY_EVENT_RECORD_0 { UnicodeChar: key.unicode_char },
+                    dwControlKeyState: key.control_key_state,
+                },
             },
-        },
-    };
+        })
+        .collect();
     let mut typed = 0;
-    unsafe {
-        WriteConsoleInputW(keyboard.as_raw_handle(), [key(1), key(0)].as_ptr(), 2, &mut typed) != 0
+    let (handle, count) = (keyboard.as_raw_handle(), records.len() as u32);
+    match unsafe { WriteConsoleInputW(handle, records.as_ptr(), count, &mut typed) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
     }
 }
 

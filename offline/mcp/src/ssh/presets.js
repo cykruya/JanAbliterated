@@ -32,6 +32,8 @@ const unix = {
   lineEnd: "lf",
   postfix: ["{", "  JAN_EXIT=$?", "  set +xv", "  JAN_EXIT=${JAN_STOPPED:-$JAN_EXIT}", "  JAN_STOPPED=", "} 2>/dev/null", "echo", 'echo "Exit code: $JAN_EXIT"', `echo ${TERMINATOR}`],
   terminator: TERMINATOR,
+  breakEvent: "ctrl-c",
+  breakKeys: [],
   interrupt: [],
   instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
   connection: "bridge",

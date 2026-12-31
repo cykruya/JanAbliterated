@@ -4,7 +4,7 @@ import { FIELDS, presets } from "../src/ssh/cases.js";
 /** The form of a preset. */
 export const preset = (id) => presets.find((one) => one.id === id).form;
 
-const SHELL = ["shell", "parameters", "initialize", "writeToFile", "commandExt", "lineEnd", "prefix", "postfix", "terminator", "interrupt", "instructions"];
+const SHELL = ["shell", "parameters", "initialize", "writeToFile", "commandExt", "lineEnd", "prefix", "postfix", "terminator", "breakEvent", "breakKeys", "interrupt", "instructions"];
 /** A form in which nothing is said of the shell but for `fields`, on a computer like that of a preset. */
 export const formLike = (id, fields) => ({ ...preset(id), ...Object.fromEntries(SHELL.map((field) => [field, ""])), ...fields });
 

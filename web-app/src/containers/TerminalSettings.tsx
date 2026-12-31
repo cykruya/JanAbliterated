@@ -17,12 +17,17 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n/react-i18next-compat'
-import { isSameTerminal, LINE_ENDS, SHELL_PRESETS } from '@/constants/shell'
+import {
+  BREAK_EVENTS,
+  isSameTerminal,
+  LINE_ENDS,
+  SHELL_PRESETS,
+} from '@/constants/shell'
 import { useChatShell } from '@/hooks/useChatShell'
 import { useServiceHub } from '@/hooks/useServiceHub'
 
 /** Those with a text. */
-type Field = Exclude<keyof Terminal, 'writeToFile' | 'lineEnd'>
+type Field = Exclude<keyof Terminal, 'writeToFile' | 'lineEnd' | 'breakEvent'>
 type Control = HTMLInputElement | HTMLTextAreaElement
 
 /** The fields as they are called everywhere, in every language. */
@@ -34,11 +39,13 @@ const FIELDS: Record<Field, { label: string; lines?: number }> = {
   prefix: { label: 'Prefix', lines: 1 },
   postfix: { label: 'Postfix', lines: 3 },
   terminator: { label: 'Terminator' },
+  breakKeys: { label: 'WriteConsoleInputW', lines: 1 },
   interrupt: { label: 'On Ctrl+C', lines: 1 },
   instructions: { label: 'Instructions', lines: 3 },
 }
 const WRITE_TO_FILE = 'Write commands to file'
 const LINE_ENDINGS = 'Line endings'
+const BREAK_EVENT = 'Break event'
 
 /** How the shell of the chats is started and talked to. */
 export function TerminalSettings() {
@@ -133,6 +140,11 @@ export function TerminalSettings() {
                 </pre>
               </div>
             )}
+            {name === 'breakKeys' && check?.breakProblem && (
+              <p role="alert" className="break-all text-destructive">
+                {t('settings:shell.noKey')}
+              </p>
+            )}
             {name === 'shell' && (
               <p
                 role="status"
@@ -171,7 +183,7 @@ export function TerminalSettings() {
           <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground ml-2" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="min-w-56">
         {options.map(({ key, name, onSelect }) => (
           <DropdownMenuItem key={key} onSelect={onSelect}>
             {name}
@@ -226,9 +238,23 @@ export function TerminalSettings() {
           }))
         )}
       />
-      {(
-        ['prefix', 'postfix', 'terminator', 'interrupt', 'instructions'] as const
-      ).map(field)}
+      {(['prefix', 'postfix', 'terminator'] as const).map(field)}
+      <CardItem
+        title={BREAK_EVENT}
+        description={t('settings:shell.breakEventDesc')}
+        actions={choice(
+          'shell-breakEvent',
+          BREAK_EVENTS[terminal.breakEvent],
+          Object.entries(BREAK_EVENTS).map(([breakEvent, name]) => ({
+            key: breakEvent,
+            name,
+            onSelect: () =>
+              setTerminal({ breakEvent: breakEvent as Terminal['breakEvent'] }),
+          }))
+        )}
+      />
+      {terminal.breakEvent === 'keys' && field('breakKeys')}
+      {(['interrupt', 'instructions'] as const).map(field)}
       <CardItem
         title={t('settings:shell.omitCr')}
         description={t('settings:shell.omitCrDesc')}
