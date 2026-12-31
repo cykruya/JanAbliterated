@@ -7,18 +7,16 @@ use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+#[cfg(unix)]
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
-#[cfg(windows)]
-use std::os::windows::io::AsRawHandle;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(unix)]
 use tokio::process::Command;
 
+#[cfg(unix)]
 use super::breaking::Break;
-#[cfg(windows)]
-use super::console;
 
 /// A program and what it is started with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,7 +261,8 @@ pub(super) const PIPE_MACRO: &str = "\u{1}PIPE\u{1}";
 
 /// `args` with the number of `pipe` in place of [`PIPE_MACRO`], and with that open to
 /// the process that is started next. `None` if they do not ask for it.
-pub(super) fn with_pipe(
+#[cfg(unix)]
+fn with_pipe(
     args: &[String],
     pipe: impl FnOnce() -> std::io::Result<String>,
 ) -> std::io::Result<Option<Vec<String>>> {
@@ -274,17 +273,15 @@ pub(super) fn with_pipe(
     Ok(Some(args.iter().map(|arg| arg.replace(PIPE_MACRO, &number)).collect()))
 }
 
-/// Start `cfg` with pipes to it.
+/// Start `cfg` with pipes to it. On Windows, [`super::bridge`] does that.
+#[cfg(unix)]
 pub(super) fn open(
     cfg: &ShellConfig,
     cwd: &Path,
     env: Vec<(OsString, OsString)>,
     breaking: Break,
 ) -> std::io::Result<Process> {
-    #[cfg(unix)]
     use std::os::fd::OwnedFd as Owned;
-    #[cfg(windows)]
-    use std::os::windows::io::OwnedHandle as Owned;
 
     let (commands, input) = std::io::pipe()?;
     let (output, writer) = std::io::pipe()?;
@@ -327,35 +324,6 @@ fn start(
     Ok((pid, Box::pin(async move { child.wait().await.ok()?.code() })))
 }
 
-#[cfg(windows)]
-fn start(
-    cfg: &ShellConfig,
-    args: Option<Vec<String>>,
-    cwd: &Path,
-    env: Vec<(OsString, OsString)>,
-    commands: std::io::PipeReader,
-    writer: std::io::PipeWriter,
-) -> std::io::Result<(u32, Exit)> {
-    let started = console::Start {
-        program: &cfg.program,
-        args: args.as_ref().unwrap_or(&cfg.args),
-        verbatim: cfg.verbatim,
-        env,
-        dir: cwd,
-        input: args.is_none().then_some(&commands as &dyn AsRawHandle),
-        output: &writer,
-    }
-    .spawn()?;
-    let ends = console::EndsOnDrop(started.process.try_clone()?);
-    let (tell, told) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || tell.send(console::wait(&started.process)));
-    let exit = async move {
-        let _ends = ends;
-        told.await.ok().flatten()
-    };
-    Ok((started.pid, Box::pin(exit)))
-}
-
 /// Stop what the process `pid`, which [`open`] has started, and what that has are at. There is no
 /// console here, but signals for the same keys.
 #[cfg(unix)]
@@ -370,104 +338,7 @@ fn interrupt(pid: u32, breaking: &Break) {
     let _ = killpg(nix::unistd::Pid::from_raw(pid as i32), signal);
 }
 
-/// Stop what the process `pid`, which has a [console](super::console) of its own, and what that has
-/// started are at. Only a process that is at the same console can do that, and Jan is at
-/// another one or at none. So this very binary is started to do it.
-#[cfg(windows)]
-pub(super) fn interrupt(pid: u32, breaking: &Break) {
-    use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
-    let Ok(jan) = std::env::current_exe() else { return };
-    let Ok(breaking) = serde_json::to_string(breaking) else { return };
-    // If that fails, the command goes on, which is what the model is told then.
-    let _ = std::process::Command::new(jan)
-        .args([INTERRUPT_FLAG, &pid.to_string(), &breaking])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(DETACHED_PROCESS)
-        .spawn();
-}
-
-#[cfg(windows)]
-const INTERRUPT_FLAG: &str = "--internal-break";
-
-/// Do that and exit, if this process was started for it. Returns at once on an
-/// ordinary start.
-#[cfg(windows)]
-pub fn run_helper_if_requested() {
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() != Some(INTERRUPT_FLAG) {
-        return;
-    }
-    let pid = args.next().and_then(|pid| pid.parse().ok());
-    let breaking = args.next().and_then(|text| serde_json::from_str(&text).ok());
-    let done = pid.zip(breaking).is_some_and(|(pid, breaking)| break_at_console_of(pid, &breaking));
-    std::process::exit(if done { 0 } else { 1 });
-}
-
-#[cfg(not(windows))]
-pub fn run_helper_if_requested() {}
-
-#[cfg(windows)]
-fn break_at_console_of(pid: u32, breaking: &Break) -> bool {
-    use windows_sys::Win32::System::Console::{AttachConsole, FreeConsole};
-    // In the AppContainer, `pid` is only the one that waits for the shell.
-    let shell = started_by_helper(pid).unwrap_or(pid);
-    let attached = unsafe {
-        FreeConsole();
-        AttachConsole(shell) != 0
-    };
-    attached && console::break_with(breaking)
-}
-
-/// The process that `pid` has started, if that is a helper of the AppContainer, which is
-/// this very binary. Not the one Windows adds for its console.
-#[cfg(windows)]
-fn started_by_helper(pid: u32) -> Option<u32> {
-    use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-        TH32CS_SNAPPROCESS,
-    };
-    let own = std::env::current_exe().ok()?.file_name()?.to_ascii_lowercase();
-    let mut found = Vec::new();
-    unsafe {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot == INVALID_HANDLE_VALUE {
-            return None;
-        }
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
-        while more {
-            let name = &entry.szExeFile;
-            let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
-            let name = OsString::from_wide(&name[..end]).to_ascii_lowercase();
-            found.push((entry.th32ProcessID, entry.th32ParentProcessID, name));
-            more = Process32NextW(snapshot, &mut entry) != 0;
-        }
-        CloseHandle(snapshot);
-    }
-    found.iter().find(|(id, _, name)| *id == pid && *name == own)?;
-    found
-        .iter()
-        .find(|(_, parent, name)| *parent == pid && name != "conhost.exe")
-        .map(|(id, _, _)| *id)
-}
-
 /// Let the next process inherit `pipe`, and say under which number.
-#[cfg(windows)]
-pub(super) fn make_inheritable(pipe: &(impl AsRawHandle + ?Sized)) -> std::io::Result<String> {
-    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
-    let handle = pipe.as_raw_handle();
-    if unsafe { SetHandleInformation(handle as _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok((handle as usize).to_string())
-}
-
 #[cfg(unix)]
 fn make_inheritable(pipe: &impl std::os::fd::AsRawFd) -> std::io::Result<String> {
     use nix::libc::{fcntl, F_SETFD};
@@ -514,19 +385,6 @@ fn kill_process(pid: u32) {
     let _ = kill(nix::unistd::Pid::from_raw(pid as i32), Signal::SIGKILL);
 }
 
-#[cfg(windows)]
-fn kill_process(pid: u32) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-    unsafe {
-        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        if !process.is_null() {
-            TerminateProcess(process, 1);
-            CloseHandle(process);
-        }
-    }
-}
-
 /// `%SystemRoot%\System32`, for spawning system tools by absolute path: a
 /// bare name would be looked up in the application's directory first.
 #[cfg(windows)]
@@ -538,15 +396,6 @@ pub(super) fn system32_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
         .join("System32")
-}
-
-#[cfg(windows)]
-pub fn kill_tree(pid: u32) {
-    use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new(system32_dir().join("taskkill.exe"))
-        .args(["/F", "/T", "/PID", &pid.to_string()])
-        .creation_flags(no_window())
-        .output();
 }
 
 /// The commands that run, each with the way to end it, by conversation and process.

@@ -6,12 +6,11 @@ pub mod appcontainer;
 /// User attachments copied into a session workspace for the agent to read.
 pub mod attachments;
 pub mod breaking;
+pub mod bridge;
 /// Calls that have taken longer than the model waits for them.
 pub mod calls;
 /// The output of a command as a terminal shows it.
 pub mod carriage;
-#[cfg(windows)]
-mod console;
 pub mod elevated;
 pub mod jail;
 pub mod proc;

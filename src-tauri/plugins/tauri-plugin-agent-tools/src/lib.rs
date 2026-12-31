@@ -17,8 +17,6 @@ mod commands;
 /// second copy of it per shell command.
 pub fn run_sandbox_helper_if_requested() {
     tools::appcontainer::run_helper_if_requested();
-    tools::elevated::run_helper_if_requested();
-    tools::proc::run_helper_if_requested();
 }
 
 #[cfg(feature = "tauri")]

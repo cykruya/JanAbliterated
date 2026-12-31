@@ -457,7 +457,6 @@ pub fn run_helper_if_requested() {}
 #[cfg(windows)]
 mod win {
     use super::{command_line, moniker, Request, GIT_CAPABILITY, GIT_DEVICES, LOCAL_CONTAINER};
-    use crate::tools::console::own_console;
     use std::ffi::{c_void, OsStr};
     use std::fs::File;
     use std::io;
@@ -1051,6 +1050,21 @@ mod win {
             CloseHandle(process.hProcess);
         }
         code
+    }
+
+    /// Have the next process that is started with `startup` get a console of its own, so that Ctrl+C
+    /// reaches it and what it has started, and nobody else. The window of the console is hidden,
+    /// but it is there: without one, the programs of MSYS2 do not take the console for a terminal.
+    /// Gives the flag that belongs to it.
+    fn own_console(startup: &mut windows_sys::Win32::System::Threading::STARTUPINFOW) -> u32 {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+        use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, STARTF_USESHOWWINDOW};
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+        startup.dwFlags |= STARTF_USESHOWWINDOW;
+        startup.wShowWindow = SW_HIDE as u16;
+        // Whoever has started this process may have it ignore Ctrl+C, which is passed on.
+        unsafe { SetConsoleCtrlHandler(None, 0) };
+        CREATE_NEW_CONSOLE
     }
 
     fn wait_for(process: HANDLE) -> Result<i32, String> {

@@ -3,52 +3,32 @@
 //! TrustedInstaller.
 //!
 //! Jan itself does not run elevated. The first command of a conversation that needs
-//! more rights has Windows ask the user for them, with a UAC prompt. If they agree,
-//! a process with these rights, the killer, starts the shell of the conversation:
+//! more rights has Windows ask the user for them, with a UAC prompt. If they agree, ssh-bridge
+//! gets these rights, and starts the shells with them, stops them and ends them, as it does
+//! without them for all others (see [`super::bridge`]). Windows does not let an ordinary process
+//! end an elevated one, and gives a program that comes from a UAC prompt no way to be started with pipes.
 //!
-//! ```text
-//! Jan --UAC, then a named pipe--> killer
-//!  ^                                | starts, and ends
-//!  |                                v
-//!  +---------named pipes--------> shell, one for each conversation (see session.rs)
-//! ```
+//! There is one of them, as long as any conversation has a permission ([`Given`]).
+//! Each conversation asks for its own. What comes from the prompt always is an
+//! ssh-bridge, but if there already is one, the new one goes at once.
 //!
-//! It is named after what only it can do: Windows does not let an ordinary process
-//! end an elevated one. It needs nothing from the shell for that, so it works with
-//! any program. And it starts the shells itself because Windows gives a program that
-//! comes from a UAC prompt no way to be started with pipes. The shell then has Jan's
-//! pipes as its input and output, with nobody in between.
-//!
-//! There is one killer, as long as any conversation has a permission ([`Given`]).
-//! Each conversation asks for its own. What comes from the prompt always is a
-//! killer, but if there already is one, the new one goes at once.
-//!
-//! The killer is this very binary, started with [`KILLER_FLAG`] as the first
-//! argument. For TrustedInstaller, Jan elevates NSudo, which starts the killer with
-//! that account's token, so it has the rights of the shells it ends. If Jan closes
-//! the pipe, or itself ends in whatever way, the killer ends all shells and goes.
-//! Should somebody end the killer, Windows ends the shells.
+//! For TrustedInstaller, Jan elevates NSudo, which starts ssh-bridge with
+//! that account's token, so it has the rights of the shells it ends.
 //!
 //! Where Jan itself already has the rights of the mode, none of this is needed (see
 //! [`ShellMode::elevation`]).
-//!
-//! The pipes have random names. The killer presents a random token, and the pipes of
-//! a shell are only good for the killer's process. That keeps out mistakes and other
-//! users, but not programs of the same user: those can reach into Jan itself, as into
-//! any program without extra rights.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::future::Future;
-use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::breaking::Break;
-use super::proc::{Process, ShellConfig};
+use super::bridge::Start;
+use super::proc::Process;
+#[cfg(windows)]
+use super::bridge::{self, Bridge};
 #[cfg(windows)]
 use crate::notes::note;
 
@@ -115,13 +95,6 @@ fn nsudo() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     exe.with_file_name("resources").join("nsudo").join("NSudoLG.exe")
 }
-
-const KILLER_FLAG: &str = "--internal-elevated-killer";
-
-/// Exit code of a killer that did not get to do its work, as for the AppContainer
-/// helper.
-#[cfg(windows)]
-const HELPER_FAILURE: i32 = 126;
 
 /// What Jan needs to know of a killer.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -214,7 +187,7 @@ impl<K: Alive> Permissions<K> {
 }
 
 #[cfg(windows)]
-type Killer = win::Killer;
+type Killer = Bridge;
 #[cfg(not(windows))]
 type Killer = std::convert::Infallible;
 
@@ -234,18 +207,6 @@ fn permissions() -> &'static Permissions<Killer> {
 /// command asks again. [`super::session::close`] ends the shells.
 pub(super) fn revoke(thread: Option<&str>) {
     permissions().revoke(thread);
-}
-
-/// What it takes to start a shell.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(super) struct Start<'a> {
-    pub shell: &'a ShellConfig,
-    pub cwd: &'a Path,
-    pub env: Vec<(OsString, OsString)>,
-    pub breaking: Break,
-    /// How long each step may take in which the elevated process does its part. The
-    /// answer of the user is none of them.
-    pub limit: Option<Duration>,
 }
 
 /// Start a shell with `elevation` for this conversation, after asking the user if
@@ -276,7 +237,7 @@ pub(super) async fn start(
         killer.await.map_err(|_| "the elevated process did not start".to_string())?
     };
     let killer = permissions().get(thread, elevation, wanted, ask).await?;
-    win::start(killer, start).await
+    bridge::start_with(killer, start).await
 }
 
 #[cfg(not(windows))]
@@ -289,178 +250,40 @@ pub(super) async fn start(
     Err("an elevated shell is available on Windows only.".to_string())
 }
 
-/// Where Jan waits for the killer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Call {
-    pipe: String,
-    token: String,
-}
-
-/// The call this process is to answer as the killer, or `None` if it is an ordinary
-/// start of Jan. The inner one is `None` if this version does not understand it.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn parse_killer<I: IntoIterator<Item = String>>(argv: I) -> Option<Option<Call>> {
-    let mut it = argv.into_iter();
-    if it.next()? != KILLER_FLAG {
-        return None;
-    }
-    let mut call = || Some(Call { pipe: it.next()?, token: it.next()? });
-    Some(call())
-}
-
-/// Be the killer, if this process was started as such, and exit. Returns at once on
-/// an ordinary start. Never falls through to starting Jan for a killer, which would
-/// put the whole app up with the elevated rights.
-#[cfg(windows)]
-pub fn run_helper_if_requested() {
-    let done = match parse_killer(std::env::args().skip(1)) {
-        None => return,
-        Some(call) => call.is_some_and(|call| win::kill_on_request(&call).is_ok()),
-    };
-    std::process::exit(if done { 0 } else { HELPER_FAILURE });
-}
-
-#[cfg(not(windows))]
-pub fn run_helper_if_requested() {}
-
 #[cfg(windows)]
 pub(super) use win::run_and_wait;
 
-/// The program and the arguments that start the killer, for the user to allow.
+/// The program and the arguments that start ssh-bridge, for the user to allow.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn launch(jan: &Path, nsudo: Option<&Path>, call: &Call) -> (PathBuf, String) {
-    let quote = super::appcontainer::quote_arg;
-    let killer = format!("{KILLER_FLAG} {} {}", quote(&call.pipe), quote(&call.token));
+fn launch(bridge: &Path, args: &str, nsudo: Option<&Path>) -> (PathBuf, String) {
     match nsudo {
-        None => (jan.to_path_buf(), killer),
+        None => (bridge.to_path_buf(), args.to_string()),
         // User TrustedInstaller, all privileges, integrity level System. What
         // follows the options is the command line, taken as it is.
-        Some(nsudo) => (
-            nsudo.to_path_buf(),
-            format!(
-                "/U:T /P:E /M:S /ShowWindowMode:Hide {} {killer}",
-                quote(&jan.to_string_lossy())
-            ),
-        ),
+        Some(nsudo) => {
+            let bridge = super::appcontainer::quote_arg(&bridge.to_string_lossy());
+            (nsudo.to_path_buf(), format!("/U:T /P:E /M:S /ShowWindowMode:Hide {bridge} {args}"))
+        }
     }
-}
-
-/// A shell for the killer to start.
-#[cfg_attr(not(windows), allow(dead_code))]
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Request {
-    id: u64,
-    /// Name of its pipes, without what [`pipe`] adds.
-    pipes: String,
-    program: String,
-    args: Vec<String>,
-    verbatim: bool,
-    dir: PathBuf,
-    env: Vec<(String, String)>,
-    /// How to stop what it is at.
-    breaking: Break,
-}
-
-/// What each pipe of a shell is for.
-#[cfg_attr(not(windows), allow(dead_code))]
-mod pipe {
-    pub const INPUT: &str = "-in";
-    pub const OUTPUT: &str = "-out";
-    /// From the killer: [`super::tag::STARTED`] or not, and then the end.
-    pub const STATUS: &str = "-status";
-}
-
-/// What the killer and Jan tell each other, each with a length and a body.
-#[cfg_attr(not(windows), allow(dead_code))]
-mod tag {
-    /// From the killer: the token it was given.
-    pub const HELLO: u8 = b'H';
-    /// To the killer: a [`super::Request`].
-    pub const START: u8 = b'S';
-    /// To the killer, with the id of a shell: end it, or also all that it has
-    /// started.
-    pub const END: u8 = b'E';
-    pub const KILL: u8 = b'K';
-    /// To the killer, with the id of a shell: press Ctrl+C.
-    pub const INTERRUPT: u8 = b'C';
-    /// On the status pipe, first: the process id, or why there is none.
-    pub const STARTED: u8 = b'P';
-    pub const FAILED: u8 = b'F';
-    /// On the status pipe, at the end: the exit code.
-    pub const EXIT: u8 = b'X';
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-fn send(to: &mut impl Write, tag: u8, body: &[u8]) -> io::Result<()> {
-    let mut message = Vec::with_capacity(body.len() + 5);
-    message.push(tag);
-    message.extend((body.len() as u32).to_le_bytes());
-    message.extend(body);
-    to.write_all(&message)
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-fn receive(from: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
-    /// Far above what it takes to start a shell.
-    const MAX: u32 = 16 * 1024 * 1024;
-    let mut head = [0u8; 5];
-    from.read_exact(&mut head)?;
-    let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
-    if len > MAX {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "message too long"));
-    }
-    let mut body = vec![0u8; len as usize];
-    from.read_exact(&mut body)?;
-    Ok((head[0], body))
 }
 
 #[cfg(windows)]
 mod win {
     use super::*;
-    use crate::tools::proc::{
-        interrupt, make_inheritable, with_pipe, without_verbatim_prefix,
-    };
-    use crate::tools::console::{self, Started};
-    use std::collections::HashMap;
     use std::ffi::OsStr;
-    use std::fs::File;
+    use std::io;
     use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::Instant;
-
-    use tokio::io::AsyncReadExt;
-    use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+    use std::time::Duration;
 
     use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{
-        GetLastError, LocalFree, GENERIC_READ, GENERIC_WRITE, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_PIPE_CONNECTED,
-        ERROR_PIPE_LISTENING, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM,
+        GetLastError, LocalFree, ERROR_CANCELLED, HANDLE, HWND, LPARAM,
     };
     use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
     use windows_sys::Win32::Security::CheckTokenMembership;
-    use windows_sys::Win32::Security::Cryptography::{
-        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-    };
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES,
-        PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
-    };
     use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    };
-    use windows_sys::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-        PeekNamedPipe, SetNamedPipeHandleState, PIPE_NOWAIT, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-        PIPE_TYPE_BYTE, PIPE_WAIT,
-    };
-    use windows_sys::Win32::System::Threading::{
-        GetProcessId, TerminateProcess, WaitForSingleObject, INFINITE,
-    };
+    use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
     use windows_sys::Win32::UI::Shell::{
         IsUserAnAdmin, ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
         SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -469,9 +292,11 @@ mod win {
         EnumWindows, GetWindow, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER, SW_HIDE,
     };
 
-    /// How long the killer looks for Jan's pipe, which is there before it is started.
-    const PIPE_TIMEOUT: Duration = Duration::from_secs(60);
-    const POLL: Duration = Duration::from_millis(20);
+    impl Alive for Bridge {
+        fn alive(&self) -> bool {
+            Bridge::alive(self)
+        }
+    }
 
     fn wide(s: &OsStr) -> Vec<u16> {
         s.encode_wide().chain(std::iter::once(0)).collect()
@@ -497,395 +322,19 @@ mod win {
         member != 0
     }
 
-    fn random_hex() -> Result<String, String> {
-        let mut bytes = [0u8; 16];
-        let status = unsafe {
-            BCryptGenRandom(
-                std::ptr::null_mut(),
-                bytes.as_mut_ptr(),
-                bytes.len() as u32,
-                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-            )
-        };
-        if status != 0 {
-            return Err(format!("no random numbers: {status:#x}"));
-        }
-        Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-    }
-
-    fn new_pipe() -> Result<String, String> {
-        Ok(format!(r"\\.\pipe\jan-shell-{}", random_hex()?))
-    }
-
-    /// Jan's end of the pipe to the killer, which goes once this is dropped.
-    pub struct Killer {
-        pipe: Mutex<File>,
-        /// The killer's process.
-        id: u32,
-    }
-
-    impl Alive for Killer {
-        fn alive(&self) -> bool {
-            available(&self.pipe.lock().unwrap()).is_some()
-        }
-    }
-
-    impl Killer {
-        fn tell(&self, tag: u8, body: &[u8]) -> bool {
-            send(&mut *self.pipe.lock().unwrap(), tag, body).is_ok()
-        }
-    }
-
-    /// Ask the user for a killer. Returns once they have answered and it is there, for
-    /// which it has until `limit` after the answer, or as long as it is `wanted`.
+    /// Ask the user for an ssh-bridge with more rights. Returns once they have answered and it is
+    /// there, for which it has until `limit` after the answer, or as long as it is `wanted`.
     /// Starting the TrustedInstaller service is part of that.
     pub fn ask(
         nsudo: Option<&Path>,
         limit: Option<Duration>,
         wanted: &dyn Fn() -> bool,
-    ) -> Result<Killer, String> {
-        let call = Call { pipe: new_pipe()?, token: random_hex()? };
-        let pipe = create_pipe(&call.pipe)?;
-        let jan = std::env::current_exe().map_err(|e| e.to_string())?;
-        let (program, args) = launch(&without_verbatim_prefix(&jan), nsudo, &call);
-        if run_as_administrator(&program, &args)?.is_none() {
-            return Err(note("adminRefused", &[]));
-        }
-        let pipe = accept(pipe, &call.token, limit, wanted)?;
-        let id = client(&pipe).ok_or("the elevated process is gone")?;
-        Ok(Killer { pipe: Mutex::new(pipe), id })
-    }
-
-    /// The process at the other end.
-    fn client(pipe: &impl AsRawHandle) -> Option<u32> {
-        let mut id = 0;
-        let found = unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle() as HANDLE, &mut id) };
-        (found != 0).then_some(id)
-    }
-
-    /// Has the killer end a shell that nobody has any use for, which it also does if
-    /// that has ended already, so that it can forget it.
-    struct Ends {
-        killer: Arc<Killer>,
-        id: u64,
-    }
-
-    impl Drop for Ends {
-        fn drop(&mut self) {
-            self.killer.tell(tag::END, &self.id.to_le_bytes());
-        }
-    }
-
-    /// Have the killer start a shell.
-    pub async fn start(killer: Arc<Killer>, start: Start<'_>) -> Result<Process, String> {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let text = |e: io::Error| e.to_string();
-        let string = |s: OsString| s.to_string_lossy().into_owned();
-        let request = Request {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
-            pipes: new_pipe()?,
-            program: start.shell.program.to_string_lossy().into_owned(),
-            args: start.shell.args.clone(),
-            verbatim: start.shell.verbatim,
-            dir: without_verbatim_prefix(start.cwd),
-            env: start.env.into_iter().map(|(k, v)| (string(k), string(v))).collect(),
-            breaking: start.breaking,
+    ) -> Result<Bridge, String> {
+        let elevate = |program: &Path, args: &str| {
+            let (program, args) = launch(program, args, nsudo);
+            run_as_administrator(&program, &args).map(|process| process.is_some())
         };
-        let server = |what: &str| {
-            let to_shell = what == pipe::INPUT;
-            ServerOptions::new()
-                .first_pipe_instance(true)
-                .max_instances(1)
-                .access_inbound(!to_shell)
-                .access_outbound(to_shell)
-                .create(format!("{}{what}", request.pipes))
-                .map_err(|e| format!("no named pipe: {e}"))
-        };
-        let (input, output) = (server(pipe::INPUT)?, server(pipe::OUTPUT)?);
-        let mut status = server(pipe::STATUS)?;
-        let message = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
-        // Waiting before the killer comes: it may have come and gone afterwards.
-        let come = async {
-            tokio::try_join!(
-                input.connect(),
-                output.connect(),
-                status.connect(),
-                async {
-                    let told = killer.tell(tag::START, &message);
-                    told.then_some(()).ok_or_else(|| io::ErrorKind::BrokenPipe.into())
-                }
-            )
-        };
-        let ends = Ends { killer: killer.clone(), id: request.id };
-        let late = |_| "the elevated process does not answer".to_string();
-        let limit = start.limit.unwrap_or(Duration::MAX);
-        tokio::time::timeout(limit, come).await.map_err(late)?.map_err(text)?;
-        let killers = |pipe: &NamedPipeServer| client(pipe) == Some(killer.id);
-        if ![&input, &output, &status].into_iter().all(killers) {
-            return Err("another program has taken a pipe of the shell".to_string());
-        }
-        let first = tokio::time::timeout(limit, next(&mut status));
-        let pid = match first.await.map_err(late)?.map_err(text)? {
-            (tag::STARTED, pid) => u32::from_le_bytes(pid),
-            _ => return Err("the elevated process has another version".to_string()),
-        };
-        let id = request.id.to_le_bytes();
-        let interrupter = killer.clone();
-        Ok(Process {
-            pid,
-            input: Box::new(input),
-            output: Box::new(output),
-            exit: Box::pin(async move {
-                let _ends = ends;
-                match next(&mut status).await {
-                    Ok((tag::EXIT, code)) => Some(i32::from_le_bytes(code)),
-                    _ => None,
-                }
-            }),
-            kill: Arc::new(move |all| {
-                killer.tell(if all { tag::KILL } else { tag::END }, &id);
-            }),
-            interrupt: Arc::new(move || {
-                interrupter.tell(tag::INTERRUPT, &id);
-            }),
-        })
-    }
-
-    /// The next message on a status pipe. All that do not say why there is no shell
-    /// have a number.
-    async fn next(status: &mut NamedPipeServer) -> io::Result<(u8, [u8; 4])> {
-        let mut head = [0u8; 5];
-        status.read_exact(&mut head).await?;
-        let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
-        let mut body = Vec::new();
-        status.take(len.into()).read_to_end(&mut body).await?;
-        if head[0] == tag::FAILED {
-            return Err(io::Error::other(String::from_utf8_lossy(&body).into_owned()));
-        }
-        let number = body.try_into().map_err(|_| io::ErrorKind::InvalidData)?;
-        Ok((head[0], number))
-    }
-
-    /// Start and end shells as Jan says, until it is gone or has closed the pipe.
-    pub fn kill_on_request(call: &Call) -> Result<(), String> {
-        let mut jan = connect(call)?;
-        let mut shells: HashMap<u64, Shell> = HashMap::new();
-        while let Ok((tag, body)) = receive(&mut jan) {
-            if tag == tag::START {
-                let request: Request = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-                if let Some(shell) = start_shell(&request) {
-                    shells.insert(request.id, shell);
-                }
-            } else {
-                let id = u64::from_le_bytes(body.try_into().map_err(|_| "no id".to_string())?);
-                if tag == tag::INTERRUPT {
-                    if let Some(shell) = shells.get(&id) {
-                        let pid = unsafe { GetProcessId(shell.process.as_raw_handle() as HANDLE) };
-                        interrupt(pid, &shell.breaking);
-                    }
-                } else if let Some(shell) = shells.remove(&id) {
-                    shell.end(tag == tag::KILL);
-                }
-            }
-        }
-        shells.into_values().for_each(|shell| shell.end(true));
-        Ok(())
-    }
-
-    /// Start a shell with its pipes and report that. If the pipe for the report is
-    /// not there, Jan is not either.
-    fn start_shell(request: &Request) -> Option<Shell> {
-        // As Windows itself opens the two ends of a pipe without a name.
-        let open = |what: &str| {
-            let access = match what {
-                pipe::INPUT => GENERIC_READ | FILE_WRITE_ATTRIBUTES,
-                _ => GENERIC_WRITE | FILE_READ_ATTRIBUTES,
-            };
-            File::options()
-                .access_mode(access)
-                .security_qos_flags(SECURITY_IDENTIFICATION)
-                .open(format!("{}{what}", request.pipes))
-        };
-        let mut status = open(pipe::STATUS).ok()?;
-        let start = || -> io::Result<(Started, Shell)> {
-            let (input, output) = (open(pipe::INPUT)?, open(pipe::OUTPUT)?);
-            let args = with_pipe(&request.args, || make_inheritable(&input))?;
-            let started = console::Start {
-                program: Path::new(&request.program),
-                args: args.as_ref().unwrap_or(&request.args),
-                verbatim: request.verbatim,
-                env: request.env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
-                dir: Path::new(&request.dir),
-                input: args.is_none().then_some(&input as &dyn AsRawHandle),
-                output: &output,
-            }
-            .spawn()?;
-            let ends = console::EndsOnDrop(started.process.try_clone()?);
-            let shell = Shell::new(&started.process, request.breaking.clone())?;
-            std::mem::forget(ends);
-            Ok((started, shell))
-        };
-        match start() {
-            Ok((started, shell)) => {
-                std::thread::spawn(move || {
-                    let _ = send(&mut status, tag::STARTED, &started.pid.to_le_bytes());
-                    let code = console::wait(&started.process).unwrap_or(1);
-                    let _ = send(&mut status, tag::EXIT, &code.to_le_bytes());
-                    let _ = status.sync_all();
-                });
-                Some(shell)
-            }
-            Err(e) => {
-                let why = format!("could not run {}: {e}", request.program);
-                let _ = send(&mut status, tag::FAILED, why.as_bytes());
-                // Until Jan has read it.
-                let _ = status.sync_all();
-                None
-            }
-        }
-    }
-
-    /// What it takes to stop and to end a shell. If the killer goes without that, Windows ends
-    /// it, with all it has started.
-    struct Shell {
-        process: OwnedHandle,
-        job: OwnedHandle,
-        breaking: Break,
-    }
-
-    impl Shell {
-        /// The shell has not been told to do anything yet, so whatever it will start
-        /// is going to be in the job, too.
-        fn new(process: &OwnedHandle, breaking: Break) -> io::Result<Shell> {
-            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if job.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            let job = unsafe { OwnedHandle::from_raw_handle(job as _) };
-            let shell = Shell { process: process.try_clone()?, job, breaking };
-            shell.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
-            let (job, process) = (shell.job.as_raw_handle(), shell.process.as_raw_handle());
-            if unsafe { AssignProcessToJobObject(job as HANDLE, process as HANDLE) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(shell)
-        }
-
-        fn limit(&self, flags: u32) -> io::Result<()> {
-            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-            limits.BasicLimitInformation.LimitFlags = flags;
-            let set = unsafe {
-                SetInformationJobObject(
-                    self.job.as_raw_handle() as HANDLE,
-                    JobObjectExtendedLimitInformation,
-                    &limits as *const _ as *const _,
-                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                )
-            };
-            if set == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        }
-
-        /// End it, and all that it has started, too, or leave that alone.
-        fn end(self, all: bool) {
-            unsafe {
-                if all {
-                    TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1);
-                } else {
-                    let _ = self.limit(0);
-                    TerminateProcess(self.process.as_raw_handle() as HANDLE, 1);
-                }
-            }
-        }
-    }
-
-    /// By default, such a pipe is open to the user, administrators and the
-    /// system only, which is who the other side can be.
-    fn create_pipe(name: &str) -> Result<File, String> {
-        let pipe = unsafe {
-            CreateNamedPipeW(
-                wide(OsStr::new(name)).as_ptr(),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
-                64 * 1024,
-                64 * 1024,
-                0,
-                std::ptr::null(),
-            )
-        };
-        if pipe == INVALID_HANDLE_VALUE {
-            return Err(format!("no named pipe: {}", io::Error::last_os_error()));
-        }
-        Ok(unsafe { File::from_raw_handle(pipe) })
-    }
-
-    /// Wait for the process that was started. Another program that finds the pipe
-    /// first does not know the token and is sent away.
-    fn accept(
-        mut pipe: File,
-        token: &str,
-        limit: Option<Duration>,
-        wanted: &dyn Fn() -> bool,
-    ) -> Result<File, String> {
-        let handle = pipe.as_raw_handle() as HANDLE;
-        let mut hello = Vec::new();
-        send(&mut hello, tag::HELLO, token.as_bytes()).map_err(|e| e.to_string())?;
-        let started = Instant::now();
-        while wanted() && limit.map_or(true, |limit| started.elapsed() < limit) {
-            // As the pipe does not wait, success only means that it listens now.
-            let state = match unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) } {
-                0 => unsafe { GetLastError() },
-                _ => ERROR_PIPE_LISTENING,
-            };
-            if state == ERROR_PIPE_CONNECTED && available(&pipe) >= Some(hello.len() as u32) {
-                let mut got = vec![0; hello.len()];
-                if pipe.read_exact(&mut got).is_ok() && got == hello {
-                    // From here on, reading and writing wait for the other side.
-                    let mode = PIPE_READMODE_BYTE | PIPE_WAIT;
-                    let set = unsafe {
-                        SetNamedPipeHandleState(handle, &mode, std::ptr::null(), std::ptr::null())
-                    };
-                    if set == 0 {
-                        return Err(format!("no connection: {}", io::Error::last_os_error()));
-                    }
-                    return Ok(pipe);
-                }
-                unsafe { DisconnectNamedPipe(handle) };
-            } else if state != ERROR_PIPE_CONNECTED && state != ERROR_PIPE_LISTENING {
-                // Somebody came and left.
-                unsafe { DisconnectNamedPipe(handle) };
-            }
-            std::thread::sleep(POLL);
-        }
-        Err("the elevated process did not start".to_string())
-    }
-
-    /// The other side of [`accept`], which may not be there yet.
-    fn connect(call: &Call) -> Result<File, String> {
-        let deadline = Instant::now() + PIPE_TIMEOUT;
-        let mut pipe = loop {
-            let open = File::options()
-                .read(true)
-                .write(true)
-                // Whoever has the pipe must not act with the rights of this side.
-                .security_qos_flags(SECURITY_IDENTIFICATION)
-                .open(&call.pipe);
-            match open {
-                Ok(pipe) => break pipe,
-                Err(e)
-                    if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32)
-                        && Instant::now() < deadline =>
-                {
-                    std::thread::sleep(POLL)
-                }
-                Err(e) => return Err(e.to_string()),
-            }
-        };
-        send(&mut pipe, tag::HELLO, call.token.as_bytes()).map_err(|e| e.to_string())?;
-        Ok(pipe)
+        bridge::begin(limit, wanted, elevate)?.ok_or_else(|| note("adminRefused", &[]))
     }
 
     /// Jan's window. Without it, Windows takes the request for one from the
@@ -956,22 +405,6 @@ mod win {
         }
         Ok(())
     }
-
-    /// How much there is to read, or `None` if the other side is gone.
-    fn available(pipe: &File) -> Option<u32> {
-        let mut bytes = 0;
-        let open = unsafe {
-            PeekNamedPipe(
-                pipe.as_raw_handle() as HANDLE,
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                &mut bytes,
-                std::ptr::null_mut(),
-            )
-        };
-        (open != 0).then_some(bytes)
-    }
 }
 
 #[cfg(test)]
@@ -979,37 +412,18 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
-    fn call() -> Call {
-        Call { pipe: r"\\.\pipe\x".to_string(), token: "t".to_string() }
-    }
-
-    fn parse(argv: &[&str]) -> Option<Option<Call>> {
-        parse_killer(argv.iter().map(|s| s.to_string()))
-    }
-
-    /// Anything else would start Jan itself with the elevated rights.
     #[test]
-    fn a_killer_that_was_called_wrong_is_no_ordinary_start() {
-        assert_eq!(parse(&[]), None);
-        assert_eq!(parse(&["--version", KILLER_FLAG]), None);
-        assert_eq!(parse(&[KILLER_FLAG]), Some(None));
-        assert_eq!(parse(&[KILLER_FLAG, "pipe"]), Some(None));
-        assert_eq!(parse(&[KILLER_FLAG, &call().pipe, "t"]), Some(Some(call())));
-    }
+    fn nsudo_starts_the_same_program() {
+        let bridge = Path::new(r"C:\Program Files\Jan\ssh-bridge.exe");
+        let args = r"\\.\pipe\x t";
+        assert_eq!(launch(bridge, args, None), (bridge.to_path_buf(), args.to_string()));
 
-    #[test]
-    fn nsudo_starts_the_same_killer() {
-        let jan = Path::new(r"C:\Program Files\Jan\Jan-Desktop.exe");
-        let (program, args) = launch(jan, None, &call());
-        assert_eq!(program, jan);
-        assert_eq!(args, r"--internal-elevated-killer \\.\pipe\x t");
-
-        let nsudo = Path::new(r"C:\Program Files\Jan\resources\nsudo\NSudoLG.exe");
-        let (program, args) = launch(jan, Some(nsudo), &call());
+        let nsudo = Path::new(r"C:\Program Files\Jan\NSudoLG.exe");
+        let (program, args) = launch(bridge, args, Some(nsudo));
         assert_eq!(program, nsudo);
         assert_eq!(
             args,
-            r#"/U:T /P:E /M:S /ShowWindowMode:Hide "C:\Program Files\Jan\Jan-Desktop.exe" --internal-elevated-killer \\.\pipe\x t"#
+            r#"/U:T /P:E /M:S /ShowWindowMode:Hide "C:\Program Files\Jan\ssh-bridge.exe" \\.\pipe\x t"#
         );
     }
 
@@ -1157,18 +571,4 @@ mod tests {
         assert_eq!(tokio::join!(command("a"), command("b")), (true, true));
         assert_eq!((user.asked.load(SeqCst), user.running()), (2, Some(0)));
     }
-
-    #[test]
-    fn messages_come_through() {
-        let mut sent = Vec::new();
-        send(&mut sent, tag::START, "héllo".as_bytes()).unwrap();
-        send(&mut sent, tag::KILL, &7u64.to_le_bytes()).unwrap();
-        let mut from = &sent[..];
-        assert_eq!(receive(&mut from).unwrap(), (tag::START, "héllo".into()));
-        assert_eq!(receive(&mut from).unwrap(), (tag::KILL, 7u64.to_le_bytes().into()));
-        assert!(receive(&mut from).is_err());
-        assert!(receive(&mut &sent[..7]).is_err());
-        assert!(receive(&mut &[tag::START, 255, 255, 255, 255][..]).is_err());
-    }
-
 }

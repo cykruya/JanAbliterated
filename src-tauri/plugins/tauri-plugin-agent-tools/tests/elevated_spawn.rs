@@ -7,6 +7,10 @@
 
 fn main() {
     tauri_plugin_agent_tools::run_sandbox_helper_if_requested();
+    // Where the installer does not put it.
+    if let Some(bridge) = std::env::var_os("JAN_TEST_BRIDGE") {
+        let _ = tauri_plugin_agent_tools::tools::bridge::PROGRAM.set(bridge.into());
+    }
     #[cfg(windows)]
     match std::env::var_os("JAN_TEST_NSUDO") {
         Some(nsudo) => windows::run(nsudo.into()),

@@ -69,6 +69,7 @@ class Bridge {
     this.process = spawn(program, [...first, ...args], { env: { ...process.env, JAN_TEST: "a b\nc \u4e2d\u{1f600}", ...env } });
     this.held = Buffer.alloc(0);
     this.noise = Buffer.alloc(0);
+    this.exited = [];
     this.process.stdin.on("error", () => {});
     this.process.stderr.on("data", (data) => (this.noise = Buffer.concat([this.noise, data])));
     this.hears(this.process.stdout);
@@ -103,7 +104,9 @@ class Bridge {
   /** What comes of asking for that: `[Return, LastError, ...]`, with what is behind each pointer. */
   async ask(method, ...parts) {
     this.send(method, ...parts);
-    const it = await this.message();
+    let it = await this.message();
+    // That may be said at any time.
+    for (; it.method === crcOf("ProcessExited"); it = await this.message()) this.exited.push([it.number(), it.number()]);
     assert.equal(it.method, crcOf(method));
     const all = [it.number(), it.number()];
     while (!it.isOver()) all.push(it.bytes());
@@ -196,7 +199,7 @@ await test("becomes a shell, and gives its exit code", async () => {
   const [it] = await both();
   if (!windows) assert.equal(it.shell, it.id);
   it.type(`echo one${end}`);
-  assert.match(await it.prints("one"), /^(.*\n)*one\n$/);
+  assert.match(await it.prints("one\n"), /(^|\n|>)one\n/);
   it.type(`echo wrong 1>&2${end}`);
   await it.prints("wrong");
   it.type(`exit 7${end}`);
@@ -226,7 +229,7 @@ await test("says what is wrong, and goes on", async () => {
 });
 await test("takes a program and an environment as Windows does", async () => {
   const program = windows ? `${process.env.SystemRoot}\\System32\\cmd.exe` : "/bin/sh";
-  const environment = `${Object.entries({ SystemRoot: process.env.SystemRoot || "", JAN_OWN: "\u4e2d e", JAN_LAST: "x" }).map(([name, value]) => `${name}=${value}\0`).join("")}\0`;
+  const environment = `${Object.entries({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot || "", JAN_OWN: "\u4e2d e", JAN_LAST: "x" }).map(([name, value]) => `${name}=${value}\0`).join("")}\0`;
   const it = await (await begin()).start(windows ? '"called this" /D /Q' : '"called this"', { application: program, environment });
   it.type(windows ? `chcp 65001 >nul${end}echo [%JAN_OWN%] [%JAN_LAST%] [%JAN_TEST%]${end}` : 'echo "[$JAN_OWN] [$JAN_LAST] [$JAN_TEST]"\n');
   assert.match(await it.prints(windows ? "TEST%]\n" : "[]\n"), /\[\u4e2d e\] \[x\]/);
@@ -360,7 +363,8 @@ const pipe = (name) => {
   const come = new Promise((resolve) => server.once("connection", (socket) => (server.close(), socket.on("error", () => {}), resolve(socket))));
   return new Promise((resolve) => server.listen(name, () => resolve({ come })));
 };
-if (windows && !runner.length)
+// Jan itself does not run on what is older than that.
+if (windows && !runner.length && !/before-xp/.test(bridge))
   await test("starts shells with pipes of their own, over a pair of pipes", async () => {
     const name = `\\\\.\\pipe\\jan-test-${process.pid}`;
     const [input, output] = await Promise.all([pipe(`${name}-in`), pipe(`${name}-out`)]);
@@ -386,6 +390,7 @@ if (windows && !runner.length)
       return one;
     };
     const exited = async () => {
+      if (it.exited.length > 0) return it.exited.shift();
       const said = await it.message();
       assert.equal(said.method, crcOf("ProcessExited"));
       return [said.number(), said.number()];

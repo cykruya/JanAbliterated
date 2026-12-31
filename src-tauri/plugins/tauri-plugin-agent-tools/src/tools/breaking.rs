@@ -18,7 +18,7 @@ pub enum BreakEvent {
 }
 
 /// The same with all it takes to do it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) enum Break {
     #[default]
     CtrlC,
@@ -27,7 +27,7 @@ pub(crate) enum Break {
 }
 
 /// A `KEY_EVENT_RECORD` of Windows. Its names are those the user writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Key {
     pub key_down: u32,
     pub repeat_count: u16,

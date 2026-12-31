@@ -27,6 +27,7 @@ use super::calls;
 use super::jail;
 use super::shell::{open_new, Ending, Output};
 use super::breaking::Break;
+use super::bridge;
 use super::proc::{self, Interrupt, Kill, Listed, Process, ShellConfig};
 use super::terminal::{self, Terminal};
 use super::ShellLimits;
@@ -163,13 +164,19 @@ pub(super) async fn open(
     };
     let _starting = Starting { thread, handle };
     let is_wanted = || is_wanted(thread, stops);
+    let start = bridge::Start {
+        shell: &wanted.shell,
+        cwd: &wanted.cwd,
+        env,
+        breaking: wanted.breaking.clone(),
+        limit: limits.start(),
+    };
     let process = match &wanted.elevation {
-        Some(elevation) => {
-            let breaking = wanted.breaking.clone();
-            let start = elevated::Start { shell: &wanted.shell, cwd: &wanted.cwd, env, breaking, limit: limits.start() };
-            elevated::start(start, elevation, thread, &is_wanted).await
-        }
-        None => proc::open(&wanted.shell, &wanted.cwd, env, wanted.breaking.clone()).map_err(|e| e.to_string()),
+        Some(elevation) => elevated::start(start, elevation, thread, &is_wanted).await,
+        #[cfg(windows)]
+        None => bridge::start_own(start).await,
+        #[cfg(unix)]
+        None => proc::open(start.shell, start.cwd, start.env, start.breaking).map_err(|e| e.to_string()),
     };
     let process = process.map_err(failed)?;
     // From here on, Stop finds it.

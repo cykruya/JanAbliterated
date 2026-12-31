@@ -284,7 +284,7 @@ static uint ask_to_press(DWORD process, uint event, struct flat keys) {
   byte is_done = 0;
   DWORD n;
   HANDLE pipe;
-  if (!WaitNamedPipeW(pipe_of(process), 2000)) return fail_as_here();
+  if (!WaitNamedPipeW(pipe_of(process), 2000)) return fail(INVALID_PARAMETER);
   pipe = CreateFileW(pipe_of(process), GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, 0);
   if (pipe == INVALID_HANDLE_VALUE) return fail_as_here();
   add32(&asked, event);

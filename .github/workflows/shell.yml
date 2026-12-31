@@ -8,6 +8,7 @@ on:
     paths:
       - src-tauri/plugins/tauri-plugin-agent-tools/**
       - '!src-tauri/plugins/tauri-plugin-agent-tools/guest-js/**'
+      - offline/bridge/**
       - .github/workflows/shell.yml
   workflow_dispatch:
 
@@ -48,6 +49,8 @@ jobs:
             $o = $line | ConvertFrom-Json
             if ($o.executable) { "$($o.target.name)=$($o.executable)" | Tee-Object -Append $env:GITHUB_ENV }
           }
+          & "$env:GITHUB_WORKSPACE\offline\bridge\build.ps1"
+          "JAN_TEST_BRIDGE=$env:GITHUB_WORKSPACE\offline\bridge\dist\ssh-bridge-windows.exe" >> $env:GITHUB_ENV
           $d = (Import-PowerShellDataFile $env:GITHUB_WORKSPACE\offline\installer\downloads.psd1).NSudo
           $to = New-Item -ItemType Directory "$env:RUNNER_TEMP\nsudo"
           curl.exe -fsSL --retry 5 -o "$to\nsudo.zip" $d.Url
@@ -72,6 +75,7 @@ jobs:
           $log = "$env:RUNNER_TEMP\jan-shell-ti.log"
           Set-Content "$env:RUNNER_TEMP\jan-shell-ti.cmd" @"
           @set JAN_TEST_NSUDO=$env:JAN_TEST_NSUDO
+          @set JAN_TEST_BRIDGE=$env:JAN_TEST_BRIDGE
           @"$env:elevated_spawn" > "$log" 2>&1
           @echo exit %ERRORLEVEL% >> "$log"
           "@
@@ -96,6 +100,7 @@ jobs:
           @set TMP=%TEMP%
           @if not exist "%TEMP%" mkdir "%TEMP%"
           @set JAN_TEST_NSUDO=$env:JAN_TEST_NSUDO
+          @set JAN_TEST_BRIDGE=$env:JAN_TEST_BRIDGE
           @whoami /groups | findstr S-1-16- > "$log"
           @"$env:elevated_spawn" >> "$log" 2>&1
           @echo exit %ERRORLEVEL% >> "$log"
