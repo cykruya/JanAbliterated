@@ -45,12 +45,11 @@ export class WindowsFiles {
     return { platform: this.platform, shell: this.shell, home: win32.normalize(home) };
   }
 
-  /** `work` with a function that asks SFTP for one thing. */
-  use(work, signal) {
+  /** `work` with a function that asks SFTP for one thing, for which it has so many `seconds`. */
+  use(work, signal, seconds = limits.fileSeconds(60)) {
     return this.client.withSftp((sftp) => {
       const ask = (what, ...given) =>
         new Promise((resolve, reject) => {
-          const seconds = limits.fileSeconds(60);
           const timer = setTimeout(() => reject(new Error(`No answer within ${seconds}s`)), seconds * 1000);
           if (signal && signal.aborted) return reject(new Error("aborted"));
           return sftp[what](...given, (error, result) => (clearTimeout(timer), error ? reject(error) : resolve(result)));
@@ -112,7 +111,7 @@ export class WindowsFiles {
     return { created: !exists };
   }
 
-  async mkdir(name, signal) {
+  async mkdir(name, signal, seconds) {
     const parts = win32.normalize(name).split("\\").filter(Boolean);
     await this.use(async (ask) => {
       for (let n = 2; n <= parts.length; n++) {
@@ -121,7 +120,7 @@ export class WindowsFiles {
           if (!(await ask("stat", folder).then(isFolder, () => false))) throw error;
         });
       }
-    }, signal);
+    }, signal, seconds);
   }
 
   async listDirectory(name, { showHidden, maxEntries = 500 } = {}, signal) {
@@ -196,7 +195,7 @@ export class WindowsFiles {
   }
 
   /** The folder and all that is in it. */
-  async remove(name) {
+  async remove(name, seconds) {
     await this.use(async (ask) => {
       const empty = async (folder) => {
         for (const { filename, attrs } of await ask("readdir", folder)) {
@@ -211,6 +210,6 @@ export class WindowsFiles {
         await ask("rmdir", folder);
       };
       await empty(remote(name));
-    });
+    }, undefined, seconds);
   }
 }

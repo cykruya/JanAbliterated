@@ -31,6 +31,8 @@ export async function selectRemoteAdapter(client) {
   try {
     return { adapter, environment: await adapter.inspectEnvironment(), warnings: [] };
   } catch (error) {
+    // What ssh itself says: it is the other computer that answers with other numbers.
+    if (/^SSH command failed \(255\)/.test(error.message)) throw new Error(`SSH ${/permission denied|authentication/i.test(error.message) ? "authentication" : "connection"} failed: ${error.message}`);
     if (!client.isConnected() || adapter.platform === "windows") throw error;
     const why = [error, problem].filter(Boolean).map(({ message }) => message.replace(/\s+/g, " ").trim().slice(0, 300));
     throw new Error(`Could not detect a supported remote shell: ${why.join(" | ")}. A computer with Windows needs SFTP, any other needs sh`);

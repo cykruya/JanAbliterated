@@ -36,7 +36,7 @@ async function run(conn, script) {
 
 async function make(conn, name) {
   if (!isWindows(conn)) return run(conn, `umask 077; mkdir -p "$base/${name}" && printf %s "$base/${name}"`);
-  await conn.adapter.mkdir(onWindows(conn, name));
+  await conn.adapter.mkdir(onWindows(conn, name), undefined, limits.whileConnecting(20));
   return onWindows(conn, name);
 }
 
@@ -62,7 +62,7 @@ function note(change) {
 
 /** Deletes one of them. What a program still uses is left for the next time. */
 async function remove(conn, name) {
-  if (isWindows(conn)) await conn.adapter.remove(onWindows(conn, name)).catch((error) => (error.code === 2 ? undefined : Promise.reject(error)));
+  if (isWindows(conn)) await conn.adapter.remove(onWindows(conn, name), limits.whileConnecting(20)).catch((error) => (error.code === 2 ? undefined : Promise.reject(error)));
   else await run(conn, `rm -rf "$base/${name}"`);
   note((all) => {
     if (!all[name]) return;

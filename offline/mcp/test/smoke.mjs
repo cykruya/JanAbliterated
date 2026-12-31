@@ -579,8 +579,12 @@ const tests = {
       done("CLOSE", (handle) => typeof handles[handle[0]] === "number" && fs.closeSync(handles[handle[0]]));
       done("REMOVE", (name) => fs.unlinkSync(local(name)));
       done("MKDIR", (name) => fs.mkdirSync(local(name)));
-      done("RENAME", (from, to) => fs.renameSync(local(from), local(to)));
-      done("SETSTAT", () => {});
+      // As with OpenSSH, it does not put a file in the place of another.
+      done("RENAME", (from, to) => {
+        if (fs.existsSync(local(to))) throw new Error("it exists");
+        fs.renameSync(local(from), local(to));
+      });
+      done("SETSTAT", (name, { mode }) => mode !== undefined && fs.chmodSync(local(name), mode & 0o777));
       done("FSETSTAT", () => {});
       on("FSTAT", (id, handle) => sftp.attrs(id, attributes(fs.fstatSync(handles[handle[0]]))));
       on("STAT", (id, name) => sftp.attrs(id, attributes(fs.statSync(local(name)))));
