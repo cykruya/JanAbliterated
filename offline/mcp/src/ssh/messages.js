@@ -109,6 +109,8 @@ export class Talk {
     this.held = Buffer.alloc(0);
     /** Those that wait for an answer: it comes in the same order. */
     this.asked = [];
+    /** What has been asked just now, and goes there together. */
+    this.outgoing = [];
     /** What is to be done once the wait is over that has this number as its context. */
     this.waits = new Map();
     /** What only one can do at a time, see `alone`. */
@@ -188,7 +190,8 @@ export class Talk {
     return new Promise((resolve, reject) => {
       if (this.channel.isClosed) return reject(this.channel.error || new Error("ssh-bridge has ended."));
       this.asked.push({ method, resolve, reject });
-      return this.channel.send(message(method, parts));
+      if (this.outgoing.push(message(method, parts)) === 1) queueMicrotask(() => this.channel.send(Buffer.concat(this.outgoing.splice(0))));
+      return undefined;
     });
   }
   /** The same, where that is a text. */

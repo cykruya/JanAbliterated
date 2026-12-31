@@ -66,6 +66,8 @@ export class Channel {
           this.noise += line;
           this.isClosed = true;
           await this.exited(isShell && result && typeof result.exitCode === "number" ? result.exitCode | 0 : undefined);
+          // If that was known already, there is no more output to come from now on.
+          this.onEnd();
           for (const look of this.listening) look();
         });
     });
