@@ -49,7 +49,7 @@ async function use(conn, form) {
     if (paths.isWhole(home)) conn.environment.home = paths.home = home;
     else conn.janProblem = `SFTP begins in ${JSON.stringify(name)}, which is no whole path as the settings have it`;
   } catch (error) {
-    if (!conn.client.isConnected()) throw error;
+    if (error.isLost || !conn.client.isConnected()) throw error;
     // It may do without files.
     conn.janProblem = `SFTP cannot be used: ${error.message}`;
   }
@@ -86,7 +86,7 @@ export async function settle(conn) {
       if (conn.janKeep) conn.janKeep();
       return undefined;
     } catch (error) {
-      if (!conn.client.isConnected()) throw error;
+      if (error.isLost || !conn.client.isConnected()) throw error;
       problems.push(`${name}: ${error.message.replace(/\s+/g, " ").trim().slice(0, 600)}`);
       await forget(conn);
     }
@@ -134,7 +134,7 @@ export async function known(conn) {
   if (conn.janForm) {
     // Whether it is still there.
     await beginning(conn).catch((error) => {
-      if (!conn.client.isConnected()) throw error;
+      if (error.isLost || !conn.client.isConnected()) throw error;
     });
     return { instructions: conn.janForm.instructions, sftpProblem: conn.janProblem };
   }

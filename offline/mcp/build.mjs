@@ -295,6 +295,10 @@ const PATCHES = {
     // The user may want no limit.
     [" || connectTimeout > 600) {", () => ") {"],
     ["must be an integer from 1 to 600 seconds", () => "must be an integer from 1"],
+    // See src/ssh/sftp.js.
+    [/^/, () => `import { withSftpOver } from ${sshFile("sftp.js")};\n`],
+    ["    async run(command, options = {}) {\n", (all) => `    withSftp(work, signal) {\n        return withSftpOver(this, work, signal);\n    }\n${all}`],
+    ["            ...sshArgs,\n            command,\n", () => '            ...sshArgs,\n            ...(options.isSubsystem ? ["-s"] : []),\n            command,\n'],
     // See src/ssh/remote.js.
     ["const redirectStdin = winSsh && !hasInput;", () => "const redirectStdin = winSsh && !hasInput && !options.attach;"],
     ["                if (hasInput) {\n                    child.stdin?.end(options.input);", (all) => all.replace("if (hasInput) {", "if (options.attach) {\n                    options.attach(child.stdin);\n                }\n                else if (hasInput) {")],

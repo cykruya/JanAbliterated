@@ -539,6 +539,11 @@ const tests = {
     const userKey = utils.parseKey(user.private, "pass é");
     const keyFile = path.join(home, ".ssh", "id_test");
     fs.writeFileSync(keyFile, user.private);
+    // One the program ssh can use without anybody to ask.
+    const plain = makeKey("ed25519");
+    const plainKey = utils.parseKey(plain.private);
+    const plainFile = path.join(home, ".ssh", "id_plain");
+    fs.writeFileSync(plainFile, plain.private, { mode: 0o600 });
 
     // The other computer is this one: a server with two host keys that runs what
     // it is told to, with cmd.exe on Windows, as OpenSSH does there. (With
@@ -614,8 +619,7 @@ const tests = {
           (context.method === "password"
             ? context.password === password
             : context.method === "publickey" &&
-              context.key.data.equals(userKey.getPublicSSH()) &&
-              (!context.signature || userKey.verify(context.blob, context.signature, context.hashAlgo) === true));
+              [userKey, plainKey].some((key) => context.key.data.equals(key.getPublicSSH()) && (!context.signature || key.verify(context.blob, context.signature, context.hashAlgo) === true)));
         if (context.method === "password" && !right) logins.push("refused");
         if (!right) return context.reject(["password", "publickey"]);
         if (context.method === "password" || context.signature) logins.push(context.method);
@@ -1318,6 +1322,27 @@ const tests = {
         });
         await withServer(ssh({ ...node, SSH_REMOTE_MCP_OMIT_CR: "false" }), async (server) => {
           for (const [text] of shown) assert.equal(await stdout(server, text), text, JSON.stringify(text));
+        });
+      });
+
+      await test("does it all with the program ssh, too", async () => {
+        knowsHost(keys.ecdsa);
+        configure(`  IdentityFile ${quoted(plainFile)}\n`);
+        await withServer(ssh({ ...decides, SSH_REMOTE_MCP_PASSWORD: "" }), async (server) => {
+          const { transport, sftpProblem } = JSON.parse(await server.call("ssh_connect", { target, transport: "openssh" }));
+          assert.deepEqual([transport, sftpProblem], ["openssh", undefined]);
+          assert.match(await server.call("ssh_exec", { ...run, target }), /hello/);
+          await server.call("ssh_write", { target, path: "with ssh é.txt", content: "x\ny\n" });
+          assert.equal(fs.readFileSync(path.join(chatFolder(), "with ssh é.txt"), "utf8"), "x\ny\n");
+          assert.match(await server.call("ssh_read", { target, path: "with ssh é.txt" }), /1: x\n2: y/);
+          assert.match(await server.call("ssh_ls", { target, path: "." }), /with ssh é\.txt/);
+          assert.match(await server.callError("ssh_ls", { target, path: "none" }), /not found/i);
+        });
+        // It says when it cannot log in, or there is nobody.
+        configure();
+        await withServer(ssh({ ...decides, SSH_REMOTE_MCP_PASSWORD: "" }), async (server) => {
+          assert.match(await server.callError("ssh_connect", { target, transport: "openssh" }), /AUTH_OR_HOSTKEY_ERROR|Permission denied/);
+          assert.match(await server.callError("ssh_connect", { target: "tester@127.0.0.1:1", transport: "openssh" }), /refused/i);
         });
       });
 
