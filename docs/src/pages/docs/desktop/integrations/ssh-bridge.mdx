@@ -1,7 +1,7 @@
 ---
 title: The Protocol of ssh-bridge
 description: What JanAbliterated and ssh-bridge tell each other, and how to write or build an ssh-bridge for another system
-keywords: [JanAbliterated, SSH, ssh-bridge, protocol, CreateProcessW, StartProcess, FlatPtr, MethodCRC, port, shell]
+keywords: [JanAbliterated, SSH, ssh-bridge, protocol, Win32, CreateProcessW, FlatPtr, MethodCRC, port, shell]
 ---
 
 import { Callout } from 'nextra/components'
@@ -40,16 +40,20 @@ everybody who can change a setting could have a program of their own started wit
 
 - Over each connection, JanAbliterated starts ssh-bridge with the **Bridge command**, and talks to it over stdin and stdout.
 - One of them stays. It is asked for everything but a shell, by all chats that use the same account of the same computer.
-- For each shell, there is another one, over a connection of its own. It gets one question, `StartProcess`, and then hands its stdin and
-  stdout over to the shell. From then on, nobody is between JanAbliterated and the shell.
+- For each shell, there is another one, over a connection of its own. It starts the shell with `CreateProcessW`, and with that hands its stdin
+  and stdout over to it. From then on, nobody is between JanAbliterated and the shell.
 - Both are the same program and are started in the same way. What it is asked makes the difference.
-- When its stdin ends, the one that stays ends all processes it was told to watch, deletes its files, and ends.
+- When its stdin ends, it ends, too. Whatever it has opened or made goes with it: handles are closed, which ends all in a job that says so,
+  and temporary files and folders are deleted.
 - With any argument, it only prints what it is, and ends.
 
 ## Messages
 
-What goes back and forth are calls of Windows, on every system. All numbers are little-endian, and nothing is between them.
-`BOOL`, `DWORD` and `HANDLE` have 4 bytes, and `WORD` has 2. All texts are UTF-16LE.
+What goes back and forth are calls of functions of Windows, on every system. Each has the name it has in `kernel32.dll`, its parameters in
+their order, and does what it does there. So the documentation of Windows says all that is not on this page.
+
+All numbers are little-endian, and nothing is between them. `BOOL`, `DWORD`, `UINT`, `HANDLE` and `PVOID` have 4 bytes, `WORD` has 2, and
+`BOOLEAN` has 1. All texts are UTF-16LE, and none has a 0 at the end.
 
 No pointer means anything to the other side. So what it leads to is there in its place, also within a structure:
 
@@ -59,6 +63,8 @@ struct FlatPtr {
     unsigned char Data[DataLength];
 };
 ```
+
+A structure without pointers is as it is in the memory of Windows on i386.
 
 Every message begins with what it is, and how much there is to pass over if nobody knows that:
 
@@ -72,24 +78,26 @@ struct UnknownCommand {
 `MethodCRC` is the CRC-32 of the name in UTF-16LE, without a 0 at the end, as ZIP files have it (polynomial `0xEDB88320`). Its two halves
 are put together with xor.
 
-JanAbliterated asks one thing after the other, and there is one answer to each, in the same order and with the same `MethodCRC`.
-Whatever a function writes to where a pointer leads is not in the question, but in the answer, in the order of the parameters:
+JanAbliterated asks one thing after the other, and there is one answer to each, in the same order and with the same `MethodCRC`. It may
+ask several at once, without waiting for the answers. A pointer to where a function writes is not in the question. What
+is there then is in the answer:
 
 ```cpp
 struct Result {
     UnknownCommand Identifier;
-    BOOL    Return;                   // or what else the function returns
-    DWORD   LastError;                // of Windows, on every system
-    FlatPtr ...;                      // only if it has worked
+    DWORD   Return;                   // whatever the function returns
+    DWORD   LastError;                // of Windows, on every system. 0 if it has worked
+    FlatPtr ...;                      // one for each of those pointers, in their order, if it has worked
 };
 ```
 
-For a method it does not know, ssh-bridge answers `0` and the error `120`. Of the errors, JanAbliterated only tells `2` and `3` from all
+For a function it does not know, ssh-bridge answers `0` and the error `120`. Of the errors, JanAbliterated only tells `2` and `3` from all
 others: there is no such program.
 
 ### Hello
 
-The first message is from ssh-bridge. Whatever else the start of a shell on the other computer prints may be before it.
+This is the only message that is no function of Windows. It is the first one, and from ssh-bridge. Whatever else the start of a shell on
+the other computer prints may be before it.
 
 ```cpp
 struct Hello {                        // 6B40
@@ -102,12 +110,10 @@ struct Hello {                        // 6B40
 };
 ```
 
-### StartProcess
-
-The parameters are those of `CreateProcessW`:
+### CreateProcessW
 
 ```cpp
-struct StartProcess {                 // FE02
+struct CreateProcessW {               // E3F2
     UnknownCommand Identifier;
     FlatPtr lpApplicationName;
     FlatPtr lpCommandLine;
@@ -143,50 +149,91 @@ struct PROCESS_INFORMATION {
 
 - Over SSH, JanAbliterated gives the program and its parameters in `lpCommandLine`, with the program in quotes, and nothing in
   `lpApplicationName` and `lpEnvironment`. The program is to be found in the folders of `PATH`.
-- The standard handles are `STD_INPUT_HANDLE` (`-10`) and `STD_OUTPUT_HANDLE` (`-11`): those of ssh-bridge itself. So **the connection
-  belongs to the new process** from then on. Everything after the last byte of the answer is what that prints, and everything after the
-  question is what it is to read. So do not read further than to the end of a message. Error messages go to the same place as the output.
-- `dwProcessId` is the number by which JanAbliterated asks the one that stays for the process.
+- The standard handles are those of ssh-bridge itself, which `GetStdHandle` gives. So **the connection belongs to the new process** from then
+  on. Everything after the last byte of the answer is what that prints, and everything after the question is what it is to read. So do not
+  read further than to the end of a message.
+- `dwProcessId` is the number of the shell, by which the one that stays finds its console.
 - If the system lets ssh-bridge become the process, as with `exec`, do that. An SSH server closes the connection once the
   program that it has started is gone, so where that is not possible, ssh-bridge has to wait for the end of the process and end with its
-  exit code. As not every server passes that on as it is, it also says `ProcessExited` on stderr then.
-- On systems with process groups, the new process has to be the first of one, as Ctrl+C and the end are for the whole group.
-- `$(PIPE)` in **Parameters** arrives as `PIPE` between two characters with the number 1. It stands for the number of a handle, or file
-  descriptor, from which the shell can read, and its standard input is empty then.
+  exit code.
+- With `$(PIPE)` in **Parameters**, JanAbliterated puts the number of the handle for the standard input there, has `SetHandleInformation` say
+  that the shell gets it, and gives the shell the handle of `NUL` as its standard input. So where handles are file descriptors, `GetStdHandle` has to
+  give another number than 0 to 2.
 
 ### All others
 
-| Method | MethodCRC | Parameters | What it does |
-| --- | --- | --- | --- |
-| `GenerateConsoleCtrlEvent` | `D33A` | `DWORD dwProcessId, dwCtrlEvent` | Presses Ctrl+C (`0`) or Ctrl+Break (`1`) at the console of that process. Without consoles, these are `SIGINT` and `SIGQUIT` for its group |
-| `WriteConsoleInput` | `D92D` | `DWORD dwProcessId`, `FlatPtr lpBuffer` | Types these keys there: `INPUT_RECORD[]`, of 20 bytes each. Leave it out where there are no consoles |
-| `TerminateProcess` | `78DD` | `DWORD dwProcessId, uExitCode`, `BOOL bTree`, `DWORD dwMilliseconds` | Ends the process by force, and if `bTree`, all that it has started. Waits for so long until it is gone, and says error `258` if it is not |
-| `WatchProcess` | `6189` | `DWORD dwProcessId`, `BOOL bWatch` | Whether the process is to end, with all that it has started, when this connection does |
-| `GetTempFolder` | `252C` | – | A new folder for the files of the next two. Result: `FlatPtr lpBuffer` |
-| `SaveFile` | `B92F` | `FlatPtr lpFileName, lpBuffer` | Writes a file there, also while a program reads it |
-| `DeleteFile` | `A97D` | `FlatPtr lpFileName` | Deletes it |
-| `GetEnvironmentVariable` | `584C` | `FlatPtr lpName` | Result: `FlatPtr lpBuffer`. Error `203` if there is none |
-| `GetShortPathName` | `6D60` | `FlatPtr lpszLongPath` | The path in ASCII, if the system has such a name for it, and otherwise as it is. Result: `FlatPtr lpszShortPath` |
-| `CreateFile` | `3249` | those of `CreateFileW` | Only for this computer. `Return` is the handle |
-| `CloseHandle` | `81A7` | `HANDLE hObject` | Only for this computer |
+These are what every ssh-bridge needs:
 
-On its own, ssh-bridge says when a process has ended that it has started with other handles than its own:
+| Function | MethodCRC | Parameters | Where there is no Windows |
+| --- | --- | --- | --- |
+| `GetStdHandle` | `92E5` | `DWORD nStdHandle` | `-10` is the input of the connection, `-11` its output, and `-12` for error messages |
+| `SetHandleInformation` | `FF8E` | `HANDLE hObject`, `DWORD dwMask, dwFlags` | `HANDLE_FLAG_INHERIT` (`1`): the process this becomes has it as well |
+| `CloseHandle` | `81A7` | `HANDLE hObject` | |
+| `OpenProcess` | `4BA7` | `DWORD dwDesiredAccess`, `BOOL bInheritHandle`, `DWORD dwProcessId` | |
+| `TerminateProcess` | `78DD` | `HANDLE hProcess`, `UINT uExitCode` | `SIGKILL` |
+| `WaitForSingleObject` | `75C0` | `HANDLE hHandle`, `DWORD dwMilliseconds` | Only for a process. Returns `0` once it is gone, or else `258` |
+| `CreateJobObjectW` | `DF9C` | `FlatPtr lpJobAttributes, lpName` | |
+| `AssignProcessToJobObject` | `A663` | `HANDLE hJob, hProcess` | Everything in the group of that process. So every ssh-bridge has to be the first of one |
+| `SetInformationJobObject` | `FC61` | `HANDLE hJob`, `DWORD JobObjectInformationClass`, `FlatPtr lpJobObjectInformation`, `DWORD cbJobObjectInformationLength` | Only the class `9`, and in there only whether `LimitFlags`, after the first 16 bytes, has `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (`0x2000`) |
+| `TerminateJobObject` | `E907` | `HANDLE hJob`, `UINT uExitCode` | `SIGKILL` for the group |
+| `AttachConsole` | `357A` | `DWORD dwProcessId` | The group of that process is at the console |
+| `GenerateConsoleCtrlEvent` | `D33A` | `DWORD dwCtrlEvent, dwProcessGroupId` | `SIGINT` for Ctrl+C (`0`) and `SIGQUIT` for Ctrl+Break (`1`). The group `0` is all who are at the console |
+| `FreeConsole` | `BA84` | – | |
+| `CreateFileW` | `1CCD` | `FlatPtr lpFileName`, `DWORD dwDesiredAccess, dwShareMode`, `FlatPtr lpSecurityAttributes`, `DWORD dwCreationDisposition, dwFlagsAndAttributes`, `HANDLE hTemplateFile` | `NUL` is the file with nothing in it, and `CONIN$` the keyboard of the console, if there are any |
+| `WriteFile` | `E9FB` | `HANDLE hFile`, `FlatPtr lpBuffer`, `DWORD nNumberOfBytesToWrite`, `FlatPtr lpOverlapped`. Result: `FlatPtr lpNumberOfBytesWritten` | |
+| `DeleteFileW` | `3338` | `FlatPtr lpFileName` | |
+| `GetTempPathW` | `98E4` | `DWORD nBufferLength`. Result: `FlatPtr lpBuffer` | Ends with whatever is between a folder and a name there |
+| `CreateDirectoryW` | `BBAE` | `FlatPtr lpPathName, lpSecurityAttributes` | Nobody but the user can go there |
+| `RemoveDirectoryW` | `0613` | `FlatPtr lpPathName` | |
+| `GetEnvironmentVariableW` | `AA60` | `FlatPtr lpName`, `DWORD nSize`. Result: `FlatPtr lpBuffer` | Error `203` if there is none |
+
+- A file with `FILE_ATTRIBUTE_TEMPORARY` (`0x100`) goes with ssh-bridge, and so does a folder it has made, if nothing else is in there.
+- A function that writes a text returns how long that is, without the 0 at its end. If there is not enough room for both, it writes nothing and returns
+  how much it would take.
+
+These are only for Windows. Leave them out where there is nothing like that:
+
+| Function | MethodCRC | Parameters | What for |
+| --- | --- | --- | --- |
+| `WriteConsoleInputW` | `125D` | `HANDLE hConsoleInput`, `FlatPtr lpBuffer`, `DWORD nLength`. Result: `FlatPtr lpNumberOfEventsWritten` | Types keys: `INPUT_RECORD[]`, of 20 bytes each |
+| `GetShortPathNameW` | `C8D9` | `FlatPtr lpszLongPath`, `DWORD cchBuffer`. Result: `FlatPtr lpszShortPath` | A path in ASCII, for shells that can read nothing else |
+| `GetExitCodeProcess` | `34E2` | `HANDLE hProcess`. Result: `FlatPtr lpExitCode` | Not every SSH server passes it on as it is |
+| `RegisterWaitForSingleObject` | `6325` | `HANDLE hObject`, `PVOID Callback, Context`, `DWORD dwMilliseconds, dwFlags`. Result: `FlatPtr phNewWaitObject` | Has ssh-bridge say when a shell has ended |
+| `UnregisterWait` | `4F80` | `HANDLE WaitHandle` | |
+| `ResumeThread` | `8D01` | `HANDLE hThread` | Only for this computer |
+
+Whatever `Callback` is, what Windows calls in the end comes as a message, at any time:
 
 ```cpp
-struct ProcessExited {                // 9CF5
+struct WaitOrTimerCallback {          // 938C
     UnknownCommand Identifier;
-    DWORD dwProcessId, dwExitCode;
+    PVOID   lpParameter;              // the Context from before
+    BOOLEAN TimerOrWaitFired;
 };
 ```
 
 ### An example
 
-JanAbliterated presses Ctrl+C at the console of process 1234, and that has worked:
+JanAbliterated presses Ctrl+C at the console of process 1234. It asks all of this at once, and it has worked:
 
 ```text
-to ssh-bridge     3A D3  08 00 00 00  D2 04 00 00  00 00 00 00
-from ssh-bridge   3A D3  08 00 00 00  01 00 00 00  00 00 00 00
+to ssh-bridge     7A 35  04 00 00 00  D2 04 00 00                 AttachConsole(1234)
+                  3A D3  08 00 00 00  00 00 00 00  00 00 00 00    GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)
+                  84 BA  00 00 00 00                              FreeConsole()
+from ssh-bridge   7A 35  08 00 00 00  01 00 00 00  00 00 00 00
+                  3A D3  08 00 00 00  01 00 00 00  00 00 00 00
+                  84 BA  08 00 00 00  01 00 00 00  00 00 00 00
 ```
+
+### All that happens to a shell
+
+1. A new connection says `Hello`, with its process 1234.
+2. The one that stays gets `OpenProcess(…, 1234)` and `CreateJobObjectW`, and then `SetInformationJobObject` and `AssignProcessToJobObject`. Now
+   everything that comes of 1234 is in that job, and ends with the one that stays.
+3. The new one gets `GetStdHandle` and `SetHandleInformation`, and then `CreateProcessW`. From here on, its connection is that of the shell.
+4. For each command, the one that stays may write files with `CreateFileW`, `WriteFile` and `CloseHandle`, and deletes them with `DeleteFileW`.
+5. Ctrl+C is the example above. `KillShell` is `TerminateJobObject` and `WaitForSingleObject`.
+6. If the shell ends by itself, whatever it has left running may stay: `SetInformationJobObject` without the limit, and then `CloseHandle`.
 
 ## A complete example
 

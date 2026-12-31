@@ -301,13 +301,14 @@ await test("says what is wrong, and goes on", async () => {
   assert.deepEqual(await it.ask(...file_(`${here}no such folder/x`, GENERIC_WRITE, OPEN_ALWAYS)), [NO_HANDLE, windows ? 3 : 2]);
   assert.deepEqual(await it.ask(...file_(`${here}none`, GENERIC_READ, OPEN_EXISTING)), [NO_HANDLE, 2]);
   assert.deepEqual(await it.ask("OpenProcess", RIGHTS, 0, 4194300), [0, 87]);
+  // It may have come with a console.
+  await it.ask("FreeConsole");
   assert.deepEqual(await it.ask("AttachConsole", 4194300), [0, 87]);
   assert.deepEqual(await it.ask("AttachConsole"), [0, 87]);
   assert.deepEqual(await it.ask("SetHandleInformation", 0x7ffffff0, 1, 1), [0, 6]);
   for (const what of [["WriteFile", 0x7ffffff0, Buffer.from("x"), 1, null], ["CloseHandle", 0x7ffffff0], ["TerminateJobObject", 0x7ffffff0, 1], ["TerminateProcess", 0x7ffffff0, 1]]) assert.deepEqual(await it.ask(...what), [0, 6], what[0]);
   assert.deepEqual(await it.ask("WaitForSingleObject", 0x7ffffff0, 0), [NO_HANDLE, 6]);
   // There is no console to press a key at.
-  await it.ask("FreeConsole");
   assert.deepEqual(await it.ask("GenerateConsoleCtrlEvent", 0, 0), [0, 6]);
   if (!windows) for (const name of MORE) assert.deepEqual(await it.ask(name, 1, 2, 3), [0, 120]);
   await it.start(shell);
