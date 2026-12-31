@@ -922,7 +922,7 @@ const tests = {
           await answers("bash", [...posix, ["echo ${BASH_VERSION:+is bash}", /is bash/]]);
           // One that stays, with the command in a file, and one that is started for each.
           const end = "end $(RNG)";
-          const form = { shell: "/bin/sh", writeToFile: true, commandExt: ".sh", lineEnd: "lf", prefix: 'eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")" </dev/null', postfix: `{ JAN_EXIT=$?; echo; echo "Exit code: $JAN_EXIT"; echo "${end}"; (exit $JAN_EXIT); }`, terminator: end };
+          const form = { shell: "/bin/sh", writeToFile: true, commandExt: ".sh", lineEnd: "lf", prefix: 'eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")" </dev/null', postfix: `{ JAN_EXIT=$?; set +xv; } 2>/dev/null\necho\necho "Exit code: $JAN_EXIT"\necho "${end}"\n(exit $JAN_EXIT)`, terminator: end };
           await answers(form, posix.filter(([command]) => !/not closed/.test(command)));
           await answers("/bin/sh", [["cat; echo \"$jan_test\"; jan_test=1; exit 3", /^\n\n?\[exit 3\]$/], ["echo \"[$jan_test]\"", /^\[\]\n\n?\[exit 0\]$/]]);
         }
