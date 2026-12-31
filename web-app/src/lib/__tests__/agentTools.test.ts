@@ -61,6 +61,7 @@ describe('agentTools', () => {
       'QueryShells',
       'QueryShellStatus',
       'InterruptShell',
+      'KillShell',
       'running_call',
     ])
   })

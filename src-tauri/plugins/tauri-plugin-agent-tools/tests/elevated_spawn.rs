@@ -291,6 +291,17 @@ mod windows {
             let out = tool("QueryShellStatus", json!({ "shell": second, "timeout": 60 }));
             assert!(out.contains("its-turn"), "{out}");
             assert_eq!(run(second, "exit 5", 60), "[exit 5]");
+            // By force, with what runs there, although it may have more rights than this process.
+            let out = run(first, "ping -n 60 127.0.0.1", 2);
+            assert!(out.contains(&format!("in shell {first}.")), "{out}");
+            let out = tool("KillShell", json!({ "shell": first }));
+            assert!(out.contains(&format!("[Shell {first} has been killed")), "{out}");
+            assert!(tool("QueryShells", json!({})).starts_with("No shell is open."));
+            let pings = || {
+                let list = std::process::Command::new("tasklist").args(["/nh", "/fi", "imagename eq ping.exe"]).output();
+                String::from_utf8_lossy(&list.expect("tasklist").stdout).to_lowercase().contains("ping.exe")
+            };
+            assert!((0..50).any(|_| !pings() || { std::thread::sleep(Duration::from_millis(100)); false }), "ping goes on");
             assert!(tool("QueryShellStatus", json!({ "shell": second })).starts_with("ERROR: there is no shell"));
             session::close(Some("several"));
         }

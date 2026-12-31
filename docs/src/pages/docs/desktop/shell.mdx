@@ -106,6 +106,7 @@ These are the tools it has for that:
 | **QueryShells** | Lists the handles of the shells that are open, and what each of them is doing |
 | **QueryShellStatus** | Shows what a shell has printed since the last time, and whether it is still running a command |
 | **InterruptShell** | Presses Ctrl+C in a shell. The shell itself stays open |
+| **KillShell** | Ends a shell by force, together with everything that was started in it |
 
 - **Max shells per conversation** under [**Limits**](#limits) says how many a chat can have at the same time. The model
   decides when to open one. With `1`, every command has to wait until the one before it has ended or was stopped.
@@ -114,7 +115,8 @@ These are the tools it has for that:
 - Ctrl+C is only for the command that is running. Then the shell goes on with the next one in line.
 - A number is never used again in the same chat. So the model cannot take a new shell for one that has ended.
 
-A shell stays until it ends itself, for example because the model runs `exit`, `quit()` in Python, or `taskkill`.
+A shell stays until it ends itself, for example because the model runs `exit`, or `quit()` in Python, or until the model ends it with **KillShell**. That is
+for a shell that reacts neither to Ctrl+C nor to `exit`.
 JanAbliterated only ends the shells, together with the commands they are running, when you:
 
 - turn the shell off in this chat
@@ -369,7 +371,7 @@ What applies to MCP servers is set in
 ## Allow a command
 
 In the last three modes, JanAbliterated shows every command and waits for your answer before it runs. To open a shell, to
-look at it or to press Ctrl+C, the model does not need that.
+look at it, to press Ctrl+C or to end it, the model does not need that.
 
 - **Allow Once**: only this command
 - **Allow in thread**: all shell commands in this chat, as long as the mode stays the same

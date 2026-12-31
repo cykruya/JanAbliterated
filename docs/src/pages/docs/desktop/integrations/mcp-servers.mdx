@@ -185,12 +185,13 @@ JanAbliterated asks before each use of a tool. With **Allow in thread** or **Alw
 
 The model opens shells on the other computer and says for every command which one it is for, as it does with
 [those on this computer](/docs/desktop/shell#the-shells-of-a-chat). The tools are the same, with `ssh_` in front:
-`ssh_NewShell`, `ssh_RunCommand`, `ssh_QueryShells`, `ssh_QueryShellStatus` and `ssh_InterruptShell`.
+`ssh_NewShell`, `ssh_RunCommand`, `ssh_QueryShells`, `ssh_QueryShellStatus`, `ssh_InterruptShell` and `ssh_KillShell`.
 
 - Each shell has an SSH connection of its own. Files are read, written and sent over another one, so they do not get in the
   way of commands.
 - The folder a command changes to, and the variables it sets, are there for the next one in the same shell.
-- A shell stays until it ends itself, for example with `exit`, or until its connection is lost. It also ends when the chat is
+- A shell stays until it ends itself, for example with `exit`, until the model ends it by force, or until its connection is
+  lost. It also ends when the chat is
   deleted, the server is turned off, JanAbliterated is closed, or the model closes everything on that computer with the tool
   `ssh_disconnect`. The number of a shell is never used again in the same chat.
 - If you change the settings, the shells that are open stay as they are, and the next one is as you have set it. Only

@@ -12,6 +12,7 @@ const RUN: &str = "Run a command in an open shell. The folder and the variables 
 const QUERY_SHELLS: &str = "List the handles of the shells that are open in this conversation, and what each of them is at.";
 const QUERY_SHELL_STATUS: &str = "See what a shell has printed since you have last seen its output, and whether it is still at a command.";
 const INTERRUPT_SHELL: &str = "Press Ctrl+C in a shell, to stop the command it is at. What that has done so far stays done, and the shell stays open. If other commands wait there, it goes on with the next one. Returns the rest of the output.";
+const KILL_SHELL: &str = "End a shell by force, for one that reacts neither to Ctrl+C nor to `exit`. The command it is at ends with it, and so does everything that was started in it. Commands that wait there are not run. Try InterruptShell first: a program that is killed cannot save or clean up anything.";
 /// And what holds for both.
 const BOTH: &str = "Judge success by the exit code where there is one, not by whether there is text on stderr: many commands (e.g. `git push`) write normal status to stderr on success, so 0 means it worked. The output is COMPLETE and verbatim: trust it and do not re-run a command to double-check. Only when it is very long is it truncated, and only then is an explicit `[output truncated ...]` notice appended with a temp-file path holding the full output; when truncated the LAST lines are kept (so the final result and errors stay visible). Absent that notice, you have the full output.";
 
@@ -68,6 +69,7 @@ pub fn chat_tool_schemas(note: Option<&str>, stays: bool, limits: ShellLimits) -
             "shell": shell,
             "timeout": { "type": "integer", "description": format!("Seconds to wait for the command to end (default: {wait}).") }
         })),
+        tool(super::KILL_SHELL_TOOL, KILL_SHELL.to_string(), json!({ "shell": shell })),
         running_call_schema(),
     ]
 }
@@ -119,9 +121,9 @@ mod tests {
     fn the_other_tools_are_there_as_well() {
         let schemas = chat_tool_schemas(None, true, ShellLimits::default());
         let names: Vec<&str> = schemas.iter().map(|schema| schema["function"]["name"].as_str().unwrap()).collect();
-        assert_eq!(names[..5], super::super::SHELL_TOOLS);
-        assert_eq!(names[5..], [super::super::RUNNING_CALL_TOOL]);
+        assert_eq!(names[..6], super::super::SHELL_TOOLS);
+        assert_eq!(names[6..], [super::super::RUNNING_CALL_TOOL]);
         let required: Vec<&Value> = schemas.iter().map(|schema| &schema["function"]["parameters"]["required"]).collect();
-        assert_eq!(json!(required), json!([[], ["command", "shell"], [], ["shell"], ["shell"], []]));
+        assert_eq!(json!(required), json!([[], ["command", "shell"], [], ["shell"], ["shell"], ["shell"], []]));
     }
 }

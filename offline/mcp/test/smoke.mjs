@@ -722,7 +722,7 @@ const tests = {
             tools.tools = tools.tools.filter(({ name }) => !name.startsWith("ssh_bg_"));
             // Commands run in shells that stay.
             const ours = mine.tools.tools.filter(({ name }) => /^ssh_[A-Z]/.test(name));
-            assert.deepEqual(ours.map(({ name, inputSchema: { required = [] } }) => [name, ...required]), [["ssh_NewShell", "target"], ["ssh_RunCommand", "shell", "command"], ["ssh_QueryShells"], ["ssh_QueryShellStatus", "shell"], ["ssh_InterruptShell", "shell"]]);
+            assert.deepEqual(ours.map(({ name, inputSchema: { required = [] } }) => [name, ...required]), [["ssh_NewShell", "target"], ["ssh_RunCommand", "shell", "command"], ["ssh_QueryShells"], ["ssh_QueryShellStatus", "shell"], ["ssh_InterruptShell", "shell"], ["ssh_KillShell", "shell"]]);
             const { description, _meta, inputSchema: { properties: { timeout_seconds: time, max_output_bytes: output } } } = ours[1];
             const syntax = `It depends on the computer, and ssh_connect says which of these it is:\n- Windows: ${preset("powershell-file").instructions}\n- Linux / macOS: ${preset("unix-file").instructions}`;
             assert.equal(_meta["jan/note"], syntax);
@@ -1223,6 +1223,22 @@ const tests = {
           assert.equal(await list(), "No shell is open. ssh_NewShell opens one.");
           for (let i = 0; i < 50 && sessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
           assert.equal(sessions.size, 0);
+        });
+        // By force, for one that reacts neither to Ctrl+C nor to `exit`.
+        await withServer(ssh(), async (server) => {
+          await server.call("ssh_NewShell", {});
+          const run = (command) => server.exchange("tools/call", { name: "ssh_RunCommand", arguments: { shell: 1, command } }).then(({ result }) => result);
+          const [first, second] = [run(windows ? "'begun'; ping -n 60 127.0.0.1" : "trap '' INT; echo begun; sleep 61.5"), run("exit")];
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (!windows) assert.match(await server.call("ssh_InterruptShell", { shell: 1, wait_seconds: 1 }), /still runs\. ssh_KillShell ends/);
+          assert.equal(await server.call("ssh_KillShell", { shell: 1 }), "[Shell 1 has been killed, with everything that was started in it.]");
+          assert.match((await second).content[0].text, /the shell ended before it came to it/);
+          assert.match(JSON.stringify((await first).content), windows ? /begun|127/ : /begun|terminated/);
+          assert.equal(await server.call("ssh_QueryShells", {}), "No shell is open. ssh_NewShell opens one.");
+          if (!windows) assert.equal(execFileSync("sh", ["-c", "pgrep -f '[s]leep 61.5' || true"], { encoding: "utf8" }), "");
+          for (let i = 0; i < 50 && sessions.size > 1; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.equal(sessions.size, 1);
+          assert.match(await server.callError("ssh_KillShell", { shell: 1 }), /There is no shell 1/);
         });
         // One at a time.
         await withServer(ssh({ SSH_REMOTE_MCP_MOST_SHELLS: "1" }), async (server) => {

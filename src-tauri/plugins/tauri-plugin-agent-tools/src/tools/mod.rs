@@ -29,9 +29,17 @@ pub const QUERY_SHELLS_TOOL: &str = "QueryShells";
 pub const QUERY_SHELL_STATUS_TOOL: &str = "QueryShellStatus";
 /// Presses Ctrl+C in a shell.
 pub const INTERRUPT_SHELL_TOOL: &str = "InterruptShell";
+/// Ends a shell by force, with everything that was started in it.
+pub const KILL_SHELL_TOOL: &str = "KillShell";
 /// All of these. See [`session`].
-pub const SHELL_TOOLS: [&str; 5] =
-    [NEW_SHELL_TOOL, RUN_COMMAND_TOOL, QUERY_SHELLS_TOOL, QUERY_SHELL_STATUS_TOOL, INTERRUPT_SHELL_TOOL];
+pub const SHELL_TOOLS: [&str; 6] = [
+    NEW_SHELL_TOOL,
+    RUN_COMMAND_TOOL,
+    QUERY_SHELLS_TOOL,
+    QUERY_SHELL_STATUS_TOOL,
+    INTERRUPT_SHELL_TOOL,
+    KILL_SHELL_TOOL,
+];
 
 /// Waits for a call of an MCP server that was still running when the model stopped waiting
 /// for it, or stops it. See [`calls`].

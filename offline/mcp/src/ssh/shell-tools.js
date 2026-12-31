@@ -2,7 +2,7 @@
 // are those of Jan's own shell, see src-tauri/plugins/tauri-plugin-agent-tools/src/tools/schema.rs.
 import { here } from "./chats.js";
 import { said } from "./said.js";
-import { lookAtShell, listShells, newShell, runInShell, shellWith } from "./session.js";
+import { killShell, lookAtShell, listShells, newShell, runInShell, shellWith } from "./session.js";
 import { limits, onlyTarget } from "./settings.js";
 import { syntax } from "./terminal.js";
 import { withNote } from "../lib/said.js";
@@ -92,5 +92,18 @@ export function offerShells(server, { z, pool, runTool, attachConnection, okText
     },
     none,
     async ({ shell, wait_seconds: seconds }, { signal }) => okText(await lookAtShell(shell, { isStopped: true, seconds, signal })),
+  );
+
+  add(
+    "ssh_KillShell",
+    {
+      title: "Kill a Shell",
+      description:
+        "End a shell on a remote computer by force, for one that reacts neither to Ctrl+C nor to `exit`. The command it is at ends with it, and so does everything that was started in it. Commands that wait there are not run. Try ssh_InterruptShell first: a program that is killed cannot save or clean up anything.",
+      inputSchema: { shell },
+      annotations,
+    },
+    none,
+    async ({ shell }) => okText(await killShell(shell)),
   );
 }

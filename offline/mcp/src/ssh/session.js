@@ -344,6 +344,14 @@ export async function lookAtShell(handle, { isStopped, seconds, signal }) {
   return withNote(job.call.news().trimEnd(), now, "\n\n");
 }
 
+/** Ends the shell with this handle by force, with everything that was started in it. Those that have given it commands hear of that. */
+export async function killShell(handle) {
+  const shell = shellWith(handle);
+  await end(shell, true);
+  here().shells.delete(handle);
+  return withNote(shell.job ? "" : shell.idle.take(true).trimEnd(), said("shellKilled", { SHELL: handle }), "\n\n");
+}
+
 /** Ends the shells of this conversation, and the commands that run in them: all, or those on the computer with this key. Says how many. */
 export async function closeShells(chat, key) {
   const closed = [...chat.shells].filter(([, shell]) => key === undefined || !shell || shell.conn.key === key);

@@ -277,6 +277,40 @@ pub async fn status(
     Ok(calls::Outcome { text: parts.join("\n\n"), failed, images: Vec::new() })
 }
 
+/// Ends a shell by force, with the command it is at and everything that was started in it. Those
+/// that wait there are not run. Gives what there still is to say of all of them. It has as long
+/// as `limit` to be gone.
+pub async fn kill(thread: &str, handle: u64, limit: Option<Duration>) -> Result<calls::Outcome, String> {
+    let shell = shell(thread, handle)?;
+    let commands = calls::of_shell(thread, handle);
+    (shell.kill)(true);
+    let gone = shell.jobs.closed();
+    let is_gone = match limit {
+        Some(limit) => tokio::time::timeout(limit, gone).await.is_ok(),
+        None => {
+            gone.await;
+            true
+        }
+    };
+    if !is_gone {
+        let seconds = limit.unwrap_or_default().as_secs();
+        return Err(format!("ERROR: {}", note("shellNotKilled", &[handle.into(), seconds.into()])));
+    }
+    let is_alone = commands.len() == 1;
+    let mut parts = Vec::new();
+    for calls::Command { id, what, seconds, .. } in commands {
+        if let Some(calls::Waited::Ended(outcome)) = calls::look(thread, id, false, limit).await {
+            parts.push(match is_alone {
+                true => outcome.text.trim_end().to_string(),
+                false => calls::has_ended(id, &what, seconds, outcome.failed, &outcome.text, Some(handle)),
+            });
+        }
+    }
+    parts.push(note("shellKilled", &[handle.into()]));
+    parts.retain(|part| !part.is_empty());
+    Ok(calls::Outcome { text: parts.join("\n\n"), ..Default::default() })
+}
+
 /// A command from when the model gives it to a shell until it has ended.
 struct Task {
     command: String,
@@ -1330,6 +1364,31 @@ mod tests {
             // If the shell ends before that, they are not run.
             let (first, second) = tokio::join!(chat.run("sleep 0.3; exit 4"), chat.run("echo no"));
             assert_eq!((&*first, &*second), ("[exit 4]", "ERROR: the shell ended before it came to the command. Open another one for it."));
+        }
+
+        /// For one that reacts neither to Ctrl+C nor to `exit`.
+        #[tokio::test]
+        async fn a_shell_can_be_ended_by_force() {
+            let Some(chat) = Chat::new("bash-file") else { return };
+            let kill = |shell: u64| chat.use_tool("KillShell", json!({ "shell": shell }));
+            chat.run_for("trap '' INT; echo on; sleep 81.25; echo no", 0).await;
+            assert!(until(|| runs("sleep 81.25")).await);
+            let stopped = chat.rest(true, 1).await;
+            assert!(stopped.contains("but the command still runs. KillShell ends"), "{stopped}");
+            chat.run_for("exit", 0).await;
+            let killed = kill(1).await;
+            assert!(killed.contains("[terminated by signal]") && !killed.contains("no\n"), "{killed}");
+            assert!(killed.contains("(exit) has ended") && killed.contains("the shell ended before it came to"), "{killed}");
+            assert!(killed.ends_with("[Shell 1 has been killed, with everything that was started in it.]"), "{killed}");
+            assert!(until(|| !runs("sleep 81.25")).await);
+            assert!(kill(1).await.starts_with("ERROR: there is no shell 1"));
+
+            // Also one that is at no command, and what goes on in the background there.
+            chat.run("sleep 82.25 &").await;
+            assert!(until(|| runs("sleep 82.25")).await);
+            assert_eq!(kill(2).await, "[Shell 2 has been killed, with everything that was started in it.]");
+            assert!(until(|| !runs("sleep 82.25")).await);
+            assert_eq!(chat.use_tool("QueryShells", json!({})).await, "No shell is open. NewShell opens one.");
         }
 
         #[tokio::test]

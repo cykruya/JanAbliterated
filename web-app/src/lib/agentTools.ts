@@ -28,6 +28,7 @@ export const SHELL_TOOLS: ReadonlySet<string> = new Set([
   'QueryShells',
   'QueryShellStatus',
   'InterruptShell',
+  'KillShell',
 ])
 
 /** Offered with the tools of MCP servers, whose calls it is about. */

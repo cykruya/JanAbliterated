@@ -79,6 +79,10 @@ pub async fn use_tool(name: &str, args: &serde_json::Value, ctx: &ShellContext<'
         // It is a look, unless the model wants to wait.
         super::QUERY_SHELL_STATUS_TOOL => status(false, seconds(args).or(Some(Default::default()))).await,
         super::INTERRUPT_SHELL_TOOL => status(true, seconds(args).or(ctx.limits.wait())).await,
+        super::KILL_SHELL_TOOL => match handle(args) {
+            Ok(shell) => session::kill(ctx.thread, shell, ctx.limits.wait()).await.unwrap_or_else(failed),
+            Err(e) => e,
+        },
         _ => match handle(args) {
             Ok(shell) => run(shell, args, ctx).await,
             Err(e) => e,

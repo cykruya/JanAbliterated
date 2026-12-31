@@ -139,6 +139,15 @@ async function useHost(server, account) {
     assert.match(await server.call("ssh_QueryShellStatus", { shell: second }), /has been at this command/);
     assert.match((await other).out, /has 2$/);
     assert.equal((await next).out, "its turn");
+    // By force, with what runs there.
+    const [third] = /\d+/.exec(await server.call("ssh_NewShell", {}));
+    const before = await pings(server);
+    const killed = run(Number(third), "ping -n 61 127.0.0.1").catch(() => {});
+    await sleep(3000);
+    assert.ok((await pings(server)).length > before.length);
+    assert.equal(await server.call("ssh_KillShell", { shell: Number(third) }), `[Shell ${third} has been killed, with everything that was started in it.]`);
+    await killed;
+    assert.deepEqual((await pings(server)).filter((id) => !before.includes(id)), []);
     for (const shell of [first, second]) assert.deepEqual(await run(shell, "exit 5").then(({ code, hasEnded }) => [code, hasEnded]), ["5", true]);
     assert.doesNotMatch(await server.call("ssh_QueryShells", {}), new RegExp(`Shell (${first}|${second}) `));
   });
