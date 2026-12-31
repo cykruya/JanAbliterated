@@ -97,7 +97,7 @@ struct reader {
 };
 
 static const byte *take(struct reader *from, uint count) {
-  static const byte nothing[8];
+  static const byte nothing[8] = {0};
   const byte *at = from->at;
   if (count > from->left) return from->is_wrong = 1, from->left = 0, nothing;
   from->at += count;
