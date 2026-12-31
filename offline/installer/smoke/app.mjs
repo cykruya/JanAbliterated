@@ -284,8 +284,8 @@ try {
       return ssh.env.SSH_REMOTE_MCP_HOST && ssh
     })
     assert.deepEqual(
-      ['USER', 'PASSWORD', 'SHELL', 'PARAMETERS', 'INITIALIZE', 'WRITE_TO_FILE', 'COMMANDEXT', 'LINE_END'].map((name) => saved.env[`SSH_REMOTE_MCP_${name}`]),
-      ['smoke', 'smoke secret ', 'cmd.exe', '/D /Q', 'chcp 65001', 'true', '.cmd', 'crlf']
+      ['USER', 'PASSWORD', 'CASES', ...['NAME', 'SHELL', 'PARAMETERS', 'INITIALIZE', 'WRITE_TO_FILE', 'COMMANDEXT', 'LINE_END', 'SEPARATOR'].map((name) => `CASE_1_${name}`), 'CASE_2_SEPARATOR'].map((name) => saved.env[`SSH_REMOTE_MCP_${name}`]),
+      ['smoke', 'smoke secret ', '2', 'Windows', 'cmd.exe', '/D /Q', 'chcp 65001', 'true', '.cmd', 'crlf', '\\', '/']
     )
     assert.equal(saved.active, false)
     assert.ok(await form.isDisabled('#save'))
