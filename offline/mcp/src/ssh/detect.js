@@ -6,7 +6,7 @@ import { limits } from "./settings.js";
 
 const isOnDrive = (folder) => /^\/[a-z]:/i.test(folder);
 
-/** The folder SFTP begins in, or one that only Windows has if the server does not say where that is. */
+/** The folder SFTP begins in, or a drive if the server does not say where that is. */
 const beginning = (client) =>
   client.withSftp(async (sftp) => {
     const ask = (what, ...given) =>
@@ -17,7 +17,11 @@ const beginning = (client) =>
       });
     const folder = await ask("realpath", ".");
     if (folder !== "/") return folder;
-    return ask("stat", "/C:/Windows").then(() => "/C:/", () => folder);
+    // Some servers begin above the drives. What is on them has other names in Windows 2000 and ReactOS.
+    if (await ask("stat", "/C:/").then(() => true, () => false)) return "/C:/";
+    const names = await ask("readdir", "/").then((all) => all.map(({ filename }) => filename), () => []);
+    const drive = names.find((name) => /^[a-z]:[\\/]?$/i.test(name));
+    return drive ? `/${drive[0]}:/` : folder;
   });
 
 /** Instead of that of the library, which tries one shell after the other. */

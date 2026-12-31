@@ -544,6 +544,8 @@ const tests = {
     // OpenSSH itself: windows-host.mjs.) Without SFTP, files go through commands,
     // which only a Unix shell can do.
     let withSftp = windows;
+    // Some servers of Windows begin above the drives, and older systems are not in C:\Windows.
+    let aboveDrives = false;
     const serveFiles = (sftp) => {
       const { STATUS_CODE: STATUS, OPEN_MODE } = utils.sftp;
       // Without a whole path, it begins in the folder of the user.
@@ -587,9 +589,9 @@ const tests = {
       done("SETSTAT", (name, { mode }) => mode !== undefined && fs.chmodSync(local(name), mode & 0o777));
       done("FSETSTAT", () => {});
       on("FSTAT", (id, handle) => sftp.attrs(id, attributes(fs.fstatSync(handles[handle[0]]))));
-      on("STAT", (id, name) => sftp.attrs(id, attributes(fs.statSync(local(name)))));
+      on("STAT", (id, name) => aboveDrives && /^\/c:\/windows$/i.test(name) ? sftp.status(id, STATUS.NO_SUCH_FILE) : sftp.attrs(id, attributes(fs.statSync(local(name)))));
       on("LSTAT", (id, name) => sftp.attrs(id, attributes(fs.lstatSync(local(name)))));
-      on("REALPATH", (id, name) => sftp.name(id, [{ filename: name === "." ? there.replace(/\\/g, "/").replace(/^(?=[a-z]:)/i, "/") : name }]));
+      on("REALPATH", (id, name) => sftp.name(id, [{ filename: name === "." ? aboveDrives ? "/" : there.replace(/\\/g, "/").replace(/^(?=[a-z]:)/i, "/") : name }]));
     };
     const logins = [];
     const sessions = new Set();
@@ -1219,7 +1221,7 @@ const tests = {
       if (windows) {
         await test("needs nothing there but SFTP, as with Windows 2000", async () => {
           bare = { PATH: `${process.env.SystemRoot}\\System32`, Path: undefined, USERPROFILE: there, APPDATA: path.join(there, "Application Data \u00fc") };
-          withSftp = true;
+          withSftp = aboveDrives = true;
           try {
             await withServer(ssh(withForm(preset("cmd-file"))), async (server) => {
               assert.match(await server.call("ssh_exec", { command: "@echo some \u00e9 output& cd& exit /b 3" }), /^\[new shell\]\r?\nsome \u00e9 output\r?\n.*\\ssh-workspace\\threads\\default\r?\n\r?\nExit code: 3/);
@@ -1235,6 +1237,7 @@ const tests = {
             });
           } finally {
             bare = {};
+            aboveDrives = false;
             withSftp = windows;
           }
         });
