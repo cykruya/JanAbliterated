@@ -358,6 +358,49 @@ await test("says that a shell is not there", async () => {
   assert.match(await server.callError("ssh_exec", { command: "'ran'" }), /The shell the user has set for SSH, C:\\no\\shell, is not on that computer/);
   await server.close();
 });
+console.log("\nWithout ssh-bridge");
+{
+  const formOf = (id) => {
+    const { name, ...form } = presets.find((preset) => preset.id === id);
+    return Object.fromEntries(Object.entries(form).map(([field, value]) => [field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase(), [].concat(value).join("\n")]));
+  };
+  for (const [id, set, tell, wait] of [
+    ["powershell-file", "$x = 'a  b'; cd C:\\Windows", "\"$x $PWD\"", "'begun'; ping -n 60 127.0.0.1; 'no'"],
+    ["cmd-file", "@set x=a  b& cd /d C:\\Windows", "@echo %x% %CD%", "@echo begun\n@ping -n 60 127.0.0.1\n@echo no"],
+    ["bash-file", "x='a  b'; cd /c/Windows", "echo \"$x C:\\\\Windows\"", "echo begun; ping -n 60 127.0.0.1; echo no"],
+  ]) {
+    await test(`has two channels for ${id}`, async () => {
+      const server = start({ ...accounts["ssh admin by password"], ...formOf(id), CONNECTION: "two-channels" });
+      await server.initialize();
+      try {
+        assert.deepEqual(await exec(server, set).then(({ isNew, code }) => [isNew, code]), [true, "0"]);
+        assert.equal((await exec(server, tell)).out, "a  b C:\\Windows");
+        const text = await server.callError("ssh_exec", { command: wait, timeout_seconds: 3 });
+        assert.match(text, /was stopped with Ctrl\+C[^]*begun/);
+        assert.doesNotMatch(text, /^no\r?$/m);
+        assert.equal((await exec(server, tell)).out, "a  b C:\\Windows");
+        assert.deepEqual(await exec(server, "exit 5").then(({ code, hasEnded }) => [code, hasEnded]), ["5", true]);
+      } finally {
+        await server.kill();
+      }
+    });
+  }
+  await test("has one terminal, whatever that looks like", async () => {
+    const server = start({ ...accounts["ssh admin by password"], ...formOf("cmd"), CONNECTION: "terminal" });
+    await server.initialize();
+    try {
+      await exec(server, "set x=5");
+      const { text } = await exec(server, "echo it is %x%");
+      console.log(`        ${JSON.stringify(text.slice(0, 500))}`);
+      assert.match(text, /it is 5/);
+      assert.match(await server.callError("ssh_exec", { command: "ping -n 60 127.0.0.1", timeout_seconds: 3 }), /was stopped with Ctrl\+C/);
+      assert.match((await exec(server, "echo it is %x%")).text, /it is 5/);
+    } finally {
+      await server.kill();
+    }
+  });
+}
+
 await test("leaves nothing behind when it is killed", async () => {
   const shells = () => execFileSync("tasklist", ["/v", "/fo", "csv", "/nh"], { encoding: "latin1", maxBuffer: 1e8 }).split("\n").filter((line) => /ssh-user/.test(line) && /^"(powershell|ping|cmd)/i.test(line));
   const server = start(accounts["ssh-user by password"]);

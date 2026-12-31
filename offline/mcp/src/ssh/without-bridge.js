@@ -122,6 +122,11 @@ trap : INT
     // Nobody says that it has started.
   }
 
+  /** The key that ends a line at the terminal of Windows. */
+  write({ lines, files }) {
+    super.write({ files, lines: isWindows(this.conn) ? lines.replace(/\r?\n/g, "\r") : lines });
+  }
+
   /** A terminal has no end of its input. When it is gone, so is the shell. */
   endInput() {
     this.after(() => this.channel.abort());
