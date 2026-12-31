@@ -12,7 +12,7 @@ const kindOf = (key) => {
 
 /** ssh2's `algorithms`, asking first for the kinds of the `accepted` keys. */
 export function knownFirst(algorithms, known) {
-  if (!algorithms.serverHostKey || !known) return algorithms;
+  if (!Array.isArray(algorithms.serverHostKey) || !known) return algorithms;
   const kinds = new Set([...known.accepted].map(kindOf));
   const isKnown = (name) => kinds.has(/^rsa-sha2-/.test(name) ? "ssh-rsa" : name);
   const names = algorithms.serverHostKey;

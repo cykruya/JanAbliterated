@@ -570,7 +570,7 @@ const tests = {
     };
     const logins = [];
     const sessions = new Set();
-    const remote = new Server({ hostKeys: [keys.ed25519.private, keys.ecdsa.private] }, (client) => {
+    const serve = (client) => {
       sessions.add(client.on("close", () => sessions.delete(client)));
       client.on("error", () => {}); // the client refused the host key
       client.on("authentication", (context) => {
@@ -615,7 +615,8 @@ const tests = {
         });
         session.on("sftp", (acceptSftp, reject) => (withSftp ? serveFiles(acceptSftp()) : reject()));
       });
-    });
+    };
+    const remote = new Server({ hostKeys: [keys.ed25519.private, keys.ecdsa.private] }, serve);
     const port = await listen(remote);
 
     // ssh takes the user's folder from the system, whatever the environment
@@ -1162,6 +1163,14 @@ const tests = {
           // Also what a job has printed.
           assert.match((await jobOf(server, { ...prints("Hello\r3\r\nend\r\n"), cwd: there })).output, /^Hello\r3\r\nend\r/);
         });
+      });
+
+      await test("talks to a server from the time of Linux 2.4", async () => {
+        const old = new Server({ hostKeys: [utils.generateKeyPairSync("rsa", { bits: 1024 }).private], algorithms: { kex: ["diffie-hellman-group1-sha1"], serverHostKey: ["ssh-rsa"], cipher: ["3des-cbc"], hmac: ["hmac-md5"] } }, serve);
+        const at = await listen(old);
+        await saysHello(ssh({ SSH_REMOTE_MCP_HOST: `127.0.0.1:${at}` }));
+        await saysHello(ssh({ SSH_REMOTE_MCP_HOST: `127.0.0.1:${at}`, PATH: path.join(home, "none") }));
+        old.close();
       });
 
       await test("logs in with a password, a key or the agent", async () => {

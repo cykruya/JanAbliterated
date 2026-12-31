@@ -146,7 +146,8 @@ static int make_folder(void) {
     append_number(path, MAX_PATH, number);
     if (!CreateDirectoryW(path, 0)) continue;
     /* Not every shell can read all characters. Windows may have a short name without them. */
-    if (GetShortPathNameW(path, ascii, MAX_PATH)) {
+    for (k = 0; path[k] && path[k] < 128; k++);
+    if (path[k] && GetShortPathNameW(path, ascii, MAX_PATH)) {
       for (k = 0; ascii[k] && ascii[k] < 128; k++);
       if (!ascii[k]) lstrcpyW(path, ascii);
     }
