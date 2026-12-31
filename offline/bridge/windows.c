@@ -100,6 +100,27 @@ static void say_value(const char *name) {
   say_wide("value", value);
 }
 
+/**
+ * Not every shell can read all characters. Windows may have a short name without them for a
+ * folder or file that is there, which this puts into `path`.
+ */
+static void in_ascii(WCHAR path[MAX_PATH]) {
+  WCHAR ascii[MAX_PATH];
+  int k;
+  for (k = 0; path[k] && path[k] < 128; k++);
+  if (!path[k] || !GetShortPathNameW(path, ascii, MAX_PATH)) return;
+  for (k = 0; ascii[k] && ascii[k] < 128; k++);
+  if (!ascii[k]) lstrcpyW(path, ascii);
+}
+
+static void say_path(const char *given) {
+  static WCHAR path[MAX_PATH];
+  in_ascii(wide(given, path, MAX_PATH));
+  /* One that is longer stays as it is. */
+  if (path[0]) say_wide("value", path);
+  else say("value", given);
+}
+
 /** Says why `what` was not possible, as Windows has it. */
 static void say_error(const WCHAR *what) {
   static WCHAR text[2048];
@@ -139,18 +160,12 @@ static int make_folder(void) {
   DWORD number = GetCurrentProcessId();
   int i;
   for (i = 0; i < 100; i++, number += GetTickCount() | 1) {
-    WCHAR path[MAX_PATH], ascii[MAX_PATH];
-    int k;
+    WCHAR path[MAX_PATH];
     if (!GetTempPathW(MAX_PATH - 32, path)) return 0;
     append(path, MAX_PATH, L"jan-ssh-");
     append_number(path, MAX_PATH, number);
     if (!CreateDirectoryW(path, 0)) continue;
-    /* Not every shell can read all characters. Windows may have a short name without them. */
-    for (k = 0; path[k] && path[k] < 128; k++);
-    if (path[k] && GetShortPathNameW(path, ascii, MAX_PATH)) {
-      for (k = 0; ascii[k] && ascii[k] < 128; k++);
-      if (!ascii[k]) lstrcpyW(path, ascii);
-    }
+    in_ascii(path);
     lstrcpyW(folder, path);
     append(folder, MAX_PATH, L"\\");
     return 1;
@@ -181,7 +196,7 @@ static WCHAR *find(const char *name) {
 }
 
 /**
- * Gives this a console with a hidden window, for the shell and what it starts. Git Bash takes
+ * Gives this a console with a hidden window, for the shell and what it starts. MSYS2 takes
  * only one with a window for a terminal, and does not notice Ctrl+C without that.
  */
 static void make_console(void) {
@@ -335,7 +350,7 @@ static void end_input(void) {
 
 /**
  * What that does depends on the console, as with a real keyboard: as a rule, Windows tells
- * all programs there. A program that wants to deal with the keys itself, as Git Bash does,
+ * all programs there. A program that wants to deal with the keys itself, as those of MSYS2 do,
  * turns that off, and gets the key instead.
  */
 static void press_ctrl_c(void) {

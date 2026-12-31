@@ -157,7 +157,6 @@ export function visible(result) {
   if (modelDecides()) return result;
   const { target, poolKey, ...rest } = result;
   if (rest.connected) delete rest.home; // C:\Users\<name>
-  if (rest.jobs) rest.jobs = rest.jobs.map(visible);
   if (rest.warnings) rest.warnings = rest.warnings.map(hide);
   if (rest.fallbackReason) rest.fallbackReason = hide(rest.fallbackReason);
   return rest;
@@ -180,7 +179,6 @@ export function explained(category, message) {
 const DESCRIPTIONS = {
   ssh_connect: "Connect to the other computer, or check the connection to it. The user has set which computer that is. Returns its platform (windows or unix) and the shell. The other tools connect by themselves.",
   ssh_disconnect: "Close the connection to the other computer, together with the shell there and what runs in it.",
-  ssh_bg_status: "Check live running status, exit code, and tail/incremental logs of a background job by job_id. Omit job_id to list all tracked background jobs.",
 };
 
 
@@ -201,12 +199,10 @@ export function adapt(server, z) {
       return result;
     });
   server.registerTool = (name, { inputSchema, ...config }, handle) => {
-    // Which shell there is on the other computer, the settings say.
-    const { shell, ...asked } = inputSchema;
+    const asked = { ...inputSchema };
     // The shell stays, and so does the folder it is in.
     if (name === "ssh_exec") delete asked.cwd;
-    if (name === "ssh_bg_start") asked.cwd = asked.cwd.optional().describe(asked.cwd.description);
-    if (["ssh_exec", "ssh_bg_start"].includes(name) && note()) config._meta = { [NOTE]: note() };
+    if (name === "ssh_exec" && note()) config._meta = { [NOTE]: note() };
     if (name === "ssh_upload") {
       asked.remote_path = asked.remote_path.optional().describe(`${asked.remote_path.description} Default: the name of the file, in the folder of this conversation`);
       config._meta = { [UPLOADS]: { accept: ["*.*"], pathArgument: "local_path" } };

@@ -1,25 +1,26 @@
-// SFTP with the OpenSSH servers of Windows that cannot start it: it is a
-// command there, sftp-server.exe, which is given to the server's default shell.
-// That of Windows 10 1809 does so without the folder, and only cmd.exe finds it
-// then. Without SFTP, files would go through the standard input of a command,
-// where such a server hangs after a few kilobytes.
+// SFTP with the OpenSSH servers of Windows that cannot start it: it is a command there,
+// sftp-server.exe, which they give to the server's default shell without its folder. That of
+// Windows 10 1809 does so. Without SFTP, files would go through the standard input of a
+// command, where such a server hangs after a few kilobytes.
 
-/** Starts the one next to the server, whatever the default shell. */
-const script = `$ProgressPreference = 'SilentlyContinue'
-$service = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\sshd').ImagePath.Trim('"')
-& (Join-Path (Split-Path $service) 'sftp-server.exe')`;
-const command = `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
+/** Where that program is. Every shell takes such a path: it has no spaces, and one backslash is as good as two. */
+const PLACES = ["C:\\Windows\\System32\\OpenSSH", "C:\\Progra~1\\OpenSSH", "C:\\Progra~1\\OpenSSH-Win64", "C:\\Progra~1\\OpenSSH-Win32"];
+const COMMANDS = PLACES.map((folder) => `${folder}\\sftp-server.exe`.replace(/\\/g, "\\\\"));
+
+const isRefused = (error) => error && /exit code|unable to start subsystem|unexpected sftp session termination/i.test(error.message);
 
 /** ssh2's client.sftp(), whose channel request build.mjs has look for `sftpCommand`. */
 export function openSftp(client, done) {
-  client.sftp((error, sftp) => {
-    const isRefused = error && /exit code|unable to start subsystem/i.test(error.message);
-    if (!isRefused || client.sftpCommand || !/windows/i.test(client._remoteVer)) return done(error, sftp);
-    client.sftpCommand = command;
-    try {
-      return client.sftp(done);
-    } catch (closed) {
-      return done(closed);
-    }
-  });
+  const attempt = (commands) =>
+    client.sftp((error, sftp) => {
+      if (!isRefused(error) || commands.length === 0 || !/windows/i.test(client._remoteVer)) return done(error, sftp);
+      // The one that works is there for the next time.
+      [client.sftpCommand] = commands;
+      try {
+        return attempt(commands.slice(1));
+      } catch (closed) {
+        return done(closed);
+      }
+    });
+  attempt(client.sftpCommand ? [] : COMMANDS);
 }

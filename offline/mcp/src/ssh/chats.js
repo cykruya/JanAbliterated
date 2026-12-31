@@ -1,5 +1,4 @@
-// What each conversation has for itself: its connections with their shells, and its
-// background jobs. Jan says which conversation a call is from, and when one is over
+// What each conversation has for itself: its connections with their shells. Jan says which conversation a call is from, and when one is over
 // ("jan/chat", an extension of MCP). For a client that does not, there is only one, which
 // ends with this server.
 import { AsyncLocalStorage } from "async_hooks";
@@ -18,11 +17,11 @@ const chat = (id) => {
   return chats.get(id);
 };
 
-/** The conversation of the call this runs for: `{ id, pool, jobs, last }`, with the target it has used last. */
+/** The conversation of the call this runs for: `{ id, pool, last }`, with the target it has used last. */
 export const here = () => calling.getStore() || chat(undefined);
 
 /** Whatever is used as one of these is that of the conversation. */
-export function perChat(ConnectionPool, BackgroundJobManager, options = {}) {
+export function perChat(ConnectionPool, options = {}) {
   /** Nothing closes a connection without the shells there, and the commands that run in them. */
   class Pool extends ConnectionPool {
     async evictSpecificEntry(key, entry, isForced) {
@@ -34,16 +33,14 @@ export function perChat(ConnectionPool, BackgroundJobManager, options = {}) {
   make = () => {
     const pool = new Pool({ ...options, policyStore });
     policyStore = pool.policyStore;
-    return { pool, jobs: new BackgroundJobManager(), last: undefined };
+    return { pool, last: undefined };
   };
-  const part = (name) =>
-    new Proxy({}, {
-      get(_, key) {
-        const whole = here()[name];
-        return typeof whole[key] === "function" ? whole[key].bind(whole) : whole[key];
-      },
-    });
-  return { pool: part("pool"), bgManager: part("jobs") };
+  return new Proxy({}, {
+    get(_, key) {
+      const { pool } = here();
+      return typeof pool[key] === "function" ? pool[key].bind(pool) : pool[key];
+    },
+  });
 }
 
 /** Closes everything. Its folders stay, unless it `isOver`. */

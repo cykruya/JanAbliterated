@@ -223,8 +223,8 @@ const PATCHES = {
     [/( {12})ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n( {8}\},\n {8}annotations: \{\n {12}readOnlyHint: true)/, (all, indent, rest) => rest],
     [/ {12}ssh_config: z\s+\.string\(\)\s+\.optional\(\)\s+\.describe\("[^"]+"\),\n(?= {12}reconnect: z)/, () => ""],
     // See src/ssh/settings.js, src/ssh/progress.js, src/ssh/chats.js and src/ssh/session.js.
-    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { logOf } from ${sshFile("jobs.js")};\nimport { shellOn, syntax } from ${sshFile("terminal.js")};\nimport { GO_BACK } from ${sshFile("chat-folder.js")};\n${importRemotePath()}`],
-    ["const pool = options.pool ?? new ConnectionPool(options.poolOptions);\n    const bgManager = new BackgroundJobManager();", () => "const { pool, bgManager } = perChat(ConnectionPool, BackgroundJobManager, options.poolOptions);"],
+    [/^/, () => `import { adapt, explained, limits, output, visible } from ${sshFile("settings.js")};\nimport { offerProgress } from ${sshFile("progress.js")};\nimport { closeAll, offerChats, perChat } from ${sshFile("chats.js")};\nimport { runInShell } from ${sshFile("session.js")};\nimport { shellOn, syntax } from ${sshFile("terminal.js")};\nimport { GO_BACK } from ${sshFile("chat-folder.js")};\n${importRemotePath()}`],
+    ["const pool = options.pool ?? new ConnectionPool(options.poolOptions);\n    const bgManager = new BackgroundJobManager();", () => "const pool = perChat(ConnectionPool, options.poolOptions);"],
     ["await pool.dispose();", () => "await closeAll();"],
     ["const server = new McpServer({\n        name: SERVER_NAME,\n        version: SERVER_VERSION,\n    }, {\n        instructions: MCP_INSTRUCTIONS,\n    });", (all) => all.replace("new McpServer(", "adapt(offerProgress(offerChats(new McpServer(").replace(/\);$/, "), z), z), z);")],
     [/const cwd = resolveExplicitRemotePath\([^\n]*\n\s+const result = await conn\.adapter\.exec\([^]*?return okText\(parts\.join\("\\n"\)\);/, () => "await runInShell(conn, args.command, { output: extra.call.watch(args.max_output_bytes), call: extra.call, seconds: args.timeout_seconds ?? limits.commandSeconds, signal: extra.signal });\n        return okText(extra.call.untold());"],
@@ -235,17 +235,21 @@ const PATCHES = {
     ["normalizeErrorMessage(category, pool.policyStore.redact(rawMessage))", () => "normalizeErrorMessage(category, explained(category, pool.policyStore.redact(rawMessage)))"],
     ["            shell: conn.environment.shell,", () => "            shell: shellOn(conn.environment.platform, conn.environment.shell),"],
     [/"Execute a command synchronously on a remote Unix [^\n]*?on timeout or cancellation\."/, () => '"Run a command on the remote computer, in the shell the user has set, and get what it prints. " + syntax()'],
-    ["- ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.", () => "- ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command. ssh_bg_start aborts if its `cwd` does not exist."],
+    ["- ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.", () => "- ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command."],
     ["- All remote paths MUST be explicit absolute paths (/etc/..., C:\\\\...) or home-relative ~/... paths.", () => "- Remote paths are absolute (/etc/..., C:\\\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation."],
     [/const REMOTE_PATH_DESC = .*/, () => 'const REMOTE_PATH_DESC = "Path on the remote computer: absolute (e.g. /etc/nginx/nginx.conf or C:\\\\Services\\\\app.json), ~/..., or relative to the folder of this conversation, in which the shell starts";'],
     [/const REMOTE_CWD_DESC = .*/, () => 'const REMOTE_CWD_DESC = "Folder on the remote computer to start in: absolute, ~/... or relative to the folder of this conversation (default: that folder). Aborts if it does not exist.";'],
-    ['"Start a non-interactive detached background command on a remote Unix or Windows server. Output', () => '"Start a non-interactive detached background command on the remote computer, in the shell the user has set. " + syntax(true) + " Output'],
+    // Every command of ssh_exec can go on in the background, so there is one way to run them.
+    ['import { BackgroundJobManager } from "./ops/background.js";\n', () => ""],
+    [/    \/\/ 13\. ssh_bg_start\n[^]*?(?=    const dispose = )/, () => ""],
+    ["return { server, pool, bgManager, audit, dispose };", () => "return { server, pool, audit, dispose };"],
+    // Which shell there is on the other computer, the settings say.
+    [/ {12}shell: z\s+\.enum\(\[[^\]]*\]\)[^]*?\.describe\("[^"]*"\),\n/g, () => ""],
     // Not the version its authors know.
     ["| EOL: ${res.eol} | SHA256: ${res.sha256}${res.truncated", () => '| EOL: ${res.eol}${res.encoding ? ` | Encoding: ${res.encoding}` : ""} | SHA256: ${res.sha256}${res.truncated'],
     ['z.string().describe("Full UTF-8 text content to write")', () => 'z.string().describe("Full text content to write")'],
     ['            eol: z\n                .enum(["preserve", "lf", "crlf"])', (all) => `            encoding: z.enum(["utf-8", "utf-16le"]).optional().default("utf-8").describe("Encoding of the file (default: utf-8)"),\n${all}`],
     ["            eol: args.eol,\n", (all) => `            encoding: args.encoding,\n${all}`],
-    ["return okJson(st);", () => "return okJson(logOf(bgManager.getRecord(args.job_id), st, output));"],
     [/\.max\(600\)(\s+\.optional\(\)\s+)\.default\(60\)(\s+)\.describe\("Timeout in seconds \(default: 60, max: 600\)"\)/, (all, a) => `.max(limits.mostCommandSeconds)${a}.describe(limits.commandText)`],
     [/\.max\(4 \* 1024 \* 1024\)(\s+\.optional\(\)\s+)\.default\(256 \* 1024\)(\s+)\.describe\("Max stdout\/stderr bytes captured per stream \(default: 262144\)"\)/, (all, a, b) => `.max(limits.mostOutputBytes)${a}.default(limits.outputBytes)${b}.describe(\`Bytes of the output to keep, half of them from its beginning and half from its end (default: \${limits.outputBytes})\`)`],
     inChatFolder,
@@ -298,75 +302,13 @@ const PATCHES = {
     // See src/ssh/without-openssh.js.
     ["export async function runLocalCommand(executable, args, timeoutMilliseconds) {\n", (all) => `${all}    try {\n        return await runProgram(executable, args, timeoutMilliseconds);\n    }\n    catch (error) {\n        if (error.code !== "ENOENT")\n            throw error;\n        return answerFor(executable, args);\n    }\n}\nfunction runProgram(executable, args, timeoutMilliseconds) {\n`],
   ],
-  // As in Jan's own shell: the PowerShell every Windows has, not one that may be there.
-  "ssh-remote-mcp/dist/adapters/detect.js": [
-    [/^/, () => `import { limits } from ${sshFile("settings.js")};\n`],
-    [/\{ timeoutSeconds: 10 \}/g, () => "{ timeoutSeconds: limits.whileConnecting(10) }"],
-    ['            return ["pwsh", "powershell"];', () => '            return ["powershell", "pwsh"];'],
-    ['return ["bash", "sh", "pwsh", "powershell"];', () => 'return ["bash", "sh", "powershell", "pwsh"];'],
-    // Asks a Unix shell, which Windows may have from Git, and gets a wrong answer.
-    // Without it, the one that does not start is passed over.
-    ["const exists = await remoteCommandExists(executor, order[0]);", () => "const exists = undefined;"],
-    // See src/ssh/old-windows.js.
-    [/^/, () => `import { WindowsBySftp } from ${sshFile("old-windows.js")};\n`],
-    ['    throw new Error("Could not detect a supported', (all) => `    try {\n        const adapter = new WindowsBySftp(executor);\n        return { adapter, environment: await adapter.inspectEnvironment(), warnings };\n    }\n    catch (error) {\n        failures.push(\`Windows without PowerShell: \${compactText(error.message, 200)}\`);\n    }\n${all}`],
-  ],
-  // See src/ssh/windows-processes.js.
-  "ssh-remote-mcp/dist/adapters/windows.js": [
-    [/^/, () => `import { endTree } from ${sshFile("windows-processes.js")};\nimport { encodingIn } from ${sshFile("encoding.js")};\nimport { limits } from ${sshFile("settings.js")};\n`],
-    ["const SFTP_STAGE_RPC_TIMEOUT_MS = 15_000;\n", () => ""],
-    [/SFTP_STAGE_RPC_TIMEOUT_MS/g, () => "(limits.fileSeconds(15) * 1000)"],
-    ["Math.floor(remainingSeconds(15) * 1_000)", () => "Math.floor(remainingSeconds(limits.fileSeconds(15)) * 1_000)"],
-    ["Math.min(20, remainingSeconds(20))", () => "Math.min(limits.fileSeconds(20), remainingSeconds(limits.fileSeconds(20)))"],
-    ["wrappedPowerShellScript(body)), { timeoutSeconds: 15 });", (all) => all.replace("15", "limits.whileConnecting(15)")],
-    ["    runScript(script, options = {}, checked = true) {\n", (all) => `${all}        options = { ...options, timeoutSeconds: limits.fileSeconds(options.timeoutSeconds) };\n`],
-    // With the line ends of the file, which ReadLines takes away.
-    [/foreach \(\$line in \[IO\.File\]::ReadLines\(\$p\)\) \{[^]*?\n\}\n/, () => `\$reader = [IO.StreamReader]::new(\$p, \${encodingIn("$p")})
-try {
-  \$buffer = [char[]]::new(1048576)
-  \$rest = ''
-  while ((\$n = \$reader.Read(\$buffer, 0, \$buffer.Length)) -gt 0) {
-    \$parts = (\$rest + [string]::new(\$buffer, 0, \$n)).Split([char]10)
-    \$rest = \$parts[-1]
-    for (\$i = 0; \$i -lt \$parts.Length - 1; \$i++) {
-      \$total += 1
-      if (\$total -ge \${s} -and \$total -le \${e}) { [Console]::Out.Write(\$parts[\$i] + [char]10) }
-    }
-  }
-  if (\$rest) {
-    \$total += 1
-    if (\$total -ge \${s} -and \$total -le \${e}) { [Console]::Out.Write(\$rest + [char]10) }
-  }
-} finally { \$reader.Dispose() }
-`],
-    ["foreach ($text in [IO.File]::ReadLines($file.FullName)) {", () => 'foreach ($text in [IO.File]::ReadLines($file.FullName, ${encodingIn("$file.FullName")})) {'],
-    ["\n& taskkill.exe /PID $rootProcessId /T /F 2>$null | Out-Null", () => '${endTree("$rootProcessId")}'],
-  ],
+  // See src/ssh/detect.js.
+  "ssh-remote-mcp/dist/transport/pool.js": [["\"../adapters/detect.js\"", () => sshFile("detect.js")]],
   "ssh-remote-mcp/dist/adapters/unix.js": [
     [/^/, () => `import { limits } from ${sshFile("settings.js")};\n`],
     ["    runControl(script, options = {}) {\n", (all) => `${all}        options = { ...options, timeoutSeconds: limits.fileSeconds(options.timeoutSeconds) };\n`],
     ["`)}`, { input: content, signal, timeoutSeconds: 120 });", (all) => all.replace("120", "limits.fileSeconds(120)")],
     ["+ drainHold, { timeoutSeconds: 15 });", (all) => all.replace("15", "limits.whileConnecting(15)")],
-  ],
-  "ssh-remote-mcp/dist/ops/background.js": [
-    [/timeoutSeconds: (\d+),/g, (all, usual) => `timeoutSeconds: limits.fileSeconds(${usual}),`],
-    [/^/, () => `import { limits } from ${sshFile("settings.js")};\nimport { endTree, runner, runnerArguments, startDetached } from ${sshFile("windows-processes.js")};\nimport { jobFor } from ${sshFile("jobs.js")};\nimport { shellOn } from ${sshFile("terminal.js")};\n${importRemotePath()}`],
-    inChatFolder,
-    ["        const jobId = `bg-${randomBytes(6).toString(\"hex\")}`;", (all) => `${all}\n        const job = await jobFor(conn, input.command, cwd);`],
-    [/this\.jobs\.set\(jobId, record\);/g, (all) => `job.remember(record);\n            ${all}`],
-    ["      & taskkill.exe /PID $pidVal /T /F 2>$null | Out-Null", () => '${endTree("$pidVal")}'],
-    ['$txt -split "\\`r?\\`n"', () => '$txt -split "\\`n"'],
-    [/        const runnerScript = \[[^]*?const encodedRunner = encodePowerShell\(runnerScript\);\n/, () => '        const folder = `ssh-mcp-bg-${jobId}`;\n        const runnerScript = runner(folder, utf8BytesExpression(cwd), job.onWindows(powerShellTextExpression));\n'],
-    ["$commandPath = Join-Path $dir 'command.ps1'", () => "$runnerPath = Join-Path $dir 'runner.ps1'"],
-    ["[IO.File]::WriteAllText($commandPath, (${powerShellTextExpression(input.command)}), $utf8Bom)", () => "[IO.File]::WriteAllText($runnerPath, (${powerShellTextExpression(runnerScript)}), $utf8)"],
-    [/\n\$proc = Start-Process -FilePath .*/, () => "${startDetached(psExe, runnerArguments(folder))}"],
-    ['            platform: "windows",\n            shell,', () => '            platform: "windows",\n            shell: shellOn("windows"),'],
-    // What reports on a job and ends it is PowerShell, whatever runs the command.
-    ["const statusPlan = buildPowerShellExecution(record.shell,", () => "const statusPlan = buildPowerShellExecution(conn.environment.shell,"],
-    ["const killPlan = buildPowerShellExecution(record.shell,", () => "const killPlan = buildPowerShellExecution(conn.environment.shell,"],
-    ['"$shell_bin" -c "$cmd" >>', () => '(eval "$cmd") >>'],
-    ["bg_cmd=${shellQuote(input.command)}", () => "${job.filesOnUnix}\nbg_cmd=${shellQuote(job.onUnix)}"],
-    ['                platform: "unix",\n                shell,', () => '                platform: "unix",\n                shell: shellOn("unix", shell),'],
   ],
   // See src/ssh/encoding.js and src/ssh/text.js. Files are shown and edited with the
   // line ends they have.

@@ -1,9 +1,9 @@
-// A computer with Windows, but without PowerShell, as every one before Windows 7 may be.
-// What ssh-remote-mcp has PowerShell do with files goes over SFTP here.
+// The files of a computer with Windows, over SFTP. Every server has that, and it is up to the
+// user what runs commands there.
 import { createHash, randomBytes } from "crypto";
 import path from "path";
-import { Bridge } from "./bridge.js";
 import { decode } from "./encoding.js";
+import { openShell } from "./remote-shell.js";
 import { limits } from "./settings.js";
 
 const { win32 } = path;
@@ -20,25 +20,28 @@ function matcher(glob) {
   return (relative) => is.test(text.includes("/") ? relative : relative.slice(relative.lastIndexOf("/") + 1));
 }
 
-export class WindowsBySftp {
-  constructor(client) {
+export class WindowsFiles {
+  /** `beginning` is where SFTP begins: `/C:/Users/name`. */
+  constructor(client, beginning) {
     this.client = client;
     this.platform = "windows";
-    this.shell = "powershell"; // The name of the kind. Nothing runs in it.
-    this.hasPowerShell = false;
+    this.shell = ""; // The settings say.
+    this.beginning = win32.normalize(beginning.slice(1));
   }
 
   async inspectEnvironment() {
-    const { stdout } = await this.client.run("cmd /c ver", { timeoutSeconds: limits.whileConnecting(15) });
-    if (!/windows/i.test(stdout.toString())) throw new Error("It does not say that it is Windows");
-    // Where the folder of the user is, if that can be told before the bridge does: the characters of cmd are not ours.
-    const { stdout: said } = await this.client.run("cmd /c echo %USERPROFILE%", { timeoutSeconds: limits.whileConnecting(15) });
-    const [, folder] = /^([a-z]:\\[\x20-\x7e]+?)\s*$/i.exec(said.toString("latin1")) || [];
-    const bridge = await new Bridge({ client: this.client, environment: { platform: this.platform, home: folder } }).open();
-    const { USERPROFILE: home, APPDATA: data } = await bridge.environment(["USERPROFILE", "APPDATA"]);
-    bridge.close();
-    if (!win32.isAbsolute(home)) throw new Error("It does not say where the folder of the user is");
-    this.dataFolder = data || `${home}\\AppData\\Roaming`;
+    let home = this.beginning;
+    this.dataFolder = win32.join(home, "AppData", "Roaming");
+    // It knows better, but the files are there without it, too.
+    try {
+      const shell = await openShell({ client: this.client, adapter: this, environment: { platform: this.platform, home } });
+      const { USERPROFILE, APPDATA } = await shell.environment(["USERPROFILE", "APPDATA"]);
+      shell.close();
+      home = USERPROFILE || home;
+      this.dataFolder = APPDATA || this.dataFolder;
+    } catch (error) {
+      if (!this.client.isConnected() || /^[a-z]:\\?$/i.test(home)) throw error;
+    }
     return { platform: this.platform, shell: this.shell, home: win32.normalize(home) };
   }
 
@@ -199,7 +202,11 @@ export class WindowsBySftp {
         for (const { filename, attrs } of await ask("readdir", folder)) {
           if ([".", ".."].includes(filename)) continue;
           if (isFolder(attrs) && !isLink(attrs)) await empty(`${folder}/${filename}`);
-          else await ask("unlink", `${folder}/${filename}`);
+          else {
+            const file = `${folder}/${filename}`;
+            // One that is read-only is not deleted until it can be written to.
+            await ask("unlink", file).catch(() => ask("chmod", file, 0o666).then(() => ask("unlink", file)));
+          }
         }
         await ask("rmdir", folder);
       };

@@ -25,9 +25,10 @@
  *   C [name bytes]          press Ctrl+C, after writing to that file
  *   K                       end the shell and all it has started
  *   Q name                  ask for an environment variable
+ *   A path                  ask how to write that path in ASCII
  *
  * What this says is a line that begins with the character 1: `hello` with the folder for
- * files, `value` with that of a variable, `ready`, `missing` or `failed` with the reason
+ * files, `value` with that of a variable or a path, `ready`, `missing` or `failed` with the reason
  * once the shell is to start, and `exit` with its exit code.
  */
 
@@ -87,6 +88,7 @@ struct part {
 /** Says one line, `word` and then `rest`. */
 static void say(const char *word, const char *rest);
 static void say_value(const char *name);
+static void say_path(const char *path);
 /** Whether the shell has started, after having said so. */
 static int start_shell(const char *program, struct part line, const char *folder);
 static void give(const char *bytes, uint count);
@@ -146,6 +148,7 @@ static int put_number(struct part *line, const char *number) {
 static void handle(char what, struct part *part, uint parts) {
   if (what == 'S' && parts == 3 && !has_shell) has_shell = start_shell(part[0].bytes, part[1], part[2].bytes);
   else if (what == 'Q' && parts == 1) say_value(part[0].bytes);
+  else if (what == 'A' && parts == 1) say_path(part[0].bytes);
   else if (what == 'F' && parts == 2 && is_name(part[0].bytes)) {
     add(&files, part[0].bytes, part[0].length + 1);
     write_file(part[0].bytes, part[1]);

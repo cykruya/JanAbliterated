@@ -60,22 +60,6 @@ class Search {
   }
 }
 
-/**
- * What a command has printed, of `log`, that of a shell which has first read `start`, then
- * `command`, and whether the shell has come to the end of the command.
- */
-export function ofJob(log, [start, command]) {
-  let text = Buffer.from(log);
-  const began = new Search(start);
-  began.read(text, () => {});
-  if (began.found) text = began.rest || Buffer.alloc(0);
-  const parts = [];
-  const search = new Search(command);
-  search.read(text, (part) => parts.push(part));
-  search.finish((part) => parts.push(part));
-  return { text: Buffer.concat(parts).toString(), isOver: search.found };
-}
-
 class Shell {
   constructor(terminal, remote) {
     this.terminal = terminal;
@@ -191,10 +175,10 @@ async function start(conn, shells) {
     throw new Error(said("tooManyShells", { SHELLS: shells.all.size }));
   }
   const form = formFor(conn.environment.platform);
-  const { folder, ascii } = await chatFolder(conn);
+  const folder = await chatFolder(conn);
   const remote = await openShell(conn);
   const environment = await environmentOf(conn, variables(form), remote);
-  const terminal = new Terminal(form, conn.environment.platform, { environment, folder: ascii, files: remote.files });
+  const terminal = new Terminal(form, conn.environment.platform, { environment, folder: await remote.ascii(folder), files: remote.files });
   const shell = new Shell(terminal, remote);
   shells.all.add(shell);
   try {

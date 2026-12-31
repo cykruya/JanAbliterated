@@ -9,7 +9,6 @@ import { defaultHostsConfigPath } from "ssh-remote-mcp/dist/config/hosts-policy.
 import { resolveExplicitRemotePath, shellQuote } from "ssh-remote-mcp/dist/config/target.js";
 import { here } from "./chats.js";
 import { limits } from "./settings.js";
-import { ASCII, powershell } from "./windows-shell.js";
 
 /** The user can go back in a conversation, but there are no snapshots of its folder, and the model does not see that anything was taken back. */
 export const GO_BACK = `Going back:
@@ -26,35 +25,19 @@ const nameOf = (id = "default") => (/^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[\w-]{
 
 /** All of them are in there. An app on that computer has its own next to it, and tidies them up. */
 const ON_UNIX = 'base="${XDG_DATA_HOME:-$HOME/.local/share}/JanAbliterated/ssh-workspace/threads"';
-const ON_WINDOWS = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-$data = [Environment]::GetFolderPath('ApplicationData')
-if (-not $data) { $data = "$HOME\\AppData\\Roaming" }
-$base = "$data\\JanAbliterated\\ssh-workspace\\threads"`;
+const onWindows = (conn, name) => `${conn.adapter.dataFolder}\\JanAbliterated\\ssh-workspace\\threads\\${name}`;
+const isWindows = (conn) => conn.environment.platform === "windows";
 
-async function run(conn, onUnix, onWindows) {
-  const command = conn.environment.platform === "windows" ? powershell(`${ON_WINDOWS}\n${onWindows}`) : `exec sh -c ${shellQuote(`${ON_UNIX}\n${onUnix}`)}`;
-  const { exitCode, stdout, stderr } = await conn.client.run(command, { timeoutSeconds: limits.whileConnecting(20) });
+async function run(conn, script) {
+  const { exitCode, stdout, stderr } = await conn.client.run(`exec sh -c ${shellQuote(`${ON_UNIX}\n${script}`)}`, { timeoutSeconds: limits.whileConnecting(20) });
   if (exitCode !== 0) throw new Error(stderr.toString().trim() || `exit code ${exitCode}`);
   return stdout.toString();
 }
 
-/** The same without PowerShell: see old-windows.js. */
-const base = (conn) => `${conn.adapter.dataFolder}\\JanAbliterated\\ssh-workspace\\threads`;
-
 async function make(conn, name) {
-  if (conn.adapter.hasPowerShell === false) {
-    const folder = `${base(conn)}\\${name}`;
-    await conn.adapter.mkdir(folder);
-    return { folder, ascii: folder };
-  }
-  const all = await run(
-    conn,
-    `umask 077; mkdir -p "$base/${name}" && printf %s "$base/${name}"`,
-    `${ASCII}$null = [IO.Directory]::CreateDirectory("$base\\${name}")
-[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$base\\${name}\`n$(jan_ascii "$base\\${name}")")))`,
-  );
-  const [folder, ascii = folder] = conn.environment.platform === "windows" ? Buffer.from(all, "base64").toString().split("\n") : [all];
-  return { folder, ascii };
+  if (!isWindows(conn)) return run(conn, `umask 077; mkdir -p "$base/${name}" && printf %s "$base/${name}"`);
+  await conn.adapter.mkdir(onWindows(conn, name));
+  return onWindows(conn, name);
 }
 
 /** Where there are such folders: by their names, the computers `on` which, and whether the conversation `isOver`. */
@@ -79,14 +62,8 @@ function note(change) {
 
 /** Deletes one of them. What a program still uses is left for the next time. */
 async function remove(conn, name) {
-  if (conn.adapter.hasPowerShell === false) await conn.adapter.remove(`${base(conn)}\\${name}`).catch((error) => (error.code === 2 ? undefined : Promise.reject(error)));
-  else await run(
-    conn,
-    `rm -rf "$base/${name}"`,
-    // Unlike PowerShell, this deletes what is read-only and no more than the links to other folders.
-    `if ([IO.Directory]::Exists("$base\\${name}")) { & "$([Environment]::SystemDirectory)\\cmd.exe" /d /c "rd /s /q \`"$base\\${name}\`"" }
-if ([IO.Directory]::Exists("$base\\${name}")) { exit 1 }; exit 0`,
-  );
+  if (isWindows(conn)) await conn.adapter.remove(onWindows(conn, name)).catch((error) => (error.code === 2 ? undefined : Promise.reject(error)));
+  else await run(conn, `rm -rf "$base/${name}"`);
   note((all) => {
     if (!all[name]) return;
     all[name].on = all[name].on.filter((key) => key !== conn.key);
@@ -94,7 +71,7 @@ if ([IO.Directory]::Exists("$base\\${name}")) { exit 1 }; exit 0`,
   });
 }
 
-/** The folder of this conversation on the computer of the connection, and its path in ASCII if Windows has one. */
+/** The folder of this conversation on the computer of the connection. */
 export function chatFolder(conn) {
   if (!conn.janFolder) {
     const name = nameOf(here().id);
@@ -120,7 +97,7 @@ export function chatFolder(conn) {
 export async function remotePath(conn, value = ".", label) {
   const { platform, home } = conn.environment;
   const isWhole = platform === "windows" ? /^\s*([a-z]:|[\\/~])/i : /^\s*[/~]/;
-  const all = isWhole.test(value) || !value.trim() ? value : `${(await chatFolder(conn)).folder}${platform === "windows" ? "\\" : "/"}${value.trim()}`;
+  const all = isWhole.test(value) || !value.trim() ? value : `${await chatFolder(conn)}${platform === "windows" ? "\\" : "/"}${value.trim()}`;
   return resolveExplicitRemotePath(platform, all, home, label);
 }
 

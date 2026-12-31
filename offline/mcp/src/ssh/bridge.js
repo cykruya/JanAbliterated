@@ -50,7 +50,7 @@ const onWindows = ({ name, bytes }, conn) => {
       // It costs less to look than to try them all.
       looksFirst: true,
       starts: [
-        // What starts a command is cmd, PowerShell or bash, and there is no path that all of them take. As a rule, it does so in the folder of the user.
+        // Nobody knows which shell starts a command, and there is no path that all of them take. As a rule, it does so in the folder of the user.
         `${parts.join("\\\\")}\\\\${name}`,
         `"%USERPROFILE%\\${parts.join("\\")}\\${name}"`,
         `& "$env:USERPROFILE\\${parts.join("\\")}\\${name}"`,
@@ -74,12 +74,6 @@ const onWindows = ({ name, bytes }, conn) => {
             const arriving = `${folder}${Date.now()}-${name}`;
             await ask("writeFile", arriving, bytes);
             await ask("rename", arriving, place);
-          })
-          .catch(async (error) => {
-            // Without SFTP, the way that writes other files there.
-            if (!home || !conn.adapter || conn.adapter.hasPowerShell === false) throw error;
-            const place = [home, ...parts, name].join("\\");
-            if ((await conn.adapter.stat(place)).size !== bytes.length) await conn.adapter.writeFileAtomic(place, bytes, { overwrite: true });
           }),
     },
   ];
@@ -154,6 +148,13 @@ export class Bridge extends Remote {
     const values = [];
     for (const name of names) values.push([name, (await this.channel.heard("value"))[1]]);
     return Object.fromEntries(values);
+  }
+
+  /** A path in ASCII, if Windows has one for that folder: not every shell can read all characters. */
+  async ascii(folder) {
+    if (/^[\x20-\x7e]*$/.test(folder)) return folder;
+    this.tell("A", folder);
+    return (await this.channel.heard("value"))[1];
   }
 
   async start({ program, parameters, folder }) {

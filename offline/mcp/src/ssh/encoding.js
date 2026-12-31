@@ -22,12 +22,3 @@ export function decode(raw) {
 /** A new file. One in UTF-16 gets the mark by which programs recognize it. */
 export const newFile = (text, encoding) =>
   encode(encoding === "utf-16le" && text[0] !== "\ufeff" ? `\ufeff${text}` : text, encoding);
-
-/** PowerShell: the encoding of the file at `path`, for [IO.File]::ReadLines, which knows the marks. */
-export const encodingIn = (path) => `$(& {
-  $sample = New-Object byte[] ${SAMPLE}
-  $stream = [IO.File]::Open(${path}, 'Open', 'Read', 'ReadWrite, Delete')
-  try { $size = $stream.Read($sample, 0, ${SAMPLE}) } finally { $stream.Dispose() }
-  $notUtf8 = [Text.Encoding]::UTF8.GetString($sample, 0, $size) -match '\\0|\\ufffd(?!\\ufffd*$)'
-  if ($notUtf8 -and [Text.Encoding]::Unicode.GetString($sample, 0, $size - $size % 2) -notmatch '[\\x00-\\x08\\x0e-\\x1a\\x1c-\\x1f\\p{Co}\\ufffe\\uffff]|\\ufffd(?!$)') { [Text.Encoding]::Unicode } else { [Text.Encoding]::UTF8 }
-})`;

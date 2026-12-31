@@ -83,6 +83,9 @@ static void say_value(const char *name) {
   say("value", value);
 }
 
+/** There are no other names for it here. */
+static void say_path(const char *path) { say("value", path); }
+
 static const char *path_of(const char *name) {
   static char path[4096 + 256];
   path[0] = 0;

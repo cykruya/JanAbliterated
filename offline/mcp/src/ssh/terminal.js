@@ -105,9 +105,6 @@ const number = randomNumber();
 /** In the arguments of the shell, whoever starts it puts the number of the pipe in place of this. */
 export const PIPE = "\u0001PIPE\u0001";
 
-/** For the folder of the files, where only the other computer knows it. */
-export const FOLDER = "\u0001FOLDER\u0001";
-
 const LINE_ENDS = { lf: "\n", crlf: "\r\n", cr: "\r" };
 
 /**
@@ -115,7 +112,7 @@ const LINE_ENDS = { lf: "\n", crlf: "\r\n", cr: "\r" };
  * capitals, `folder` is the one the shell starts in, and `files` that for the files.
  */
 export class Terminal {
-  constructor(form, platform, { environment = {}, folder = "", files = FOLDER } = {}) {
+  constructor(form, platform, { environment = {}, folder = "", files = "" } = {}) {
     this.form = form;
     this.environment = environment;
     const end = platform === "windows" ? "\\" : "/";
@@ -193,9 +190,9 @@ export function note() {
 }
 
 /** What the model is told of it before it writes a command. */
-export function syntax(isJob = false) {
+export function syntax() {
   const form = ownForm();
   const parts = [note()];
-  if (!isJob) parts.push(form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
+  parts.push(form.terminator ? "The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set." : "Every command gets a shell of its own.");
   return parts.filter(Boolean).join(" ");
 }
