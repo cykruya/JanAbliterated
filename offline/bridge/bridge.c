@@ -118,7 +118,7 @@ struct part {
   char *bytes;
   uint length;
 };
-#define TEXT(text) ((struct part){(char *)(text), length(text)})
+#define AS_PART(text) ((struct part){(char *)(text), length(text)})
 
 /** The next bytes from Jan, and no more. Whether there are so many. */
 static int read_all(char *to, uint count);
@@ -161,13 +161,13 @@ static void say(uint number, const char *word, const struct part *part, uint par
 }
 static void say_ok(uint number) { say(number, "ok", 0, 0); }
 static void say_text(uint number, const char *text) {
-  struct part part = TEXT(text);
+  struct part part = AS_PART(text);
   say(number, "ok", &part, 1);
 }
 static void say_wrong(uint number, const char *what, const char *why) {
   struct part part[2];
-  part[0] = TEXT(what);
-  part[1] = TEXT(why);
+  part[0] = AS_PART(what);
+  part[1] = AS_PART(why);
   say(number, "error", part, 2);
 }
 
@@ -181,10 +181,10 @@ static void say_hello(uint process, const char *word) {
   struct part part[4];
   add_number(&digits, process);
   add(&digits, "", 1);
-  part[0] = TEXT(PROTOCOL);
-  part[1] = TEXT(digits.all);
-  part[2] = TEXT(words);
-  part[3] = TEXT(word ? word : "");
+  part[0] = AS_PART(PROTOCOL);
+  part[1] = AS_PART(digits.all);
+  part[2] = AS_PART(words);
+  part[3] = AS_PART(word ? word : "");
   say(0, "hello", part, word ? 4 : 3);
 }
 

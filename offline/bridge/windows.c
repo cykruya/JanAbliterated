@@ -175,10 +175,10 @@ static void say_folder(uint number) {
 static void write_file(uint number, const char *name, struct part content) {
   HANDLE file;
   int is_there;
-  if (!has_folder()) return say_error(number, L"There is no folder for temporary files");
+  if (!has_folder()) { say_error(number, L"There is no folder for temporary files"); return; }
   /* A program may be reading it. */
   file = CreateFileW(path_of(name), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_ALWAYS, 0, 0);
-  if (file == INVALID_HANDLE_VALUE) return say_error(number, L"The file cannot be written");
+  if (file == INVALID_HANDLE_VALUE) { say_error(number, L"The file cannot be written"); return; }
   add(&files, name, length(name) + 1);
   is_there = write_all(file, content.bytes, content.length);
   if (is_there) say_ok(number);
@@ -293,10 +293,10 @@ static int ask_to_press(DWORD process, const char *what, struct part keys) {
 
 static void press(uint number, uint process, const char *what, struct part keys) {
   int is_done;
-  if (!is_same(what, "ctrl-c") && !is_same(what, "ctrl-break") && !is_same(what, "keys")) return say_wrong(number, "unknown", what);
+  if (!is_same(what, "ctrl-c") && !is_same(what, "ctrl-break") && !is_same(what, "keys")) { say_wrong(number, "unknown", what); return; }
   if (go_to_console_of) {
     FreeConsole();
-    if (!go_to_console_of(process)) return say_error(number, L"There is no way to its console");
+    if (!go_to_console_of(process)) { say_error(number, L"There is no way to its console"); return; }
     is_done = press_here(what, keys.bytes, keys.length);
     if (!is_done) say_error(number, L"Its console does not take it");
     FreeConsole();
@@ -547,9 +547,9 @@ static void watch(uint number, uint process, int is_on) {
   else if (at < 0 && is_on) {
     /* As long as this has a handle, no other process gets the number. */
     HANDLE is = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, process);
-    if (!is) return say_error(number, L"There is no such process");
+    if (!is) { say_error(number, L"There is no such process"); return; }
     at = place_of(0);
-    if (at < 0) return CloseHandle(is), say_wrong(number, "failed", "There are too many of them.");
+    if (at < 0) { CloseHandle(is); say_wrong(number, "failed", "There are too many of them."); return; }
     shells[at].id = process;
     shells[at].process = is;
     shells[at].job = 0;
@@ -584,8 +584,8 @@ static void kill_all(DWORD process, HANDLE own) {
 static void kill_shell(uint number, uint process, uint milliseconds) {
   int at = place_of(process), is_gone;
   HANDLE is = at < 0 ? OpenProcess(SYNCHRONIZE, FALSE, process) : shells[at].process;
-  if (!is && GetLastError() != ERROR_INVALID_PARAMETER) return say_error(number, L"It cannot be ended");
-  if (!is) return say_ok(number);
+  if (!is && GetLastError() != ERROR_INVALID_PARAMETER) { say_error(number, L"It cannot be ended"); return; }
+  if (!is) { say_ok(number); return; }
   kill_all(process, at < 0 ? 0 : shells[at].job);
   is_gone = WaitForSingleObject(is, milliseconds) == WAIT_OBJECT_0;
   if (at < 0) CloseHandle(is);

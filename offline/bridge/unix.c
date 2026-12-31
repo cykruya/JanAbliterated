@@ -99,7 +99,7 @@ static void say_folder(uint number) {
 static void write_file(uint number, const char *name, struct part content) {
   const char *left = content.bytes;
   int file = has_folder() ? open(path_of(name), O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
-  if (file < 0) return say_wrong(number, "failed", "The file cannot be written.");
+  if (file < 0) { say_wrong(number, "failed", "The file cannot be written."); return; }
   add(&files, name, length(name) + 1);
   while (left < content.bytes + content.length) {
     long n = write(file, left, content.bytes + content.length - left);
@@ -146,8 +146,8 @@ static void start_shell(uint number, struct part *part) {
   char *arguments[5];
   struct bytes script = {0};
   int file;
-  if (!program) return say_wrong(number, "missing", part[0].bytes);
-  if (chdir(part[2].bytes)) return say_wrong(number, "failed", "Its folder cannot be used.");
+  if (!program) { say_wrong(number, "missing", part[0].bytes); return; }
+  if (chdir(part[2].bytes)) { say_wrong(number, "failed", "Its folder cannot be used."); return; }
   if (put_pipe(&part[1], "3")) {
     file = open("/dev/null", O_RDONLY, 0);
     dup2(0, 3);
@@ -184,7 +184,7 @@ static void watch(uint number, uint process, int is_on) {
   uint i;
   for (i = 0; i < COUNT(watched) && watched[i] != (is_on ? 0 : (int)process); i++);
   if (i < COUNT(watched)) watched[i] = is_on ? (int)process : 0;
-  else if (is_on) return say_wrong(number, "failed", "There are too many of them.");
+  else if (is_on) { say_wrong(number, "failed", "There are too many of them."); return; }
   say_ok(number);
 }
 
@@ -192,17 +192,17 @@ static void watch(uint number, uint process, int is_on) {
 static void press(uint number, uint process, const char *what, struct part keys) {
   int signal = is_same(what, "ctrl-c") ? SIGINT : is_same(what, "ctrl-break") ? SIGQUIT : 0;
   (void)keys;
-  if (!signal) return say_wrong(number, "unknown", what);
-  if (process < 2 || kill(-(int)process, signal)) return say_wrong(number, "failed", "There is no such process.");
+  if (!signal) { say_wrong(number, "unknown", what); return; }
+  if (process < 2 || kill(-(int)process, signal)) { say_wrong(number, "failed", "There is no such process."); return; }
   say_ok(number);
 }
 
 static void kill_shell(uint number, uint process, uint milliseconds) {
   uint waited;
-  if (process < 2) return say_wrong(number, "failed", "There is no such process.");
+  if (process < 2) { say_wrong(number, "failed", "There is no such process."); return; }
   kill(-(int)process, SIGKILL);
   for (waited = 0; !kill(-(int)process, 0); waited += 10) {
-    if (waited >= milliseconds) return say_wrong(number, "failed", "It is still there.");
+    if (waited >= milliseconds) { say_wrong(number, "failed", "It is still there."); return; }
     poll(0, 0, 10);
   }
   say_ok(number);
