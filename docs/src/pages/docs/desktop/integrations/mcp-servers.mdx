@@ -86,6 +86,24 @@ With **Save tokens by omitting CR** on, the model gets the output of commands as
 progress bar is there only once. Turn it off to give the model exactly what was printed. It is the same as the
 [switch for the shell on this computer](/docs/desktop/shell#save-tokens-by-omitting-cr).
 
+#### Choose the connection
+
+An SSH server passes Ctrl+C on only where there is a terminal, and a terminal mixes what a command prints with what it takes
+to draw a screen. **Connection** is how JanAbliterated gets around that:
+
+| Connection | How it works | What it needs there |
+| --- | --- | --- |
+| **ssh-bridge** | JanAbliterated puts a small program on the other computer, which starts the shell and presses Ctrl+C for it | Windows 2000 or later, Linux 2.4 or later with an x86, ARM, MIPS or RISC-V processor, or macOS |
+| **Two channels** | The shell is at a terminal, but reads and prints through another channel | On Windows PowerShell 5, on others `sh` and `mkfifo` |
+| **One terminal** | Everything goes through one terminal | Nothing. On Windows, the output is hard to read and long lines are broken. On others, it is as with the other two |
+
+- Leave it at **ssh-bridge** unless a command fails with a message that names it. Some computers do not let programs run that
+  come from outside, and a virus scanner may not like one it does not know.
+- ssh-bridge is less than 10 KB on Windows and Linux. It is in `AppData\Local\JanAbliterated` in the user folder there, on
+  others in `~/.local/share/JanAbliterated`, and stays there for the next time. You can delete it whenever nothing runs. Its
+  source is in `offline/bridge` in that of JanAbliterated.
+- With **Two channels**, there can be fewer shells at the same time, as an SSH server usually allows ten channels.
+
 #### Set limits
 
 The fields under **Limits** apply to this server only. `0` lifts a limit, and an empty field stands for the default.
@@ -126,6 +144,13 @@ To send files, choose **Let MCP handle file uploads > ssh** in
 to the [folder of the chat](#set-up-the-shell) there, under its own name, or as `name (2)` if there is such a file already. JanAbliterated's temporary
 copy is deleted as soon as the file has arrived and its checksum is right. If the model decides where to connect and has not
 connected yet, it sends the file itself once it has.
+
+The server also works with computers of the time of Windows 2000 and Linux 2.4:
+
+- Ciphers and keys that `ssh` refuses today, such as `3des-cbc`, `diffie-hellman-group1-sha1` and `ssh-rsa`, are used if the
+  other computer has nothing better. Anything newer comes first.
+- Without PowerShell on Windows, choose a preset for the **Command Prompt**. Files are then read, written and searched over
+  SFTP, which the SSH server there has to offer. There are no background jobs.
 
 The first time, JanAbliterated accepts the key the other computer shows and remembers it in `.ssh\known_hosts` in your user folder.
 From then on it refuses to connect if the key is a different one. To check the key beforehand, connect once yourself
