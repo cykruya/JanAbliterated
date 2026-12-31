@@ -195,7 +195,7 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 | **Parameters** | |
 | **Initialize** | |
 | **Prefix** | |
-| **Postfix** | `echo $(RNG)` |
+| **Postfix** | `@echo off`<br/>`echo $(RNG)` |
 | **Terminator** | `$(RNG)` |
 | **On Ctrl+C** | |
 | **Instructions** | `Commands are typed into cmd.exe.` |
@@ -203,6 +203,10 @@ Terminator appears. So the Postfix has to make the shell print the Terminator. T
 - The model sees what the shell prints and nothing else. If it is to know the exit code, print that in the Postfix as
   well, as all presets do: `echo Exit code: %errorlevel%`. Only when the shell itself ends does JanAbliterated add its
   exit code, as `[exit 5]`.
+- The first place where the Terminator appears ends the output, no matter why it is there. Some shells show the lines they
+  read, and would show the one in the Postfix that prints the Terminator before it does. So turn that off in a line before
+  it. The presets do so with `@echo off` in the Command Prompt, `set +xv` in Git Bash, and `Set-PSDebug -Off` in PowerShell.
+  If the model has turned it on, for example with `set -x`, it is off again after that command.
 - When the shell starts, JanAbliterated sends Initialize, and then the Prefix and the Postfix without a command, and
   waits up to a minute ([you can change that](#limits)) for the Terminator. This skips the greeting of the shell and all that Initialize prints. If the
   Terminator does not come, no command is run, and the model is told what the shell printed instead.

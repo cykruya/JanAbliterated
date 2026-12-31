@@ -288,7 +288,10 @@ pub async fn advertises_oauth(url: &str) -> bool {
     let OAuthState::Unauthorized(manager) = state else {
         return false;
     };
-    manager.resolve_metadata().await.is_ok()
+    // A server that answers with a stream without an end, as those with the older transport
+    // do, would keep this waiting for ever.
+    let metadata = tokio::time::timeout(Duration::from_secs(15), manager.resolve_metadata());
+    matches!(metadata.await, Ok(Ok(_)))
 }
 
 /// Whether `url` may be an OAuth endpoint, or be opened in a browser during

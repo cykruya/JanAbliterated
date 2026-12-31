@@ -1,6 +1,6 @@
 use rmcp::{
-    model::{ClientCapabilities, ClientInfo, Implementation},
-    service::{Peer, RoleClient},
+    model::{ClientCapabilities, ClientInfo, Implementation, ProtocolVersion},
+    service::{ClientInitializeError, ClientLifecycleMode, ClientServiceExt, Peer, RoleClient},
     transport::{
         streamable_http_client::StreamableHttpClient,
         streamable_http_client::StreamableHttpClientTransportConfig, StreamableHttpClientTransport,
@@ -26,6 +26,7 @@ use crate::core::{
     mcp::models::{extract_active_status, extract_command_args, McpSettings},
     mcp::oauth,
     mcp::progress::JanClientHandler,
+    mcp::sse::SseTransport,
     state::{AppState, RunningMcpService, SharedMcpServers},
 };
 use jan_utils::{can_override_npx, can_override_uvx};
@@ -467,20 +468,24 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
                 .map_err(|detail| oauth::NEEDS_AUTH_PREFIX.to_string() + &detail)?;
         let had_credentials = authorized.is_some();
 
-        // rmcp 3.x dropped the SSE client transport (MCP deprecated HTTP+SSE for
-        // Streamable HTTP), so a legacy `sse` config is served over the
-        // streamable-http client instead of a dedicated SSE one.
-        if transport == "sse" {
-            log::warn!(
-                "MCP server '{name}' is configured with the deprecated 'sse' transport; \
-                 connecting over Streamable HTTP instead"
-            );
-        }
         let handler = JanClientHandler::new(jan_client_info(), name.to_string(), app.clone());
 
-        let client = match authorized {
-            Some(c) => serve_http(c, &url, handler).await,
-            None => serve_http(base, &url, handler).await,
+        // The user may have chosen the older transport for a server that has the newer one
+        // at this address. It says so by not giving a stream of events.
+        let old = match transport {
+            "sse" => {
+                let login = authorized.as_ref().map(|login| login.auth_manager.clone());
+                SseTransport::connect(base.clone(), login, &url)
+                    .await
+                    .inspect_err(|e| log::warn!("{name} does not speak SSE, trying HTTP: {e}"))
+                    .ok()
+            }
+            _ => None,
+        };
+        let client = match (old, authorized) {
+            (Some(old), _) => handler.serve(old).await.map_err(|e| e.to_string()),
+            (None, Some(c)) => serve_http(c, &url, handler).await,
+            (None, None) => serve_http(base, &url, handler).await,
         };
 
         match client {
@@ -500,7 +505,11 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
                         oauth::NEEDS_AUTH_PREFIX
                     ));
                 }
-                Err(format!("Failed to connect to server: {e}"))
+                let hint = match transport {
+                    "http" => ". If it is an older server, choose the transport SSE",
+                    _ => "",
+                };
+                Err(format!("Failed to connect to server: {e}{hint}"))
             }
         }
     } else {
@@ -795,13 +804,26 @@ async fn serve_http<C>(
     handler: JanClientHandler,
 ) -> Result<RunningMcpService, String>
 where
-    C: StreamableHttpClient + Send + Sync + 'static,
+    C: StreamableHttpClient + Send + Sync + Clone + 'static,
 {
-    let transport = StreamableHttpClientTransport::with_client(
-        client,
-        StreamableHttpClientTransportConfig::with_uri(url.to_string()),
-    );
-    handler.serve(transport).await.map_err(|e| e.to_string())
+    let transport = |client| {
+        let config = StreamableHttpClientTransportConfig::with_uri(url.to_string());
+        StreamableHttpClientTransport::with_client(client, config)
+    };
+    let error = match handler.clone().serve(transport(client.clone())).await {
+        Ok(service) => return Ok(service),
+        Err(error) => error,
+    };
+    // One that only has the protocol of July 2026, which begins in another way.
+    if matches!(error, ClientInitializeError::JsonRpcError(_)) {
+        let preferred_versions = vec![ProtocolVersion::V_2026_07_28];
+        let lifecycle = ClientLifecycleMode::Discover { preferred_versions };
+        match handler.serve_with_lifecycle(transport(client), lifecycle).await {
+            Ok(service) => return Ok(service),
+            Err(e) => log::debug!("{url} does not have the newest protocol, either: {e}"),
+        }
+    }
+    Err(error.to_string())
 }
 
 fn emit_mcp_update_event<R: Runtime>(app: &AppHandle<R>, name: &str) {

@@ -148,6 +148,22 @@ JanAbliterated adds these to the address, for a page that wants to look like it:
 
 If the page leaves its background as it is and sets `color-scheme` to the theme, that of JanAbliterated shows through.
 
+### Several users at once
+
+A `STDIO` server has only one user: every JanAbliterated starts one for itself. A server on the network can have many, and each
+JanAbliterated opens a session of its own there. So the server can keep them apart:
+
+- Make a new address with a random key of its own for every `initialize`, not one for the whole server. What the page behind it
+  shows and changes is that of this session alone. When the session ends, let the address end as well.
+- Keep the settings with the session, or with the user if there is a login. What is in a global variable or in `process.env`,
+  as in the example below, is the same for everyone.
+- Send `jan/settings-changed` only to the session the page belongs to. The JanAbliterated at the other end keeps the values, and
+  sends them as `headers` when it connects the next time. So everyone finds their own settings again.
+- In the version of the protocol from July 2026, there are no sessions. The server names its page in the answer to
+  `server/discover` then. It has to tell its users apart by what comes with every request, such as a login or a header they
+  enter, and to keep the settings itself, as it cannot send `jan/settings-changed`. JanAbliterated only uses this version with
+  servers that have no other.
+
 ### Saving
 
 The page needs a button to save, as JanAbliterated has none for it. The server can keep the settings wherever it likes, for example
@@ -312,8 +328,7 @@ When the user deletes a chat, every running server that has declared this gets a
 - The chat that is deleted can be one the server has not had a call from since it was started. If you keep something for longer
   than that, such as files, this is when to delete it.
 - The calls of one chat can overlap, as those of different chats can.
-- After `jan/chat/closed`, end what you keep for the chat. There is nothing to answer. Only servers that have had a call
-  from the chat since they were started are told.
+- After `jan/chat/closed`, end what you keep for the chat. There is nothing to answer.
 - When the server is turned off or JanAbliterated is closed, no chat is said to be closed. A `STDIO` server ends what it
   keeps for all chats when its standard input ends.
 - A program that uses the tools through the [local API server](/docs/desktop/api-server) counts as a chat of its own, which is
@@ -321,6 +336,17 @@ When the user deletes a chat, every running server that has declared this gets a
 - A call without `jan/chat` comes from another client. Treat all of these as one chat.
 
 The **ssh** server keeps its connections and the shells on the other computer in this way.
+
+### Why the protocol does not have this
+
+The protocol does not know what a chat is. It used to have sessions, but never said what one stands for: some clients open one
+for each call, others, such as JanAbliterated, one for all chats. Its version of July 2026 has none any more. It advises servers
+to [hand out an id](https://modelcontextprotocol.io/seps/2567-sessionless-mcp) instead: one tool creates something and answers
+with its id, and the model passes that to the others, as in `create_basket` and `add_item(basket_id, …)`.
+
+- That works in every client. It is the better way for what the model should know about, or may need two of.
+- `jan/chat` is for what the model should not have to think about. It cannot mix up or forget the id, as it never sees it, and
+  the server learns when the chat is deleted, so that it can clean up.
 
 ## Descriptions with Something from the Settings
 

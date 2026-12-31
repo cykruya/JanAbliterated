@@ -895,6 +895,9 @@ const tests = {
           [`echo ${"x".repeat(60_000)} | wc -c`, /60001/],
           ["cd ..; jan_test='a b'; pwd", /\/ssh-workspace\/threads\n/],
           ["echo \"$? $jan_test\"; ls -d default", /^0 a b\ndefault\n/],
+          // The Postfix ends that, before the shell shows what is in there.
+          ["set -xv\ntrue", new RegExp(`\\+.* ?true\n[^]*${ended(0)}$`)],
+          ["echo next", new RegExp(`^next\n${ended(0)}$`)],
           ["echo 'not closed", /unexpected|unterminated|unmatched|EOF|quote/i],
           ["exit 5", /\[exit 5\]$/],
           ["echo \"[$jan_test]\"", new RegExp(`^\\[new shell\\]\n\\[\\]${ended(0)}`)],

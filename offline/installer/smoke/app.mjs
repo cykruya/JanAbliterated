@@ -411,7 +411,7 @@ try {
       }
     }
     const bash = { shell: String.raw`C:\Program Files\Git\bin\bash`, parameters: '--norc --noprofile --noediting -i' }
-    const simple = { parameters: '', initialize: '', writeToFile: false, prefix: '', postfix: 'echo $(RNG)', terminator: '$(RNG)', interrupt: '' }
+    const simple = { parameters: '', initialize: '', writeToFile: false, prefix: '', postfix: '@echo off\necho $(RNG)', terminator: '$(RNG)', interrupt: '' }
     const script = { writeToFile: true, commandExt: '.ps1', prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', parameters: '-NoProfile -ExecutionPolicy Bypass -Command -', initialize: '', postfix: '"end $(RNG)"', terminator: 'end $(RNG)' }
     for (const [mode, preset, values, command, expected] of [
       ['appcontainer', 'Command Prompt with command file', {}, 'for %%i in (1 2) do @echo "%%i & %OS%"', /"1 & Windows_NT"\r?\n"2 & Windows_NT"[^]*\nExit code: 0$/],
@@ -422,7 +422,7 @@ try {
       ['unrestricted', 'Git Bash with command file', {}, 'tty; (exit 4)', /\/dev\/cons\d+[^]*\nExit code: 4$/],
       ['unrestricted', 'Git Bash with command file', bash, 'for i in 1 "2 \'3\'"; do echo "$i"; done; echo ünï 中文; exit 4', /1\n2 '3'\nünï 中文[^]*\[exit 4\]$/],
       ['unrestricted', 'Windows PowerShell 5.1', script, 'foreach ($i in 1..2)\n{\n\n  "n $i"\n}', /^\[new shell\]\r?\nn 1\r?\nn 2$/],
-      ['unrestricted', 'Command Prompt', simple, 'echo one two', /^\[new shell\]\r?\necho one two\r?\none two$/],
+      ['unrestricted', 'Command Prompt', simple, 'echo one two', /^\[new shell\]\r?\none two$/],
     ]) {
       const args = { ...call, args: { command }, shellMode: mode, terminal: await terminal(preset, values) }
       // Every change in the form has ended the shells.
@@ -432,7 +432,7 @@ try {
       console.log(`      ${mode}: ${preset} ${Object.keys(values)}`)
     }
     // It shows what the macros come to.
-    await until('evaluated values', 10_000, async () => /^echo \d+$/.test(await field('postfix-evaluated').innerText()))
+    await until('evaluated values', 10_000, async () => /^@echo off\s+echo \d+$/.test(await field('postfix-evaluated').innerText()))
     await field('macros').click()
     await field('macro-RNG').scrollIntoViewIfNeeded()
     await page.screenshot({ path: path.join(opt.out, '10-shell-form.png') })

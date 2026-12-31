@@ -246,8 +246,6 @@ pub(super) async fn run_once(mut process: Process, input: &str, output: Output) 
 struct Text {
     lines: String,
     terminator: String,
-    /// The lines with the terminator in them, unless there is nothing else.
-    shown: Vec<String>,
     files: Vec<PathBuf>,
     empty_file: Option<PathBuf>,
     /// What to write to that on Ctrl+C.
@@ -262,12 +260,6 @@ impl Text {
         let frame = wanted.terminal.frame(&wanted.cwd, there, &number);
         let mut text = Text {
             lines: frame.text(new, command),
-            shown: [&frame.prefix, &frame.postfix]
-                .into_iter()
-                .flat_map(|text| text.lines().map(str::trim))
-                .filter(|line| line.contains(&frame.terminator) && *line != frame.terminator)
-                .map(str::to_string)
-                .collect(),
             terminator: frame.terminator,
             files: Vec::new(),
             empty_file: None,
@@ -408,10 +400,11 @@ struct Talk {
     wanted: Wanted,
     /// Whether there may be more to read.
     open: bool,
-    /// Whether it has shown that it works.
+    /// Whether it does what it is set to.
     ready: bool,
-    /// Whether it shows what it reads. Assumed until it is known.
-    echoes: bool,
+    /// Whether it prints something after the line with the terminator, such as a prompt.
+    /// Assumed until it is known.
+    prompts: bool,
     answer: Answer,
 }
 
@@ -427,7 +420,7 @@ enum Said {
 
 impl Talk {
     fn new(process: Process, wanted: Wanted, answer: Answer) -> Talk {
-        Talk { process, wanted, open: true, ready: false, echoes: true, answer }
+        Talk { process, wanted, open: true, ready: false, prompts: true, answer }
     }
 
     /// The next command. Until there is one, what still runs in the background may go
@@ -516,7 +509,7 @@ impl Talk {
         output: &mut (dyn FnMut(&[u8]) + Send),
     ) -> Said {
         let mut buffer = [0u8; 8192];
-        let mut search = Search::new(text, self.echoes);
+        let mut search = Search::new(&text.terminator);
         let input = &mut self.process.input;
         let write = async {
             input.write_all(text.lines.as_bytes()).await?;
@@ -527,7 +520,7 @@ impl Talk {
         let mut ended = None;
         let too_late = timeout.map(|timeout| Instant::now() + timeout);
         let mut deadline = None;
-        while !(written && search.over) && (self.open || ended.is_none()) {
+        while !(written && search.rest().is_some() && !self.prompts) && (self.open || ended.is_none()) {
             let until = deadline.or(too_late);
             tokio::select! {
                 _ = &mut write, if !written => written = true,
@@ -542,8 +535,10 @@ impl Talk {
                 deadline = Some(Instant::now() + if search.found { PAUSE } else { GRACE });
             }
         }
+        if search.rest() == Some(b"") {
+            self.prompts = false;
+        }
         search.finish(output);
-        self.echoes = search.echoed || (self.echoes && self.ready);
         match (search.found, ended) {
             (true, None) if written => Said::All,
             (_, None) if self.open => Said::TooLate,
@@ -554,60 +549,41 @@ impl Talk {
 
 /// Finds the end of the output in what the shell writes.
 struct Search<'a> {
-    text: &'a Text,
-    /// Do not pass on a line before it is known whether it is one the shell has read.
-    echoes: bool,
-    /// Read, but not passed on yet.
+    terminator: &'a [u8],
+    /// Read, but not passed on.
     held: Vec<u8>,
     /// Whether the terminator was there.
     found: bool,
-    /// Whether that was the shell showing what it had read.
-    echoed: bool,
-    /// Whether nothing more is to come. Not every shell lets one know.
-    over: bool,
 }
 
 impl<'a> Search<'a> {
-    /// No more than this much of a line is waited for.
-    const MAX_LINE: usize = 4096;
-
-    fn new(text: &'a Text, echoes: bool) -> Self {
-        Search { text, echoes, held: Vec::new(), found: false, echoed: false, over: false }
+    fn new(terminator: &'a str) -> Self {
+        Search { terminator: terminator.as_bytes(), held: Vec::new(), found: false }
     }
 
     fn read(&mut self, bytes: &[u8], output: &mut dyn FnMut(&[u8])) {
         self.held.extend_from_slice(bytes);
-        let terminator = self.text.terminator.as_bytes();
-        if !self.found {
-            let Some(at) = find(&self.held, terminator) else {
-                // What could be the beginning of it.
-                let begun = (1..terminator.len().min(self.held.len() + 1))
-                    .rev()
-                    .find(|&n| self.held.ends_with(&terminator[..n]))
-                    .unwrap_or(0);
-                let mut end = self.held.len() - begun;
-                if self.echoes {
-                    end = line_start(&self.held, end).max(end.saturating_sub(Self::MAX_LINE));
-                }
-                output(&self.held[..end]);
-                self.held.drain(..end);
-                return;
-            };
-            self.found = true;
-            // The command has ended, too, if the shell shows that it reads what comes
-            // after it.
-            let start = line_start(&self.held, at);
-            let shown = &self.text.shown;
-            let echo = |line: &String| {
-                find(line.as_bytes(), terminator)
-                    .is_some_and(|n| self.held[start..at].ends_with(&line.as_bytes()[..n]) && n > 0)
-            };
-            self.echoed = shown.iter().any(echo);
-            output(&self.held[..if self.echoed { start } else { at }]);
-            self.held.drain(..at + terminator.len());
+        if self.found {
+            return;
         }
-        // One that shows what it reads has yet to print it, and then a prompt.
-        self.over = !self.echoes && !self.echoed && self.held.contains(&b'\n');
+        let terminator = self.terminator;
+        let at = self.held.windows(terminator.len()).position(|part| part == terminator);
+        self.found = at.is_some();
+        let end = at.unwrap_or_else(|| {
+            // What could be the beginning of it.
+            let begun = (1..terminator.len().min(self.held.len() + 1))
+                .rev()
+                .find(|&n| self.held.ends_with(&terminator[..n]));
+            self.held.len() - begun.unwrap_or(0)
+        });
+        output(&self.held[..end]);
+        self.held.drain(..end + if self.found { terminator.len() } else { 0 });
+    }
+
+    /// What has come after the line with the terminator, once that has ended.
+    fn rest(&self) -> Option<&[u8]> {
+        let end = self.held.iter().position(|&b| b == b'\n').filter(|_| self.found)?;
+        Some(&self.held[end + 1..])
     }
 
     /// There is no more to come.
@@ -618,85 +594,44 @@ impl<'a> Search<'a> {
     }
 }
 
-/// Where the line begins that `at` is in.
-fn line_start(text: &[u8], at: usize) -> usize {
-    text[..at].iter().rposition(|&b| b == b'\n').map_or(0, |end| end + 1)
-}
-
-fn find(text: &[u8], what: &[u8]) -> Option<usize> {
-    text.windows(what.len()).position(|part| part == what)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn text(terminator: &str, shown: &str) -> Text {
-        let shown = shown.lines().map(str::to_string).collect();
-        Text {
-            lines: String::new(),
-            terminator: terminator.into(),
-            shown,
-            files: Vec::new(),
-            empty_file: None,
-            interrupt: String::new(),
-        }
-    }
-
-    /// What is taken for output of `chunks`, whether the terminator was found, and whether
-    /// nothing else is waited for.
-    fn read(text: &Text, echoes: bool, chunks: &[&[u8]]) -> (String, bool, bool) {
+    /// What is taken for output of `chunks` with the terminator `123`, and what comes after
+    /// the line with that.
+    fn read(chunks: &[&[u8]]) -> (String, Option<String>) {
         let mut output = Vec::new();
-        let mut search = Search::new(text, echoes);
+        let mut search = Search::new("123");
         for chunk in chunks {
             search.read(chunk, &mut |bytes| output.extend_from_slice(bytes));
         }
+        let rest = search.rest().map(|rest| String::from_utf8(rest.to_vec()).unwrap());
         search.finish(&mut |bytes| output.extend_from_slice(bytes));
-        (String::from_utf8(output).unwrap(), search.found, search.over)
+        (String::from_utf8(output).unwrap(), rest)
     }
 
     /// Checks it for `printed` in one piece, cut in two anywhere, and byte by byte.
-    fn check(text: &Text, echoes: bool, printed: &str, expected: (&str, bool, bool)) {
-        let expected = (expected.0.to_string(), expected.1, expected.2);
+    fn check(printed: &str, output: &str, rest: Option<&str>) {
+        let expected = (output.to_string(), rest.map(str::to_string));
         let bytes = printed.as_bytes();
-        assert_eq!(read(text, echoes, &[bytes]), expected);
+        assert_eq!(read(&[bytes]), expected);
         for cut in 0..bytes.len() {
-            let chunks = [&bytes[..cut], &bytes[cut..]];
-            assert_eq!(read(text, echoes, &chunks), expected, "cut at {cut}");
+            assert_eq!(read(&[&bytes[..cut], &bytes[cut..]]), expected, "cut at {cut}");
         }
-        assert_eq!(read(text, echoes, &bytes.chunks(1).collect::<Vec<_>>()), expected);
+        assert_eq!(read(&bytes.chunks(1).collect::<Vec<_>>()), expected);
     }
 
     #[test]
     fn the_output_ends_at_the_terminator_wherever_it_is_cut() {
-        let text = text("123", "");
-        check(&text, false, "12 中 1 12\n123\r\nlate", ("12 中 1 12\n", true, true));
-        check(&text, false, "no line end123 x\n", ("no line end", true, true));
-        check(&text, false, "x\n123", ("x\n", true, false));
-        check(&text, false, "x\n12", ("x\n12", false, false));
-    }
-
-    /// As cmd does without `/Q`.
-    #[test]
-    fn a_shell_may_show_what_it_reads() {
-        let text = text("123", "echo 123");
-        let printed = "dir\r\n a b\r\n\r\nC:\\x>echo 123\r\n";
-        let output = "dir\r\n a b\r\n\r\n";
-        check(&text, true, printed, (output, true, false));
-        check(&text, true, &format!("{printed}123\r\n\r\nC:\\x>"), (output, true, false));
-        // `set -x` in bash puts it in other words.
-        check(&text, false, "+ ls\na\n+ echo '123'\n123\n", ("+ ls\na\n+ echo '", true, true));
-    }
-
-    #[test]
-    fn a_long_line_is_not_held_back_for_ever() {
-        let text = text("123", "echo 123");
-        let mut shown = 0;
-        let mut search = Search::new(&text, true);
-        for _ in 0..100 {
-            search.read(&[b'x'; 1000], &mut |bytes| shown += bytes.len());
-        }
-        assert!(shown > 90_000, "{shown}");
+        check("12 中 1 12\n123\r\n", "12 中 1 12\n", Some(""));
+        check("a\n123\r\n\r\nC:\\x>", "a\n", Some("\r\nC:\\x>"));
+        check("no line end123 x\n", "no line end", Some(""));
+        check("x\n123", "x\n", None);
+        check("x\n12", "x\n12", None);
+        check("x\n12\n3", "x\n12\n3", None);
+        // Nothing but that counts, also if it is the shell that shows what it reads.
+        check("C:\\x>echo 123\r\n123\r\n", "C:\\x>echo ", Some("123\r\n"));
     }
 
     fn wanted(terminal: Terminal, folder: &Path) -> Wanted {
@@ -866,10 +801,13 @@ mod tests {
                 ("echo '$(RNG)' '$(CHATDIR)' %24", "$(RNG) $(CHATDIR) %24\n\nExit code: 0"),
             ])
             .await;
-            let traced = chat.run("set -x; true").await;
-            assert!(traced.contains("++ true\n") && traced.ends_with("\nExit code: 0"), "{traced}");
-            let traced = chat.run("set +x").await;
-            assert!(traced.ends_with("\nExit code: 0"), "{traced}");
+            // The Postfix ends that.
+            for show in ["set -x; true", "set -v; true", "set -xv\ntrue"] {
+                let shown = chat.run(show).await;
+                assert!(shown.ends_with("\nExit code: 0") && !shown.contains("TERMINATOR"), "{show}: {shown}");
+                assert_eq!(shown.contains("+ true\n"), show.contains('x'), "{show}: {shown}");
+                chat.check(&[("echo next", "next\n\nExit code: 0")]).await;
+            }
             let syntax = chat.run("if (").await;
             assert!(syntax.contains("yntax") && !syntax.contains("\nExit code: 0"), "{syntax}");
             chat.check(&[
@@ -965,6 +903,10 @@ mod tests {
                     ("bash -c 'exit 3'", "\nExit code: 3"),
                 ])
                 .await;
+                let shown = chat.run("Set-PSDebug -Trace 1\n'a'").await;
+                assert!(shown.contains("DEBUG:") && !shown.contains("TERMINATOR"), "{shown}");
+                assert!(shown.contains("\nExit code: 0"), "{shown}");
+                chat.check(&[("'next'", "next\n\nExit code: 0")]).await;
             }
             if let Some(chat) = Chat::new("python") {
                 chat.check(&[
@@ -999,17 +941,32 @@ mod tests {
             }
         }
 
-        /// One that greets, prompts and shows what it reads, as cmd does.
+        /// One that greets, prompts and shows what it reads until it is told not to, as cmd does.
+        const PROMPTS: &str = "print 'Hello'; $| = $on = 1; while (print(\"\\n$n> \"), defined($_ = <STDIN>)) \
+                               { print if $on; ++$n; $on = 0 if /^off/; exit $1 if /^exit (.*)/; \
+                               print $1, qq(\\n) if /^echo (.*)/ }";
+
         #[tokio::test]
         async fn a_greeting_and_a_prompt_are_no_output() {
-            let shell = "print 'Hello'; $| = 1; while (print(\"\\n$n> \"), defined($_ = <STDIN>)) \
-                         { print; ++$n; exit $1 if /^exit (.*)/; print $1, qq(\\n) if /^echo (.*)/ }";
-            let form = terminal("perl", [&format!("-e '{shell}'"), "", "echo $(RNG)", "$(RNG)"]);
+            let form = terminal("perl", [&format!("-e '{PROMPTS}'"), "", "off\necho $(RNG)", "$(RNG)"]);
             let Some(chat) = Chat::with(form) else { return };
             chat.check(&[
-                ("echo a", "[new shell]\necho a\na"),
-                ("echo b\nnothing", "echo b\nb\n\n4> nothing"),
-                ("exit 3", "exit 3\n[exit 3]"),
+                ("echo a", "[new shell]\na\n\n3> \n4>"),
+                ("echo b\nnothing", "b\n\n6> \n7> \n8>"),
+                ("exit 3", "[exit 3]"),
+            ])
+            .await;
+        }
+
+        /// Where a Postfix does not have it stop, the first place with the terminator counts.
+        /// What comes after it is no output of the next command.
+        #[tokio::test]
+        async fn a_terminator_that_the_shell_shows_counts_as_well() {
+            let form = terminal("perl", [&format!("-e '{PROMPTS}'"), "", "echo $(RNG)", "$(RNG)"]);
+            let Some(chat) = Chat::with(form) else { return };
+            chat.check(&[
+                ("echo a", "[new shell]\necho a\na\n\n2> echo"),
+                ("echo b", "echo b\nb\n\n4> echo"),
             ])
             .await;
         }

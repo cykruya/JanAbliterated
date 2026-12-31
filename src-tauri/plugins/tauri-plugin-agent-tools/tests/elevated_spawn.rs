@@ -407,13 +407,13 @@ mod windows {
 
         let simple = Terminal {
             shell: "cmd".into(),
-            postfix: "echo $(RNG)".into(),
+            postfix: "@echo off\necho $(RNG)".into(),
             terminator: "$(RNG)".into(),
             ..Default::default()
         };
-        assert_eq!(run(simple.clone(), "set x=5"), "[new shell]\nset x=5");
+        assert_eq!(run(simple.clone(), "set x=5"), "[new shell]\n[no output]");
         let out = run(simple, "echo [%x%]");
-        assert_eq!(out, "echo [%x%]\n[5]");
+        assert_eq!(out, "[5]");
 
         let standard = Terminal::standard();
         let there = Terminal { prefix: format!("cd \"$(CHATDIR)\"\n{}", standard.prefix), ..standard };

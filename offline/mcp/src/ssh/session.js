@@ -24,23 +24,14 @@ const MOST_SHELLS = 5;
 const NEW_SHELL = "[new shell]\n";
 const SETTINGS = "How it is started and talked to is set in Settings > MCP Servers > ssh. Tell the user.";
 
-/** Where the line begins that `at` is in. */
-const lineStart = (text, at) => (at > 0 ? text.lastIndexOf(10, at - 1) + 1 : 0);
-
 /** Finds the end of the output in what the shell writes. */
 class Search {
-  /** With `echoes`, no line is passed on before it is known whether it is one the shell has read. */
-  constructor({ terminator, shown }, echoes) {
+  constructor({ terminator }) {
     this.terminator = Buffer.from(terminator);
-    this.shown = shown.map((line) => Buffer.from(line.slice(0, line.indexOf(terminator)))).filter(({ length }) => length > 0);
-    this.echoes = echoes;
+    /** Read, but not passed on. */
     this.held = Buffer.alloc(0);
     /** Whether the terminator was there. */
     this.found = false;
-    /** Whether that was the shell showing what it had read. */
-    this.echoed = false;
-    /** Whether nothing more is to come. Not every shell lets one know. */
-    this.over = false;
   }
 
   read(data, output) {
@@ -52,24 +43,21 @@ class Search {
         // What could be the beginning of it.
         let begun = Math.min(terminator.length - 1, held.length);
         while (begun > 0 && !held.slice(held.length - begun).equals(terminator.slice(0, begun))) begun--;
-        let end = held.length - begun;
-        // No more than this much of a line is waited for.
-        if (this.echoes) end = Math.max(lineStart(held, end), end - 4096);
+        const end = held.length - begun;
         if (end > 0) output(held.slice(0, end));
         this.held = held.slice(end);
         return;
       }
       this.found = true;
-      // The command has ended, too, if the shell shows that it reads what comes after it.
-      const start = lineStart(held, at);
-      const line = held.slice(start, at);
-      this.echoed = this.shown.some((begin) => line.length >= begin.length && line.slice(line.length - begin.length).equals(begin));
-      const end = this.echoed ? start : at;
-      if (end > 0) output(held.slice(0, end));
+      if (at > 0) output(held.slice(0, at));
       this.held = held.slice(at + terminator.length);
     }
-    // One that shows what it reads has yet to print it, and then a prompt.
-    this.over = !this.echoes && !this.echoed && this.held.includes(10);
+  }
+
+  /** What has come after the line with the terminator, or undefined if that has not ended yet. */
+  get rest() {
+    const end = this.found ? this.held.indexOf(10) : -1;
+    return end < 0 ? undefined : this.held.slice(end + 1);
   }
 
   /** There is no more to come. */
@@ -85,17 +73,11 @@ class Search {
  */
 export function ofJob(log, [start, command]) {
   let text = Buffer.from(log);
-  const began = new Search(start, true);
+  const began = new Search(start);
   began.read(text, () => {});
-  if (began.found) {
-    text = began.held;
-    // What it shows of the terminator is followed by the terminator.
-    const again = began.echoed ? text.indexOf(began.terminator) : -1;
-    if (again >= 0) text = text.slice(again + began.terminator.length);
-    text = text.slice(text.indexOf(10) + 1);
-  }
+  if (began.found) text = began.rest || Buffer.alloc(0);
   const parts = [];
-  const search = new Search(command, true);
+  const search = new Search(command);
   search.read(text, (part) => parts.push(part));
   search.finish((part) => parts.push(part));
   return { text: Buffer.concat(parts).toString(), isOver: search.found };
@@ -107,9 +89,8 @@ class Shell {
     this.remote = remote;
     /** The command it is at, or undefined. */
     this.job = undefined;
-    /** Whether it shows what it reads. Assumed until it is known. */
-    this.echoes = true;
-    this.isReady = false;
+    /** Whether it prints something after the line with the terminator, such as a prompt. Assumed until it is known. */
+    this.prompts = true;
     remote.onData = (data) => this.reader && this.reader(data);
     remote.onEnd = () => this.ended && this.ended();
   }
@@ -121,19 +102,19 @@ class Shell {
   /** Give it something to read, and read what it prints in return. Says "all", "ended" or "late". */
   say(text, milliseconds, output) {
     return new Promise((resolve) => {
-      const search = new Search(text, this.echoes);
+      const search = new Search(text);
       let last;
       let late;
       const finish = (said) => {
         clearTimeout(last);
         clearTimeout(late);
         this.reader = this.ended = undefined;
+        if (search.rest && search.rest.length === 0) this.prompts = false;
         search.finish(output);
-        this.echoes = search.echoed || (this.echoes && this.isReady);
         resolve(said);
       };
       const check = () => {
-        if (search.over) return finish(this.runs ? "all" : "ended");
+        if (search.rest && !this.prompts) return finish(this.runs ? "all" : "ended");
         if (this.remote.isClosed) return finish("ended");
         if (!last && search.found) last = setTimeout(() => finish(this.runs ? "all" : "ended"), PAUSE);
         else if (!last && !this.runs) last = setTimeout(() => finish("ended"), GRACE);
@@ -156,10 +137,7 @@ class Shell {
     const said = await this.say(this.terminal.text(true), seconds * 1000, (data) => {
       printed = (printed + data).slice(-4096); // enough for an error message
     });
-    if (said === "all") {
-      this.isReady = true;
-      return;
-    }
+    if (said === "all") return;
     this.remote.close();
     const what =
       said === "late"

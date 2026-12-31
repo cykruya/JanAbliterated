@@ -15,7 +15,7 @@ const unix = {
   // Ctrl+C ends the command, or with several lines this one, and not the shell.
   initialize: ["trap 'JAN_STOPPED=130; break 999 2>/dev/null' INT"],
   lineEnd: "lf",
-  postfix: ["{", "  JAN_EXIT=$?", "  JAN_EXIT=${JAN_STOPPED:-$JAN_EXIT}", "  JAN_STOPPED=", "  echo", '  echo "Exit code: $JAN_EXIT"', `  echo ${TERMINATOR}`, "} 2>/dev/null"],
+  postfix: ["{", "  JAN_EXIT=$?", "  set +xv", "  JAN_EXIT=${JAN_STOPPED:-$JAN_EXIT}", "  JAN_STOPPED=", "} 2>/dev/null", "echo", 'echo "Exit code: $JAN_EXIT"', `echo ${TERMINATOR}`],
   terminator: TERMINATOR,
   interrupt: [],
   instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
@@ -188,8 +188,6 @@ export class Terminal {
     return {
       lines: parts.filter(Boolean).map((part) => this.lines(part)).join(""),
       terminator: frame.terminator,
-      /** The lines with the terminator in them, unless there is nothing else. */
-      shown: `${frame.prefix}\n${frame.postfix}`.split("\n").map((line) => line.trim()).filter((line) => line.includes(frame.terminator) && line !== frame.terminator),
       files,
       /** What to write to which of them on Ctrl+C. */
       answer,

@@ -22,8 +22,12 @@ pub mod progress;
 // The server direction: Jan's own toolset offered to other agents. Tauri-free,
 // so it is built in both feature configs.
 pub mod server;
+#[cfg(not(feature = "cli"))]
+mod sse;
 pub mod truncate;
 
 #[cfg(test)]
 #[cfg(not(feature = "cli"))]
 mod tests;
+#[cfg(all(test, not(feature = "cli")))]
+mod remote_tests;

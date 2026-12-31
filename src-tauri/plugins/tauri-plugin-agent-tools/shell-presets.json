@@ -19,6 +19,7 @@
     "postfix": [
       "",
       "\"`nExit code: $(if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "Set-PSDebug -Off",
       "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
@@ -49,6 +50,7 @@
     "postfix": [
       "",
       "\"`nExit code: $(if ($? -and $JanOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "Set-PSDebug -Off",
       "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
@@ -80,6 +82,7 @@
     "postfix": [
       "",
       "\"`nExit code: $(if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "Set-PSDebug -Off",
       "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
@@ -115,6 +118,7 @@
     "postfix": [
       "",
       "\"`nExit code: $(if ($? -and $JanOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })\"",
+      "Set-PSDebug -Off",
       "'JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR'"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
@@ -181,12 +185,13 @@
       "read -t 0.01 2>/dev/null </dev/tty || true"
     ],
     "postfix": [
-      "JAN_EXIT=$?",
       "{",
-      "  echo",
-      "  echo \"Exit code: $JAN_EXIT\"",
-      "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-      "} 2>/dev/null"
+      "  JAN_EXIT=$?",
+      "  set +xv",
+      "} 2>/dev/null",
+      "echo",
+      "echo \"Exit code: $JAN_EXIT\"",
+      "echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],
@@ -210,12 +215,13 @@
       ". \"$(COMMANDFILE)$(COMMANDEXT)\" </dev/null"
     ],
     "postfix": [
-      "JAN_EXIT=$?",
       "{",
-      "  echo",
-      "  echo \"Exit code: $JAN_EXIT\"",
-      "  echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
-      "} 2>/dev/null"
+      "  JAN_EXIT=$?",
+      "  set +xv",
+      "} 2>/dev/null",
+      "echo",
+      "echo \"Exit code: $JAN_EXIT\"",
+      "echo JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR"
     ],
     "terminator": "JANCMDSTREAMTERMINATOR$(RNG)JANCMDSTREAMTERMINATOR",
     "interrupt": [],

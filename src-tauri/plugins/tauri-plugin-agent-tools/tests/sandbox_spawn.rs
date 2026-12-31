@@ -388,16 +388,15 @@ mod shell_tool {
         assert!(out.ends_with("\n\nExit code: 0"), "cmd: {out}");
         assert!(!attached.exists() && !ws.join("_del").exists(), "cmd: {out}");
 
-        // The simplest settings that do, with cmd showing what it reads. The folder of
-        // the chat is the one it may write to.
+        // The simplest settings that do. The folder of the chat is the one it may write to.
         let simple = Terminal {
             shell: "cmd.exe".into(),
-            postfix: "echo $(RNG)".into(),
+            postfix: "@echo off\necho $(RNG)".into(),
             terminator: "$(RNG)".into(),
             ..Default::default()
         };
         let run = |command: &str| run_in(&rt, &ws, &store, &scratch, simple.clone(), "simple", command);
-        assert_eq!(run("echo a b"), "[new shell]\necho a b\na b");
+        assert_eq!(run("echo a b"), "[new shell]\na b");
         // Overwritten as in a console, or left to the model.
         std::fs::write(ws.join("cr.txt"), "Hello\r1\r2\r3\r\nwmic\r\r\n").unwrap();
         for (keep, expected) in [(false, "3ello\nwmic"), (true, "Hello\r1\r2\r3\r\nwmic")] {
@@ -412,7 +411,7 @@ mod shell_tool {
             assert_eq!(out.contains('\r'), keep, "{out:?}");
         }
         let out = run("set y=5\necho [%y%]");
-        assert!(out.ends_with(">echo [%y%]\n[5]"), "{out}");
+        assert_eq!(out, "[5]");
         let there = Terminal { prefix: "cd /d \"$(CHATDIR)\"".into(), ..simple.clone() };
         let out = run_in(&rt, &ws, &store, &scratch, there, "simple", "echo x> chatdir.txt");
         assert!(ws.join("chatdir.txt").is_file(), "{out}");
