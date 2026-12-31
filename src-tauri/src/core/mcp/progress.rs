@@ -10,6 +10,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Runtime};
 
 use super::details::SETTINGS_CHANGED;
+use super::headers::Headers;
 
 /// Event name the frontend listens on for MCP tool progress.
 pub const MCP_TOOL_PROGRESS_EVENT: &str = "mcp-tool-progress";
@@ -65,6 +66,8 @@ pub struct JanClientHandler {
     info: ClientInfo,
     server: String,
     emit: Sink,
+    /// What this connection sends with every request.
+    pub headers: Headers,
 }
 
 impl JanClientHandler {
@@ -75,13 +78,13 @@ impl JanClientHandler {
                 log::warn!("Failed to emit {event} for {name}: {e}");
             }
         });
-        Self { info, server, emit }
+        Self { info, server, emit, headers: Headers::default() }
     }
 
     #[cfg(test)]
     pub(super) fn silent(server: &str) -> Self {
         let info = super::helpers::jan_client_info();
-        Self { info, server: server.to_string(), emit: Arc::new(|_, _| ()) }
+        Self { info, server: server.to_string(), emit: Arc::new(|_, _| ()), headers: Headers::default() }
     }
 }
 

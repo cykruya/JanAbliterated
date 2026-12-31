@@ -54,6 +54,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "sse-stream",
  "syntect",
  "sysinfo",
  "tar",

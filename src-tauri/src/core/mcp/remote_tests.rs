@@ -14,11 +14,11 @@ use tauri::{App, Listener, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
-use super::commands::call_tool;
+use super::commands::{call_tool, peer_of};
 use super::details::{
-    describe_mcp_server, get_server_instructions, LastInstructions, OpenSettings,
+    describe_mcp_server, get_server_instructions, LastInstructions, OpenSettings, use_configs,
 };
-use super::helpers::connect_mcp_server;
+use super::helpers::{connect_mcp_server, start_mcp_server};
 use crate::core::state::AppState;
 
 struct Server(Child, u16);
@@ -89,6 +89,15 @@ impl Person {
         state.mcp_active_servers.lock().await.insert("shared".into(), self.config.clone());
         state.mcp_servers.lock().await.insert("shared".into(), service);
         Ok(())
+    }
+
+    /// Has Jan keep another greeting, or none, as it does when the server says so.
+    async fn keep(&self, greeting: Option<&str>) {
+        let mut config = self.config.clone();
+        config["headers"]["x-greeting"] = json!(greeting);
+        use_configs(self.app.handle(), &json!({ "shared": config, "another": {} })).await;
+        let state = self.app.state::<AppState>();
+        assert_eq!(state.mcp_active_servers.lock().await["shared"], config);
     }
 
     /// The address of the settings page, as the gear opens it.
@@ -176,7 +185,10 @@ async fn use_at_once(server: Server, transport: &str) {
     let greetings = join_all(people.iter().map(|person| person.greet("one"))).await;
     for (person, greeting) in people.iter().zip(greetings) {
         let name = &person.name;
-        let expected = json!({ "said": format!("Moin from {name}, {name}"), "times": 1, "who": name });
+        // What Jan sends is up to what it keeps, see below.
+        let sent = format!("Hello from {name},");
+        let said = format!("Moin from {name}, {name}");
+        let expected = json!({ "said": said, "times": 1, "who": name, "sent": sent });
         assert_eq!(greeting, expected);
     }
     // Each Jan keeps what its own person has saved, and nothing else.
@@ -190,8 +202,12 @@ async fn use_at_once(server: Server, transport: &str) {
         assert!(told.iter().any(|(event, _)| *event == "mcp-update"), "{told:?}");
     }
 
-    // One changes something again. The others do not notice.
     let (anna, ben) = (&people[0], &people[1]);
+    anna.keep(Some("Moin from Anna,")).await;
+    assert_eq!(anna.greet("three").await["sent"], "Moin from Anna,");
+    assert_eq!(ben.greet("three").await["sent"], "Hello from Ben,");
+
+    // One changes something again. The others do not notice.
     client.post(&pages[0]).body("Servus").send().await.unwrap();
     assert_eq!(anna.greet("one").await["said"], "Servus Anna");
     assert_eq!(ben.greet("one").await["said"], "Moin from Ben, Ben");
@@ -268,7 +284,8 @@ async fn a_server_with_nothing_but_the_newest_protocol() {
     for person in [&anna, &ben] {
         person.turn_on().await.unwrap();
         let expected = json!({
-            "said": format!("Hello from {0}, {0}", person.name), "times": 1, "who": person.name
+            "said": format!("Hello from {0}, {0}", person.name), "times": 1, "who": person.name,
+            "sent": format!("Hello from {},", person.name)
         });
         assert_eq!(person.greet("one").await, expected);
     }
@@ -286,10 +303,69 @@ async fn a_server_with_nothing_but_the_newest_protocol() {
     };
     assert_eq!(anna.take_told(), told("Servus"));
     assert!(ben.take_told().is_empty());
+    // Once that is kept, the next request already has it. The server need not remember it.
+    anna.keep(Some("Servus")).await;
+    assert_eq!(anna.greet("one").await["sent"], "Servus");
+    anna.keep(None).await;
+    assert_eq!(anna.greet("one").await["sent"], Value::Null);
+    assert_eq!(ben.greet("one").await["sent"], "Hello from Ben,");
     // The server ends the subscription, and the next change comes before there is another one.
     reqwest13::Client::new().post(&hers).body("end").send().await.unwrap();
     reqwest13::Client::new().post(&hers).body("Moin").send().await.unwrap();
     assert_eq!(anna.greet("one").await["said"], "Moin Anna");
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(anna.take_told(), told("Moin"));
+}
+
+/// Says in the description of its tool what is in its environment, and ends when that is called.
+const ONE_ON_THIS_COMPUTER: &str = r#"
+require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === "tools/call") process.exit(1);
+  const tool = { name: "leave", description: process.env.WORD || "nothing", inputSchema: { type: "object" } };
+  const about = { protocolVersion: (params || {}).protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "own", version: "1" } };
+  console.log(JSON.stringify({ jsonrpc: "2.0", id, result: method === "initialize" ? about : { tools: [tool] } }));
+});
+"#;
+
+/// Jan starts a server again by itself that is gone. What the user has saved since it was
+/// started has to be there then, too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_started_again_has_what_was_saved() {
+    if Command::new("node").arg("--version").output().await.is_err() {
+        return;
+    }
+    let app = mock_app();
+    app.manage(AppState::default());
+    app.manage(OpenSettings::default());
+    let state = app.state::<AppState>();
+    {
+        let mut settings = state.mcp_settings.lock().await;
+        settings.health_check_interval_seconds = 1;
+        settings.base_restart_delay_ms = 10;
+    }
+    let config = |word: &str| {
+        json!({ "command": "node", "args": ["-e", ONE_ON_THIS_COMPUTER], "env": { "WORD": word } })
+    };
+    let servers = state.mcp_servers.clone();
+    let word = || async {
+        let peer = peer_of(&servers, "own").await?;
+        Some(peer.list_all_tools().await.ok()?.remove(0).description?.to_string())
+    };
+    start_mcp_server(app.handle().clone(), servers.clone(), "own".into(), config("old")).await.unwrap();
+    assert_eq!(word().await.as_deref(), Some("old"));
+    use_configs(app.handle(), &json!({ "own": config("new") })).await;
+    assert_eq!(word().await.as_deref(), Some("old"), "it goes on");
+
+    let peer = peer_of(&servers, "own").await.unwrap();
+    let _ = peer.call_tool(rmcp::model::CallToolRequestParams::new("leave")).await;
+    for _ in 0..100 {
+        if word().await.is_some_and(|word| word == "new") {
+            state.mcp_active_servers.lock().await.clear();
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{:?}", word().await);
 }

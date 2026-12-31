@@ -446,7 +446,7 @@ async fn connect_in(
                 // refresh token, or issued for a different url) is `NeedsAuth`
                 // outright -- there is no point attempting a connect we know is
                 // unauthorized.
-                let auth = oauth::authorized_client(data_folder, name, url, config, base.clone())
+                let auth = oauth::authorized_client(data_folder, name, url, config, base.clone(), base.clone())
                     .await
                     .map_err(|detail| ConnectError::NeedsAuth {
                         server: name.to_string(),

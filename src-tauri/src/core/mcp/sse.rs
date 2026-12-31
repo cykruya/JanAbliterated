@@ -12,6 +12,8 @@ use rmcp::transport::auth::AuthorizationManager;
 use rmcp::transport::Transport;
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+use super::headers::Headers;
+
 const STREAM: &str = "text/event-stream";
 
 type Login = Arc<Mutex<AuthorizationManager>>;
@@ -20,6 +22,7 @@ type Login = Arc<Mutex<AuthorizationManager>>;
 #[derive(Clone)]
 struct Http {
     client: Client,
+    headers: Headers,
     login: Option<Login>,
 }
 
@@ -32,7 +35,7 @@ impl Http {
             }
             None => request,
         };
-        let answer = request.send().await.map_err(SseError::new)?;
+        let answer = request.headers(self.headers.get()).send().await.map_err(SseError::new)?;
         answer.error_for_status().map_err(SseError::new)
     }
 }
@@ -65,10 +68,11 @@ impl SseTransport {
     /// Connect to the server at `url`. Fails if it does not speak this transport there.
     pub async fn connect(
         client: Client,
+        headers: Headers,
         login: Option<Login>,
         url: &str,
     ) -> Result<Self, SseError> {
-        let http = Http { client, login };
+        let http = Http { client, headers, login };
         let answer = http.send(http.client.get(url).header(ACCEPT, STREAM)).await?;
         let kind = answer.headers().get(CONTENT_TYPE).and_then(|kind| kind.to_str().ok());
         if !kind.is_some_and(|kind| kind.starts_with(STREAM)) {

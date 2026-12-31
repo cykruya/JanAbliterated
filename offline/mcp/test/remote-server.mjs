@@ -25,7 +25,7 @@ function open(headers) {
   server.registerTool("greet", { description: "Greets.", inputSchema: { name: z.string() } }, ({ name }, { _meta, requestInfo }) => {
     const chat = (_meta["jan/chat"] || {}).id;
     person.chats[chat] = (person.chats[chat] || 0) + 1;
-    return { content: [{ type: "text", text: JSON.stringify({ said: `${person.greeting} ${name}`, times: person.chats[chat], who: requestInfo.headers["x-name"] }) }] };
+    return { content: [{ type: "text", text: JSON.stringify({ said: `${person.greeting} ${name}`, times: person.chats[chat], who: requestInfo.headers["x-name"], sent: requestInfo.headers["x-greeting"] }) }] };
   });
   server.registerTool("wait", { description: "Takes its time.", inputSchema: { ms: z.number() } }, async ({ ms }) => {
     await new Promise((resolve) => setTimeout(resolve, ms));
@@ -72,7 +72,7 @@ const newest = createMcpHandler(
     server.registerTool("greet", { description: "Greets.", inputSchema: z.object({ name: z.string() }) }, (args, { mcpReq }) => {
       const chat = (mcpReq._meta["jan/chat"] || {}).id;
       person.chats[chat] = (person.chats[chat] || 0) + 1;
-      return { content: [{ type: "text", text: JSON.stringify({ said: `${person.greeting} ${args.name}`, times: person.chats[chat], who: name }) }] };
+      return { content: [{ type: "text", text: JSON.stringify({ said: `${person.greeting} ${args.name}`, times: person.chats[chat], who: name, sent: requestInfo.headers.get("x-greeting") || undefined }) }] };
     });
     return server;
   },

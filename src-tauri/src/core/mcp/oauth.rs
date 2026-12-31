@@ -633,13 +633,16 @@ fn escape_html(text: &str) -> String {
 /// configured their own `Authorization` header, in which case the plain client
 /// already carries it and wrapping it would put two credentials on one request.
 /// The caller connects with its unwrapped client in that case.
-pub async fn authorized_client(
+///
+/// `base` is for the login itself, `client` for everything after it.
+pub async fn authorized_client<C>(
     data_folder: &Path,
     name: &str,
     url: &str,
     config: &Value,
     base: reqwest13::Client,
-) -> Result<Option<AuthClient<reqwest13::Client>>, String> {
+    client: C,
+) -> Result<Option<AuthClient<C>>, String> {
     if has_static_authorization(config) {
         return Ok(None);
     }
@@ -694,7 +697,7 @@ pub async fn authorized_client(
     let manager = state
         .into_authorization_manager()
         .ok_or_else(|| format!("OAuth for '{name}' did not reach an authorized state"))?;
-    Ok(Some(AuthClient::new(base, manager)))
+    Ok(Some(AuthClient::new(client, manager)))
 }
 
 #[cfg(test)]
@@ -840,7 +843,7 @@ mod tests {
         stored.expires_at = Some(0);
         save(dir.path(), "server", &stored).unwrap();
         let client = authorized_client(
-            dir.path(), "server", &url, &json!({}), reqwest13::Client::new(),
+            dir.path(), "server", &url, &json!({}), reqwest13::Client::new(), reqwest13::Client::new(),
         ).await.unwrap().unwrap();
         assert_eq!(client.get_access_token().await.unwrap(), "refreshed");
         assert_eq!(
@@ -1039,6 +1042,7 @@ mod tests {
                 "https://x/mcp",
                 &config,
                 reqwest13::Client::new(),
+                reqwest13::Client::new(),
             ));
         assert!(matches!(got, Ok(None)));
     }
@@ -1057,6 +1061,7 @@ mod tests {
                 "s",
                 "https://new/mcp",
                 &config,
+                reqwest13::Client::new(),
                 reqwest13::Client::new(),
             ));
         let err = got.expect_err("stale resource is an error, not a silent skip");

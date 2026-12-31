@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 use super::{
     calls::{self, list_tools, Caller, Limits},
     constants::DEFAULT_MCP_CONFIG,
+    details::use_configs,
     helpers::{restart_active_mcp_servers, start_mcp_server},
     uploads,
 };
@@ -746,6 +747,7 @@ pub async fn save_mcp_configs<R: Runtime>(
         let mut settings_guard = state.mcp_settings.lock().await;
         *settings_guard = settings;
     }
+    use_configs(&app, &config_value["mcpServers"]).await;
 
     Ok(())
 }

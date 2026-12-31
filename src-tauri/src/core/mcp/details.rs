@@ -162,6 +162,28 @@ pub(super) fn subscribe_to_settings<R: Runtime>(app: AppHandle<R>, name: String,
     });
 }
 
+/// The settings have changed: `configs` has those of all servers, by their names. What runs
+/// finds its headers in the next request, and what Jan has to start again gets its new
+/// environment. The server itself already knows, or gets to know once it is started again.
+pub async fn use_configs<R: Runtime>(app: &AppHandle<R>, configs: &Value) {
+    let headers_of = |name| configs.get(name)?.get("headers")?.as_object();
+    let state = app.state::<AppState>();
+    for (name, config) in state.mcp_active_servers.lock().await.iter_mut() {
+        if let Some(now) = configs.get(name) {
+            config.clone_from(now);
+        }
+    }
+    let running = state.mcp_servers.lock().await;
+    let open = app.state::<OpenSettings>();
+    let open = open.0.lock().await;
+    for (name, service) in running.iter().chain(open.iter()) {
+        if configs.get(name).is_some() {
+            let headers = &service.service().headers;
+            headers.set(headers_of(name).unwrap_or(&serde_json::Map::new()));
+        }
+    }
+}
+
 /// The settings are closed: ends a server that runs for them alone.
 #[tauri::command]
 pub async fn close_mcp_server_settings(

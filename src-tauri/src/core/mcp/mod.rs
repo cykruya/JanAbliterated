@@ -12,6 +12,8 @@ pub mod details;
 #[cfg(not(feature = "cli"))]
 pub mod uploads;
 #[cfg(not(feature = "cli"))]
+pub mod headers;
+#[cfg(not(feature = "cli"))]
 pub mod helpers;
 pub mod models;
 // OAuth for remote MCP servers: Tauri-free so the CLI drives it today and the

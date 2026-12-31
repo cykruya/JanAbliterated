@@ -23,6 +23,7 @@ use crate::core::{
     mcp::bundled::resolve as resolve_bundled,
     mcp::calls::Call,
     mcp::commands::peer_of,
+    mcp::headers::WithHeaders,
     mcp::models::{extract_active_status, extract_command_args, McpSettings},
     mcp::oauth,
     mcp::progress::JanClientHandler,
@@ -158,7 +159,6 @@ pub async fn monitor_mcp_server_handle<R: Runtime>(
     app: AppHandle<R>,
     servers_state: SharedMcpServers,
     name: String,
-    config: Value,
     shutdown_flag: Arc<Mutex<bool>>,
     reconnect_notify: Arc<Notify>,
 ) {
@@ -276,23 +276,24 @@ pub async fn monitor_mcp_server_handle<R: Runtime>(
         }
 
         // Check that server is still in active configs (user hasn't deactivated it)
-        let still_active = {
+        // With its settings as they are now, which may have changed since it was started.
+        let config = {
             let app_state = app.state::<AppState>();
             let active_servers = app_state.mcp_active_servers.lock().await;
-            active_servers.contains_key(&name)
+            active_servers.get(&name).cloned()
         };
 
-        if !still_active {
+        let Some(config) = config else {
             log::info!("MCP server {name} was deactivated, stopping monitor");
             return;
-        }
+        };
 
         // Attempt reconnect
         match schedule_mcp_start_task(
             app.clone(),
             servers_state.clone(),
             name.clone(),
-            config.clone(),
+            config,
         )
         .await
         {
@@ -362,7 +363,6 @@ pub async fn start_mcp_server<R: Runtime>(
             let monitor_app = app.clone();
             let monitor_servers = servers_state.clone();
             let monitor_name = name.clone();
-            let monitor_config = config.clone();
             let shutdown_flag = app_state.mcp_shutdown_in_progress.clone();
             let reconnect_notify = app_state.mcp_reconnect_notify.clone();
 
@@ -371,7 +371,6 @@ pub async fn start_mcp_server<R: Runtime>(
                     monitor_app,
                     monitor_servers,
                     monitor_name,
-                    monitor_config,
                     shutdown_flag,
                     reconnect_notify,
                 )
@@ -415,33 +414,36 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
         config_params.transport_type.as_deref(),
         config_params.url.clone(),
     ) {
-        // One client for both transports, and one place the configured headers
-        // are turned into a `HeaderMap` -- the http and sse arms used to carry
-        // identical copies of that loop.
-        let base = reqwest13::Client::builder()
-            .default_headers(header_map(&config_params.headers))
-            .connect_timeout(config_params.timeout.unwrap_or(Duration::MAX))
-            .build()
-            .map_err(|e| format!("Failed to build HTTP client for {name}: {e}"))?;
+        let handler = JanClientHandler::new(jan_client_info(), name.to_string(), app.clone());
+        let headers = handler.headers.clone();
+        headers.set(&config_params.headers);
+        let build = |headers| {
+            reqwest13::Client::builder()
+                .default_headers(headers)
+                .connect_timeout(config_params.timeout.unwrap_or(Duration::MAX))
+                .build()
+                .map_err(|e| format!("Failed to build HTTP client for {name}: {e}"))
+        };
+        // For the login, which is over before the settings can change, and for all the rest,
+        // which adds them to each request.
+        let (login, client) = (build(headers.get())?, build(Default::default())?);
 
         // Stored OAuth credentials (refreshed if stale) are wrapped around the
         // base client so every request carries the bearer token. `None` means
         // there is no OAuth here -- nothing stored, or the user configured their
         // own `Authorization` header, which the base client already sends.
         let authorized =
-            oauth::authorized_client(&app_path, name, &url, config, base.clone())
+            oauth::authorized_client(&app_path, name, &url, config, login, client.clone())
                 .await
                 .map_err(|detail| oauth::NEEDS_AUTH_PREFIX.to_string() + &detail)?;
         let had_credentials = authorized.is_some();
-
-        let handler = JanClientHandler::new(jan_client_info(), name.to_string(), app.clone());
 
         // The user may have chosen the older transport for a server that has the newer one
         // at this address. It says so by not giving a stream of events.
         let old = match transport {
             "sse" => {
                 let login = authorized.as_ref().map(|login| login.auth_manager.clone());
-                SseTransport::connect(base.clone(), login, &url)
+                SseTransport::connect(client.clone(), headers.clone(), login, &url)
                     .await
                     .inspect_err(|e| log::warn!("{name} does not speak SSE, trying HTTP: {e}"))
                     .ok()
@@ -450,8 +452,8 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
         };
         let client = match (old, authorized) {
             (Some(old), _) => handler.serve(old).await.map_err(|e| e.to_string()),
-            (None, Some(c)) => serve_http(c, &url, handler).await,
-            (None, None) => serve_http(base, &url, handler).await,
+            (None, Some(client)) => serve_http(WithHeaders { client, headers }, &url, handler).await,
+            (None, None) => serve_http(WithHeaders { client, headers }, &url, handler).await,
         };
 
         match client {
@@ -733,24 +735,6 @@ fn log_mcp_stderr_line(server_name: &str, line: &str) {
         Some("TRACE") => log::trace!("[mcp-stderr:{server_name}] {line}"),
         _ => log::info!("[mcp-stderr:{server_name}] {line}"),
     }
-}
-
-/// Turn the entry's configured `headers` map into a `HeaderMap`, skipping any
-/// pair that is not a valid header name/value. Uses `reqwest13` because rmcp's
-/// streamable-http transport is implemented for reqwest 0.13.
-fn header_map(headers: &serde_json::Map<String, Value>) -> reqwest13::header::HeaderMap {
-    let mut map = reqwest13::header::HeaderMap::new();
-    for (key, value) in headers.iter() {
-        if let Some(v) = value.as_str() {
-            if let (Ok(name), Ok(val)) = (
-                reqwest13::header::HeaderName::from_bytes(key.as_bytes()),
-                reqwest13::header::HeaderValue::from_str(v),
-            ) {
-                map.insert(name, val);
-            }
-        }
-    }
-    map
 }
 
 /// What every MCP server sees in `initialize.clientInfo`: Jan and its app

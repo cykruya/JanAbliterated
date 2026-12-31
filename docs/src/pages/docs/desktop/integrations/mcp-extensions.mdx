@@ -135,6 +135,19 @@ If there is anything on the page nobody else may see or change:
 - Use `http` here, as what goes through `127.0.0.1` does not leave the computer. On another computer, use `https` with a certificate
   the browser knows, and a login.
 
+### Fill it in
+
+What is set now, the page has to get from the server, as JanAbliterated only opens it. If you leave the
+[saving](#saving) to JanAbliterated, it gives the values back to the server in this way:
+
+- A `STDIO` server finds them in its environment when it starts. What the user saves later, it keeps in its memory until it ends.
+- A server that is reached over `HTTP` or `SSE` finds them as headers in every request of the protocol, and what the user has
+  just saved from the next one on. The page is asked for by a browser, without these headers. So remember what the last
+  request had, under the key that is in the address of the page.
+
+Then write the values into the page when it is asked for, as the **ssh** server does, or have the page get them with `fetch`,
+as in the example below.
+
 ### What the page looks like
 
 JanAbliterated adds these to the address, for a page that wants to look like it:
@@ -182,7 +195,8 @@ in a file. Or it leaves that to JanAbliterated with this notification:
   separately if they add the same server twice.
 - A string sets a value, `null` removes it. What is not in there stays as it is. Anything else is ignored, so write numbers and
   switches as strings: `"30"`, `"true"`.
-- A server that is reached over `HTTP` or `SSE` uses `headers` instead of `env`. It finds them in every request.
+- A server that is reached over `HTTP` or `SSE` uses `headers` instead of `env`. It finds them in every request, also of a
+  connection that is already open.
 - JanAbliterated does not start the server anew for that, so it has to go on with the new settings by itself. If its tools change with
   them, send `notifications/tools/list_changed` as well, which is a part of the protocol.
 
