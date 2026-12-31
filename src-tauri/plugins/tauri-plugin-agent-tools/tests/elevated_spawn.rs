@@ -111,10 +111,12 @@ mod windows {
             shell
         };
         if has_all_rights() {
-            // The user started Jan with NSudo: its own child already has them.
+            // The user started Jan with NSudo: the ssh-bridge it starts itself already has them.
             let shell = new("trustedinstaller", ShellMode::TrustedInstaller.elevation());
             check(&shell);
-            assert_eq!(killer(&shell, shell.name), std::process::id());
+            let bridge = killer(&shell, shell.name);
+            let parent = format!("\"parent=$((Get-CimInstance Win32_Process -Filter 'ProcessId={bridge}').ParentProcessId)\"");
+            assert_eq!(number(&shell.run(&parent, 90), "parent="), std::process::id());
             session::close_all();
             let _ = std::fs::remove_dir_all(&shell.base);
             eprintln!("elevated_spawn: ok");
@@ -510,7 +512,7 @@ mod windows {
         eprintln!("  a path, node, the simplest cmd");
     }
 
-    /// The process that started the shell: the killer.
+    /// The process that started the shell, and that ends it: ssh-bridge.
     fn killer(shell: &Shell, thread: &str) -> u32 {
         let out = shell.run_in(
             thread,
