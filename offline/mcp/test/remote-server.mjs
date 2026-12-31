@@ -54,12 +54,20 @@ const newest = createMcpHandler(
     }
     const person = people.get(name);
     const server = new NewServer({ name: "remote", version: "1.0.0" }, { instructions: `This is for ${name}.`, capabilities: { experimental: { "jan/chat": {}, "jan/settings": { url: `/settings/${person.key}/` } } } });
-    // The page's address says whose settings these are. Only what has changed since the last time.
-    server.server.setRequestHandler("jan/settings", { params: z.object({ url: z.string() }) }, ({ url }) => {
-      const { greeting, changed } = pages.get(url.split("/")[2]);
-      pages.get(url.split("/")[2]).changed = false;
-      // The SDK writes a `_meta` into every result.
-      return changed ? { _meta: { "jan/settings": { headers: { "x-greeting": greeting || null } } } } : {};
+    // The page's address says whose settings these are. This stays open, for what there is to tell.
+    server.server.setRequestHandler("jan/settings-listen", { params: z.object({ url: z.string() }) }, ({ url }, { mcpReq }) => {
+      const person = pages.get(url.split("/")[2]);
+      return new Promise((resolve) => {
+        person.end = () => {
+          person.tell = undefined;
+          resolve({});
+        };
+        person.tell = () => mcpReq.notify({ method: "jan/settings-changed", params: { headers: { "x-greeting": person.greeting || null } } });
+        mcpReq.signal.addEventListener("abort", person.end);
+        // What has changed while nobody listened.
+        if (person.untold) person.tell();
+        person.untold = false;
+      });
     });
     server.registerTool("greet", { description: "Greets.", inputSchema: z.object({ name: z.string() }) }, (args, { mcpReq }) => {
       const chat = (mcpReq._meta["jan/chat"] || {}).id;
@@ -79,9 +87,14 @@ const website = http.createServer(async (request, response) => {
     const person = pages.get(key);
     if (!person) return refuse(404);
     if (request.method === "POST") {
-      person.greeting = await read(request);
-      person.changed = true;
-      if (!person.server) return response.end();
+      const word = await read(request);
+      if (word === "end") return person.end(), response.end();
+      person.greeting = word;
+      if (!person.server) {
+        if (person.tell) await person.tell();
+        else person.untold = true;
+        return response.end();
+      }
       // Only to the one whose page it is.
       await person.server.server.notification({ method: "jan/settings-changed", params: { headers: { "x-greeting": person.greeting || null } } });
       person.server.sendToolListChanged();

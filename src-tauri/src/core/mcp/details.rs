@@ -9,30 +9,30 @@
 //! `McpSettingsPage.tsx` for both.
 
 use std::collections::{BTreeMap, HashMap};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rmcp::model::{ClientRequest, CustomRequest, ProtocolVersion};
-use rmcp::service::Peer;
+use rmcp::service::{Peer, ServiceError};
 use rmcp::RoleClient;
 use serde::Serialize;
-use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Runtime, State, Url};
+use serde_json::Value;
+use tauri::{AppHandle, Manager, Runtime, State, Url};
 use tokio::sync::Mutex;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
-use super::calls::own_answer;
-use super::helpers::{connect_mcp_server, emit_mcp_update_event};
+use super::helpers::connect_mcp_server;
 use super::models::ToolWithServer;
-use super::progress::MCP_SETTINGS_EVENT;
 use crate::core::state::{AppState, RunningMcpService};
 
-/// The capability of a server that has a page for its settings, and what it is asked with
-/// when that is closed: see [`changed_settings`].
+/// The capability of a server that has a page for its settings.
 const SETTINGS: &str = "jan/settings";
 
 /// What a server says if its settings are to be kept: `env` or `headers`, with the values
 /// that have changed, and `null` for those that are gone.
 pub const SETTINGS_CHANGED: &str = "jan/settings-changed";
+
+/// What a server is asked with to say so: see [`subscribe_to_settings`].
+const SETTINGS_LISTEN: &str = "jan/settings-listen";
 
 /// Servers that are off, but run for as long as their settings are open.
 #[derive(Default)]
@@ -121,53 +121,55 @@ pub async fn get_server_instructions(
     Ok(last.clone())
 }
 
-/// With the protocol of July 2026, a server can only answer, and not say by itself what
-/// [`SETTINGS_CHANGED`] says. So it is asked for that, with what it has said of the page: there
-/// are no sessions, either, by which it could tell whose settings these are.
-async fn changed_settings(peer: &Peer<RoleClient>, limit: Duration) -> Option<Value> {
-    let info = peer.peer_info()?;
+/// Has a server tell what is to be kept of its settings, if it needs to be asked for that:
+/// with the protocol of July 2026, it may only send what a client has subscribed to. The
+/// subscription of the protocol itself has no place for anything else, and the libraries for
+/// servers send nothing else on it. So this is one of our own, which works in the same way: a
+/// request that stays open. What the server sends before it answers comes as from any other,
+/// to `JanClientHandler`. It gets what it has said of its page, as there are no sessions by
+/// which it could tell whose settings these are.
+pub(super) fn subscribe_to_settings<R: Runtime>(app: AppHandle<R>, name: String, peer: Peer<RoleClient>) {
+    let Some(info) = peer.peer_info() else { return };
+    let experimental = info.capabilities.experimental.as_ref();
+    let Some(page) = experimental.and_then(|all| all.get(SETTINGS)).cloned() else { return };
     if info.protocol_version < ProtocolVersion::V_2026_07_28 {
-        return None;
+        return;
     }
-    let page = info.capabilities.experimental.as_ref()?.get(SETTINGS)?.clone();
-    let request = CustomRequest::new(SETTINGS, Some(Value::Object(page)));
-    match timeout(limit, peer.send_request(ClientRequest::CustomRequest(request))).await {
-        // Nothing if it keeps them itself.
-        Ok(Ok(answer)) => own_answer(answer, SETTINGS),
-        Ok(Err(e)) => {
-            log::info!("MCP server does not say what has changed in its settings: {e}");
-            None
+    tauri::async_runtime::spawn(async move {
+        let mut failures = 0;
+        loop {
+            let began = Instant::now();
+            let request = CustomRequest::new(SETTINGS_LISTEN, Some(Value::Object(page.clone())));
+            let ended = peer.send_request(ClientRequest::CustomRequest(request)).await;
+            if peer.is_transport_closed() {
+                return;
+            }
+            if let Err(ServiceError::McpError(e)) = &ended {
+                log::info!("MCP server {name} keeps its settings itself: {e}");
+                return;
+            }
+            // It may have been started anew, or something in between does not like to wait.
+            let settings = app.state::<AppState>().mcp_settings.lock().await.clone();
+            if began.elapsed() > Duration::from_millis(settings.max_restart_delay_ms) {
+                failures = 0;
+            }
+            let wait = settings.restart_delay(failures);
+            failures += 1;
+            log::debug!("MCP server {name} has ended the subscription to its settings");
+            // Not without any wait, whatever the user has set: it may end at once every time.
+            sleep(wait.max(Duration::from_secs(1))).await;
         }
-        Err(_) => {
-            log::warn!("MCP server did not say in time what has changed in its settings");
-            None
-        }
-    }
+    });
 }
 
-/// The settings are closed: keeps what has been changed, and ends a server that runs for
-/// them alone.
+/// The settings are closed: ends a server that runs for them alone.
 #[tauri::command]
-pub async fn close_mcp_server_settings<R: Runtime>(
-    app: AppHandle<R>,
+pub async fn close_mcp_server_settings(
     state: State<'_, AppState>,
     open: State<'_, OpenSettings>,
     name: String,
 ) -> Result<(), String> {
     let service = open.0.lock().await.remove(&name);
-    let peer = match &service {
-        Some(service) => Some(service.peer().clone()),
-        None => state.mcp_servers.lock().await.get(&name).map(|service| service.peer().clone()),
-    };
-    let limit = state.mcp_settings.lock().await.list_tools_timeout_duration();
-    if let Some(peer) = peer {
-        if let Some(changes) = changed_settings(&peer, limit).await {
-            let told = app.emit(MCP_SETTINGS_EVENT, json!({ "server": name, "changes": changes }));
-            told.map_err(|e| e.to_string())?;
-            // The tools may depend on them.
-            emit_mcp_update_event(&app, &name);
-        }
-    }
     if let Some(service) = service {
         let _ = service.cancel().await;
         state.mcp_server_pids.lock().await.remove(&id_of(&name));

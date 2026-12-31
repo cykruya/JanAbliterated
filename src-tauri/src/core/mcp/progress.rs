@@ -15,7 +15,7 @@ use super::details::SETTINGS_CHANGED;
 pub const MCP_TOOL_PROGRESS_EVENT: &str = "mcp-tool-progress";
 
 /// Event name the frontend listens on for settings an MCP server wants to have kept.
-pub(super) const MCP_SETTINGS_EVENT: &str = "mcp-settings-changed";
+const MCP_SETTINGS_EVENT: &str = "mcp-settings-changed";
 
 /// A `notifications/progress` update from an MCP server.
 ///

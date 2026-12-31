@@ -596,6 +596,10 @@ fn every_wait_for_a_server_is_a_setting() {
     assert_eq!(s.stop_timeout_duration(), Duration::from_secs(20));
     assert_eq!(s.sign_in_timeout_duration(), Duration::MAX);
 
+    let waits: Vec<_> = (0..7).map(|failures| s.restart_delay(failures).as_secs()).collect();
+    assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+    assert_eq!(s.restart_delay(u32::MAX), Duration::from_secs(30));
+
     // A file gets time for its size on top of that.
     assert_eq!(s.upload_timeout_duration(1024 * 1024), Duration::from_secs(60 + 10));
     s.upload_timeout_seconds = 0;

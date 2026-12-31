@@ -262,19 +262,9 @@ pub async fn monitor_mcp_server_handle<R: Runtime>(
             let guard = app_state.mcp_settings.lock().await;
             guard.clone()
         };
-        let base_delay_ms = settings.base_restart_delay_ms;
-        let max_delay_ms = settings.max_restart_delay_ms;
-        let multiplier = settings.backoff_multiplier;
-        let delay_ms =
-            (base_delay_ms as f64 * multiplier.powi((consecutive_failures - 1) as i32)) as u64;
-        let capped_delay_ms = delay_ms.min(max_delay_ms);
-
-        log::info!(
-            "MCP server {name} reconnect attempt {} in {}ms",
-            consecutive_failures,
-            capped_delay_ms
-        );
-        sleep(Duration::from_millis(capped_delay_ms)).await;
+        let delay = settings.restart_delay(consecutive_failures - 1);
+        log::info!("MCP server {name} reconnect attempt {consecutive_failures} in {delay:?}");
+        sleep(delay).await;
 
         // Check shutdown flag before reconnect attempt
         {
@@ -467,6 +457,7 @@ pub(super) async fn connect_mcp_server<R: Runtime>(
         match client {
             Ok(client) => {
                 log::info!("Connected to server: {:?}", client.peer_info().map(|info| info.server_info.clone()));
+                super::details::subscribe_to_settings(app.clone(), name.to_string(), client.peer().clone());
                 Ok(client)
             }
             Err(e) => {
@@ -803,7 +794,7 @@ where
     Err(error.to_string())
 }
 
-pub(super) fn emit_mcp_update_event<R: Runtime>(app: &AppHandle<R>, name: &str) {
+fn emit_mcp_update_event<R: Runtime>(app: &AppHandle<R>, name: &str) {
     if let Err(e) = app.emit(
         "mcp-update",
         serde_json::json!({

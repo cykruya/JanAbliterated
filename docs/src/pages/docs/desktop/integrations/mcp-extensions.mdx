@@ -161,7 +161,7 @@ JanAbliterated opens a session of its own there. So the server can keep them apa
   sends them as `headers` when it connects the next time. So everyone finds their own settings again.
 - In the version of the protocol from July 2026, there are no sessions. The server names its page in the answer to
   `server/discover` then. It has to tell its users apart by what comes with every request, such as a login or a header they
-  enter. How JanAbliterated keeps the settings then, see [below](#saving-without-a-session). It only uses this version with
+  enter. JanAbliterated [subscribes](#subscribing-to-the-settings) to `jan/settings-changed` then. It only uses this version with
   servers that have no other.
 
 ### Saving
@@ -190,26 +190,36 @@ in a file. Or it leaves that to JanAbliterated with this notification:
 `mcp_config.json` is plain text. Tell your users so if you ask for a password.
 </Callout>
 
-### Saving without a session
+### Subscribing to the settings
 
-With the protocol from July 2026, a server only answers what it is asked. All it can say by itself is that one of its lists or
-resources has changed, if a client has asked for that; there is no place for a notification of your own. So it is the other
-way round there: when the user closes the page, JanAbliterated asks with the request `jan/settings`. Its parameters are what the
-server has said under that name in its capabilities, so the key in the address tells which page it is:
-
-```json
-{ "method": "jan/settings", "params": { "url": "/settings/3f9c…/" } }
-```
-
-The answer is in the `_meta` of the result, where this version of the protocol has a place for extensions. It has the same
-`headers` as `jan/settings-changed`, with what has changed since the last time:
+With the protocol from July 2026, a server may only send the notifications a client has subscribed to, and the
+`subscriptions/listen` of the protocol has none but those for lists and resources that have changed. So JanAbliterated subscribes to
+`jan/settings-changed` with a request of its own, as soon as it is connected. Its parameters are what the server has said
+under `jan/settings` in its capabilities, so the key in the address tells whose settings these are:
 
 ```json
-{ "resultType": "complete", "_meta": { "jan/settings": { "headers": { "x-my-token": "xyz" } } } }
+{ "method": "jan/settings-listen", "params": { "url": "/settings/3f9c…/" } }
 ```
 
-A server that keeps the settings itself does not need this. It answers without `jan/settings`, or that it does not know
-the request.
+- Do not answer it, but keep it open. Whenever the user has saved something, send `jan/settings-changed` on it, as you would send
+  `notifications/progress` for a tool.
+- What has changed while nobody listened, send at once.
+- When the server answers, or the connection is lost, JanAbliterated subscribes again, first after a second, and less often if that
+  happens again and again.
+- A server that keeps its settings itself does not need this. JanAbliterated does not ask again if it does not know the request.
+
+With the official library for TypeScript, it looks like this:
+
+```js
+server.server.setRequestHandler('jan/settings-listen', { params: z.object({ url: z.string() }) }, ({ url }, { mcpReq }) =>
+  new Promise((resolve) => {
+    const user = userOf(url)
+    // To be called when the user has saved.
+    user.tell = (headers) => mcpReq.notify({ method: 'jan/settings-changed', params: { headers } })
+    mcpReq.signal.addEventListener('abort', () => resolve({}))
+  })
+)
+```
 
 ## Calls That Take Long
 

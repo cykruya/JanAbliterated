@@ -232,6 +232,14 @@ impl McpSettings {
         limit(self.health_check_interval_seconds)
     }
 
+    /// How long to wait before a server is started or asked again that has failed as many
+    /// times before this one.
+    pub fn restart_delay(&self, failures: u32) -> Duration {
+        let factor = self.backoff_multiplier.powi(failures.min(1000) as i32);
+        let delay = (self.base_restart_delay_ms as f64 * factor) as u64;
+        Duration::from_millis(delay.min(self.max_restart_delay_ms))
+    }
+
     /// How long a server may take to end when it is told to, before its process is killed.
     pub fn stop_timeout_duration(&self) -> Duration {
         limit(self.stop_timeout_seconds)
