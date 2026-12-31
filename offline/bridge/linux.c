@@ -5,24 +5,13 @@
 
 #define O_RDONLY 0
 #define O_WRONLY 1
-#define O_NONBLOCK 04000
-#define F_DUPFD 0
-#define F_SETFD 2
-#define F_SETFL 4
-#define FD_CLOEXEC 1
 #define X_OK 1
-#define POLLIN 1
-#define POLLOUT 4
-#define POLLERR 8
-#define POLLHUP 16
-#define POLLNVAL 32
 #define SIGHUP 1
 #define SIGINT 2
 #define SIGQUIT 3
 #define SIGKILL 9
 #define SIGPIPE 13
 #define SIGTERM 15
-#define SIGCHLD 17
 #define SIG_DFL 0
 #define SIG_IGN 1
 #define AT_FDCWD (-100)
@@ -33,10 +22,6 @@ struct pollfd {
 };
 
 #if defined(__mips__)
-#undef O_NONBLOCK
-#undef SIGCHLD
-#define SIGCHLD 18
-#define O_NONBLOCK 0200
 #define O_CREAT 0400
 #define O_TRUNC 01000
 #else
@@ -51,7 +36,7 @@ struct pollfd {
 #else
 #define NUMBER(n) (n)
 #endif
-enum { EXIT = 1, FORK, READ, WRITE, OPEN, CLOSE, UNLINK = 10, EXECVE, CHDIR, GETPID = 20, ACCESS = 33, KILL = 37, MKDIR = 39, RMDIR, PIPE = 42, BRK = 45, FCNTL = 55, DUP2 = 63, SETSID = 66, WAIT4 = 114 };
+enum { EXIT = 1, READ = 3, WRITE, OPEN, CLOSE, UNLINK = 10, EXECVE, CHDIR, GETPID = 20, ACCESS = 33, KILL = 37, MKDIR = 39, RMDIR, BRK = 45, DUP2 = 63, SETSID = 66 };
 #ifdef __mips__
 enum { POLL = 188, SIGACTION = 194 };
 #else
@@ -59,11 +44,11 @@ enum { POLL = 168, SIGACTION = 174 };
 #endif
 #elif defined(__x86_64__)
 #define NUMBER(n) (n)
-enum { READ, WRITE, OPEN, CLOSE, POLL = 7, BRK = 12, SIGACTION, ACCESS = 21, PIPE, DUP2 = 33, GETPID = 39, FORK = 57, EXECVE = 59, EXIT, WAIT4, KILL, FCNTL = 72, CHDIR = 80, MKDIR = 83, RMDIR, UNLINK = 87, SETSID = 112 };
+enum { READ, WRITE, OPEN, CLOSE, POLL = 7, BRK = 12, SIGACTION, ACCESS = 21, DUP2 = 33, GETPID = 39, EXECVE = 59, EXIT, KILL = 62, CHDIR = 80, MKDIR = 83, RMDIR, UNLINK = 87, SETSID = 112 };
 #else
 #define NUMBER(n) (n)
 #define NEWER
-enum { DUP3 = 24, FCNTL, MKDIRAT = 34, UNLINKAT, FACCESSAT = 48, CHDIR, OPENAT = 56, CLOSE, PIPE2 = 59, READ = 63, WRITE, PPOLL = 73, EXIT = 93, KILL = 129, SIGACTION = 134, SETSID = 157, GETPID = 172, BRK = 214, CLONE = 220, EXECVE, WAIT4 = 260 };
+enum { DUP3 = 24, MKDIRAT = 34, UNLINKAT, FACCESSAT = 48, CHDIR, OPENAT = 56, CLOSE, READ = 63, WRITE, PPOLL = 73, EXIT = 93, KILL = 129, SIGACTION = 134, SETSID = 157, GETPID = 172, BRK = 214, EXECVE = 221 };
 #endif
 
 /** The result, or what is wrong as a number less than 0. */
@@ -119,11 +104,9 @@ static long read(int file, void *to, uint count) { return ASK(READ, file, to, co
 static long write(int file, const void *from, uint count) { return ASK(WRITE, file, from, count, 0); }
 static int close(int file) { return ASK(CLOSE, file, 0, 0, 0); }
 static int chdir(const char *path) { return ASK(CHDIR, path, 0, 0, 0); }
-static int fcntl(int file, int what, long value) { return ASK(FCNTL, file, what, value, 0); }
 static int kill(int process, int signal) { return ASK(KILL, process, signal, 0, 0); }
 static int setsid(void) { return ASK(SETSID, 0, 0, 0, 0); }
 static int getpid(void) { return ASK(GETPID, 0, 0, 0, 0); }
-static int waitpid(int process, int *code, int how) { return ASK(WAIT4, process, code, how, 0); }
 static int execve(const char *path, char **arguments, char **all) { return ASK(EXECVE, path, arguments, all, 0); }
 static void _exit(int code) { for (;;) ASK(EXIT, code, 0, 0, 0); }
 
@@ -133,9 +116,7 @@ static int access(const char *path, int how) { return ASK(FACCESSAT, AT_FDCWD, p
 static int unlink(const char *path) { return ASK(UNLINKAT, AT_FDCWD, path, 0, 0); }
 static int rmdir(const char *path) { return ASK(UNLINKAT, AT_FDCWD, path, AT_REMOVEDIR, 0); }
 static int mkdir(const char *path, int mode) { return ASK(MKDIRAT, AT_FDCWD, path, mode, 0); }
-static int pipe(int *ends) { return ASK(PIPE2, ends, 0, 0, 0); }
 static int dup2(int from, int to) { return ASK(DUP3, from, to, 0, 0); }
-static int fork(void) { return ASK(CLONE, SIGCHLD, 0, 0, 0); }
 static int poll(struct pollfd *on, uint count, int milliseconds) {
   long time[2];
   time[0] = milliseconds / 1000;
@@ -149,23 +130,7 @@ static int unlink(const char *path) { return ASK(UNLINK, path, 0, 0, 0); }
 static int rmdir(const char *path) { return ASK(RMDIR, path, 0, 0, 0); }
 static int mkdir(const char *path, int mode) { return ASK(MKDIR, path, mode, 0, 0); }
 static int dup2(int from, int to) { return ASK(DUP2, from, to, 0, 0); }
-static int fork(void) { return ASK(FORK, 0, 0, 0, 0); }
 static int poll(struct pollfd *on, uint count, int milliseconds) { return ASK(POLL, on, count, milliseconds, 0); }
-#ifdef __mips__
-/** The second end comes in a place of its own. */
-static int pipe(int *ends) {
-  register long v0 __asm__("$2") = NUMBER(PIPE);
-  register long v1 __asm__("$3");
-  register long a3 __asm__("$7");
-  __asm__ volatile("syscall" : "+r"(v0), "=r"(v1), "=r"(a3) : : "$1", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15", "$24", "$25", "hi", "lo", "memory");
-  if (a3) return -1;
-  ends[0] = v0;
-  ends[1] = v1;
-  return 0;
-}
-#else
-static int pipe(int *ends) { return ASK(PIPE, ends, 0, 0, 0); }
-#endif
 #endif
 
 /** Leaves a signal alone, or has the process end with it. */
@@ -193,13 +158,13 @@ static char *more(uint size) {
   return begin;
 }
 
-static int bridge(void);
+static int bridge(int arguments);
 static char **environment;
 
 /** The kernel has put the arguments here, and after them the environment. */
 __attribute__((used)) static void begin(long *stack) {
   environment = (char **)stack + 1 + stack[0] + 1;
-  _exit(bridge());
+  _exit(bridge(stack[0]));
 }
 
 #if defined(__i386__)

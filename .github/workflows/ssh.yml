@@ -56,9 +56,12 @@ jobs:
         shell: pwsh
         run: |
           ./offline/bridge/build.ps1
+          ./offline/bridge/build.ps1 -AsBeforeXp
           Copy-Item offline\bridge\dist\ssh-bridge-windows.exe offline\mcp\dist
-          node offline/bridge/test.mjs offline/bridge/dist/ssh-bridge-windows.exe
-          if ($LASTEXITCODE) { throw 'test failed' }
+          foreach ($name in 'windows', 'before-xp') {
+            node offline/bridge/test.mjs offline/bridge/dist/ssh-bridge-$name.exe
+            if ($LASTEXITCODE) { throw 'test failed' }
+          }
       - name: OpenSSH server
         if: matrix.openssh
         shell: pwsh
