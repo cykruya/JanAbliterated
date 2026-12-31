@@ -8,7 +8,7 @@ import { expandLocalPath } from "ssh-remote-mcp/dist/config/target.js";
 import { pattern } from "./cases.js";
 import { identityOf } from "./connection.js";
 import { expand, macro } from "./macros.js";
-import { Talk } from "./messages.js";
+import { exitCodeIn, MISSING, records, shellOf, Talk } from "./messages.js";
 import { Channel, missing, Remote, within } from "./remote.js";
 import { said } from "./said.js";
 import { limits } from "./settings.js";
@@ -137,7 +137,7 @@ async function residentOn(conn) {
       one.client = await conn.janPool.another(conn);
       one.talk = await open(conn, one.client);
       one.talk.channel.closed.then(() => one.client.dispose()).catch(() => {});
-      one.folder = await one.talk.ask("folder");
+      one.folder = await one.talk.askText("GetTempFolder");
     })();
   }
   const { client } = conn;
@@ -167,7 +167,6 @@ export class Bridge extends Remote {
     await this.resident();
     this.talk = await open(this.conn, this.conn.client);
     this.channel = this.talk.channel;
-    this.id = this.talk.id;
     return this;
   }
 
@@ -177,7 +176,7 @@ export class Bridge extends Remote {
     this.files = folder;
     if (this.isStarted && this.watcher !== talk) {
       this.watcher = talk;
-      await talk.ask("watch", this.id);
+      await talk.ask("WatchProcess", this.id, 1);
     }
     return talk;
   }
@@ -191,36 +190,43 @@ export class Bridge extends Remote {
   /** The values of these environment variables there. */
   async environment(names) {
     const values = {};
-    for (const name of names) values[name] = await this.ask("variable", name);
+    const talk = await this.resident();
+    for (const name of names) {
+      values[name] = await talk.askText("GetEnvironmentVariable", name).catch((error) => {
+        if (error.windowsError) return "";
+        throw error;
+      });
+    }
     return values;
   }
 
   /** A path in ASCII, if there is one for that folder: not every shell can read all characters. */
   async ascii(folder) {
-    return /^[\x20-\x7e]*$/.test(folder) ? folder : this.ask("short", folder);
+    return /^[\x20-\x7e]*$/.test(folder) ? folder : (await this.resident()).askText("GetShortPathName", folder);
   }
 
   async start({ program, parameters, folder, breaking }) {
     if (!program) throw missing();
     this.breaking = breaking;
     try {
-      await this.talk.ask("start", program, parameters.replace(/\s*\r?\n\s*/g, " "), folder || ".");
+      const information = await this.talk.ask("StartProcess", ...shellOf(program, parameters.replace(/\s*\r?\n\s*/g, " "), folder));
+      this.id = information.readUInt32LE(8);
     } catch (error) {
-      if (error.what === "missing") throw missing(program);
-      if (error.what) throw new Error(`The shell does not start on that computer: ${error.message}`);
+      if (MISSING.includes(error.windowsError)) throw missing(program);
+      if (error.windowsError) throw new Error(`The shell does not start on that computer: ${error.message}`);
       throw error;
     }
     this.isStarted = true;
     const { channel, talk } = this;
     // Not every SSH server passes the exit code on, so whoever waits for the shell says it as well.
     channel.onNoise = (all) => {
-      const [, code] = /(?:^|\n)0 exit \d+\n(\d+)\0/.exec(all) || [];
-      if (code) channel.end(Number(code) | 0);
+      const code = exitCodeIn(all);
+      if (code !== undefined) channel.end(code);
     };
     this.use(channel);
     if (talk.held.length > 0) this.onData(talk.held);
     // What goes on there after its end is no longer for anybody here. If only the connection has ended, so is the shell.
-    channel.closed.then(() => this.ask(...(channel.code === undefined && !this.isKilled ? ["kill", this.id, 0] : ["forget", this.id]))).catch(() => {});
+    channel.closed.then(() => (channel.code === undefined && !this.isKilled ? this.ask("TerminateProcess", this.id, 1, 1, 0) : this.ask("WatchProcess", this.id, 0))).catch(() => {});
     // It may have ended already.
     await this.resident().catch(() => {});
   }
@@ -228,12 +234,12 @@ export class Bridge extends Remote {
   /** The files have to be there before the shell reads of them. */
   write({ lines, files }) {
     this.after(async () => {
-      for (const { name, text } of files) await this.ask("write", name, text);
+      for (const { name, text } of files) await this.ask("SaveFile", name, Buffer.from(text));
       this.channel.send(lines);
     });
   }
   remove(files) {
-    for (const { name } of files) this.after(() => this.ask("delete", name).catch(() => {}));
+    for (const { name } of files) this.after(() => this.ask("DeleteFile", name).catch(() => {}));
   }
   endInput() {
     this.after(() => this.channel.send());
@@ -241,8 +247,9 @@ export class Bridge extends Remote {
   /** Presses Ctrl+C, or does what the user has chosen instead, with the answer at hand to what the shell may ask then. */
   async interrupt(answer) {
     const { event, keys } = this.breaking;
-    if (answer) await this.ask("write", answer.name, answer.text);
-    await this.ask("press", this.id, event, ...(event === "keys" ? [keys.map((key) => key.join(" ")).join("\n")] : []));
+    if (answer) await this.ask("SaveFile", answer.name, Buffer.from(answer.text));
+    if (event === "keys") await this.ask("WriteConsoleInput", this.id, records(keys));
+    else await this.ask("GenerateConsoleCtrlEvent", this.id, event === "ctrl-break" ? 1 : 0);
   }
   leave() {
     this.channel.send();
@@ -254,7 +261,7 @@ export class Bridge extends Remote {
   /** Ends the shell now, with all it has started. Says whether that is certain. */
   async kill() {
     this.isKilled = true;
-    const isGone = await this.ask("kill", this.id, limits.leaveMilliseconds).then(
+    const isGone = await this.ask("TerminateProcess", this.id, 1, 1, limits.leaveMilliseconds).then(
       () => true,
       () => false,
     );

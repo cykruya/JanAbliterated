@@ -1039,7 +1039,7 @@ const tests = {
       });
 
       await test("takes any other program for ssh-bridge", async () => {
-        const file = windows ? "ssh-bridge-windows.exe" : `ssh-bridge-linux-${{ x64: "x86_64", arm64: "aarch64" }[process.arch]}`;
+        const file = windows ? "ssh-bridge-windows.exe" : "ssh-bridge-linux";
         const own = path.join(temp, "my bridges é");
         fs.mkdirSync(own);
         fs.copyFileSync(path.join(bundles, file), path.join(own, windows ? "mine.exe" : "mine"));
@@ -1059,7 +1059,7 @@ const tests = {
         const versions = () => fs.readdirSync(path.join(there, ...(windows ? ["AppData", "Local"] : [".local", "share"]), "JanAbliterated")).filter((name) => name.startsWith("ssh-bridge-"));
         await saysHello(ssh(withForm(preset(system))));
         const [before] = versions();
-        await saysHello(ssh(withForm({ ...preset(system), bridgeFiles: windows ? path.join(own, "mine.exe") : ["ssh-bridge-linux-*", path.join(own, "mine")], bridgeStart: windows ? preset(system).bridgeStart : 'exec "$(BRIDGEFOLDER)/mine"' })));
+        await saysHello(ssh(withForm({ ...preset(system), bridgeFiles: windows ? path.join(own, "mine.exe") : ["ssh-bridge-linux", path.join(own, "mine")], bridgeStart: windows ? preset(system).bridgeStart : 'exec "$(BRIDGEFOLDER)/mine"' })));
         assert.ok(versions().length === 1 && versions()[0] !== before, String(versions()));
       });
 
@@ -1282,7 +1282,7 @@ const tests = {
           assert.ok(what());
         };
         // It may be told to speak late, behind what the shell of the account says.
-        const talkative = { ...preset("unix-file"), bridgeStart: `printf 'Welcome! 0 hello'; ${preset("unix-file").bridgeStart}` };
+        const talkative = { ...preset("unix-file"), bridgeStart: `printf 'Welcome!@k'; ${preset("unix-file").bridgeStart}` };
         await withServer(ssh(withForm(talkative)), async (server) => {
           const run = (shell, command) => server.exchange("tools/call", { name: "ssh_RunCommand", arguments: { shell, command } }).then(({ result }) => result);
           for (let i = 0; i < 2; i++) await server.call("ssh_NewShell", {});
@@ -1304,7 +1304,7 @@ const tests = {
           await until(() => !isThere("63.5"));
           assert.match((await run(2, "echo still here")).content[0].text, /still here/);
         });
-        await withServer(ssh(withForm({ ...talkative, bridgeFiles: "", bridgeFolder: "", bridgeStart: "printf '0 hello 12 1 5\\nssh-bridge 0\\0007\\000start\\000'; cat" })), async (server) => assert.match(await server.callError("ssh_exec", run), /cannot be used: it speaks "ssh-bridge 0", and not "ssh-bridge 1"/));
+        await withServer(ssh(withForm({ ...talkative, bridgeFiles: "", bridgeFolder: "", bridgeStart: "printf '@k\\020\\0\\0\\0SSHB\\007\\0\\0\\0\\005\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0'; cat" })), async (server) => assert.match(await server.callError("ssh_exec", run), /cannot be used: it speaks version 7 of the protocol, and not 1/));
       });
 
       await test("gives every chat connections and shells of its own, until it is over", async () => {

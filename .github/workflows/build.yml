@@ -226,7 +226,10 @@ jobs:
       - name: ssh-bridge
         run: |
           bash offline/bridge/build.sh "$RUNNER_TEMP/zig"
-          for processor in i386 x86_64; do node offline/bridge/test.mjs offline/bridge/dist/ssh-bridge-linux-$processor; done
+          node offline/bridge/test.mjs offline/bridge/dist/ssh-bridge-linux
+          # As whoever wants it for another system would build it.
+          cc -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/ssh-bridge" offline/bridge/bridge.c
+          node offline/bridge/test.mjs "$RUNNER_TEMP/ssh-bridge"
       - name: MCP servers
         run: |
           cd offline/mcp && npm ci --ignore-scripts --no-audit --no-fund && npm run build
@@ -234,7 +237,8 @@ jobs:
           curl -fsSL --retry 5 https://nodejs.org/dist/v12.20.1/node-v12.20.1-linux-x64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
           npm test -- --node "$RUNNER_TEMP/node-v12.20.1-linux-x64/bin/node"
       - run: |
-          mkdir -p resources-out/mcp
+          mkdir -p resources-out/mcp resources-out/ssh-bridge
+          cp $(git ls-files offline/bridge) resources-out/ssh-bridge/
           cp offline/help/dist/jan-help.chm resources-out/
           cp offline/mcp/dist/* resources-out/mcp/
           find resources-out -type f -size +0 | xargs ls -l

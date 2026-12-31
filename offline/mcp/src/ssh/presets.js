@@ -84,10 +84,10 @@ const unix = {
   sftpStart: "",
 };
 
-/** Each has the ssh-bridge for one processor. For another one, the user enters its name. */
+/** Each has an ssh-bridge of its own. Those who have built one for something else enter its name. */
 const systems = [
-  ["unix", "Linux", "ssh-bridge-linux-x86_64"],
-  ["macos", "macOS", "ssh-bridge-darwin-aarch64"],
+  ["unix", "Linux", "ssh-bridge-linux"],
+  ["macos", "macOS", "ssh-bridge-macos"],
 ];
 
 export const presets = [

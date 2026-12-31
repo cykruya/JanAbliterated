@@ -1,275 +1,268 @@
 /*
  * ssh-bridge: starts shells for JanAbliterated, and stops and ends them. It does so on another
  * computer, where it comes to over SSH (offline/mcp/src/ssh/bridge.js), and on Windows on this
- * one, with the rights of the user or with more (tauri-plugin-agent-tools, bridge.rs).
- *
- * There is one that stays, and which is asked for everything but a shell. For each shell, there is
- * another one, over a connection of its own. That hands its input and its output over to the shell,
- * so nobody is between Jan and the shell then. Where it can, it becomes the shell itself.
+ * one, with the rights of the user or with more (tauri-plugin-agent-tools, bridge.rs). What they
+ * say to each other is in protocol.h.
  *
  *   Jan --a connection--> ssh-bridge, which stays --Ctrl+C, and the end--+
  *    |                                                                   v
  *    +----another one---> ssh-bridge, which hands it over to -------> shell
  *
- * On this computer, the one that stays opens the shells as well, each with pipes of its own.
+ * On this computer, the one that stays starts the shells as well, each with pipes of its own.
  *
- * The other computer may be very old: this runs on Windows 2000 and on Linux 2.4. So it
- * needs no library but what those systems have, and there is one source for all of them.
- * This file is what they have in common.
+ * It comes for Windows from 2000 on, for Linux from 2.4 on and for macOS from 10.5 on, each on i386, and
+ * needs nothing that is not there (see build.ps1 and build.sh). Everywhere else, it only takes a compiler:
  *
- * What goes back and forth are messages, in both directions alike. One is a line with a number, a
- * word and the length of each of its parts, and then the parts as they are, whatever is in them, each
- * with a 0 after it that does not count. The first one comes from here, with the number 0:
+ *   cc -O2 -o ssh-bridge bridge.c
  *
- *   hello protocol process words    what this speaks, its process, and the words it knows
- *
- * Then Jan asks, one thing after the other, with any numbers:
- *
- *   start program line folder       hand this connection over to a shell, with the arguments as one line
- *   open program line folder environment input output
- *                                   start a shell with these pipes
- *   press process what [keys]       do `ctrl-c` or `ctrl-break` to all at its console, or type `keys`
- *   kill process milliseconds       end a shell with all it has started, and see for so long whether it is gone
- *   end process                     end a shell that was opened, but nothing it has started
- *   watch process                   end that with all it has started when this connection ends
- *   forget process                  or not
- *   folder                          where the files are
- *   write name bytes                write a file there
- *   delete name                     delete it
- *   variable name                   the value of an environment variable
- *   short path                      that path in ASCII, if there is such a one
- *
- * There is one answer to each, with the same number: `ok`, with what was asked for, or `error` with
- * `unknown` if this does not know the word, `missing` if there is no such program, or else `failed`, and
- * the reason. After the `ok` to a `start`, there are no more messages: what follows is what the
- * shell prints, and what it is to read. If a shell that was opened ends, there is a message with the
- * number 0, `exit process code`. One that was started ends the program, whose exit code is that of the
- * shell. As not every SSH server passes that on as it is, there is `exit code` on stderr, too, as long as
- * there is anybody left to say so.
- *
- * With one argument, this only says what it speaks. With two, the connection is a pair of pipes whose
- * names are the first one with `-in` and `-out` after it. The second one is the last part of `hello`.
+ * With one argument, this only says what it is. With two, the connection is a pair of pipes of
+ * Windows whose names are the first one with `-in` and `-out` after it. The second one is the token.
  */
 
-#define PROTOCOL "ssh-bridge 1"
+#include "protocol.h"
 
 typedef unsigned int uint;
+typedef unsigned char byte;
 #define COUNT(array) (sizeof(array) / sizeof *(array))
 
 /* ------------------------------------------------------------ memory -- */
 
 /** A piece of memory that is never given back. */
-static char *more(uint size);
+static byte *more(uint size);
 
-static void copy(char *to, const char *from, uint count) {
+static void copy(void *to, const void *from, uint count) {
   /* The compiler is not to make this a call of memcpy, which nobody has here. */
-  volatile char *out = to;
-  while (count--) *out++ = *from++;
-}
-
-static uint length(const char *text) {
-  uint n = 0;
-  while (text[n]) n++;
-  return n;
-}
-
-static int is_same(const char *one, const char *other) {
-  while (*one && *one == *other) one++, other++;
-  return *one == *other;
+  volatile byte *out = to;
+  const byte *in = from;
+  while (count--) *out++ = *in++;
 }
 
 struct bytes {
-  char *all;
+  byte *all;
   uint end, room;
 };
 
 /** Has room for so many more. If there is none, twice as much is taken, so what is left behind is never more than what is in use. */
 static void reserve(struct bytes *to, uint count) {
-  char *all = to->all;
+  byte *all = to->all;
   if (to->end + count <= to->room) return;
   to->room = (to->end + count) * 2 + 4096;
   to->all = more(to->room);
   copy(to->all, all, to->end);
 }
 
-static void add(struct bytes *to, const char *from, uint count) {
+static void add(struct bytes *to, const void *from, uint count) {
   reserve(to, count);
   copy(to->all + to->end, from, count);
   to->end += count;
 }
 
-static void add_number(struct bytes *to, uint number) {
-  char digits[12];
-  uint at = sizeof digits;
-  do digits[--at] = '0' + number % 10;
-  while (number /= 10);
-  add(to, digits + at, sizeof digits - at);
+/* ------------------------------------------------- numbers and texts -- */
+
+/*
+ * Byte by byte, whatever order the processor has them in: little-endian outside, and its own order within.
+ */
+static uint read16(const byte *from) { return from[0] | (uint)from[1] << 8; }
+static uint read32(const byte *from) { return read16(from) | read16(from + 2) << 16; }
+static void write16(byte *to, uint number) { to[0] = (byte)number, to[1] = (byte)(number >> 8); }
+static void write32(byte *to, uint number) { write16(to, number), write16(to + 2, number >> 16); }
+
+static void add16(struct bytes *to, uint number) {
+  byte all[2];
+  write16(all, number);
+  add(to, all, 2);
+}
+static void add32(struct bytes *to, uint number) {
+  byte all[4];
+  write32(all, number);
+  add(to, all, 4);
 }
 
-static uint number_in(const char *text) {
-  uint number = 0;
-  while (*text >= '0' && *text <= '9') number = number * 10 + (*text++ - '0');
-  return number;
+/** A pointer, laid flat. */
+struct flat {
+  const byte *data;
+  uint length;
+};
+
+static void add_flat(struct bytes *to, const void *data, uint count) {
+  add32(to, count);
+  add(to, data, count);
+}
+
+/** What is left to be read of a message, or of a structure in it. If there is less than somebody wants, all of it is wrong. */
+struct reader {
+  const byte *at;
+  uint left;
+  int is_wrong;
+};
+
+static const byte *take(struct reader *from, uint count) {
+  static const byte nothing[8];
+  const byte *at = from->at;
+  if (count > from->left) return from->is_wrong = 1, from->left = 0, nothing;
+  from->at += count;
+  from->left -= count;
+  return at;
+}
+static uint take32(struct reader *from) { return read32(take(from, 4)); }
+static uint take16(struct reader *from) { return read16(take(from, 2)); }
+static struct flat take_flat(struct reader *from) {
+  struct flat it;
+  it.length = take32(from);
+  it.data = take(from, it.length);
+  if (from->is_wrong) it.length = 0;
+  return it;
+}
+static struct reader reader_of(struct flat it) {
+  struct reader all;
+  all.at = it.data;
+  all.left = it.length;
+  all.is_wrong = 0;
+  return all;
 }
 
 /* ----------------------------------------------- what each system does -- */
 
-struct part {
-  char *bytes;
-  uint length;
-};
-#define AS_PART(text) ((struct part){(char *)(text), length(text)})
-
 /** The next bytes from Jan, and no more. Whether there are so many. */
-static int read_all(char *to, uint count);
+static int read_all(byte *to, uint count);
 /** One message at once, whoever says it. */
-static void write_message(const char *bytes, uint count);
+static void write_message(const byte *bytes, uint count);
 
-/* Each gives its answer. */
-static void start_shell(uint number, struct part *part);
+/* Each gives what the function returns, sets `last_error` if that is a failure, and puts what it writes into `output`. */
+static uint last_error;
+static struct bytes output;
+/** Set by what has made this connection that of a process: `hand_over` does the rest, once the answer is there. */
+static int is_handed_over;
+static void hand_over(void);
+/** To be called after each answer. */
+static void after_answer(void);
+static uint start_process(struct reader *from);
+static uint generate_console_ctrl_event(uint process, uint event);
+static uint terminate_process(uint process, uint code, int is_tree, uint milliseconds);
+static uint watch_process(uint process, int is_on);
+static uint get_temp_folder(void);
+static uint save_file(struct flat name, struct flat content);
+static uint delete_file(struct flat name);
+static uint get_environment_variable(struct flat name);
+static uint get_short_path_name(struct flat path);
 #ifdef _WIN32
-static void open_shell(uint number, struct part *part);
-static void end_shell(uint number, uint process);
+static uint write_console_input(uint process, struct flat keys);
+static uint create_file(struct reader *from);
+static uint close_handle(uint handle);
 #endif
-static void press(uint number, uint process, const char *what, struct part keys);
-static void kill_shell(uint number, uint process, uint milliseconds);
-static void watch(uint number, uint process, int is_on);
-static void say_folder(uint number);
-static void write_file(uint number, const char *name, struct part content);
-static void delete_file(uint number, const char *name);
-static void say_variable(uint number, const char *name);
-static void say_short(uint number, const char *path);
+
+static uint fail(uint error) {
+  last_error = error;
+  return 0;
+}
 
 /* ---------------------------------------------------------- messages -- */
 
-static void put(struct bytes *to, uint number, const char *word, const struct part *part, uint parts) {
+static void begin(struct bytes *message, uint method) {
+  message->end = 0;
+  add16(message, method);
+  add32(message, 0);
+}
+/** Once all is there. */
+static void finish(struct bytes *message) { write32(message->all + 2, message->end - 6); }
+
+/** The answer to a question. What is in `output` comes last. */
+static void answer(uint method, uint result) {
+  static struct bytes message;
+  begin(&message, method);
+  add32(&message, result);
+  add32(&message, last_error);
+  add(&message, output.all, output.end);
+  finish(&message);
+  write_message(message.all, message.end);
+}
+
+static void say_hello(uint process, struct flat token) {
+  static const unsigned short methods[] = {
+    START_PROCESS, GENERATE_CONSOLE_CTRL_EVENT, TERMINATE_PROCESS, WATCH_PROCESS, GET_TEMP_FOLDER, SAVE_FILE, DELETE_FILE, GET_ENVIRONMENT_VARIABLE, GET_SHORT_PATH_NAME,
+#ifdef _WIN32
+    WRITE_CONSOLE_INPUT, CREATE_FILE, CLOSE_HANDLE,
+#endif
+  };
+  struct bytes message = {0};
   uint i;
-  to->end = 0;
-  add_number(to, number);
-  add(to, " ", 1);
-  add(to, word, length(word));
-  for (i = 0; i < parts; i++) add(to, " ", 1), add_number(to, part[i].length);
-  add(to, "\n", 1);
-  for (i = 0; i < parts; i++) add(to, part[i].bytes, part[i].length), add(to, "", 1);
+  begin(&message, HELLO);
+  add32(&message, MAGIC);
+  add32(&message, VERSION);
+  add32(&message, process);
+  add32(&message, sizeof methods);
+  for (i = 0; i < COUNT(methods); i++) add16(&message, methods[i]);
+  add_flat(&message, token.data, token.length);
+  finish(&message);
+  write_message(message.all, message.end);
 }
 
-/** An answer. Only for the thread that reads. */
-static void say(uint number, const char *word, const struct part *part, uint parts) {
-  static struct bytes line;
-  put(&line, number, word, part, parts);
-  write_message(line.all, line.end);
-}
-static void say_ok(uint number) { say(number, "ok", 0, 0); }
-static void say_text(uint number, const char *text) {
-  struct part part = AS_PART(text);
-  say(number, "ok", &part, 1);
-}
-static void say_wrong(uint number, const char *what, const char *why) {
-  struct part part[2];
-  part[0] = AS_PART(what);
-  part[1] = AS_PART(why);
-  say(number, "error", part, 2);
-}
-
-static void say_hello(uint process, const char *word) {
-  static const char words[] = "start "
+static uint call(uint method, struct reader *from) {
+  struct flat first, second;
+  uint process, a, b, c;
+  switch (method) {
+    case START_PROCESS:
+      return start_process(from);
+    case GENERATE_CONSOLE_CTRL_EVENT:
+      process = take32(from), a = take32(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : generate_console_ctrl_event(process, a);
+    case TERMINATE_PROCESS:
+      process = take32(from), a = take32(from), b = take32(from), c = take32(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : terminate_process(process, a, (int)b, c);
+    case WATCH_PROCESS:
+      process = take32(from), a = take32(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : watch_process(process, (int)a);
+    case GET_TEMP_FOLDER:
+      return get_temp_folder();
+    case SAVE_FILE:
+      first = take_flat(from), second = take_flat(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : save_file(first, second);
+    case DELETE_FILE:
+      first = take_flat(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : delete_file(first);
+    case GET_ENVIRONMENT_VARIABLE:
+      first = take_flat(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : get_environment_variable(first);
+    case GET_SHORT_PATH_NAME:
+      first = take_flat(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : get_short_path_name(first);
 #ifdef _WIN32
-                              "open end "
+    case WRITE_CONSOLE_INPUT:
+      process = take32(from), first = take_flat(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : write_console_input(process, first);
+    case CREATE_FILE:
+      return create_file(from);
+    case CLOSE_HANDLE:
+      a = take32(from);
+      return from->is_wrong ? fail(INVALID_PARAMETER) : close_handle(a);
 #endif
-                              "press kill watch forget folder write delete variable short";
-  struct bytes digits = {0};
-  struct part part[4];
-  add_number(&digits, process);
-  add(&digits, "", 1);
-  part[0] = AS_PART(PROTOCOL);
-  part[1] = AS_PART(digits.all);
-  part[2] = AS_PART(words);
-  part[3] = AS_PART(word ? word : "");
-  say(0, "hello", part, word ? 4 : 3);
-}
-
-/** Whether it is a name, and not a way out of the folder. */
-static int is_name(const char *name) {
-  const char *c = name;
-  for (; *c; c++) {
-    int is_letter = (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9');
-    if (!is_letter && (c == name || (*c != '-' && *c != '_' && *c != '.'))) return 0;
+    default:
+      return fail(CALL_NOT_IMPLEMENTED);
   }
-  return c > name;
-}
-
-/** `line` with `number` where the user has written $(PIPE), which comes as PIPE between two of the character 1, and whether that was there. */
-static int put_pipe(struct part *line, const char *number) {
-  static const char mark[] = "\1PIPE\1";
-  struct bytes out = {0};
-  uint at = 0;
-  int found = 0;
-  while (at < line->length) {
-    uint n = 0;
-    while (n < sizeof mark - 1 && at + n < line->length && line->bytes[at + n] == mark[n]) n++;
-    if (n == sizeof mark - 1) {
-      add(&out, number, length(number));
-      at += n;
-      found = 1;
-    } else add(&out, line->bytes + at++, 1);
-  }
-  if (!found) return 0;
-  line->length = out.end;
-  add(&out, "", 1);
-  line->bytes = out.all;
-  return 1;
-}
-
-/** Does what one message asks for. */
-static void answer(uint number, const char *word, struct part *part, uint parts) {
-  struct part none = {0};
-  uint process = parts ? number_in(part[0].bytes) : 0;
-  none.bytes = "";
-  if (is_same(word, "start") && parts == 3) start_shell(number, part);
-#ifdef _WIN32
-  else if (is_same(word, "open") && parts == 6) open_shell(number, part);
-  else if (is_same(word, "end") && parts == 1) end_shell(number, process);
-#endif
-  else if (is_same(word, "press") && (parts == 2 || parts == 3)) press(number, process, part[1].bytes, parts == 3 ? part[2] : none);
-  else if (is_same(word, "kill") && parts == 2) kill_shell(number, process, number_in(part[1].bytes));
-  else if (is_same(word, "watch") && parts == 1) watch(number, process, 1);
-  else if (is_same(word, "forget") && parts == 1) watch(number, process, 0);
-  else if (is_same(word, "folder") && parts == 0) say_folder(number);
-  else if (is_same(word, "write") && parts == 2 && is_name(part[0].bytes)) write_file(number, part[0].bytes, part[1]);
-  else if (is_same(word, "delete") && parts == 1 && is_name(part[0].bytes)) delete_file(number, part[0].bytes);
-  else if (is_same(word, "variable") && parts == 1) say_variable(number, part[0].bytes);
-  else if (is_same(word, "short") && parts == 1) say_short(number, part[0].bytes);
-  else say_wrong(number, "unknown", word);
 }
 
 /** Answers until there is nobody left to ask. */
-static void listen(void) {
+static void listen_to_jan(void) {
   static struct bytes got;
-  for (;;) {
-    char line[256];
-    struct part part[6];
-    uint n = 0, i, at = 0, all = 0, parts = 0, word;
-    do if (n == sizeof line || !read_all(line + n, 1)) return;
-    while (line[n++] != '\n');
-    line[n - 1] = 0;
-    for (word = 0; line[word] && line[word] != ' '; word++);
-    while (line[word] == ' ') word++;
-    for (i = word; line[i];) {
-      if (line[i] != ' ') { i++; continue; }
-      line[i++] = 0;
-      if (parts == COUNT(part)) return;
-      part[parts].length = number_in(line + i);
-      /* More than anybody sends. There is no way to go on after that. */
-      if (part[parts].length > 1 << 28) return;
-      all += part[parts++].length + 1;
-      while (line[i] && line[i] != ' ') i++;
-      if (all > 1 << 28) return;
-    }
+  byte head[6];
+  while (read_all(head, sizeof head)) {
+    struct flat all;
+    struct reader from;
+    uint result;
+    all.length = read32(head + 2);
+    /* More than anybody sends. There is no way to go on after that. */
+    if (all.length > 1U << 28) return;
     got.end = 0;
-    reserve(&got, all);
-    if (!read_all(got.all, all)) return;
-    for (i = 0; i < parts; at += part[i++].length + 1) part[i].bytes = got.all + at;
-    answer(number_in(line), line + word, part, parts);
+    reserve(&got, all.length + 1);
+    if (!read_all(got.all, all.length)) return;
+    all.data = got.all;
+    from = reader_of(all);
+    last_error = 0;
+    output.end = 0;
+    result = call(read16(head), &from);
+    answer(read16(head), result);
+    if (is_handed_over) hand_over();
+    after_answer();
   }
 }
 

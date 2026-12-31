@@ -6,7 +6,7 @@
 #   -Worker     jan-llama-worker.exe and ggml's DLLs
 #   -Cuda       ggml-cuda.dll
 #   -CudaLibs   NVIDIA's CUDA 12 runtime
-#   -Resources  jan-help.chm and mcp\
+#   -Resources  jan-help.chm, mcp\ and ssh-bridge\
 param(
   [Parameter(Mandatory)][string]$App,
   [Parameter(Mandatory)][string]$Worker,
@@ -44,12 +44,14 @@ if (Test-Path $Out) { throw "$Out exists already" }
 $Out = (New-Item -ItemType Directory $Out).FullName
 $dir = "$Out\app"
 $res = "$dir\resources"
-'bin', 'models', 'help', 'mcp' | ForEach-Object { New-Item -ItemType Directory -Force "$res\$_" | Out-Null }
+'bin', 'models', 'help', 'mcp', 'ssh-bridge' | ForEach-Object { New-Item -ItemType Directory -Force "$res\$_" | Out-Null }
 Copy-Item "$App\Jan-Desktop.exe" "$dir\JanAbliterated.exe"
 Copy-Item "$repo\LICENSE" $res
 Copy-Item "$Worker\jan-llama-worker.exe", "$Worker\ggml*.dll", "$Cuda\ggml-cuda.dll", "$CudaLibs\*.dll" "$res\bin"
 Copy-Item "$Resources\jan-help.chm" "$res\help"
 Copy-Item "$Resources\mcp\*" "$res\mcp"
+# Its source, for whoever wants it for another system.
+Copy-Item "$Resources\ssh-bridge\*" "$res\ssh-bridge"
 Copy-Item "$App\icon.ico" "$Out\installer.ico"
 
 Get-Pinned Model "$res\models\all-MiniLM-L6-v2-ggml-model-f16.gguf"
@@ -74,8 +76,8 @@ $want = @('JanAbliterated.exe', 'bun.exe', 'uv.exe', 'resources\LICENSE', 'resou
   'resources\nsudo\NSudoLG.exe', 'resources\nsudo\License.txt',
   'resources\models\all-MiniLM-L6-v2-ggml-model-f16.gguf') +
   ('filesystem', 'sequential-thinking', 'serper', 'fetch', 'ssh' | ForEach-Object { "resources\mcp\$_.js" }) +
-  ('windows.exe', 'linux-i386', 'linux-x86_64', 'linux-arm', 'linux-aarch64', 'linux-mips', 'linux-mipsel', 'linux-riscv64',
-    'darwin-x86_64', 'darwin-aarch64' | ForEach-Object { "resources\mcp\ssh-bridge-$_" }) +
+  ('windows.exe', 'linux', 'macos' | ForEach-Object { "resources\mcp\ssh-bridge-$_" }) +
+  ('protocol.h', 'bridge.c', 'windows.c', 'unix.c', 'linux.c', 'macos.c' | ForEach-Object { "resources\ssh-bridge\$_" }) +
   ('jan-llama-worker.exe', 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll', 'ggml-cuda.dll', 'cudart64_12.dll',
     'cublas64_12.dll', 'cublasLt64_12.dll', 'vulkan-1.dll', 'sqlite-vec.dll' | ForEach-Object { "resources\bin\$_" }) +
   ('x64', 'sse42', 'sandybridge', 'haswell', 'skylakex', 'cannonlake', 'cascadelake', 'icelake', 'alderlake' |

@@ -13,7 +13,7 @@ export const within = (milliseconds, promise) => {
 
 /**
  * Runs `command` on the other computer until it ends. `onData` gets what it prints, and `onNoise`
- * all there was on its stderr. A line there that begins with the character 1 is for us, a word and the rest: see `heard`.
+ * all bytes there were on its stderr. A line there that begins with the character 1 is for us, a word and the rest: see `heard`.
  * With `isShell`, its exit code is that of the shell.
  */
 export class Channel {
@@ -34,6 +34,7 @@ export class Channel {
     this.stopping = new AbortController();
     const decoder = new StringDecoder("utf8");
     let line = "";
+    let noise = Buffer.alloc(0);
     const hear = (text) => {
       const [, word, rest] = /^\u0001(\S+) ?(.*)$/.exec(text) || [];
       if (word) this.said.push([word, rest]);
@@ -56,7 +57,8 @@ export class Channel {
             const lines = (line + decoder.write(data)).split("\n");
             line = lines.pop();
             for (const text of lines) hear(text.replace(/\r$/, ""));
-            this.onNoise(this.noise + line);
+            noise = Buffer.concat([noise, data]).slice(-4096);
+            this.onNoise(noise);
           },
         })
         .catch((error) => {
