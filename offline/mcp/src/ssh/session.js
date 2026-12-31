@@ -195,8 +195,8 @@ async function start(conn, shells) {
   }
   const form = formFor(conn.environment.platform);
   const { folder, ascii } = await chatFolder(conn);
-  const environment = await environmentOf(conn, variables(form));
   const remote = await openShell(conn);
+  const environment = await environmentOf(conn, variables(form), remote);
   const terminal = new Terminal(form, conn.environment.platform, { environment, folder: ascii, files: remote.files });
   const shell = new Shell(terminal, remote);
   shells.all.add(shell);

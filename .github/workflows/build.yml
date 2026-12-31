@@ -72,7 +72,7 @@ jobs:
             $p/build.rs $p/Cargo.toml $p/Cargo.lock $p/*.manifest $(git ls-files $p/shim $p/src src-tauri/utils src-tauri/plugins/tauri-plugin-hardware))
           tree() { git ls-files --format='%(objectmode) %(objecttype) %(objectname)%x09%(path)' -- "$@" | sha256sum | cut -c1-16; }
           app=app-$(tree core extensions packages web-app src-tauri ':!src-tauri/plugins/*/tests/*' scripts package.json yarn.lock .yarnrc.yml rust-toolchain.toml LICENSE offline/ci)
-          resources=resources-$(tree offline/help offline/mcp ':!offline/mcp/test' docs)
+          resources=resources-$(tree offline/help offline/mcp ':!offline/mcp/test' offline/bridge docs)
           i=offline/installer
           installer=installer-$(echo "$worker $cuda $app $resources $(tree $i/*.nsi $i/*.ps1 $i/*.psd1 $c/versions.psd1 $c/fetch-toolkit.ps1)" | sha256sum | cut -c1-16)
           installer=${INSTALLER:-$installer}
@@ -188,9 +188,28 @@ jobs:
           path: engine-out/cuda
           key: ${{ needs.plan.outputs.cuda }}
 
+  # What the SSH server puts on other computers, for those with Windows.
+  bridge:
+    needs: plan
+    if: needs.plan.outputs.have_resources != 'true'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - shell: pwsh
+        run: |
+          ./offline/bridge/build.ps1
+          node offline/bridge/test.mjs offline/bridge/dist/ssh-bridge-windows.exe
+          if ($LASTEXITCODE) { throw 'test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ssh-bridge-windows
+          path: offline/bridge/dist/ssh-bridge-windows.exe
+          retention-days: 1
+
   # The manual and the MCP servers, neither of which needs Windows to build.
   resources:
-    needs: plan
+    needs: [plan, bridge]
     if: needs.plan.outputs.have_resources != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -200,9 +219,18 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fp-utils
           cd offline/help && npm ci --no-audit --no-fund && node build.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: ssh-bridge-windows
+          path: offline/bridge/dist
+      - name: ssh-bridge
+        run: |
+          bash offline/bridge/build.sh "$RUNNER_TEMP/zig"
+          for processor in i386 x86_64; do node offline/bridge/test.mjs offline/bridge/dist/ssh-bridge-linux-$processor; done
       - name: MCP servers
         run: |
           cd offline/mcp && npm ci --ignore-scripts --no-audit --no-fund && npm run build
+          cp ../bridge/dist/ssh-bridge-* dist/
           curl -fsSL --retry 5 https://nodejs.org/dist/v12.20.1/node-v12.20.1-linux-x64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
           npm test -- --node "$RUNNER_TEMP/node-v12.20.1-linux-x64/bin/node"
       - run: |

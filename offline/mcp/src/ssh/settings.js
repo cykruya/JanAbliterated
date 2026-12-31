@@ -13,7 +13,7 @@ import { note } from "./terminal.js";
 import { asShown } from "./text.js";
 
 // They can change at any time: see main.js.
-const setting = (name) => (process.env[`SSH_REMOTE_MCP_${name}`] || "").trim();
+export const setting = (name) => (process.env[`SSH_REMOTE_MCP_${name}`] || "").trim();
 
 /** SSH_REMOTE_MCP_MODEL_DECIDES: whether the model says where to connect. */
 export const modelDecides = () => /^(true|1|yes|on)$/i.test(setting("MODEL_DECIDES"));

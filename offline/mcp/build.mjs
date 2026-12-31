@@ -389,6 +389,7 @@ try {
     [/\}, 20_000\);/g, () => "}, limits.whileConnecting(20) * 1000);"],
     [/"([\w ]+ timed out after )20s"/g, (all, text) => `\`${text}\${limits.whileConnecting(20)}s\``],
     // See src/ssh/remote.js.
+    ["connection.exec(command, (error, channel) => {", () => "connection.exec(command, options.pty ? { pty: options.pty } : {}, (error, channel) => {"],
     ["channel.end(options.input);", (all) => `options.attach ? options.attach(channel) : ${all}`],
     ["dependencies.maxChannels ?? 6", () => "dependencies.maxChannels ?? 7"],
     ["connection.sftp((err, wrapper) => {", () => "openSftp(connection, (err, wrapper) => {"],

@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - offline/mcp/**
+      - offline/bridge/**
       - .github/workflows/ssh.yml
   workflow_dispatch:
 
@@ -51,6 +52,13 @@ jobs:
           if ($LASTEXITCODE) { throw 'npm ci failed' }
           node build.mjs ssh
           if ($LASTEXITCODE) { throw 'build failed' }
+      - name: ssh-bridge
+        shell: pwsh
+        run: |
+          ./offline/bridge/build.ps1
+          Copy-Item offline\bridge\dist\ssh-bridge-windows.exe offline\mcp\dist
+          node offline/bridge/test.mjs offline/bridge/dist/ssh-bridge-windows.exe
+          if ($LASTEXITCODE) { throw 'test failed' }
       - name: OpenSSH server
         if: matrix.openssh
         shell: pwsh

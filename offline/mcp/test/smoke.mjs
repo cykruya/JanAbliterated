@@ -588,11 +588,17 @@ const tests = {
       });
       client.on("session", (accept) => {
         const session = accept();
+        let hasTerminal = false;
+        session.on("pty", (acceptPty) => ((hasTerminal = true), acceptPty && acceptPty()));
         session.on("exec", (acceptExec, reject, { command }) => {
           const channel = acceptExec();
-          const run = windows
+          const environment = { ...process.env, HOME: there, XDG_DATA_HOME: "", TMPDIR: temp };
+          const run = hasTerminal
+            ? // Everything goes through a terminal, with its own output for errors as well.
+              spawn("python3", ["-c", "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(['sh', '-c', sys.argv[1]])))", command], { detached: true, cwd: there, env: environment })
+            : windows
             ? spawn("cmd.exe", ["/d", "/s", "/c", `"${command}"`], { windowsVerbatimArguments: true, windowsHide: true, cwd: there })
-            : spawn("sh", ["-c", command], { detached: true, cwd: there, env: { ...process.env, HOME: there, XDG_DATA_HOME: "", TMPDIR: temp } });
+            : spawn("sh", ["-c", command], { detached: true, cwd: there, env: environment });
           channel.pipe(run.stdin).on("error", () => {});
           run.stdout.pipe(channel, { end: false });
           run.stderr.pipe(channel.stderr, { end: false });
@@ -935,6 +941,27 @@ const tests = {
           assert.match(job.output, missing);
         });
       });
+
+      // On Windows, windows-host.mjs does that.
+      for (const way of windows ? [] : ["two-channels", "terminal"]) {
+        await test(`can do without ssh-bridge: ${way}`, async () => {
+          const settings = { SSH_REMOTE_MCP_CONNECTION: way };
+          await withServer(ssh(settings), async (server) => {
+            assert.match(await server.call("ssh_exec", { command: "cd /; x='a  b'; echo 'some é output'; echo some error >&2; (exit 3)" }), /^\[new shell\]\nsome é output\nsome error\n\nExit code: 3$/);
+            assert.match(await server.call("ssh_exec", { command: "pwd; echo \"$x\"" }), /^\/\na  b\n\nExit code: 0$/);
+            assert.match(await server.call("ssh_exec", { command: `echo ${"x".repeat(60_000)} | wc -c` }), /^60001\n/);
+            assert.match(await server.call("ssh_exec", { command: `echo ${"y".repeat(500)}`.repeat(2) }), /^y{500}echo y{500}\n/);
+            assert.match(await server.callError("ssh_exec", { command: "echo begun; sleep 30; echo no", timeout_seconds: 2 }), /was stopped with Ctrl\+C[^]*\nbegun\n(?![^]*\bno\b)/);
+            assert.match(await server.call("ssh_exec", { command: "echo \"$x\"" }), /^a  b\n\nExit code: 0$/);
+            assert.match(await server.call("ssh_exec", { command: "exit 5" }), /^\[exit 5\]$/);
+            assert.match(await server.call("ssh_exec", { command: "echo \"[$x]\"" }), /^\[new shell\]\n\[\]\n/);
+          });
+          // The other preset, and one that is not there.
+          const typed = withForm({ shell: "/bin/sh", parameters: "", initialize: "", writeToFile: false, commandExt: "", lineEnd: "lf", prefix: "", postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)", interrupt: "" });
+          await withServer(ssh({ ...settings, ...typed }), async (server) => assert.match(await server.call("ssh_exec", { command: "echo one\necho two" }), /^\[new shell\]\none\ntwo\n\nExit code: 0$/));
+          await withServer(ssh({ ...settings, ...typed, SSH_REMOTE_MCP_SHELL: "/no-such-shell" }), async (server) => assert.match(await server.callError("ssh_exec", run), /no-such-shell/));
+        });
+      }
 
       await test("stops a command that takes too long with Ctrl+C, and keeps the shell", async () => {
         const wait = windows ? "$JanTest = 7; 'begun'; Start-Sleep 30; 'no'" : "jan_test=7; echo begun; sleep 30; echo no";

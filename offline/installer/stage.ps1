@@ -74,6 +74,8 @@ $want = @('JanAbliterated.exe', 'bun.exe', 'uv.exe', 'resources\LICENSE', 'resou
   'resources\nsudo\NSudoLG.exe', 'resources\nsudo\License.txt',
   'resources\models\all-MiniLM-L6-v2-ggml-model-f16.gguf') +
   ('filesystem', 'sequential-thinking', 'serper', 'fetch', 'ssh' | ForEach-Object { "resources\mcp\$_.js" }) +
+  ('windows.exe', 'linux-i386', 'linux-x86_64', 'linux-arm', 'linux-aarch64', 'linux-mips', 'linux-mipsel', 'linux-riscv64',
+    'darwin-x86_64', 'darwin-aarch64' | ForEach-Object { "resources\mcp\ssh-bridge-$_" }) +
   ('jan-llama-worker.exe', 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll', 'ggml-cuda.dll', 'cudart64_12.dll',
     'cublas64_12.dll', 'cublasLt64_12.dll', 'vulkan-1.dll', 'sqlite-vec.dll' | ForEach-Object { "resources\bin\$_" }) +
   ('x64', 'sse42', 'sandybridge', 'haswell', 'skylakex', 'cannonlake', 'cascadelake', 'icelake', 'alderlake' |
