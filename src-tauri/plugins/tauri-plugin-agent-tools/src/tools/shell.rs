@@ -138,18 +138,17 @@ pub async fn run(shell: u64, args: &serde_json::Value, ctx: &ShellContext<'_>) -
         return failed("ERROR: missing required argument 'command'".to_string());
     };
     let limit = seconds(args).or_else(|| ctx.limits.wait());
-    // Lasts as long as the command is waited for: another one that has come with it is next then.
-    let turn = match session::Turn::new(ctx.thread, shell).await {
-        Ok(turn) => turn,
+    let output = collector(ctx);
+    let running = session::run(ctx.thread, shell, ctx.limits, command, output.clone());
+    let Running { interrupt, begun, result: text, policy } = match running {
+        Ok(running) => running,
         Err(e) => return failed(e),
     };
-    let output = collector(ctx);
-    let Running { interrupt, result: text, policy } = turn.run(ctx.thread, ctx.limits, command, output.clone());
 
     let (done, result) = oneshot::channel();
     tokio::spawn(async move {
         let mut text =
-            text.await.unwrap_or_else(|_| format!("ERROR: {}", note("shellGone", &[])));
+            text.await.unwrap_or_else(|_| session::shell_gone());
         // Otherwise it tries again and again what the sandbox does not let it do.
         if let Some(policy) = policy.filter(|_| jail::looks_denied(&text)) {
             text = with_note(text, "\n", &jail::denial_hint(&policy));
@@ -160,7 +159,7 @@ pub async fn run(shell: u64, args: &serde_json::Value, ctx: &ShellContext<'_>) -
     let call = calls::Call {
         kind: calls::Kind::Command,
         what: command.to_string(),
-        shell: Some(shell),
+        shell: Some(calls::InShell { handle: shell, begun }),
         wait: ctx.limits.wait(),
         so_far: Arc::new(move || {
             let text = output.lock().unwrap().take();

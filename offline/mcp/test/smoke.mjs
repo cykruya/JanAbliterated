@@ -636,7 +636,6 @@ const tests = {
           // A connection never has more than one shell. (Without ssh-bridge, one takes two channels, and one that is only tried goes at once.)
           client.commands = (client.commands || 0) + 1;
           mostAtOnce = Math.max(mostAtOnce, client.commands);
-          channel.on("close", () => client.commands--);
           const environment = { ...process.env, HOME: there, XDG_DATA_HOME: "", TMPDIR: temp };
           const run = hasTerminal
             ? // Everything goes through a terminal, with its own output for errors as well.
@@ -648,6 +647,7 @@ const tests = {
           run.stdout.pipe(channel, { end: false });
           run.stderr.pipe(channel.stderr, { end: false });
           run.on("close", (code, signal) => {
+            client.commands--;
             if (signal) channel.exit(signal.slice(3));
             else channel.exit(code);
             channel.end();
@@ -1152,7 +1152,6 @@ const tests = {
       await test("lets the model open as many shells as the user allows, each with a connection of its own", async () => {
         const [set, tell, sleep] = windows ? ["$JanTest = ", '"[$JanTest]"', "Start-Sleep"] : ["jan_test=", 'echo "[$jan_test]"', "sleep"];
         const says = windows ? (text) => `'${text}'` : (text) => `echo ${text}`;
-        mostAtOnce = 0;
         await withServer(ssh({ SSH_REMOTE_MCP_MOST_SHELLS: "2" }), async (server) => {
           const open = () => server.exchange("tools/call", { name: "ssh_NewShell", arguments: {} }).then(({ result }) => result.content[0].text);
           const run = (shell, command) => server.call("ssh_RunCommand", { shell, command });
@@ -1163,6 +1162,8 @@ const tests = {
           const opened = await Promise.all([open(), open(), open()]);
           assert.deepEqual(opened.map((text) => /^Shell \d is open\.$/.test(text)).filter(Boolean).length, 2, String(opened));
           assert.match(opened.find((text) => /ERROR/.test(text)), /as many shells as the user allows \(2\)/);
+          // Before that, it has found out how to talk to that computer.
+          mostAtOnce = 0;
           // One for each of them, and one for the files.
           assert.equal(sessions.size, 3);
           assert.match(tellsNothing(await list()), /^\[Shell 1 is free\.\]\n\[Shell 2 is free\.\]$/);
@@ -1179,16 +1180,22 @@ const tests = {
           // It is told once, and the other one goes on.
           assert.match(await server.call("ssh_QueryShellStatus", { shell: 1 }), /^\[Shell 1 has been at/);
           assert.match(await run(2, `${set}2; ${tell}`), /^\[2\]/);
-          // As long as somebody waits for the first command, the next one does, too. Then it is refused.
-          const next = server.callError("ssh_RunCommand", { shell: 1, command: tell });
-          await server.request("jan/progress", { progressToken: "long" });
-          assert.match(await next, /The command was not run[^]*Shell 1 has been at this command/);
-          // Ctrl+C is for this one only.
+          // Others wait until it has ended, and one of them is taken back.
+          const waits = (id, command) => server.exchange("tools/call", { name: "ssh_RunCommand", arguments: { shell: 1, command }, _meta: { progressToken: id } });
+          const [one, two, three] = [waits("one", says("one")), waits("two", says("two")), waits("three", tell)];
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          assert.match((await server.request("jan/progress", { progressToken: "two" })).message, /^\[Not started yet, because shell 1 is still at a command before it\./);
+          const line = await server.call("ssh_QueryShells", {});
+          assert.match(line, /^\[Shell 1 has been at .*\n\[Next in shell 1: .*one'?\]\n\[Next in shell 1: .*two'?\]\n\[Next in shell 1: .*\]\n\[Shell 2 is free\.\]$/);
+          server.send({ method: "notifications/cancelled", params: { requestId: server.nextId - 4 } });
+          // Ctrl+C is for this one only, and then the next one runs.
           const other = run(2, `${sleep} 2; ${says("went on")}`);
-          assert.match(await server.call("ssh_InterruptShell", { shell: 1 }), /^\[Shell 1 is free\.\]$/);
+          assert.match(await server.call("ssh_InterruptShell", { shell: 1 }), /^\[Shell 1 (is free|has been at this command for 0 seconds)/);
           assert.doesNotMatch((await long).content[0].text, /begun|\bno\b/);
+          assert.match((await one).result.content[0].text, /^one\r?\n/);
+          assert.match((await three).result.content[0].text, /^\[1\]/);
           assert.match(await other, /^went on/);
-          assert.match(await run(1, tell), /^\[1\]/);
+          two.catch(() => {});
 
           // What it prints while it is at no command is not lost, and no output of the next one.
           if (!windows) {
@@ -1198,7 +1205,9 @@ const tests = {
             assert.equal(await server.call("ssh_QueryShellStatus", { shell: 2 }), "[Shell 2 is free.]");
           }
           // It ends itself, and its connection with it. No other one gets its number.
-          assert.match(await run(1, "exit 5"), /^\[exit 5\]$/);
+          const [ends, gone] = await Promise.all([run(1, "exit 5"), server.callError("ssh_RunCommand", { shell: 1, command: tell })]);
+          assert.equal(ends, "[exit 5]");
+          assert.match(gone, /the shell ended before it came to it/);
           assert.equal(await list(), "[Shell 2 is free.]");
           for (let i = 0; i < 50 && sessions.size > 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
           assert.equal(sessions.size, 2);
@@ -1506,7 +1515,8 @@ const tests = {
         } finally {
           agent.close();
         }
-        assert.deepEqual(logins, ["publickey", "publickey"]);
+        // The shell and the files have a connection each.
+        assert.deepEqual(logins, Array(4).fill("publickey"));
         configure();
       });
 

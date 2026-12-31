@@ -37,7 +37,7 @@ export function offerShells(server, { z, pool, runTool, attachConnection, okText
     "ssh_RunCommand",
     {
       title: "Run a Command in a Shell",
-      description: withNote("Run a command in an open shell on the remote computer, and get what it prints. A shell is at one command at a time: while it is still at another one, it takes none.", syntax(onlyTarget())),
+      description: withNote("Run a command in an open shell on the remote computer, and get what it prints. A shell runs one command at a time: another one waits until those before it have ended.", syntax(onlyTarget())),
       inputSchema: {
         shell,
         command: z.string().min(1).describe("Command to run in the remote shell"),
@@ -86,7 +86,7 @@ export function offerShells(server, { z, pool, runTool, attachConnection, okText
     "ssh_InterruptShell",
     {
       title: "Press Ctrl+C in a Shell",
-      description: "Press Ctrl+C in a shell on a remote computer, to stop the command it is at. What that has done so far stays done, and the shell stays open.",
+      description: "Press Ctrl+C in a shell on a remote computer, to stop the command it is at. What that has done so far stays done, and the shell stays open. If other commands wait there, it goes on with the next one.",
       inputSchema: { shell, wait_seconds: z.number().min(0).optional().default(limits.interruptSeconds).describe(`Seconds to wait for the command to end (default: ${limits.interruptSeconds})`) },
       annotations,
     },

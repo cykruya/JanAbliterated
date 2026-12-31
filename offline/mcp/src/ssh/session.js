@@ -70,7 +70,8 @@ class Shell {
     this.job = undefined;
     /** What it prints while it is at none: of programs in the background, say. */
     this.idle = new Printed(limits.outputBytes);
-    /** Commands wait here for each other, as long as there is somebody who waits for the one before. */
+    /** The commands that wait for that, and when it is the turn of the next one. */
+    this.next = [];
     this.turn = Promise.resolve();
     this.lastUsedAt = Date.now();
     /** Whether it prints something after the line with the terminator, such as a prompt. Assumed until it is known. */
@@ -213,12 +214,13 @@ function running() {
   return shells;
 }
 
-/** Whether it is at a command, and at which. The model knows of the computer only if it has chosen it. */
-function state(handle, { job, target }) {
+/** What it is at, and a line for each command that waits there. The model knows of the computer only if it has chosen it. */
+function state(handle, { job, next, target }) {
   const values = { SHELL: handle, COMPUTER: modelDecides() ? ` on ${target}` : "" };
   if (!job) return said("shellIsFree", values);
-  const command = job.command.trim().split("\n")[0].slice(0, 80);
-  return said("shellRuns", { ...values, SECONDS: Math.floor((Date.now() - job.started) / 1000), COMMAND: command });
+  const short = (command) => command.trim().split("\n")[0].slice(0, 80);
+  const now = said("shellRuns", { ...values, SECONDS: Math.floor((Date.now() - job.started) / 1000), COMMAND: short(job.command) });
+  return [now, ...next.map((command) => said("shellQueue", { ...values, COMMAND: short(command) }))].filter(Boolean).join("\n");
 }
 
 /** What the model is told of all of them, a line for each. */
@@ -261,8 +263,9 @@ export async function newShell(pool, conn) {
 }
 
 /**
- * Runs a command in the shell with this handle. `output` gets what it prints, and `call` says
- * when the client no longer waits for it. After so many `seconds`, it is stopped with Ctrl+C.
+ * Runs a command in the shell with this handle, once those before it have ended. `output` gets
+ * what it prints, and `call` says so if it is asked before that. After so many `seconds`, it is
+ * stopped with Ctrl+C.
  */
 export async function runInShell(handle, command, { output, call, seconds, signal }) {
   const shell = shellWith(handle);
@@ -270,7 +273,6 @@ export async function runInShell(handle, command, { output, call, seconds, signa
   let done;
   const mine = new Promise((resolve) => (done = resolve));
   shell.turn = before.then(() => mine);
-  call.onLeft(done);
   let timer;
   let given = () => {};
   let ended;
@@ -278,15 +280,18 @@ export async function runInShell(handle, command, { output, call, seconds, signa
   const stop = () => {
     given();
     if (job) shell.interrupt();
-    // There may be one that does not mind.
-    setTimeout(done, limits.interruptSeconds * 1000);
   };
   signal.addEventListener("abort", stop);
   try {
+    // An object, as another one may be the same.
+    const place = new String(command);
+    if (shell.job || shell.next.length > 0) call.waits = () => said("commandWaits", { SHELL: handle });
+    shell.next.push(place);
     await Promise.race([before, new Promise((resolve) => (given = resolve))]);
+    shell.next.splice(shell.next.indexOf(place), 1);
+    call.waits = undefined;
     if (signal.aborted) throw new Error("aborted");
-    shellWith(handle);
-    if (shell.job) throw new Error(said("shellBusy", { STATE: state(handle, shell) }));
+    if (!shell.runs) throw new Error(said("shellGone"));
     job = { command, call, started: Date.now(), ended: new Promise((resolve) => (ended = resolve)) };
     shell.job = job;
     let isLate = false;

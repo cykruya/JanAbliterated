@@ -13,14 +13,13 @@
 //! what the user has set, see [`Terminal`]. One without a terminator takes one command and
 //! ends with it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{mpsc, oneshot, OwnedMutexGuard};
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::elevated::{self, Elevation};
@@ -91,9 +90,9 @@ pub fn close_all() {
     proc::kill_all();
 }
 
-/// The user pressed Stop: a command that still waits, be it for the one before it
-/// or for the answer to a UAC prompt, must not run. [`proc::kill_thread`] ends the
-/// ones that run. A shell without a command stays.
+/// The user pressed Stop: a shell that still waits for the answer to a UAC prompt must not
+/// open. [`proc::kill_thread`] ends those that are at a command, with the commands that wait
+/// there. A shell without a command stays.
 pub fn cancel(thread: &str) {
     if let Some(chat) = chats().get_mut(thread) {
         chat.stops += 1;
@@ -216,73 +215,123 @@ pub fn list(thread: &str) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// Whether the shell is at a command, and at which.
+/// What a shell is at, and a line for each command that waits there.
 fn state(thread: &str, handle: u64) -> String {
-    match shell(thread, handle).is_ok_and(|shell| shell.busy()).then(|| calls::of_shell(thread, handle)).flatten() {
-        Some((_, what, seconds)) => note("shellRuns", &[handle.into(), what.into(), seconds.into()]),
-        None => note("shellIsFree", &[handle.into()]),
-    }
+    let line: Vec<Arc<Task>> =
+        shell(thread, handle).map(|shell| shell.line.lock().unwrap().iter().cloned().collect()).unwrap_or_default();
+    let Some((first, rest)) = line.split_first() else { return note("shellIsFree", &[handle.into()]) };
+    let seconds = first.begun.get().map(|begun| begun.elapsed().as_secs()).unwrap_or_default();
+    let mut lines = vec![note("shellRuns", &[handle.into(), calls::short(&first.command).into(), seconds.into()])];
+    lines.extend(rest.iter().map(|task| note("shellQueue", &[handle.into(), calls::short(&task.command).into()])));
+    lines.retain(|line| !line.is_empty());
+    lines.join("\n")
 }
 
 /// What a shell has printed since the model has last heard of it, and whether it is at a
-/// command. With a `limit`, a command has that long to end. If `stop`, Ctrl+C is pressed first.
+/// command. With a `limit`, that has as long to end. If `stop`, Ctrl+C is pressed first.
 pub async fn status(
     thread: &str,
     handle: u64,
     stop: bool,
     limit: Option<Duration>,
 ) -> Result<calls::Outcome, String> {
-    // First, as a shell that has ended with its command may have left something to read.
-    if let Some((id, ..)) = calls::of_shell(thread, handle) {
-        return Ok(calls::again(Some(thread), Some(id), stop, limit).await);
+    // Also those of a shell that has ended with its command.
+    let commands = calls::of_shell(thread, handle);
+    if commands.is_empty() {
+        let shell = shell(thread, handle)?;
+        let idle = shell.idle.lock().unwrap().take();
+        let text = with_note(idle.trim_end(), "\n\n", &state(thread, handle));
+        return Ok(calls::Outcome { text, ..Default::default() });
     }
-    let shell = shell(thread, handle)?;
-    let idle = shell.idle.lock().unwrap().take();
-    let text = with_note(idle.trim_end(), "\n\n", &state(thread, handle));
-    Ok(calls::Outcome { text, ..Default::default() })
+    let mut parts = Vec::new();
+    let mut failed = false;
+    let is_alone = commands.len() == 1;
+    for command in commands {
+        let calls::Command { id, what, seconds, .. } = command;
+        let text = match calls::look(thread, id, stop && !command.has_ended, limit).await {
+            None => continue,
+            Some(calls::Waited::Ended(outcome)) if command.has_ended && !is_alone => {
+                calls::has_ended(id, &what, seconds, outcome.failed, &outcome.text, Some(handle))
+            }
+            Some(calls::Waited::Ended(outcome)) => {
+                failed = outcome.failed;
+                // There is another one now.
+                let next = if is_alone { String::new() } else { state(thread, handle) };
+                with_note(outcome.text.trim_end(), "\n\n", &next)
+            }
+            Some(calls::Waited::StillRunning(so_far)) => {
+                let seconds = limit.unwrap_or_default().as_secs();
+                let now = match stop {
+                    true => note("commandNotStopped", &[handle.into(), seconds.into()]),
+                    false => state(thread, handle),
+                };
+                with_note(so_far.trim_end(), "\n\n", &now)
+            }
+        };
+        parts.push(text);
+        // What waits for that one has nothing to say.
+        if !command.has_ended {
+            break;
+        }
+    }
+    Ok(calls::Outcome { text: parts.join("\n\n"), failed, images: Vec::new() })
 }
 
-/// A command that runs.
+/// A command from when the model gives it to a shell until it has ended.
+struct Task {
+    command: String,
+    begun: Arc<OnceLock<std::time::Instant>>,
+    /// Gets what there is to say. It is gone as soon as the shell comes to the command.
+    done: Mutex<Option<oneshot::Sender<String>>>,
+}
+
+impl Task {
+    /// Ends it before the shell has come to it. Says whether that was so.
+    fn drop_with(&self, text: impl FnOnce() -> String) -> bool {
+        let Some(done) = self.done.lock().unwrap().take() else { return false };
+        let _ = done.send(text());
+        true
+    }
+}
+
+pub(super) fn shell_gone() -> String {
+    format!("ERROR: {}", note("shellGone", &[]))
+}
+
+/// A command that runs, or waits for those the shell has got before it.
 pub(super) struct Running {
-    /// Presses Ctrl+C.
+    /// Presses Ctrl+C, or takes the command back if the shell has not come to it.
     pub interrupt: Interrupt,
+    pub begun: Arc<OnceLock<std::time::Instant>>,
     /// What the model gets to read, once the command has ended.
     pub result: oneshot::Receiver<String>,
     pub policy: Option<jail::Policy>,
 }
 
-/// The turn of one command at a shell. Another one the model has given it at the same time
-/// waits as long as this is there.
-pub(super) struct Turn {
-    shell: Arc<Shell>,
-    _turn: OwnedMutexGuard<()>,
-}
-
-impl Turn {
-    /// Refused if the shell is still at a command that nobody waits for any more.
-    pub async fn new(thread: &str, handle: u64) -> Result<Turn, String> {
-        let one = shell(thread, handle)?;
-        let stops = chats().get(thread).map(|chat| chat.stops).unwrap_or_default();
-        let turn = one.turn.clone().lock_owned().await;
-        if !is_wanted(thread, stops) {
-            return Err(taken_back());
+/// Gives a command to a shell, which runs them one after the other.
+pub(super) fn run(
+    thread: &str,
+    handle: u64,
+    limits: ShellLimits,
+    command: &str,
+    output: Output,
+) -> Result<Running, String> {
+    let shell = shell(thread, handle)?;
+    let (done, result) = oneshot::channel();
+    let begun = Arc::new(OnceLock::new());
+    let task = Arc::new(Task { command: command.to_string(), begun: begun.clone(), done: Some(done).into() });
+    let listed = Listed::new(thread, shell.pid, shell.kill.clone());
+    shell.give(Job { task: task.clone(), limits, output, listed });
+    let press = stopper(shell.interrupt.clone(), shell.answer.clone());
+    let line = shell.line.clone();
+    let interrupt = Arc::new(move || {
+        if task.drop_with(|| note("commandDropped", &[])) {
+            line.lock().unwrap().retain(|one| !Arc::ptr_eq(one, &task));
+        } else {
+            press();
         }
-        let shell = shell(thread, handle)?;
-        if shell.busy() {
-            return Err(format!("ERROR: {}", note("shellBusy", &[state(thread, handle).into()])));
-        }
-        Ok(Turn { shell, _turn: turn })
-    }
-
-    pub fn run(&self, thread: &str, limits: ShellLimits, command: &str, output: Output) -> Running {
-        let shell = &self.shell;
-        let (done, result) = oneshot::channel();
-        let listed = Listed::new(thread, shell.pid, shell.kill.clone());
-        // If the shell is gone, `done` is dropped, which says so.
-        shell.give(Job { command: command.to_string(), limits, output, done, listed });
-        let interrupt = stopper(shell.interrupt.clone(), shell.answer.clone());
-        Running { interrupt, result, policy: shell.policy.clone() }
-    }
+    });
+    Ok(Running { interrupt, begun, result, policy: shell.policy.clone() })
 }
 
 fn failed(e: impl std::fmt::Display) -> String {
@@ -387,20 +436,19 @@ struct Shell {
     interrupt: Interrupt,
     answer: Answer,
     jobs: mpsc::UnboundedSender<Job>,
-    /// Whether it is at a command.
-    busy: Arc<AtomicBool>,
+    /// The command it is at, and those that wait for that.
+    line: Line,
     /// What it prints while it is at none: of programs in the background, say.
     idle: Output,
-    /// Commands the model has given it at the same time wait here for each other.
-    turn: Arc<tokio::sync::Mutex<()>>,
     policy: Option<jail::Policy>,
 }
 
+type Line = Arc<Mutex<VecDeque<Arc<Task>>>>;
+
 struct Job {
-    command: String,
+    task: Arc<Task>,
     limits: ShellLimits,
     output: Output,
-    done: oneshot::Sender<String>,
     listed: Listed,
 }
 
@@ -415,23 +463,29 @@ impl Shell {
         let (jobs, queue) = mpsc::unbounded_channel();
         let (pid, kill) = (process.pid, process.kill.clone());
         let interrupt = process.interrupt.clone();
-        let busy = Arc::new(AtomicBool::new(false));
+        let line = Line::default();
         let answer = Answer::default();
         let policy = wanted.policy.clone();
         let (ready, is_ready) = oneshot::channel();
         let talk = Talk::new(process, wanted, answer.clone(), limits, idle.clone());
-        tokio::spawn(attend(talk, queue, busy.clone(), ready));
-        let turn = Default::default();
-        (Shell { pid, kill, interrupt, answer, jobs, busy, idle, turn, policy }, is_ready)
+        tokio::spawn(attend(talk, queue, line.clone(), ready));
+        (Shell { pid, kill, interrupt, answer, jobs, line, idle, policy }, is_ready)
     }
 
     fn give(&self, job: Job) {
-        self.busy.store(true, Ordering::SeqCst);
-        let _ = self.jobs.send(job);
+        let task = job.task.clone();
+        // Together, so that they are in the same order.
+        let mut line = self.line.lock().unwrap();
+        match self.jobs.send(job) {
+            Ok(()) => line.push_back(task),
+            Err(_) => {
+                task.drop_with(shell_gone);
+            }
+        }
     }
 
     fn busy(&self) -> bool {
-        self.busy.load(Ordering::SeqCst)
+        !self.line.lock().unwrap().is_empty()
     }
 
     fn runs(&self) -> bool {
@@ -452,7 +506,7 @@ impl Shell {
 async fn attend(
     mut talk: Talk,
     mut jobs: mpsc::UnboundedReceiver<Job>,
-    busy: Arc<AtomicBool>,
+    line: Line,
     ready: oneshot::Sender<Result<(), String>>,
 ) {
     let stays = talk.wanted.terminal.stays();
@@ -463,32 +517,42 @@ async fn attend(
         (talk.process.kill)(true);
         return;
     }
-    while let Some(Job { command, limits, output, done, listed }) = talk.next(&mut jobs).await {
-        talk.limits = limits;
-        if !stays {
+    let mut talk = Some(talk);
+    while let Some(next) = &mut talk {
+        let Some(Job { task, limits, output, listed }) = next.next(&mut jobs).await else { break };
+        let Some(done) = task.done.lock().unwrap().take() else { continue };
+        let _ = task.begun.set(std::time::Instant::now());
+        next.limits = limits;
+        let (text, goes_on) = if stays {
+            next.run(&task.command, &output).await
+        } else {
+            // It takes no other one.
             jobs.close();
-            let text = Text::new(&talk.wanted, true, Some(&command));
-            *talk.answer.lock().unwrap() = text.as_ref().ok().and_then(Text::answer);
+            let text = Text::new(&next.wanted, true, Some(&task.command));
+            *next.answer.lock().unwrap() = text.as_ref().ok().and_then(Text::answer);
+            let process = talk.take().expect("a program").process;
             let said = match text {
-                Ok(text) => run_once(talk.process, &text.lines, output).await,
+                Ok(text) => run_once(process, &text.lines, output).await,
                 Err(e) => self::failed(e),
             };
-            drop(listed);
-            let _ = done.send(said);
-            return;
-        }
-        let (text, stays) = talk.run(&command, &output).await;
+            (said, false)
+        };
         // Whoever hears that the command has ended may give it the next one at once.
-        if !stays {
+        if !goes_on {
             jobs.close();
         }
         drop(listed);
-        busy.store(false, Ordering::SeqCst);
+        line.lock().unwrap().retain(|one| !Arc::ptr_eq(one, &task));
         let _ = done.send(text);
-        if !stays {
-            return;
+        if !goes_on {
+            break;
         }
     }
+    jobs.close();
+    while let Some(Job { task, .. }) = jobs.recv().await {
+        task.drop_with(shell_gone);
+    }
+    line.lock().unwrap().clear();
 }
 
 /// A shell and what is known about it.
@@ -784,6 +848,7 @@ mod tests {
         use super::super::*;
         use crate::tools::shell::{self, Sandbox, ShellContext};
         use crate::tools::terminal::unix_preset;
+        use std::sync::atomic::Ordering;
         use serde_json::json;
 
         /// A conversation of its own for each test.
@@ -1226,15 +1291,45 @@ mod tests {
             chat.run("x=5").await;
             let out = chat.run_for("echo first; sleep 2; echo \"x is $x\"; x=6", 1).await;
             assert!(out.starts_with("first\n\n[Still running after 1 seconds in shell 1."), "{out}");
-            // It takes no other one until then.
-            let busy = chat.run("touch it").await;
-            assert!(busy.starts_with("ERROR: the command was not run") && busy.contains("echo first; sleep 2;"), "{busy}");
+            // Another one waits until then.
+            let next = chat.run_for("echo \"now $x\"; sleep 1", 0).await;
+            assert!(next.starts_with("[Not started after 0 seconds, because shell 1 is still at"), "{next}");
             let looked = chat.rest(false, 0).await;
             assert!(looked.starts_with("[Shell 1 has been at this command for"), "{looked}");
-            assert_eq!(chat.rest(false, 60).await, "x is 5\n\nExit code: 0");
+            assert!(looked.ends_with("seconds: echo first; sleep 2; echo \"x is $x\"; x=6]\n[Next in shell 1: echo \"now $x\"; sleep 1]"), "{looked}");
+            let rest = chat.rest(false, 60).await;
+            assert!(rest.starts_with("x is 5\n\nExit code: 0\n\n[Shell 1 has been at this command for 0 seconds: echo \"now"), "{rest}");
+            assert_eq!(chat.rest(false, 60).await, "now 6\n\nExit code: 0");
             assert_eq!(chat.rest(false, 60).await, "[Shell 1 is free.]");
             assert_eq!(chat.run("echo \"[$x]\"").await, "[6]\n\nExit code: 0");
-            assert!(!chat.folder.join("it").exists());
+        }
+
+        #[tokio::test]
+        async fn commands_wait_in_line() {
+            let Some(chat) = Chat::new("bash-file") else { return };
+            chat.run_for("sleep 79.75", 0).await;
+            for n in 1..=3 {
+                let waits = chat.run_for(&format!("echo {n} >> line; echo {n}"), 0).await;
+                assert!(waits.contains("Not started"), "{waits}");
+            }
+            // Somebody takes one of them back, which is no Ctrl+C for the first.
+            let ids: Vec<u64> = calls::of_shell(&chat.thread, 1).into_iter().map(|command| command.id).collect();
+            assert_eq!(ids.len(), 4);
+            calls::stop(&chat.thread, ids[2]);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(runs("sleep 79.75"));
+            let looked = chat.rest(false, 0).await;
+            assert!(looked.starts_with("The command in shell 1 (echo 2 >> line; echo 2) has ended"), "{looked}");
+            assert!(looked.contains("[Taken back before the shell came to it, so it was not run.]"), "{looked}");
+            assert_eq!(looked.matches("[Next in shell 1: ").count(), 2, "{looked}");
+            // Ctrl+C is for the one that runs, and then the next one does.
+            let stopped = chat.rest(true, 30).await;
+            assert!(stopped.trim_start().starts_with("Exit code: 130"), "{stopped}");
+            let last = chat.run("cat line").await;
+            assert_eq!(last, "1\n3\n\nExit code: 0");
+            // If the shell ends before that, they are not run.
+            let (first, second) = tokio::join!(chat.run("sleep 0.3; exit 4"), chat.run("echo no"));
+            assert_eq!((&*first, &*second), ("[exit 4]", "ERROR: the shell ended before it came to the command. Open another one for it."));
         }
 
         #[tokio::test]
@@ -1384,7 +1479,7 @@ mod tests {
             let (first, second, ()) =
                 tokio::join!(chat.run("sleep 71.25"), chat.run("touch second"), stop);
             assert!(first.contains("[terminated by signal]"), "{first}");
-            assert!(second.contains("nothing was run"), "{second}");
+            assert!(second.contains("the shell ended before it came to the command"), "{second}");
             assert!(!chat.folder.join("second").exists());
             assert!(until(|| !runs("sleep 71.25")).await);
 

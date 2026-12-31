@@ -39,8 +39,8 @@ pub struct Call {
     pub kind: Kind,
     /// The command, or the name of the tool.
     pub what: String,
-    /// The handle of the shell that is at the command.
-    pub shell: Option<u64>,
+    /// For a command.
+    pub shell: Option<InShell>,
     /// How long the model waits if it does not say, or `None` for as long as it takes.
     pub wait: Option<Duration>,
     /// Gives what there is to tell since this was last asked for. It is not in the
@@ -50,6 +50,14 @@ pub struct Call {
     pub stop: Arc<dyn Fn() + Send + Sync>,
     pub result: oneshot::Receiver<Outcome>,
     pub tell: Tell,
+}
+
+/// The shell a command is for. It waits there for those before it.
+#[derive(Debug, Clone)]
+pub struct InShell {
+    pub handle: u64,
+    /// Since when the shell is at it.
+    pub begun: Arc<OnceLock<Instant>>,
 }
 
 /// Who is told that a call has ended without the model waiting for it.
@@ -64,7 +72,7 @@ pub enum Tell {
 struct Entry {
     kind: Kind,
     what: String,
-    shell: Option<u64>,
+    shell: Option<InShell>,
     wait: Option<Duration>,
     started: Instant,
     so_far: SoFar,
@@ -79,6 +87,14 @@ struct Entry {
     told: bool,
     /// Whether the model has got an answer before it has ended.
     late: bool,
+}
+
+impl Entry {
+    /// How long it has been running. A command that waits for others has not yet begun.
+    fn elapsed(&self) -> u64 {
+        let begun = self.shell.as_ref().and_then(|shell| shell.begun.get());
+        begun.unwrap_or(&self.started).elapsed().as_secs()
+    }
 }
 
 /// By conversation and number.
@@ -122,7 +138,7 @@ const GONE: &str = "ERROR: you already have the result of this call.";
 pub async fn attend(thread: Option<&str>, call: Call, limit: Option<Duration>) -> Waited {
     let thread = thread.unwrap_or_default().to_string();
     let reported = call.tell == Tell::App && ON_ENDED.get().is_some() && !thread.is_empty();
-    let shell = call.shell;
+    let shell = call.shell.clone();
     let (id, _waiting) = begin(&thread, call);
     let mut unanswered = Unanswered(Some((&thread, id)));
     let waited = wait_for(&thread, id, limit).await;
@@ -182,7 +198,7 @@ fn begin(thread: &str, call: Call) -> (u64, Waiting) {
         {
             let mut calls = calls();
             let Some(entry) = entry(&mut calls, &thread, id) else { return };
-            entry.seconds = entry.started.elapsed().as_secs();
+            entry.seconds = entry.elapsed();
             entry.outcome = Some(outcome);
             entry.ended.notify_waiters();
         }
@@ -267,26 +283,48 @@ fn still_running(
     so_far: &str,
     limit: Option<Duration>,
     id: u64,
-    shell: Option<u64>,
+    shell: Option<InShell>,
     reported: bool,
 ) -> String {
     let waited = limit.unwrap_or_default().as_secs();
-    let which = match (shell.is_some(), reported) {
-        (true, true) => "commandRuns",
-        (true, false) => "commandRunsUnreported",
-        (false, true) => "stillRunning",
-        (false, false) => "stillRunningUnreported",
+    let which = match &shell {
+        Some(shell) if shell.begun.get().is_none() => "commandWaits",
+        Some(_) if reported => "commandRuns",
+        Some(_) => "commandRunsUnreported",
+        None if reported => "stillRunning",
+        None => "stillRunningUnreported",
     };
-    with_note(so_far.trim_end(), "\n\n", &note(which, &[waited.into(), shell.unwrap_or(id).into()]))
+    let number = shell.map_or(id, |shell| shell.handle);
+    with_note(so_far.trim_end(), "\n\n", &note(which, &[waited.into(), number.into()]))
 }
 
-/// The command a shell is at, or has been at if the model has yet to hear of its end: the
-/// number of the call, the command, and since how many seconds.
-pub fn of_shell(thread: &str, shell: u64) -> Option<(u64, String, u64)> {
-    let calls = calls();
-    let (id, entry) = calls.get(thread)?.iter().rev().find(|(_, entry)| entry.shell == Some(shell) && !entry.told)?;
-    let seconds = if entry.outcome.is_some() { entry.seconds } else { entry.started.elapsed().as_secs() };
-    Some((*id, short(&entry.what), seconds))
+/// A command the model has yet to hear the end of.
+pub struct Command {
+    pub id: u64,
+    pub what: String,
+    pub seconds: u64,
+    pub has_begun: bool,
+    pub has_ended: bool,
+}
+
+/// Those of one shell: first those that have ended, and then in the order in which they run.
+pub fn of_shell(thread: &str, shell: u64) -> Vec<Command> {
+    let is_there = |entry: &Entry| entry.shell.as_ref().is_some_and(|of| of.handle == shell) && !entry.told;
+    let mut commands: Vec<Command> = calls()
+        .get(thread)
+        .into_iter()
+        .flatten()
+        .filter(|(_, entry)| is_there(entry))
+        .map(|(id, entry)| Command {
+            id: *id,
+            what: entry.what.clone(),
+            seconds: if entry.outcome.is_some() { entry.seconds } else { entry.elapsed() },
+            has_begun: entry.shell.as_ref().is_some_and(|shell| shell.begun.get().is_some()),
+            has_ended: entry.outcome.is_some(),
+        })
+        .collect();
+    commands.sort_by_key(|command| (!command.has_ended, !command.has_begun, command.id));
+    commands
 }
 
 /// The tool [`RUNNING_CALL_TOOL`].
@@ -308,8 +346,24 @@ pub async fn running_call(thread: Option<&str>, args: &serde_json::Value) -> Out
     again(thread, number("id"), stop, limit).await
 }
 
-/// Wait for a call again, after having asked it to end if `stop`.
-pub async fn again(
+/// Wait for a call again, after having asked it to end if `stop`. `None` if there is no such
+/// call, or no longer.
+pub async fn look(thread: &str, id: u64, stop: bool, limit: Option<Duration>) -> Option<Waited> {
+    let (_waiting, asked) = {
+        let mut calls = calls();
+        let entry = entry(&mut calls, thread, id)?;
+        entry.waiting += 1;
+        let asked = (stop && entry.outcome.is_none()).then(|| entry.stop.clone());
+        (Waiting { thread: thread.to_string(), id }, asked)
+    };
+    if let Some(stop) = asked {
+        stop();
+    }
+    wait_for(thread, id, limit).await
+}
+
+/// The same for the model, which may leave out what it does not know.
+async fn again(
     thread: Option<&str>,
     id: Option<u64>,
     stop: bool,
@@ -321,32 +375,16 @@ pub async fn again(
         // The latest, if the model does not say which.
         let latest = || calls.get(thread)?.keys().next_back().copied();
         let id = id.or_else(latest);
-        id.and_then(|id| {
-            let entry = entry(&mut calls, thread, id)?;
-            entry.waiting += 1;
-            let asked = (stop && entry.outcome.is_none()).then(|| entry.stop.clone());
-            let command = entry.shell.map(|shell| (shell, short(&entry.what), entry.started));
-            Some((Waiting { thread: thread.to_string(), id }, asked, limit.or(entry.wait), command))
-        })
+        id.and_then(|id| Some((id, limit.or(entry(&mut calls, thread, id)?.wait))))
     };
-    let Some((waiting, asked, limit, command)) = found else { return no_such_call(thread, id) };
-    let stopped = asked.map(|stop| stop()).is_some();
-    let id = waiting.id;
-    match wait_for(thread, id, limit).await {
+    let Some((id, limit)) = found else { return no_such_call(thread, id) };
+    match look(thread, id, stop, limit).await {
         None => Outcome { text: GONE.to_string(), failed: true, ..Default::default() },
         Some(Waited::Ended(outcome)) => outcome,
         Some(Waited::StillRunning(so_far)) => {
-            let waited = limit.unwrap_or_default().as_secs();
-            let note = match command {
-                Some((shell, ..)) if stopped => note("commandNotStopped", &[shell.into(), waited.into()]),
-                Some((shell, what, started)) => {
-                    note("shellRuns", &[shell.into(), what.into(), started.elapsed().as_secs().into()])
-                }
-                None if stopped => note("notStopped", &[id.into(), waited.into()]),
-                None => note("stillRunningAgain", &[id.into(), waited.into()]),
-            };
-            let text = with_note(so_far.trim_end(), "\n\n", &note);
-            Outcome { text, ..Default::default() }
+            let which = if stop { "notStopped" } else { "stillRunningAgain" };
+            let note = note(which, &[id.into(), limit.unwrap_or_default().as_secs().into()]);
+            Outcome { text: with_note(so_far.trim_end(), "\n\n", &note), ..Default::default() }
         }
     }
 }
@@ -420,7 +458,7 @@ pub fn reports(thread: &str) -> Vec<Report> {
             what: entry.what.clone(),
             seconds: entry.seconds,
             failed: outcome.failed,
-            text: has_ended(id, &entry.what, entry.seconds, outcome.failed, &rest, entry.shell),
+            text: has_ended(id, &entry.what, entry.seconds, outcome.failed, &rest, entry.shell.as_ref().map(|shell| shell.handle)),
         });
         entry.told = true;
         if images == 0 {
@@ -447,7 +485,7 @@ pub fn running(thread: &str) -> Vec<Running> {
         .map(|(id, entry)| Running {
             id: *id,
             what: entry.what.clone(),
-            seconds: entry.started.elapsed().as_secs(),
+            seconds: entry.elapsed(),
         })
         .collect()
 }

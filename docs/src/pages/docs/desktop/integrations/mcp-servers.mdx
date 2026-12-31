@@ -155,7 +155,7 @@ The fields under **Limits** apply to this server only. `0` lifts a limit, and an
 
 | Setting | Default | |
 | --- | --- | --- |
-| **Max shells per conversation** | 10 | On all computers together. The model decides when to open one. With `1`, it has to wait for a command to end, or stop it, before it can run the next one |
+| **Max shells per conversation** | 10 | On all computers together. The model decides when to open one. With `1`, every command has to wait until the one before it has ended or was stopped |
 | **Time limit for a command** | No limit | The command is then stopped with Ctrl+C, and the shell stays. The model can ask for less, but not for more |
 | **Output kept of a command** | 256 KB | Half of it from the beginning and half from the end. The model can ask for less, but not for more |
 | **Time limit for work with files** | 15 to 180 seconds | For each step in reading, writing and searching files. Sending and saving whole files may take longer, as long as data keeps arriving |
@@ -196,7 +196,8 @@ The model opens shells on the other computer and says for every command which on
 - If you change the settings, the shells that are open stay as they are, and the next one is as you have set it. Only
   another address, user name or password, or another answer to who decides where to connect and what happens when a computer is
   new, ends all of them.
-- A command goes on when the model no longer waits for it. If it wants to run another one meanwhile, it opens another shell.
+- A command goes on when the model no longer waits for it. If it gives the same shell another one meanwhile, that waits in
+  line. In another shell, it runs at once.
 
 To send files, choose **Let MCP handle file uploads > ssh** in
 [**Settings > Attachments**](/docs/desktop/file-upload#what-happens-to-a-document). What you attach to a message then goes

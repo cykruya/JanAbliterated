@@ -131,12 +131,14 @@ async function useHost(server, account) {
     const other = run(second, "$JanTest = 2; ping -n 8 127.0.0.1; \"has $JanTest\"");
     await sleep(3000);
     const list = await server.call("ssh_QueryShells", {});
+    const next = run(second, "'its turn'");
     for (const shell of [first, second]) assert.match(list, new RegExp(`\\[Shell ${shell} has been at this command for \\d+ seconds: `));
     assert.match(await server.call("ssh_QueryShellStatus", { shell: first }), /127\.0\.0\.1[^]*has been at this command/);
     assert.equal(await server.call("ssh_InterruptShell", { shell: first }), `[Shell ${first} is free.]`);
     assert.doesNotMatch((await long).out, /^on$/m);
     assert.match(await server.call("ssh_QueryShellStatus", { shell: second }), /has been at this command/);
     assert.match((await other).out, /has 2$/);
+    assert.equal((await next).out, "its turn");
     for (const shell of [first, second]) assert.deepEqual(await run(shell, "exit 5").then(({ code, hasEnded }) => [code, hasEnded]), ["5", true]);
     assert.doesNotMatch(await server.call("ssh_QueryShells", {}), new RegExp(`Shell (${first}|${second}) `));
   });

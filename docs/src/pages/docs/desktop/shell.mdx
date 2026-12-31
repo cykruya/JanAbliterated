@@ -108,8 +108,10 @@ These are the tools it has for that:
 | **InterruptShell** | Presses Ctrl+C in a shell. The shell itself stays open |
 
 - **Max shells per conversation** under [**Limits**](#limits) says how many a chat can have at the same time. The model
-  decides when to open one. With `1`, it has to wait for a command to end, or stop it, before it can run the next one.
-- A shell runs one command at a time. As long as it does, it takes no other one, and the model is told so.
+  decides when to open one. With `1`, every command has to wait until the one before it has ended or was stopped.
+- A shell runs one command at a time. Others that the model gives it meanwhile wait in line. The model sees which ones
+  those are. If the shell ends before their turn, they are not run, and the model is told so.
+- Ctrl+C is only for the command that is running. Then the shell goes on with the next one in line.
 - A number is never used again in the same chat. So the model cannot take a new shell for one that has ended.
 
 A shell stays until it ends itself, for example because the model runs `exit`, `quit()` in Python, or `taskkill`.
@@ -356,8 +358,10 @@ A command that takes longer than the wait goes on in its shell:
   message of its own if it has ended its reply. If the chat is closed by then, that happens when you open it again.
 - The model can also look at what the command has printed since, wait for it, or stop it with Ctrl+C. The shell
   stays as it is then, as in a terminal window.
-- Above the message box, you see which commands still run, and can stop them yourself in the same way.
-- If the model wants to run another command meanwhile, it opens another shell for that.
+- Above the message box, you see which commands still run or wait in line, and can stop them yourself. One that waits is
+  then not run at all.
+- If the model wants to run another command meanwhile, it can open another shell for that, or have it wait in line in the
+  same one.
 
 What applies to MCP servers is set in
 [**Settings > MCP Servers**](/docs/desktop/integrations/mcp-servers#settings-for-all-servers).

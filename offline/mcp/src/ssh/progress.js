@@ -56,15 +56,8 @@ export class Printed {
 class Call {
   constructor() {
     this.hasTold = false;
-    /** Whether the client has asked how far this is, so it no longer waits for it. */
-    this.isLeft = false;
-    this.leaving = [];
-  }
-
-  /** Has `tell` called as soon as the client no longer waits for this. */
-  onLeft(tell) {
-    if (this.isLeft) tell();
-    else this.leaving.push(tell);
+    /** Gives what to say as long as a command waits for others. */
+    this.waits = undefined;
   }
 
   /** What is to get everything a command prints, of which no more than `most` bytes are kept. */
@@ -88,9 +81,7 @@ class Call {
   }
 
   soFar() {
-    this.isLeft = true;
-    for (const tell of this.leaving.splice(0)) tell();
-    const message = this.news();
+    const message = this.waits ? this.waits() : this.news();
     return { ...this.progress, ...(message ? { message } : {}) };
   }
 
