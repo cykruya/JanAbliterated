@@ -204,7 +204,7 @@ function rewriteStoredTurn(
 // The MCP server a tool belongs to, so an approval prompt can offer to trust
 // the whole server rather than this one tool.
 function serverForTool(toolName: string): string | undefined {
-  return useAppState.getState().tools.find((tool) => tool.name === toolName)
+  return mcpToolOf(toolName)
     ?.server
 }
 

@@ -55,9 +55,6 @@ vi.mock('@/lib/extension', () => ({
 vi.mock('@/lib/mcp-orchestrator', () => ({
   mcpOrchestrator: { getRelevantTools: h.getRelevantTools },
 }))
-vi.mock('@/lib/mcp-router-model-filter', () => ({
-  isRouterModelSelectable: () => false,
-}))
 vi.mock('../model-factory', () => ({
   ModelFactory: { createModel: vi.fn() },
 }))

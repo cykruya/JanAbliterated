@@ -541,9 +541,9 @@ const tests = {
 
     // The other computer is this one: a server with two host keys that runs what
     // it is told to, with cmd.exe on Windows, as OpenSSH does there. (With
-    // OpenSSH itself: windows-host.mjs.) It has no SFTP, so files go through
-    // commands too, unless `withSftp`.
-    let withSftp = false;
+    // OpenSSH itself: windows-host.mjs.) Without SFTP, files go through commands,
+    // which only a Unix shell can do.
+    let withSftp = windows;
     const serveFiles = (sftp) => {
       const { STATUS_CODE: STATUS, OPEN_MODE } = utils.sftp;
       // Without a whole path, it begins in the folder of the user.
@@ -585,7 +585,7 @@ const tests = {
       on("FSTAT", (id, handle) => sftp.attrs(id, attributes(fs.fstatSync(handles[handle[0]]))));
       on("STAT", (id, name) => sftp.attrs(id, attributes(fs.statSync(local(name)))));
       on("LSTAT", (id, name) => sftp.attrs(id, attributes(fs.lstatSync(local(name)))));
-      on("REALPATH", (id, name) => sftp.name(id, [{ filename: name }]));
+      on("REALPATH", (id, name) => sftp.name(id, [{ filename: name === "." ? there.replace(/\\/g, "/").replace(/^(?=[a-z]:)/i, "/") : name }]));
     };
     const logins = [];
     const sessions = new Set();
@@ -681,17 +681,6 @@ const tests = {
       return [`SSH_REMOTE_MCP_${variable}`, [].concat(value).join("\n")];
     }));
 
-    /** What there is to say of a background job when it is over. */
-    const jobOf = async (server, args) => {
-      const { jobId } = JSON.parse(await server.call("ssh_bg_start", args));
-      for (let i = 0; i < 60; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        const state = JSON.parse(await server.call("ssh_bg_status", { job_id: jobId }));
-        if (!state.running) return state;
-      }
-      throw new Error("The job does not end");
-    };
-
     try {
       await test("offers the same as the original when the model decides, but for what is changed on purpose", () =>
         sameAsOriginal(
@@ -709,21 +698,19 @@ const tests = {
             const before = "ssh_exec and ssh_bg_start require explicit `cwd` (use '~' for system-wide commands like systemctl/df). Execution aborts if cwd does not exist.";
             assert.ok(info.instructions.includes(before));
             info.instructions = info.instructions
-              .replace(before, "ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command. ssh_bg_start aborts if its `cwd` does not exist.")
+              .replace(before, "ssh_exec runs commands in a shell that stays, starting in that folder: `cd` holds for the next command.")
               .replace("- All remote paths MUST be explicit absolute paths (/etc/..., C:\\...) or home-relative ~/... paths.", "- Remote paths are absolute (/etc/..., C:\\...), home-relative (~/...) or relative to the folder that this conversation has on the remote computer. It is deleted together with the conversation.");
+            // Every command can go on in the background.
+            tools.tools = tools.tools.filter(({ name }) => !name.startsWith("ssh_bg_"));
             const shell = `in the shell the user has set. ${preset("powershell-file").instructions} If that computer does not run Windows, they run in its login shell instead: write the syntax of a POSIX shell then. `;
             for (const tool of tools.tools) {
               const { name, inputSchema: { properties } } = tool;
               assert.equal("ssh_config" in properties, ["ssh_hosts", "ssh_connect"].includes(name), name);
-              assert.equal("shell" in properties, ["ssh_connect", "ssh_exec", "ssh_bg_start"].includes(name), name);
+              assert.equal("shell" in properties, ["ssh_connect", "ssh_exec"].includes(name), name);
               delete properties.ssh_config;
               delete properties.shell;
               for (const key of ["path", "remote_path"]) {
                 if (/^Explicit remote/.test((properties[key] || {}).description)) properties[key].description = "Path on the remote computer: absolute (e.g. /etc/nginx/nginx.conf or C:\\Services\\app.json), ~/..., or relative to the folder of this conversation, in which the shell starts";
-              }
-              if (name === "ssh_bg_start") {
-                properties.cwd.description = "Folder on the remote computer to start in: absolute, ~/... or relative to the folder of this conversation (default: that folder). Aborts if it does not exist.";
-                tool.inputSchema.required = tool.inputSchema.required.filter((key) => key !== "cwd");
               }
               if (name === "ssh_upload") {
                 tool._meta = { "jan/fileUpload": { accept: ["*.*"], pathArgument: "local_path" } };
@@ -736,7 +723,7 @@ const tests = {
                 properties.content.description = properties.content.description.replace("UTF-8 ", "");
                 properties.encoding = { type: "string", enum: ["utf-8", "utf-16le"], default: "utf-8", description: "Encoding of the file (default: utf-8)" };
               }
-              if (["ssh_exec", "ssh_bg_start"].includes(name)) {
+              if (name === "ssh_exec") {
                 const { description, _meta } = mine.tools.tools.find((one) => one.name === name);
                 assert.ok(shell.includes(_meta["jan/note"]) && description.includes(_meta["jan/note"]), description);
                 tool._meta = _meta;
@@ -744,14 +731,13 @@ const tests = {
               if (name === "ssh_exec") {
                 delete properties.timeout_seconds.default;
                 Object.assign(properties.timeout_seconds, { maximum: 2000000, description: "Stop the command after this many seconds (default: no limit, max: no limit)" });
+                properties.max_output_bytes.maximum = properties.max_output_bytes.default; // what the user has set
                 properties.max_output_bytes.description = "Bytes of the output to keep, half of them from its beginning and half from its end (default: 262144)";
                 delete properties.cwd;
                 tool.inputSchema.required = tool.inputSchema.required.filter((key) => key !== "cwd");
                 tool.description = `Run a command on the remote computer, in the shell the user has set, and get what it prints. ${shell.split("set. ")[1]}The shell starts in a folder of this conversation, which is deleted together with it, and stays for the next command, with the folder and the variables this one has set.`;
               }
               if (name === "ssh_connect") properties.password = { type: "string", description: "Password of the account. Needed once for each target, unless an SSH key logs in there" };
-              tool.description = tool.description
-                .replace("on a remote Unix or Windows server. ", `on the remote computer, ${shell}`);
             }
           },
         ));
@@ -830,8 +816,6 @@ const tests = {
           assert.deepEqual([platform, shell], windows ? ["windows", "powershell.exe"] : ["unix", shell]);
           // Whatever else the model asks for.
           tellsNothing(await server.call("ssh_exec", { ...run, target: "root@192.0.2.1" }));
-          tellsNothing(await server.call("ssh_bg_start", { ...run, cwd: there }));
-          tellsNothing(await server.call("ssh_bg_status", {}));
           tellsNothing(await server.call("ssh_disconnect", {}));
         });
         await saysHello(ssh({ SSH_REMOTE_MCP_HOST: `ssh://${target}/`, SSH_REMOTE_MCP_USER: "" }));
@@ -968,8 +952,6 @@ const tests = {
         await withServer(ssh({ SSH_REMOTE_MCP_SHELL: "no-such-shell" }), async (server) => {
           const missing = /The shell the user has set for SSH, no-such-shell, is not on that computer/;
           assert.match(await server.callError("ssh_exec", run), missing);
-          const job = await jobOf(server, { ...run, cwd: there });
-          assert.match(job.output, missing);
         });
       });
 
@@ -1055,7 +1037,10 @@ const tests = {
         });
         for (let i = 0; i < 50 && sessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
         assert.equal(sessions.size, 0);
-        if (!windows) assert.deepEqual(fs.readdirSync(temp).filter((name) => name.startsWith("jan-ssh-")), []);
+        // What ssh-bridge has made there goes with it, which takes it a moment.
+        const left = () => (windows ? [] : fs.readdirSync(temp).filter((name) => name.startsWith("jan-ssh-")));
+        for (let i = 0; i < 50 && left().length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.deepEqual(left(), []);
         // If a chat is deleted while nothing is connected, its folder goes the next time.
         assert.ok(fs.existsSync(chatFolder("b")));
         await withServer(ssh(), async (server) => {
@@ -1077,12 +1062,12 @@ const tests = {
           return [...time.description.match(/default: (.*), max: (.*)\)/).slice(1), time.maximum, output.default, output.maximum];
         };
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "2", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "1", SSH_REMOTE_MCP_FILE_TIMEOUT: "0.001", SSH_REMOTE_MCP_CONNECT_TIMEOUT: "0", SSH_REMOTE_MCP_IDLE_TIMEOUT: "0" }), async (server) => {
-          assert.deepEqual(await limitsOf(server), ["2", "600", 600, 1024, 4194304]);
+          // The model cannot have more than the user has set.
+          assert.deepEqual(await limitsOf(server), ["2", "2", 2, 1024, 1024]);
           assert.match(await server.callError("ssh_exec", sleep(30)), /timed out after 2s/);
           const begun = windows ? "'begun'; Start-Sleep 30" : "echo begun; sleep 30";
           assert.match(await server.callError("ssh_exec", { ...run, command: begun }), /timed out after 2s[^]*\nbegun\r?\n/);
           assert.match(await server.call("ssh_exec", says(1500)), /^(\[new shell\]\r?\n)?[0x]+\n\[\d+ bytes left out\]\n[0x]+\s+Exit code: 0$/);
-          assert.match(await server.call("ssh_exec", { ...says(1500), max_output_bytes: 2000 }), /^[0x]{1500}\s+Exit code: 0$/);
           assert.match(await server.callError("ssh_ls", { path: home }), /timeout|timed out|aborted/i);
         });
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "0", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "0", SSH_REMOTE_MCP_FILE_TIMEOUT: "0" }), async (server) => {
@@ -1169,7 +1154,7 @@ const tests = {
           assert.ok(said.some(({ progress, total }) => progress > 0 && total === 3_000_000), JSON.stringify(said));
           assert.deepEqual(server.notifications.map(({ params }) => params), [{ progressToken: 7, progress: 3_000_000, total: 3_000_000 }]);
         });
-        withSftp = false;
+        withSftp = windows;
       });
 
       await test("shows output as a terminal does, or as it was printed", async () => {
@@ -1215,8 +1200,6 @@ const tests = {
         });
         await withServer(ssh({ ...node, SSH_REMOTE_MCP_OMIT_CR: "false" }), async (server) => {
           for (const [text] of shown) assert.equal(await stdout(server, text), text, JSON.stringify(text));
-          // Also what a job has printed.
-          assert.match((await jobOf(server, { ...prints("Hello\r3\r\nend\r\n"), cwd: there })).output, /^Hello\r3\r\nend\r/);
         });
       });
 
@@ -1229,7 +1212,7 @@ const tests = {
       });
 
       if (windows) {
-        await test("does without PowerShell, as Windows 2000", async () => {
+        await test("needs nothing there but SFTP, as with Windows 2000", async () => {
           bare = { PATH: `${process.env.SystemRoot}\\System32`, Path: undefined, USERPROFILE: there, APPDATA: path.join(there, "Application Data \u00fc") };
           withSftp = true;
           try {
@@ -1244,11 +1227,10 @@ const tests = {
               assert.match(await server.call("ssh_ls", { path: "one" }), /\u4e8c\.txt/);
               assert.match(await server.call("ssh_find", { path: ".", pattern: "*.txt" }), /one\/\u4e8c\.txt/);
               assert.match(await server.call("ssh_grep", { path: ".", pattern: "^2nd" }), /\u4e8c\.txt[^]*2nd/);
-              assert.match(await server.callError("ssh_bg_start", { command: "echo" }), /needs PowerShell/);
             });
           } finally {
             bare = {};
-            withSftp = false;
+            withSftp = windows;
           }
         });
       }
@@ -1348,7 +1330,7 @@ const tests = {
           await refused(server, "ssh_download", path.join(folder, "down.bin"));
           await refused(server, "ssh_download", "down.bin");
         });
-        for (withSftp of [false, true]) {
+        for (withSftp of windows ? [true] : [false, true]) {
           const name = path.join(there, `sent ${withSftp}.bin`);
           const saved = path.join(folder, `down ${withSftp}.bin`);
           await withServer(ssh({ SSH_REMOTE_MCP_LOCAL_FOLDERS: ` ${path.join(temp, "none")}; ${folder}` }), async (server) => {
@@ -1362,7 +1344,7 @@ const tests = {
             await refused(server, "ssh_download", path.join(folder, "..", "down.bin"));
           });
         }
-        withSftp = false;
+        withSftp = windows;
         assert.deepEqual(fs.readdirSync(outside), ["secret.txt"]);
       });
 
@@ -1386,7 +1368,7 @@ const tests = {
         const names = [`${unique}.tar.gz`, `${unique}.tar (2).gz`, `${unique}.tar (3).gz`];
 
         try {
-          for (withSftp of [false, true]) {
+          for (withSftp of windows ? [true] : [false, true]) {
             await withServer(ssh(), async (server) => {
               const { tools } = await server.request("tools/list");
               const [{ name, inputSchema, _meta: mark }] = tools.filter((tool) => tool._meta && tool._meta["jan/fileUpload"]);
@@ -1419,7 +1401,7 @@ const tests = {
               }
             });
           }
-          withSftp = false;
+          withSftp = windows;
 
           await withServer(ssh(decides), async (server) => {
             const file = attach("third");
@@ -1437,24 +1419,6 @@ const tests = {
         }
       });
 
-      await test("runs a job that outlives the connection", async () => {
-        await withServer(ssh(), async (server) => {
-          const command = windows ? "'begun'; Start-Sleep 4; 'ended'; cmd /c 'exit 5'" : "echo begun; sleep 4; echo ended; (exit 5)";
-          const { jobId: job_id, cwd } = JSON.parse(await server.call("ssh_bg_start", { command }));
-          assert.equal(cwd, chatFolder());
-          const status = async () => JSON.parse(await server.call("ssh_bg_status", { job_id }));
-          assert.equal((await status()).running, true);
-          await server.call("ssh_disconnect", {});
-          let last;
-          for (let i = 0; i < 30 && (!last || last.running); i++) {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-            last = await status();
-          }
-          assert.match(last.output, /^begun\r?\nended\s+Exit code: 5\s+$/);
-          // That of the shell, which says nothing of the command.
-          assert.ok(!("exitCode" in last));
-        });
-      });
     } finally {
       for (const client of sessions) client.end();
       remote.close();

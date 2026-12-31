@@ -336,6 +336,7 @@ beforeEach(() => {
   delete h.search.highlight
   h.appState.activeModels = []
   h.openaiProvider.api_key = 'sk-primary'
+  h.openaiProvider.base_url = 'https://api.openai.com/v1'
   h.openaiProvider.api_key_fallbacks = ['sk-fallback-1']
   h.openaiProvider.active = true
   h.openaiProvider.models = [
@@ -598,9 +599,8 @@ describe('ProviderDetail route', () => {
       )
     })
 
-    it('refresh errors out when provider lacks api keys', async () => {
-      h.openaiProvider.api_key = ''
-      h.openaiProvider.api_key_fallbacks = []
+    it('refresh errors out when the provider has no address', async () => {
+      h.openaiProvider.base_url = ''
       renderComponent()
       const addModel = screen.getByTestId('add-model')
       const refreshBtn = addModel.parentElement?.querySelector('button') as HTMLButtonElement

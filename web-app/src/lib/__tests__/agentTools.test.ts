@@ -57,17 +57,6 @@ describe('agentTools', () => {
     expect([...CHAT_AGENT_TOOL_NAMES]).toEqual(['shell', 'running_call'])
   })
 
-  // `bash` is recognised only when reading saved history; nothing dispatches
-  // or advertises it.
-  it('reads a saved bash call as the shell without accepting bash', async () => {
-    const { isRecordedShellCall, CHAT_AGENT_TOOL_NAMES } =
-      await import('../agentTools')
-    expect(isRecordedShellCall('bash')).toBe(true)
-    expect(isRecordedShellCall('shell')).toBe(true)
-    expect(isRecordedShellCall('mcp__x__bash')).toBe(false)
-    expect(CHAT_AGENT_TOOL_NAMES.has('bash')).toBe(false)
-  })
-
   it('filters Rust schemas down to the advertised subset', async () => {
     toolSchemas.mockResolvedValue([
       schemaFor('read'),

@@ -56,32 +56,20 @@ describe('buildReasoningProviderOptions', () => {
       })
     })
 
-    it('omits display on 4.6 models (display shipped with 4.7)', () => {
-      expect(
-        buildReasoningProviderOptions(
-          anthropic,
-          modelWith(reasoning('on'), 'claude-sonnet-4-6')
-        )
-      ).toEqual({ anthropic: { thinking: { type: 'adaptive' } } })
-    })
-
-    it('uses enabled + budget_tokens on pre-4.6 models (adaptive 400s there)', () => {
-      expect(
-        buildReasoningProviderOptions(
-          anthropic,
-          modelWith(reasoning('on'), 'claude-sonnet-4-5')
-        )
-      ).toEqual({
-        anthropic: { thinking: { type: 'enabled', budgetTokens: 8192 } },
-      })
-      expect(
-        buildReasoningProviderOptions(
-          anthropic,
-          modelWith({ ...budget('high') }, 'claude-haiku-4-5-20251001')
-        )
-      ).toEqual({
-        anthropic: { thinking: { type: 'enabled', budgetTokens: 16384 } },
-      })
+    // Newer models take the one form, older ones the other. Which it is, the user says.
+    it('goes by the budget the user has chosen, whatever the model is called', () => {
+      for (const id of ['claude-haiku-4-5-20251001', 'my-model']) {
+        expect(
+          buildReasoningProviderOptions(anthropic, modelWith(budget('high'), id))
+        ).toEqual({
+          anthropic: { thinking: { type: 'enabled', budgetTokens: 16384 } },
+        })
+        expect(
+          buildReasoningProviderOptions(anthropic, modelWith(reasoning('on'), id))
+        ).toEqual({
+          anthropic: { thinking: { type: 'adaptive', display: 'summarized' } },
+        })
+      }
     })
   })
 

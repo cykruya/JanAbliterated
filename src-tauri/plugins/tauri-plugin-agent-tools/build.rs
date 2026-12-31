@@ -16,7 +16,7 @@ const COMMANDS: &[&str] = &[
     "sandbox_status",
     "copy_to_workspace",
     "execute_tool",
-    "cancel_thread_bash",
+    "cancel_thread_shell",
     "close_shell",
     "running_calls",
     "stop_call",

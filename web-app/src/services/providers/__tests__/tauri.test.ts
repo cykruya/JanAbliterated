@@ -375,7 +375,7 @@ describe('TauriProvidersService', () => {
       })
     })
 
-    it('adds Origin header for localhost URLs', async () => {
+    it('does not say where the request is from, to any server', async () => {
       const localProvider = { ...baseProvider, base_url: 'http://localhost:1234' }
       vi.mocked(fetchTauri).mockResolvedValueOnce({
         ok: true,
@@ -387,7 +387,7 @@ describe('TauriProvidersService', () => {
       expect(fetchTauri).toHaveBeenCalledWith(
         'http://localhost:1234/models',
         expect.objectContaining({
-          headers: expect.objectContaining({ Origin: 'tauri://localhost' }),
+          headers: expect.objectContaining({ Origin: '' }),
         })
       )
     })
@@ -431,7 +431,6 @@ describe('TauriProvidersService', () => {
         expect.objectContaining({
           headers: expect.objectContaining({
             'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
           }),
         })
       )

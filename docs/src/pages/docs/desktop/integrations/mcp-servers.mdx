@@ -37,8 +37,10 @@ can also change what it tells the model, by adding one of these variables: `FETC
 `FETCH_TEXT_ROBOTS_REFUSED`, `FETCH_TEXT_ROBOTS_TOO_COMPLEX`, `FETCH_TEXT_ROBOTS_FORBID` and `FETCH_TEXT_NOT_PUBLIC`. The texts as they
 come, with the macros they have, are in `offline/mcp/src/fetch/said.json` in the source of JanAbliterated.
 
-They run on Node.js, which JanAbliterated finds or brings itself: if Visual Studio 2019 with its Node.js component is installed, that
-copy is used, otherwise the one from JanAbliterated's own folder. You do not have to install anything.
+They are configured like any other server, and you can change or delete them. Their **Command** is `$(NODE)`, the Node.js that
+JanAbliterated finds or brings itself: if Visual Studio 2019 with its Node.js component is installed, that copy is used,
+otherwise the one from JanAbliterated's own folder. Their first argument is the program, such as `$(MCPSERVERS)ssh.js`. See
+[Macros](#macros).
 
 ### SSH
 
@@ -77,15 +79,17 @@ address, the user name and the password: tell it in the chat, or in the instruct
   when it is first needed and deleted together with the chat. The shell starts in it, relative paths are in it, and files you
   attach go there. On Windows, it is in `%APPDATA%\JanAbliterated\ssh-workspace\threads`, on others in
   `~/.local/share/JanAbliterated/ssh-workspace/threads`. If there is no connection when you delete the chat, the folder is deleted
-  the next time JanAbliterated connects to that computer. For a background job that the model starts in another folder, it is that one.
+  the next time JanAbliterated connects to that computer.
 - **Instructions** is told to the model before it knows what kind of computer it is. If **Shell** is a program of Windows,
   it is also told to write for a login shell on others.
 - There are two more presets, **Linux / macOS** and the same with command file. They use the login shell of the account, whose path is in `$(SHELL)`, and
-  work with every usual one, such as bash, zsh, dash and ksh. With command file, Ctrl+C stops the whole command, but if a
-  function runs at that moment, only zsh skips the rest of it. Without, what comes after the part that runs still runs, also
+  work with every usual one. With command file, Ctrl+C stops the whole command, but if a
+  function runs at that moment, not every shell skips the rest of it. Without, what comes after the part that runs still runs, also
   on the same line.
 - If the other computer does not run Windows and **Shell** is a program of Windows, such as `powershell.exe`, the preset
   **Linux / macOS with command file** is used instead. So with the default, both kinds of computers work.
+- A computer with Windows needs SFTP, which its OpenSSH server has. JanAbliterated reads, writes and searches files there with
+  it, and starts nothing but ssh-bridge and the shell you have set. On others, it uses `sh`, and SFTP if there is any.
 
 #### Decide what happens to progress bars
 
@@ -101,7 +105,7 @@ to draw a screen. **Connection** is how JanAbliterated gets around that:
 | Connection | How it works | What it needs there |
 | --- | --- | --- |
 | **ssh-bridge** | JanAbliterated puts a small program on the other computer, which starts the shell and presses Ctrl+C for it | Windows 2000 or later, Linux 2.4 or later with an x86, ARM, MIPS or RISC-V processor, or macOS |
-| **Two channels** | The shell is at a terminal, but reads and prints through another channel | On Windows PowerShell 5, on others `sh` and `mkfifo` |
+| **Two channels** | The shell is at a terminal, but reads and prints through another channel | `sh` and `mkfifo`, so it is not for Windows |
 | **One terminal** | Everything goes through one terminal | Nothing. On Windows, the output is hard to read and long lines are broken. On others, it is as with the other two |
 
 - Leave it at **ssh-bridge** unless a command fails with a message that names it. Some computers do not let programs run that
@@ -117,12 +121,12 @@ The fields under **Limits** apply to this server only. `0` lifts a limit, and an
 
 | Setting | Default | |
 | --- | --- | --- |
-| **Time limit for a command** | No limit | The command is then stopped with Ctrl+C, and the shell stays. The model can ask for another time, up to 10 minutes or what you enter, if that is more |
-| **Output kept of a command** | 256 KB | Half of it from the beginning and half from the end. The model can ask for up to 4 MB, or what you enter, if that is more |
+| **Time limit for a command** | No limit | The command is then stopped with Ctrl+C, and the shell stays. The model can ask for less, but not for more |
+| **Output kept of a command** | 256 KB | Half of it from the beginning and half from the end. The model can ask for less, but not for more |
 | **Time limit for work with files** | 15 to 180 seconds | For each step in reading, writing and searching files. Sending and saving whole files may take longer, as long as data keeps arriving |
 | **Time limit for connecting** | 10 seconds | Some of the steps have up to 20 seconds, or what you enter, if that is more |
 | **Give up a silent connection after** | 45 seconds | If the other computer does not answer at all for so long, the connection is lost, and its shells end. If the field is empty, `ServerAliveInterval` and `ServerAliveCountMax` in `.ssh\config` count as well |
-| **Close an unused connection after** | No limit | 30 seconds at least. The shells of the connection end with it. It is opened again when it is needed |
+| **Close an unused connection after** | No limit | The shells of the connection end with it. It is opened again when it is needed |
 | **Wait after Ctrl+C** | 5 seconds | If a command whose time is up has not ended by then, its shell is ended with it |
 | **Wait after the Terminator**, **Wait after the shell has ended** | 200 and 1000 milliseconds | As for the [shell on this computer](/docs/desktop/shell#limits). With `0`, there is no wait |
 
@@ -153,7 +157,7 @@ is turned off or JanAbliterated is closed, or until the model closes the connect
 - When the shell has ended, because of `exit` or because the connection was lost, the next command starts a new one.
 - The output of the first command in a new shell begins with the line `[new shell]`, so the model knows that folder and
   variables are those of the start.
-- What is to go on without the connection, the model starts as a background job. Each job has a shell of its own.
+- A command goes on when the model no longer waits for it, but ends with the connection.
 
 To send files, choose **Let MCP handle file uploads > ssh** in
 [**Settings > Attachments**](/docs/desktop/file-upload#what-happens-to-a-document). What you attach to a message then goes
@@ -165,12 +169,11 @@ The server also works with computers of the time of Windows 2000 and Linux 2.4:
 
 - Ciphers and keys that `ssh` refuses today, such as `3des-cbc`, `diffie-hellman-group1-sha1` and `ssh-rsa`, are used if the
   other computer has nothing better. Anything newer comes first.
-- Without PowerShell on Windows, choose a preset for the **Command Prompt**. Files are then read, written and searched over
-  SFTP, which the SSH server there has to offer. There are no background jobs.
+- The first preset is for a shell that every Windows since 7 has. If it is older, choose one for the **Command Prompt**.
 
 The first time, JanAbliterated accepts the key the other computer shows and remembers it in `.ssh\known_hosts` in your user folder.
 From then on it refuses to connect if the key is a different one. To check the key beforehand, connect once yourself
-with `ssh me@192.168.1.10` in PowerShell and compare the fingerprint it shows. If you want JanAbliterated to connect only to
+with `ssh me@192.168.1.10` in a terminal and compare the fingerprint it shows. If you want JanAbliterated to connect only to
 computers you have checked, put `StrictHostKeyChecking yes` into `.ssh\config`.
 
 A few more settings are environment variables. Click the pencil next to the server to add them:
@@ -207,7 +210,8 @@ Go to **Settings** > **MCP Servers** and click **+ Add MCP Server** in the top r
 - **Server Name**: any name you like
 - **Transport**: `STDIO` for a program on your computer, `HTTP` (Streamable HTTP) for a server on the network, or `SSE`
   (Server-Sent Events) for an older one that does not have that yet
-- **Command** and **Arguments**, or the **URL**
+- **Command** and **Arguments**, or the **URL**. The command is the full path of a program or its name, which is then looked for
+  in the folders of `PATH`
 - **Environment Variables**, for example API keys
 
 **Edit All Servers JSON** opens the whole configuration as text, for pasting an example from a server's documentation.
@@ -218,10 +222,38 @@ Turn the server on. A green indicator shows that it is connected.
 
 </Steps>
 
-<Callout type="info">
-The commands `npx` and `uvx` work without installing Node.js or Python, because JanAbliterated includes Bun and uv for them. They
-download the server and everything it needs when it first starts, so they need an internet connection.
-</Callout>
+### Macros
+
+In **Command** and **Arguments**, a macro stands for something else, as in [Settings > Shell](/docs/desktop/shell#macros):
+
+| Macro | What it stands for |
+| --- | --- |
+| `$(NODE)` | The Node.js of JanAbliterated |
+| `$(MCPSERVERS)` | The folder of the servers that come with JanAbliterated, with a backslash at the end |
+| `$(BUN)`, `$(UV)` | The Bun and the uv that come with JanAbliterated |
+| `$(NAME)` | The environment variable `NAME`, or nothing if there is none |
+
+To write `$(` itself, write `%24(`. In the values of **Environment Variables**, there are no macros of JanAbliterated: a server gets
+them as you write them, as it may have some of its own.
+
+### Programs for `npx` and `uvx`
+
+Most servers tell you to start them with `npx`, which is part of Node.js, or `uvx`, which is part of uv. **Command replacements**
+under [Settings for All Servers](#settings-for-all-servers) has what runs instead, so you need neither:
+
+```
+npx = $(BUN) x
+uvx = $(UV) tool run
+```
+
+Each line has a command and the program with its first arguments; put a path with spaces in quotation marks. You can change
+these lines, add others, or delete them to run your own `npx` or `uvx`. Both download the server and everything it needs when
+it first starts, so they need an internet connection.
+
+### Tools of the same name
+
+If two servers have a tool of the same name, or one is called like a tool of JanAbliterated that is on, the model gets it with the name of
+the server in front, such as `my_server_search`. It is the same with the [local API server](/docs/desktop/api-server).
 
 ## Settings of a Server
 

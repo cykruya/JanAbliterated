@@ -323,11 +323,14 @@ describe('ProjectFiles', () => {
     }
   )
 
-  it('warns and skips unsupported file extensions without ingesting', async () => {
-    dialogOpenMock.mockResolvedValue(['/docs/archive.zzz'])
+  it('takes files whatever they are called, and leaves it to the parser to read them', async () => {
+    dialogOpenMock.mockResolvedValue(['/docs/archive.zzz', '/docs/README'])
     await clickUpload()
-    await waitFor(() => expect(toastMock.warning).toHaveBeenCalled())
-    expect(ingestMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(ingestMock).toHaveBeenCalled())
+    expect(ingestMock.mock.calls[0][1].map((a: any) => a.name)).toEqual([
+      'archive.zzz',
+      'README',
+    ])
   })
 
   it('rejects files exceeding the max size without ingesting', async () => {
@@ -403,19 +406,20 @@ describe('ProjectFiles', () => {
     await waitFor(() => expect(ingestMock).toHaveBeenCalled())
   })
 
-  it('recursively gathers supported files from a dropped directory', async () => {
+  it('gathers all files of a folder', async () => {
     fileStatMock.mockImplementation(async (p: string) => ({
       isDirectory: p === '/dir',
       size: 100,
     }))
-    readdirSyncMock.mockResolvedValue(['/dir/a.pdf', '/dir/skip.bin'])
+    readdirSyncMock.mockResolvedValue(['/dir/a.pdf', '/dir/other.bin'])
     dialogOpenMock.mockResolvedValue(['/dir'])
-    ingestMock.mockImplementation(async (_pid, atts, _fn, opts) => {
-      // only the supported .pdf survives the SUPPORTED_EXTENSIONS filter
-      expect(atts.map((a: { path: string }) => a.path)).toEqual(['/dir/a.pdf'])
+    ingestMock.mockImplementation(async (_pid, _atts, _fn, opts) => {
       opts.onSuccess()
     })
     await clickUpload()
     await waitFor(() => expect(ingestMock).toHaveBeenCalled())
+    expect(
+      ingestMock.mock.calls[0][1].map((a: { path: string }) => a.path)
+    ).toEqual(['/dir/a.pdf', '/dir/other.bin'])
   })
 })

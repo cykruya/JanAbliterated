@@ -70,7 +70,7 @@ fn pick_data_folder(host: Option<PathBuf>, requested: &str) -> PathBuf {
 }
 
 /// The session-scoped scratch directory: a subdirectory of the host temp dir
-/// (e.g. `/tmp/jan-agent-<session>` on Linux), where `bash` scratch files
+/// (e.g. `/tmp/jan-agent-<session>` on Linux), where the scratch files of a shell
 /// persist across calls for one session and the filesystem tools may write.
 ///
 /// Every backend exposes it, but not the same way. Bubblewrap binds it over the

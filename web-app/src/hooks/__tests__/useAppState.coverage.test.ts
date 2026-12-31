@@ -11,7 +11,6 @@ describe('useAppState - coverage', () => {
         loadingModel: false,
         tools: [],
         ragToolNames: new Set<string>(),
-        mcpToolNames: new Set<string>(),
         serverStatus: 'stopped',
         abortControllers: {},
         tokenSpeed: undefined,
@@ -55,16 +54,6 @@ describe('useAppState - coverage', () => {
     })
 
     expect(result.current.ragToolNames).toEqual(new Set(['rag1', 'rag2']))
-  })
-
-  it('should update mcp tool names', () => {
-    const { result } = renderHook(() => useAppState())
-
-    act(() => {
-      result.current.updateMcpToolNames(['mcp1', 'mcp2'])
-    })
-
-    expect(result.current.mcpToolNames).toEqual(new Set(['mcp1', 'mcp2']))
   })
 
   it('should clear app state', () => {

@@ -60,7 +60,7 @@ time later. JanAbliterated treats the provider exactly like one you entered by h
 | **Icon** | An image of your choice, for example the logo of your server. JanAbliterated keeps a small copy, so you can delete the file. Without one, the first letter of the name is shown |
 | **API format** | **OpenAI-compatible** for most providers and servers, **Anthropic-compatible** for servers with the Anthropic Messages API |
 | **Base URL** | The address of the API, usually ending in `/v1`, for example `http://localhost:8000/v1` |
-| **API key** | Your key. For a local server that does not check it, enter any text, for example `sk-no-key` |
+| **API key** | Your key. Leave it empty if the server needs none, as most local ones |
 
 Click **Create**.
 
@@ -125,8 +125,8 @@ llama-server.exe -m D:\Models\model.gguf --alias my-model --port 8080 -ngl 99 --
 
 ### Step 3: Add it to JanAbliterated
 
-[Add a custom provider](#add-a-custom-provider) with the **OpenAI-compatible** format, the base URL `http://localhost:8080/v1` and any text as
-the API key. Then choose the model in a chat. For tools, turn on **Tools** with the pencil next to the model.
+[Add a custom provider](#add-a-custom-provider) with the **OpenAI-compatible** format, and the base URL `http://localhost:8080/v1`. It
+needs no API key. Then choose the model in a chat. For tools, turn on **Tools** with the pencil next to the model.
 
 </Steps>
 
@@ -149,10 +149,15 @@ You can enter **several API keys** for a provider. JanAbliterated uses the first
 
 If all keys fail with 401 or 403, none of them is valid. If all fail with 429, wait or check your account.
 
-## Sampling parameters
+## What JanAbliterated sends
 
-JanAbliterated sends the [sampling parameters](/docs/desktop/model-parameters#sampling-for-a-chat-or-an-assistant) you set, but a server may ignore the
-ones it does not know, or refuse the request. If a parameter has no effect, check the documentation of the server.
+What a provider is called makes no difference. JanAbliterated sends what its **API format** has, and what you have set:
+
+- The [sampling parameters](/docs/desktop/model-parameters#sampling-for-a-chat-or-an-assistant) you set go to the server as they are. It
+  may ignore one it does not know, or refuse the request; the chat then shows what it says. Take that parameter out in this case.
+- With the Anthropic format, the brain icon in the chat input also has a **thinking budget**. Older models take a number of tokens,
+  newer ones only **Up to the model**.
+- JanAbliterated does not say where a request comes from: there is no `Origin` header.
 
 ## Troubleshooting
 

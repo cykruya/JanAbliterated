@@ -100,9 +100,9 @@ vi.mock('@/hooks/useAppState', () => ({
   useAppState: {
     getState: () =>
       new Proxy(
-        {},
+        { tools: [], ragToolNames: new Set() } as Record<string, unknown>,
         {
-          get: () => () => undefined,
+          get: (own, name: string) => own[name] ?? (() => undefined),
         }
       ),
   },
@@ -117,9 +117,6 @@ vi.mock('@/lib/llamacppRouterProps', () => ({
 }))
 vi.mock('@/lib/mcp-orchestrator', () => ({
   mcpOrchestrator: { getRelevantTools: h.getRelevantTools },
-}))
-vi.mock('@/lib/mcp-router-model-filter', () => ({
-  isRouterModelSelectable: () => false,
 }))
 vi.mock('@/lib/reasoningProviderOptions', () => ({
   buildReasoningProviderOptions: () => undefined,

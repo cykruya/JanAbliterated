@@ -1,4 +1,4 @@
-//! Windows AppContainer confinement for the `bash` tool.
+//! Windows AppContainer confinement for the shell.
 //!
 //! AppContainer is a good fit for the policy [`super::jail`] describes, because
 //! the three properties are close to its defaults rather than rules layered on
@@ -302,10 +302,10 @@ where
 /// The shell's working directory: the long form of `workspace` (`long`, its
 /// canonical path) when that is still a drive path, else `workspace` as given.
 ///
-/// The long form fixes an 8.3 short path, which Windows PowerShell 5.1 cannot
-/// expand inside the container. But a workspace on a mapped drive canonicalizes
-/// to `\\?\UNC\server\share\...`, and cmd refuses a UNC working directory
-/// and silently runs in `C:\Windows` instead, so that one keeps its drive path.
+/// The long form is for programs that expand an 8.3 short path, which takes looking
+/// into folders the container may not read. But a workspace on a mapped drive
+/// canonicalizes to `\\?\UNC\server\share\...`, and some programs cannot be in such a
+/// folder and silently run in `C:\Windows` instead, so that one keeps its drive path.
 #[cfg(any(windows, test))]
 fn working_dir(workspace: &Path, long: Option<PathBuf>) -> PathBuf {
     match long.map(|l| super::proc::without_verbatim_prefix(&l)) {
@@ -1009,10 +1009,10 @@ mod win {
         let mut line = wide(OsStr::new(&command_line(&req.program, &req.args, req.verbatim)));
         // The moniker and ACEs keep the path as given. The shell's working
         // directory is the long form: a `TEMP`-based workspace is often 8.3
-        // (`C:\Users\RUNNER~1\...`), and Windows PowerShell 5.1 expands a short
-        // name by listing each parent, which the container may not read, so it
-        // fails with access denied. Resolved here, outside the container, and
-        // without the verbatim prefix `canonicalize` adds, which cmd refuses.
+        // (`C:\Users\RUNNER~1\...`), and a program that expands a short name lists
+        // each parent, which the container may not read, so it fails with access
+        // denied. Resolved here, outside the container, and without the verbatim
+        // prefix `canonicalize` adds, which not every program can have there.
         let cwd = wide(super::working_dir(&req.workspace, req.workspace.canonicalize().ok()).as_os_str());
         // The helper's own environment, which `proc.rs` reduced to
         // `SANDBOX_ENV_ALLOW` before re-exec'ing it. Passed explicitly rather
@@ -1116,11 +1116,11 @@ mod tests {
 
     #[test]
     fn helper_args_end_with_the_shell_so_the_command_appends_last() {
-        let args = helper_args(&ws(), None, false, false, false, &shell("bash.exe", &["-c"]));
+        let args = helper_args(&ws(), None, false, false, false, &shell("shell.exe", &["-c"]));
         let sep = args.iter().position(|a| a == "--").expect("separator");
         assert_eq!(
             &args[sep + 1..],
-            &["bash.exe".to_string(), "-c".to_string()]
+            &["shell.exe".to_string(), "-c".to_string()]
         );
         assert_eq!(args[0], SANDBOX_EXEC_FLAG);
     }
@@ -1129,7 +1129,7 @@ mod tests {
     fn helper_args_carry_the_decisions() {
         for (flag, internet, local) in NETWORKS {
             for git in [false, true] {
-                let args = helper_args(&ws(), None, internet, local, git, &shell("bash.exe", &[]));
+                let args = helper_args(&ws(), None, internet, local, git, &shell("shell.exe", &[]));
                 assert!(args.contains(&flag.to_string()), "{args:?}");
                 let req = parse_request(args).expect("parsed");
                 let decided = (req.allow_network, req.allow_local_network, req.allow_git);
@@ -1146,7 +1146,7 @@ mod tests {
             true,
             false,
             false,
-            &shell(r"C:\Program Files\Git\bin\bash.exe", &["-c", "echo hi"]),
+            &shell(r"C:\Program Files\A shell\shell.exe", &["-c", "echo hi"]),
         );
         let req = parse_request(args).expect("parsed");
         assert_eq!(req.workspace, ws());
@@ -1155,21 +1155,21 @@ mod tests {
             Some(Path::new(r"C:\Temp\jan-agent-s1"))
         );
         assert!(req.allow_network);
-        assert_eq!(req.program, Path::new(r"C:\Program Files\Git\bin\bash.exe"));
+        assert_eq!(req.program, Path::new(r"C:\Program Files\A shell\shell.exe"));
         assert_eq!(req.args, vec!["-c".to_string(), "echo hi".to_string()]);
         assert!(!req.verbatim);
 
         let line = r#"/D /K "chcp" 65001"#;
-        let cmd = ShellConfig { verbatim: true, ..shell("cmd.exe", &[line]) };
+        let cmd = ShellConfig { verbatim: true, ..shell("typed.exe", &[line]) };
         let req = parse_request(helper_args(&ws(), None, false, false, false, &cmd)).expect("parsed");
-        assert_eq!(command_line(&req.program, &req.args, req.verbatim), format!("cmd.exe {line}"));
+        assert_eq!(command_line(&req.program, &req.args, req.verbatim), format!("typed.exe {line}"));
     }
 
     /// The scratch has to reach the helper, because the ACE that makes it
     /// writable can only be granted on the far side of the re-exec.
     #[test]
     fn the_helper_round_trips_an_absent_scratch() {
-        let args = helper_args(&ws(), None, false, false, false, &shell("bash.exe", &[]));
+        let args = helper_args(&ws(), None, false, false, false, &shell("shell.exe", &[]));
         let req = parse_request(args).expect("parsed");
         assert_eq!(req.workspace, ws());
         assert_eq!(req.scratch, None);
@@ -1186,7 +1186,7 @@ mod tests {
             "--maybe".to_string(),
             r"C:\ws".to_string(),
             "--".to_string(),
-            "bash.exe".to_string(),
+            "shell.exe".to_string(),
         ])
         .is_none());
     }
@@ -1194,7 +1194,7 @@ mod tests {
     #[test]
     fn quoting_leaves_plain_arguments_alone() {
         assert_eq!(quote_arg("-c"), "-c");
-        assert_eq!(quote_arg("bash.exe"), "bash.exe");
+        assert_eq!(quote_arg("shell.exe"), "shell.exe");
         assert_eq!(quote_arg(""), "\"\"");
     }
 
@@ -1214,18 +1214,18 @@ mod tests {
     #[test]
     fn the_command_line_keeps_the_command_a_single_argument() {
         let line = command_line(
-            Path::new(r"C:\Program Files\Git\bin\bash.exe"),
+            Path::new(r"C:\Program Files\A shell\shell.exe"),
             &["-c".to_string(), "ls -la && echo \"done\"".to_string()],
             false,
         );
         assert_eq!(
             line,
-            r#""C:\Program Files\Git\bin\bash.exe" -c "ls -la && echo \"done\"""#
+            r#""C:\Program Files\A shell\shell.exe" -c "ls -la && echo \"done\"""#
         );
     }
 
     /// A short or verbatim path becomes its long drive form; a mapped drive
-    /// that resolves to UNC keeps its drive letter, which cmd can start in.
+    /// that resolves to UNC keeps its drive letter, which every program can start in.
     #[test]
     fn the_working_dir_is_the_long_form_unless_that_is_unc() {
         let short = Path::new(r"C:\Users\RUNNER~1\ws");
@@ -1318,7 +1318,7 @@ mod tests {
 
     #[test]
     fn spawn_failure_only_blames_the_shell_location_when_access_was_denied() {
-        let shell = Path::new(r"C:\Program Files\Git\bin\bash.exe");
+        let shell = Path::new(r"C:\Program Files\A shell\shell.exe");
         let denied = spawn_failure(shell, &std::io::Error::from_raw_os_error(5));
         assert!(denied.contains("system-wide"), "{denied}");
 
@@ -1332,7 +1332,7 @@ mod tests {
         let other = spawn_failure(shell, &std::io::Error::from_raw_os_error(2));
         assert!(!other.contains("system-wide"), "{other}");
         assert!(
-            other.contains(r"C:\Program Files\Git\bin\bash.exe"),
+            other.contains(r"C:\Program Files\A shell\shell.exe"),
             "{other}"
         );
     }

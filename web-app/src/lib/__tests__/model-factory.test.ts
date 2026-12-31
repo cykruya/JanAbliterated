@@ -4,6 +4,7 @@ import {
   cleanUpstreamErrorMessage,
   createCustomFetch,
   describeTransportError,
+  withoutBrokenFormats,
 } from '../model-factory'
 import type { ProviderObject } from '@janhq/core'
 import { invoke } from '@tauri-apps/api/core'
@@ -252,18 +253,42 @@ describe('createCustomFetch — transport error wrapping', () => {
   })
 })
 
-describe('ModelFactory — missing API key guard', () => {
-  it('throws an actionable error instead of sending an empty credential', async () => {
+describe('ModelFactory without an API key', () => {
+  it('asks the server all the same, which may need none', async () => {
     const provider = {
-      provider: 'anthropic',
+      provider: 'mine',
       api_type: 'anthropic',
-      base_url: 'https://api.anthropic.com/v1',
+      base_url: 'http://192.0.2.1/v1',
       api_key: '',
       models: [],
     } as unknown as ProviderObject
     await expect(
-      ModelFactory.createModel('claude-opus-4-8', provider)
-    ).rejects.toThrow(/No API key configured for anthropic/)
+      ModelFactory.createModel('m', provider)
+    ).resolves.toBeDefined()
+  })
+})
+
+describe('withoutBrokenFormats', () => {
+  it('takes out what the grammar of llama.cpp cannot have, and nothing else', () => {
+    expect(
+      withoutBrokenFormats([
+        {
+          properties: {
+            format: { type: 'string', format: 'date-time', description: 'x' },
+            when: { type: 'string', pattern: '^\\d{4}$' },
+            id: { type: 'string', format: 'uuid', pattern: '^[a-z]+$' },
+          },
+        },
+      ])
+    ).toEqual([
+      {
+        properties: {
+          format: { type: 'string', description: 'x' },
+          when: { type: 'string' },
+          id: { type: 'string', format: 'uuid', pattern: '^[a-z]+$' },
+        },
+      },
+    ])
   })
 })
 

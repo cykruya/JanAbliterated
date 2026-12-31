@@ -84,9 +84,6 @@ vi.mock('@/lib/extension', () => ({
 vi.mock('@/lib/mcp-orchestrator', () => ({
   mcpOrchestrator: { getRelevantTools: vi.fn() },
 }))
-vi.mock('@/lib/mcp-router-model-filter', () => ({
-  isRouterModelSelectable: () => false,
-}))
 vi.mock('@/lib/reasoningProviderOptions', () => ({
   buildReasoningProviderOptions: () => undefined,
 }))

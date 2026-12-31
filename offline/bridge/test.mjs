@@ -97,6 +97,21 @@ await test("knows the environment, before and after", async (it) => {
   it.send("Q", "JAN_TEST");
   assert.equal(await it.heard("value"), "a b");
 });
+await test("says how to write a path in ASCII", async (it) => {
+  const plain = windows ? "C:\\Windows\\x y" : "/x y";
+  it.send("A", plain);
+  assert.equal(await it.heard("value"), plain);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "中 é "));
+  const there = windows && process.platform !== "win32" ? `Z:${folder.replace(/\//g, "\\")}` : folder;
+  it.send("A", there);
+  const said = await it.heard("value");
+  fs.rmdirSync(folder);
+  // Windows may have been told to do without short names.
+  if (said !== there) assert.match(said, /^[A-Z]:\\[\x20-\x7e]+$/);
+  const long = `${plain}${"\u4e2d".repeat(400)}`;
+  it.send("A", long);
+  assert.equal(await it.heard("value"), long);
+});
 await test("says what is wrong", async (it) => {
   it.send("S", "no-such-shell", "", here);
   assert.equal(await it.heard("missing"), "");

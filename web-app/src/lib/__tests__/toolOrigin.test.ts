@@ -4,6 +4,7 @@ import { resolveToolOrigin } from '../toolOrigin'
 const context = {
   isRagTool: false,
   isAgentTool: false,
+  webSearch: true,
   searchEngine: 'bing.com',
 }
 
@@ -42,12 +43,16 @@ describe('resolveToolOrigin', () => {
     ).toEqual({ kind: 'mcp', detail: 'filesystem' })
   })
 
-  // Mirrors the thread route's execution order, where native web tools are
-  // dispatched before any MCP tool of the same name.
-  it('prefers the native web tool over a same-named MCP tool', () => {
+  // Then, the tool of the server has the name of the server in its own.
+  it('takes a web tool for one of ours while those are on', () => {
+    const both = { ...context, mcpServer: 'someserver' }
+    expect(resolveToolOrigin('web_search', both)).toEqual({
+      kind: 'web-search',
+      detail: 'bing.com',
+    })
     expect(
-      resolveToolOrigin('web_search', { ...context, mcpServer: 'someserver' })
-    ).toEqual({ kind: 'web-search', detail: 'bing.com' })
+      resolveToolOrigin('web_search', { ...both, webSearch: false })
+    ).toEqual({ kind: 'mcp', detail: 'someserver' })
   })
 
   it('prefers RAG over MCP when both somehow match', () => {

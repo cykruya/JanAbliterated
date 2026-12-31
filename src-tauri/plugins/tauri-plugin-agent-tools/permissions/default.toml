@@ -18,7 +18,7 @@ permissions = [
     "allow-sandbox-status",
     "allow-copy-to-workspace",
     "allow-execute-tool",
-    "allow-cancel-thread-bash",
+    "allow-cancel-thread-shell",
     "allow-close-shell",
     "allow-running-calls",
     "allow-stop-call",

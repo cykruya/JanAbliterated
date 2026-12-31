@@ -67,38 +67,6 @@ pub fn parse_document(
 ) -> Result<String, RagError> {
     match file_type.to_lowercase().as_str() {
         "pdf" | "application/pdf" => parse_pdf(file_path),
-        "txt" | "text/plain" | "md" | "text/markdown"
-        // JavaScript / TypeScript
-        | "js" | "mjs" | "cjs" | "ts" | "mts" | "cts" | "jsx" | "tsx"
-        // Python
-        | "py" | "pyw" | "pyi"
-        // C / C++
-        | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
-        // Systems languages
-        | "rs" | "go" | "swift" | "zig"
-        // JVM languages
-        | "java" | "kt" | "kts" | "scala" | "groovy" | "clj" | "cljs" | "hs" | "lhs" | "ml" | "mli" | "f" | "f77" | "f90" | "f95" | "f03" | "f08"
-        // Scripting languages
-        | "rb" | "php" | "lua" | "pl" | "pm" | "r" | "jl" | "vbs" | "asm" | "s" | "m" | "mm" | "pas" | "pp" | "erl" | "hrl" | "ex" | "exs"
-        // .NET
-        | "cs" | "fs" | "vb" | "xaml" | "csproj" | "sln"
-        // CUDA
-        | "cu" | "cuh"
-        // Shaders
-        | "hlsl" | "glsl" | "cg" | "shader"
-        // Shell
-        | "sh" | "bash" | "zsh" | "fish" | "ps1" | "psm1" | "bat" | "cmd"
-        // Web
-        | "css" | "scss" | "sass" | "less" | "vue" | "svelte" | "astro" | "asp" | "aspx" | "jsp"
-        // Data / config formats
-        | "csv" | "text/csv" | "json" | "jsonc" | "yaml" | "yml" | "toml" | "xml" | "ini"
-        | "cfg" | "conf" | "config" | "env" | "properties" | "lock"
-        // Query / markup
-        | "sql" | "graphql" | "gql" | "tex" | "rst" | "adoc" | "textile"
-        // Misc text
-        | "log" | "diff" | "patch" | "gitignore" | "dockerfile" | "makefile" | "cmake" => {
-            parse_text(file_path, convert_line_endings)
-        }
         // Excel family via calamine
         "xlsx"
         | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -115,7 +83,7 @@ pub fn parse_document(
         | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
             parse_docx(file_path)
         }
-        // Text under a name unknown here.
+        // Text, whatever it is called.
         _ if is_text_file(file_path)? => parse_text(file_path, convert_line_endings),
         other => {
             // Try MIME sniffing when extension or MIME is unknown

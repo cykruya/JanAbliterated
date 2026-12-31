@@ -29,7 +29,9 @@ endpoints.
 
 ### `GET /v1/models`
 
-Returns the models available in JanAbliterated.
+Returns the models of the engine and of your [providers](/docs/desktop/remote-models/custom-endpoint). A request can name any of them: JanAbliterated
+passes it on to where the model is, in the format that one has. If several providers have a model of that name, write the name of
+the provider in front: `my-server/llama-3.1-8b-instruct`.
 
 ```bash
 curl http://127.0.0.1:1337/v1/models \
@@ -75,6 +77,12 @@ curl http://127.0.0.1:1337/v1/messages \
     "messages": [{"role": "user", "content": "Hello!"}]
   }'
 ```
+
+### Tools
+
+With [**Execute tools on server**](/docs/desktop/api-server#execute-tools-on-server) on, both kinds of chats also get the tools of your MCP
+servers. JanAbliterated runs those itself and sends their results to the model, up to 8 times for one request; put another number
+into the request as `max_turns` if you like. A call to a tool of your own goes back to your program, as without that switch.
 
 ### `POST /v1/completions` and `POST /v1/embeddings`
 

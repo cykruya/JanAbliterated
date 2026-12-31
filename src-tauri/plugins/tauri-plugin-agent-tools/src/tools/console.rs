@@ -1,7 +1,7 @@
 //! Every shell on Windows has a console of its own, so that Ctrl+C reaches it and what it
 //! has started, and nobody else. The window of the console is hidden, but it is there:
-//! without one (`CREATE_NO_WINDOW`), Git Bash does not take the console for a terminal,
-//! and does not notice Ctrl+C then. As the standard library cannot start a process with a
+//! without one (`CREATE_NO_WINDOW`), the programs of MSYS2 do not take the console for a terminal,
+//! and do not notice Ctrl+C then. As the standard library cannot start a process with a
 //! hidden window yet (rust-lang/rust#127544), this does.
 
 use std::collections::BTreeMap;
@@ -138,7 +138,7 @@ impl Drop for EndsOnDrop {
 
 /// Press Ctrl+C at the console this process is attached to. This process does not care.
 /// What that does depends on the console, as with a real keyboard: as a rule, Windows tells
-/// all programs there. A program that wants to deal with the keys itself, as Git Bash does,
+/// all programs there. A program that wants to deal with the keys itself, as those of MSYS2 do,
 /// turns that off, and gets the key instead.
 pub(super) fn press_ctrl_c() -> bool {
     let Ok(keyboard) = std::fs::File::options().read(true).write(true).open("CONIN$") else {

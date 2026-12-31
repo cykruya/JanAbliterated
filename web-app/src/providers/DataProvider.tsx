@@ -36,6 +36,7 @@ async function registerRemoteProvider(provider: ModelProvider) {
   // Skip llamacpp - those are local models
   if (provider.provider === 'llamacpp') return
 
+  if (!provider.base_url) return
   const chain = providerRemoteApiKeyChain(provider)
 
   const request: RegisterProviderRequest = {

@@ -174,7 +174,7 @@ describe('useModelProvider - coverage', () => {
   })
 
   describe('setProviders', () => {
-    it('merges with existing, excludes deleted models, filters legacy llama.cpp', () => {
+    it('merges with existing, excludes deleted models', () => {
       const { result } = renderHook(() => useModelProvider())
 
       // Setup with custom provider and deleted model
@@ -182,7 +182,6 @@ describe('useModelProvider - coverage', () => {
         useModelProvider.setState({
           providers: [
             makeProvider('custom', [{ id: 'custom-m', capabilities: [] }]),
-            makeProvider('llama.cpp', [{ id: 'old', capabilities: [] }]),
           ],
           deletedModels: ['model-deleted'],
         })
@@ -200,7 +199,6 @@ describe('useModelProvider - coverage', () => {
 
       expect(result.current.getProviderByName('openai')).toBeDefined()
       expect(result.current.getProviderByName('custom')).toBeDefined()
-      expect(result.current.getProviderByName('llama.cpp')).toBeUndefined()
       const openai = result.current.getProviderByName('openai')
       expect(openai?.models.find((m: any) => m.id === 'model-deleted')).toBeUndefined()
       expect(openai?.models.find((m: any) => m.id === 'model-keep')).toBeDefined()
@@ -254,143 +252,5 @@ describe('useModelProvider - coverage', () => {
       expect(provider?.models.find((m: any) => m.id === 'new-model')).toBeDefined()
     })
 
-    it('cortex migration: migrates legacy llama.cpp models', () => {
-      const { result } = renderHook(() => useModelProvider())
-
-      act(() => {
-        useModelProvider.setState({
-          providers: [makeProvider('llama.cpp', [{ id: 'legacy:model:file', capabilities: [], settings: { temp: 0.5 } }])],
-        })
-      })
-
-      localStorage.removeItem('cortex_model_settings_migrated')
-
-      act(() => {
-        result.current.setProviders([makeProvider('llamacpp', [{ id: 'legacy/model', capabilities: [] }], { persist: true })])
-      })
-
-      expect(localStorage.getItem('cortex_model_settings_migrated')).toBe('true')
-    })
-  })
-
-  describe('migrations', () => {
-    const getMigrate = () => {
-      const persistApi = (useModelProvider as any).persist
-      return persistApi?.getOptions().migrate as ((state: unknown, version: number) => any) | undefined
-    }
-
-    it.each([
-      [7, 'removing proactive capability', {
-        providers: [{ provider: 'openai', models: [{ id: 'm1', capabilities: ['tools', 'proactive', 'vision'], settings: {} }], settings: [] }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].models[0].capabilities).toEqual(['tools', 'vision'])
-      }],
-      [9, 'removing cohere provider', {
-        providers: [
-          { provider: 'cohere', models: [], settings: [] },
-          { provider: 'openai', models: [], settings: [] },
-        ],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers.find((p: any) => p.provider === 'cohere')).toBeUndefined()
-        expect(migrated.providers.find((p: any) => p.provider === 'openai')).toBeDefined()
-      }],
-      [10, 'v10 is now a no-op (auto_increase_ctx_len removed in v15)', {
-        providers: [{ provider: 'llamacpp', models: [{ id: 'm1', settings: {}, capabilities: [] }], settings: [] }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].models[0].settings.auto_increase_ctx_len).toBeUndefined()
-      }],
-      [12, 'v12 resets legacy 8192 to auto, v16 re-seeds 8192 default', {
-        providers: [{
-          provider: 'llamacpp',
-          models: [{
-            id: 'm1',
-            settings: { ctx_len: { controller_props: { value: '8192' } } },
-            capabilities: [],
-          }],
-          settings: [],
-        }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(
-          migrated.providers[0].models[0].settings.ctx_len.controller_props.value
-        ).toBe(8192)
-      }],
-      [16, 'v16 seeds empty ctx_len with 8192 default', {
-        providers: [{
-          provider: 'llamacpp',
-          models: [{
-            id: 'm1',
-            settings: { ctx_len: { controller_props: { value: '' } } },
-            capabilities: [],
-          }],
-          settings: [],
-        }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(
-          migrated.providers[0].models[0].settings.ctx_len.controller_props.value
-        ).toBe(8192)
-      }],
-      [14, 'v14 → v15 strips orphan auto_increase_ctx_len', {
-        providers: [{
-          provider: 'llamacpp',
-          models: [{
-            id: 'm1',
-            settings: { auto_increase_ctx_len: { controller_props: { value: true } } },
-            capabilities: [],
-          }],
-          settings: [],
-        }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].models[0].settings.auto_increase_ctx_len).toBeUndefined()
-      }],
-      [3, 'Anthropic provider migration', {
-        providers: [{
-          provider: 'anthropic', models: [],
-          base_url: 'https://api.anthropic.com',
-          settings: [{ key: 'base-url', controller_props: { value: 'https://api.anthropic.com', placeholder: 'https://api.anthropic.com' } }],
-        }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].base_url).toBe('https://api.anthropic.com/v1')
-        expect(migrated.providers[0].custom_header).toBeDefined()
-      }],
-      [0, 'adding model settings at version 0', {
-        providers: [{ provider: 'llamacpp', models: [{ id: 'm1', settings: {} }], settings: [{ key: 'cont_batching', description: 'old' }] }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].settings[0].description).toBe('Enable continuous batching (a.k.a dynamic batching) for concurrent requests.')
-        expect(migrated.providers[0].models[0].settings.chat_template).toBeDefined()
-      }],
-      [2, 'adding batch_size', {
-        providers: [{ provider: 'llamacpp', models: [{ id: 'm1', settings: {} }], settings: [] }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].models[0].settings.batch_size).toBeDefined()
-      }],
-      [19, 'adding the per-model moe_cache_mib control (llama.cpp 0.7.0)', {
-        providers: [{ provider: 'llamacpp', models: [{ id: 'm1', settings: {} }], settings: [] }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].models[0].settings.moe_cache_mib).toBeDefined()
-      }],
-      [4, 'adding cpu_moe and n_cpu_moe', {
-        providers: [{ provider: 'llamacpp', models: [{ id: 'm1', settings: {} }], settings: [] }],
-        deletedModels: [],
-      }, (migrated: any) => {
-        expect(migrated.providers[0].models[0].settings.cpu_moe).toBeDefined()
-        expect(migrated.providers[0].models[0].settings.n_cpu_moe).toBeDefined()
-      }],
-    ])('handles version <= %i: %s', (version, _label, state, verify) => {
-      const migrate = getMigrate()
-      if (migrate) {
-        const migrated = migrate(state, version)
-        verify(migrated)
-      }
-    })
   })
 })

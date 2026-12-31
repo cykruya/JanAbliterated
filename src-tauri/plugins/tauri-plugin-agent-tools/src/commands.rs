@@ -237,7 +237,7 @@ pub async fn copy_to_workspace(
 /// End what runs in the shell of a chat, also what goes on in the background: the user has
 /// pressed Stop. The shell itself stays if it is not at a command (see [`session`]).
 #[tauri::command]
-pub async fn cancel_thread_bash(thread_id: String) -> Result<(), AgentToolsError> {
+pub async fn cancel_thread_shell(thread_id: String) -> Result<(), AgentToolsError> {
     session::cancel(&thread_id);
     crate::tools::proc::kill_thread(&thread_id);
     calls::close(Some(&thread_id), None);

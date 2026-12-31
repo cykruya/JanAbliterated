@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   describeNativeToolCall,
-  parseBashOutput,
+  parseShellOutput,
   parseWebFetchOutput,
 } from '../toolPresentation'
 
@@ -140,15 +140,6 @@ describe('describeNativeToolCall for agent tools', () => {
     })
   })
 
-  // Threads saved before the rename carry calls under the old `bash` name;
-  // they still render as a terminal.
-  it('renders a saved bash call as a terminal', () => {
-    expect(describeNativeToolCall(agent, 'bash', { command: 'ls -la' })).toEqual({
-      variant: 'terminal',
-      command: 'ls -la',
-    })
-  })
-
   // The command streams in like any other argument, so a partial one must show.
   it('accepts a partially streamed command', () => {
     expect(describeNativeToolCall(agent, 'shell', { command: 'git pu' })).toEqual({
@@ -162,40 +153,35 @@ describe('describeNativeToolCall for agent tools', () => {
   })
 })
 
-describe('parseBashOutput', () => {
+describe('parseShellOutput', () => {
   it('splits the trailing exit marker off the body', () => {
-    const r = parseBashOutput('total 0\nfile.txt\n[exit 0]')
+    const r = parseShellOutput('total 0\nfile.txt\n[exit 0]')
     expect(r.text).toBe('total 0\nfile.txt')
     expect(r.exit).toBe(0)
     expect(r.signaled).toBe(false)
   })
 
   it('keeps a non-zero exit code', () => {
-    const r = parseBashOutput('nope: not found\n[exit 127]')
+    const r = parseShellOutput('nope: not found\n[exit 127]')
     expect(r.text).toBe('nope: not found')
     expect(r.exit).toBe(127)
   })
 
-  // As the shells of a chat print it themselves.
-  it.each([
-    ['a\r\nb\r\n\r\nExit code: 0', 'a\r\nb', 0],
-    ['\nExit code: -1073741510\n[output truncated at 1 of 9 bytes]', '', -1073741510],
-    ['Exit code: 1\n\nExit code: 7\n[sandbox: writes are limited to the workspace (/w).]', 'Exit code: 1', 7],
-    ['Exit code: 1\nbye\n[exit 5]', 'Exit code: 1\nbye', 5],
-    ['Exit code: 1\nis what it printed', 'Exit code: 1\nis what it printed', undefined],
-  ])('reads the exit code the shell prints in %j', (output, text, exit) => {
-    expect(parseBashOutput(output)).toMatchObject({ text, exit })
+  // What the shell prints itself is up to the user, who has set it, and is not taken off.
+  it('leaves what the shell has printed as it is', () => {
+    const r = parseShellOutput('a\r\nb\r\n\r\nExit code: 7')
+    expect(r).toMatchObject({ text: 'a\r\nb\r\n\r\nExit code: 7', exit: undefined })
   })
 
   it('recognises a signal termination', () => {
-    const r = parseBashOutput('partial\n[terminated by signal]')
+    const r = parseShellOutput('partial\n[terminated by signal]')
     expect(r.text).toBe('partial')
     expect(r.signaled).toBe(true)
     expect(r.exit).toBeUndefined()
   })
 
   it('flags truncated output', () => {
-    const r = parseBashOutput('tail lines\n[output truncated at 1 of 9 bytes]\n[exit 0]')
+    const r = parseShellOutput('tail lines\n[output truncated at 1 of 9 bytes]\n[exit 0]')
     expect(r.truncated).toBe(true)
     expect(r.exit).toBe(0)
   })
@@ -204,9 +190,9 @@ describe('parseBashOutput', () => {
   // the truncation notice after it. Anchoring the exit match to end-of-string
   // lost the code on exactly these runs.
   it('still finds the exit code when a truncation notice follows it', () => {
-    const r = parseBashOutput(
+    const r = parseShellOutput(
       'tail lines\n[exit 2]\n[output truncated at 100 of 900 bytes; full output ' +
-        'written to /tmp/x. Use the read tool (with offset/limit) on that path to see the rest]'
+        'written to /tmp/x. Read that file in parts to see the rest]'
     )
     expect(r.exit).toBe(2)
     expect(r.truncated).toBe(true)
@@ -214,7 +200,7 @@ describe('parseBashOutput', () => {
   })
 
   it('surfaces the sandbox hint separately from the body', () => {
-    const r = parseBashOutput(
+    const r = parseShellOutput(
       "touch: cannot touch '/etc/x': Read-only file system\n[exit 1]\n" +
         '[sandbox: writes are limited to the workspace (/data/ws) and files under ' +
         'your home directory are not readable. Network access is disabled.]'
@@ -225,32 +211,19 @@ describe('parseBashOutput', () => {
     expect(r.sandboxNote).toContain('Network access is disabled')
   })
 
-  it('surfaces hook config notices separately from the body', () => {
-    const r = parseBashOutput(
-      'ok\n[exit 0]\n[hook config: Hook pre_tool_use matcher in /cfg/[x]/hooks.json ' +
-        'names `bash`, which matches nothing]\n[hook config: second]'
-    )
-    expect(r.exit).toBe(0)
-    expect(r.text).toBe('ok')
-    expect(r.configNotes).toEqual([
-      'Hook pre_tool_use matcher in /cfg/[x]/hooks.json names `bash`, which matches nothing',
-      'second',
-    ])
-  })
-
   it('has no sandbox note on an ordinary run', () => {
-    expect(parseBashOutput('ok\n[exit 0]').sandboxNote).toBeUndefined()
+    expect(parseShellOutput('ok\n[exit 0]').sandboxNote).toBeUndefined()
   })
 
   // A command that prints an exit-marker-shaped line must not shadow the real one.
   it('takes the last exit marker when the output echoes one', () => {
-    const r = parseBashOutput('log says [exit 0]\n[exit 3]')
+    const r = parseShellOutput('log says [exit 0]\n[exit 3]')
     expect(r.exit).toBe(3)
     expect(r.text).toBe('log says [exit 0]')
   })
 
   it('strips notices from a signalled run too', () => {
-    const r = parseBashOutput(
+    const r = parseShellOutput(
       'partial\n[terminated by signal]\n[sandbox: writes are limited to the workspace (X).]'
     )
     expect(r.signaled).toBe(true)
@@ -262,15 +235,15 @@ describe('parseBashOutput', () => {
 
   // Mid-run there is no marker yet; the body is whatever has arrived.
   it('leaves an unfinished run without an exit code', () => {
-    const r = parseBashOutput('still going')
+    const r = parseShellOutput('still going')
     expect(r.text).toBe('still going')
     expect(r.exit).toBeUndefined()
     expect(r.signaled).toBe(false)
   })
 
   it('handles a wrapped content payload and no output at all', () => {
-    expect(parseBashOutput({ content: 'hi\n[exit 0]' }).text).toBe('hi')
-    expect(parseBashOutput(undefined).text).toBe('')
-    expect(parseBashOutput(undefined).exit).toBeUndefined()
+    expect(parseShellOutput({ content: 'hi\n[exit 0]' }).text).toBe('hi')
+    expect(parseShellOutput(undefined).text).toBe('')
+    expect(parseShellOutput(undefined).exit).toBeUndefined()
   })
 })

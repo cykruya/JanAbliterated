@@ -46,7 +46,7 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             commands::sandbox_status,
             commands::copy_to_workspace,
             commands::execute_tool,
-            commands::cancel_thread_bash,
+            commands::cancel_thread_shell,
             commands::close_shell,
             commands::running_calls,
             commands::stop_call,

@@ -109,7 +109,6 @@ describe('prompt settings', () => {
       'prompt-shellLocal',
       'prompt-shellNotLocal',
       'prompt-shellAdministrator',
-      'note-subagentSaved',
       'tool-web_search',
     ])
       expect(screen.getByTestId(id)).toBeInTheDocument()

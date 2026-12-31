@@ -319,16 +319,16 @@
           "markdownDescription": "Denies the allow_localhost command without any pre-configured scope."
         },
         {
-          "description": "Enables the cancel_thread_bash command without any pre-configured scope.",
+          "description": "Enables the cancel_thread_shell command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-cancel-thread-bash",
-          "markdownDescription": "Enables the cancel_thread_bash command without any pre-configured scope."
+          "const": "allow-cancel-thread-shell",
+          "markdownDescription": "Enables the cancel_thread_shell command without any pre-configured scope."
         },
         {
-          "description": "Denies the cancel_thread_bash command without any pre-configured scope.",
+          "description": "Denies the cancel_thread_shell command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-cancel-thread-bash",
-          "markdownDescription": "Denies the cancel_thread_bash command without any pre-configured scope."
+          "const": "deny-cancel-thread-shell",
+          "markdownDescription": "Denies the cancel_thread_shell command without any pre-configured scope."
         },
         {
           "description": "Enables the check_shell command without any pre-configured scope.",
@@ -559,10 +559,10 @@
           "markdownDescription": "Denies the workspace_path command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for the agent tools plugin: the memories, and the built-in tools of chats\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-is-localhost-allowed`\n- `allow-allow-localhost`\n- `allow-is-git-allowed`\n- `allow-allow-git`\n- `allow-sandbox-status`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-cancel-thread-bash`\n- `allow-close-shell`\n- `allow-running-calls`\n- `allow-stop-call`\n- `allow-take-call-reports`",
+          "description": "Default permissions for the agent tools plugin: the memories, and the built-in tools of chats\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-is-localhost-allowed`\n- `allow-allow-localhost`\n- `allow-is-git-allowed`\n- `allow-allow-git`\n- `allow-sandbox-status`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-cancel-thread-shell`\n- `allow-close-shell`\n- `allow-running-calls`\n- `allow-stop-call`\n- `allow-take-call-reports`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for the agent tools plugin: the memories, and the built-in tools of chats\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-is-localhost-allowed`\n- `allow-allow-localhost`\n- `allow-is-git-allowed`\n- `allow-allow-git`\n- `allow-sandbox-status`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-cancel-thread-bash`\n- `allow-close-shell`\n- `allow-running-calls`\n- `allow-stop-call`\n- `allow-take-call-reports`"
+          "markdownDescription": "Default permissions for the agent tools plugin: the memories, and the built-in tools of chats\n#### This default permission set includes:\n\n- `allow-workspace-path`\n- `allow-thread-workspace-delete`\n- `allow-thread-workspace-sweep`\n- `allow-memory-list`\n- `allow-memory-read`\n- `allow-memory-write`\n- `allow-memory-catalog`\n- `allow-memory-delete`\n- `allow-tool-schemas`\n- `allow-check-shell`\n- `allow-is-localhost-allowed`\n- `allow-allow-localhost`\n- `allow-is-git-allowed`\n- `allow-allow-git`\n- `allow-sandbox-status`\n- `allow-copy-to-workspace`\n- `allow-execute-tool`\n- `allow-cancel-thread-shell`\n- `allow-close-shell`\n- `allow-running-calls`\n- `allow-stop-call`\n- `allow-take-call-reports`"
         }
       ]
     }

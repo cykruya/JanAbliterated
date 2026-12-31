@@ -8,7 +8,7 @@ import {
   memoryCatalog,
   memoryRead,
   copyToWorkspace,
-  cancelThreadBash,
+  cancelThreadShell,
   type SandboxStatus,
   type ToolImage,
   type Terminal,
@@ -224,7 +224,7 @@ export async function executeAgentTool(
  */
 export async function cancelAgentThreadBash(sessionId: string): Promise<void> {
   try {
-    await cancelThreadBash(sessionId)
+    await cancelThreadShell(sessionId)
   } catch (e) {
     console.warn('[agentTools] Failed to cancel session shells:', messageOf(e))
   }

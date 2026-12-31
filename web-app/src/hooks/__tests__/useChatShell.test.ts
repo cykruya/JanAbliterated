@@ -142,21 +142,6 @@ describe('useChatShell', () => {
     })
   })
 
-  it('knows a macro under the name it had before', async () => {
-    const shown = 'call "$(COMMANDFILE)$(COMMANDEXT)" <"$(TERMINATERESPONSE)"'
-    const old = shown.replace('TERMINATERESPONSE', 'EmptyFile')
-    const terminal = { ...DEFAULT_TERMINAL, prefix: old, commandExt: '.own' }
-    disk.set(
-      'setting-chat-shell',
-      JSON.stringify({ state: { terminal }, version: 2 })
-    )
-    await useChatShell.persist.rehydrate()
-    expect(useChatShell.getState().terminal).toEqual({
-      ...terminal,
-      prefix: shown,
-    })
-  })
-
   it('has the usual limits after an update that brings new ones', async () => {
     disk.set(
       'setting-chat-shell',
@@ -169,26 +154,12 @@ describe('useChatShell', () => {
     })
   })
 
-  // The switch was global before. Whoever turned it off keeps it off.
-  it.each([
-    [false, 'disabled'],
-    [true, 'appcontainer'],
-  ])('reads the old switch set to %s as %s', async (shellEnabled, mode) => {
-    disk.set(
-      'setting-chat-shell',
-      JSON.stringify({ state: { shellEnabled }, version: 0 })
-    )
-    await useChatShell.persist.rehydrate()
-    expect(useChatShell.getState()).toMatchObject({ mode, offThreads: {} })
-  })
-
-  it('is Windows PowerShell unless told otherwise, on Windows', () => {
+  it('is the first preset unless told otherwise, on Windows', () => {
     vi.stubGlobal('IS_WINDOWS', true)
     expect(chatTerminal()).toEqual(DEFAULT_TERMINAL)
-    expect(chatTerminal()?.shell).toBe('powershell.exe')
-    expect(chatTerminal()?.writeToFile).toBe(true)
-    useChatShell.getState().setTerminal({ shell: 'C:\\Git\\bash' })
-    expect(chatTerminal()).toEqual({ ...DEFAULT_TERMINAL, shell: 'C:\\Git\\bash' })
+    expect(chatTerminal()).toEqual(SHELL_PRESETS[0].terminal)
+    useChatShell.getState().setTerminal({ shell: 'C:\\x\\other' })
+    expect(chatTerminal()).toEqual({ ...DEFAULT_TERMINAL, shell: 'C:\\x\\other' })
     vi.stubGlobal('IS_WINDOWS', false)
     expect(chatTerminal()).toBeUndefined()
   })
@@ -203,13 +174,13 @@ describe('useChatShell', () => {
     }
   })
 
-  // Before, only cmd could have its commands in a file, by a macro that is gone.
-  it('takes the preset for a form that an earlier version has saved', async () => {
-    const restored = async (terminal: object, version = 1) => {
+  // The form had other fields, or other names for what is in there.
+  it('begins anew with the form that an earlier version has saved', async () => {
+    const restored = async (version: number) => {
       disk.set(
         'setting-chat-shell',
         JSON.stringify({
-          state: { mode: 'unrestricted', offThreads: {}, terminal },
+          state: { mode: 'unrestricted', offThreads: {}, terminal: own },
           version,
         })
       )
@@ -217,29 +188,9 @@ describe('useChatShell', () => {
       expect(useChatShell.getState().mode).toBe('unrestricted')
       return useChatShell.getState().terminal
     }
-    const preset = (id: string) =>
-      SHELL_PRESETS.find((preset) => preset.id === id)!.terminal
-    const old = { parameters: '/Q', postfix: 'call "$(BATCHFILE)"' }
-    expect(await restored({ ...old, shell: 'cmd' })).toEqual({
-      ...preset('cmd-file'),
-      shell: 'cmd',
-    })
-    const shell = '"D:\\Git\\bin\\BASH.exe"'
-    // This one is started by cmd.
-    const bash = preset('bash-file')
-    expect(bash.parameters).toContain('""$(ProgramFiles)\\Git\\bin\\bash.exe" ')
-    expect(await restored({ ...old, shell })).toEqual({
-      ...bash,
-      parameters: bash.parameters.replace(
-        '$(ProgramFiles)\\Git\\bin\\bash.exe',
-        'D:\\Git\\bin\\BASH.exe'
-      ),
-    })
-    const mine = { shell: 'nu.exe', prefix: 'a', terminator: 'x' }
-    expect(await restored(mine)).toEqual({ ...EMPTY_TERMINAL, ...mine })
-    // What this version has saved stays as it is.
-    const now = { ...preset('cmd-file'), postfix: 'mine', instructions: '' }
-    expect(await restored(now, 2)).toEqual(now)
+    const own = { ...DEFAULT_TERMINAL, shell: 'other' }
+    expect(await restored(2)).toEqual(DEFAULT_TERMINAL)
+    expect(await restored(3)).toEqual(own)
   })
 
   it('has the default shell with settings saved before there was a choice', async () => {

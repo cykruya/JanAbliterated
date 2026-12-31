@@ -90,7 +90,7 @@ this computer.
 
 ### Request Timeout
 
-How many seconds to wait for an answer of the model, 600 by default. Increase it for large models on slow hardware.
+How many seconds to wait for an answer of the model, 600 by default. `0` is no limit. Increase it for large models on slow hardware.
 
 ### Execute tools on server
 
@@ -113,6 +113,7 @@ On by default. Logs all requests and answers in detail, which helps to find out 
 - **401 Unauthorized:** the API key is missing from the `Authorization` header or wrong.
 - **403 Forbidden:** the host name is not in **Trusted Hosts**.
 - **404 Not Found:** the `model` in the request does not exist in JanAbliterated, or the URL is wrong (check the API prefix).
+- **An error of a provider:** JanAbliterated passes on what the provider says, and sends it all parameters of the request as they are.
 - **CORS error in a browser:** turn on **CORS**.
 - **The server does not start:** the port is in use, see
   [Troubleshooting](/docs/desktop/troubleshooting#port-1337-is-already-in-use).

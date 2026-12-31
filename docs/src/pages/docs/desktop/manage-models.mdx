@@ -82,7 +82,7 @@ it from the list and import it again.
 ### Set the capabilities
 
 Click the pencil next to a model to tell JanAbliterated what it can do: **Tools**, **Vision**, **Audio** and so on.
-Turn on **Tools** for a model that supports tool use; otherwise web search and MCP servers are not offered
+It finds out most of that itself at first; once you have set it, it stays as you want it. Turn on **Tools** for a model that supports tool use; otherwise web search and MCP servers are not offered
 to it.
 
 ### Start and stop
@@ -98,8 +98,10 @@ Click the trash icon next to a model, then **Remove from JanAbliterated**. The f
 ### Embedding models
 
 Embedding models turn text into numbers for searching attached and project files. JanAbliterated comes with a small
-one, **sentence-transformer-mini** (all-MiniLM-L6-v2). You can import another one and make it the default
-with the star next to it in the **Embedding Models** group.
+one, **sentence-transformer-mini** (all-MiniLM-L6-v2). It is the default at first. You can import
+another one and make it the default with the star next to it in the **Embedding Models** group. JanAbliterated uses the default and
+no other: if you delete it while there are several left, choose a new one. If you delete the last one, documents can no longer
+be searched.
 
 ## Cloud models
 

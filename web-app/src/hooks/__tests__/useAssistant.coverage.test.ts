@@ -78,7 +78,7 @@ describe('useAssistant - coverage', () => {
     expect(result.current.defaultAssistantId).toBe('a2')
   })
 
-  it('setAssistants should fallback to default when last used ID not found', () => {
+  it('setAssistants chooses none when the one used last is gone', () => {
     localStorage.setItem('last-used-assistant', 'nonexistent')
     const { result } = renderHook(() => useAssistant())
 
@@ -86,7 +86,7 @@ describe('useAssistant - coverage', () => {
       result.current.setAssistants([defaultAssistant] as any)
     })
 
-    expect(result.current.currentAssistant?.id).toBe('jan')
+    expect(result.current.currentAssistant).toBeUndefined()
   })
 
   it('setAssistants handles empty string last used ID', () => {
@@ -101,7 +101,7 @@ describe('useAssistant - coverage', () => {
     expect(result.current.currentAssistant).toBeUndefined()
   })
 
-  it('should delete current assistant and fallback to default', () => {
+  it('should delete the current assistant, and choose no other one', () => {
     const { result } = renderHook(() => useAssistant())
 
     const a2 = { id: 'a2', name: 'A2', avatar: '', description: '', instructions: '', created_at: 1, parameters: {} }
@@ -114,7 +114,7 @@ describe('useAssistant - coverage', () => {
       result.current.deleteAssistant('a2')
     })
 
-    expect(result.current.currentAssistant?.id).toBe('jan')
+    expect(result.current.currentAssistant).toBeUndefined()
   })
 
   it('should delete the default assistant and reset', () => {

@@ -184,26 +184,6 @@ describe('normalizeToolInputSchema', () => {
     expect(normalizeToolInputSchema(schema)).toEqual(schema)
   })
 
-  it('strips date/time/date-time format from string leaves', () => {
-    expect(
-      normalizeToolInputSchema({
-        type: 'object',
-        properties: {
-          start: { type: 'string', format: 'date-time' },
-          stop: { type: 'string', format: 'date' },
-          at: { type: 'string', format: 'time' },
-        },
-      })
-    ).toEqual({
-      type: 'object',
-      properties: {
-        start: { type: 'string' },
-        stop: { type: 'string' },
-        at: { type: 'string' },
-      },
-    })
-  })
-
   it('preserves harmless string formats', () => {
     expect(
       normalizeToolInputSchema({
@@ -218,24 +198,6 @@ describe('normalizeToolInputSchema', () => {
       properties: {
         id: { type: 'string', format: 'uuid' },
         url: { type: 'string', format: 'uri' },
-      },
-    })
-  })
-
-  it('strips pattern that uses PCRE shorthand escapes', () => {
-    expect(
-      normalizeToolInputSchema({
-        type: 'object',
-        properties: {
-          when: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
-          digit_class: { type: 'string', pattern: '[\\w]+' },
-        },
-      })
-    ).toEqual({
-      type: 'object',
-      properties: {
-        when: { type: 'string' },
-        digit_class: { type: 'string' },
       },
     })
   })
@@ -256,22 +218,16 @@ describe('normalizeToolInputSchema', () => {
     })
   })
 
-  it('strips broken format even when type is missing or non-string', () => {
-    expect(
-      normalizeToolInputSchema({
-        type: 'object',
-        properties: {
-          until: { format: 'date-time', description: 'iso end' },
-          nullable: { type: ['string', 'null'], format: 'date' },
-        },
-      })
-    ).toEqual({
+  it('leaves formats and patterns alone, which only one engine has trouble with', () => {
+    const schema = {
       type: 'object',
       properties: {
-        until: { type: 'string', description: 'iso end' },
-        nullable: { type: ['string', 'null'] },
+        start: { type: 'string', format: 'date-time' },
+        when: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+        nullable: { type: ['string', 'null'], format: 'date' },
       },
-    })
+    }
+    expect(normalizeToolInputSchema(schema)).toEqual(schema)
   })
 
   it('patches only underspecified nodes in mixed schemas', () => {
@@ -459,7 +415,7 @@ describe('buildLlamacppReasoningParams', () => {
 })
 
 describe('coalesceMessagesForAlternation', () => {
-  it('drops a failed turn instead of resending it inside the next question', () => {
+  it('joins a question without an answer with the next one', () => {
     const input = [
       userMsg('u1', 'failed question'),
       assistantMsg('a1', []),
@@ -468,21 +424,13 @@ describe('coalesceMessagesForAlternation', () => {
     const out = coalesceMessagesForAlternation(input)
     expect(out).toHaveLength(1)
     expect(out[0].id).toBe('u2')
-    expect(out[0].parts).toEqual([{ type: 'text', text: 'new question' }])
+    expect(out[0].parts).toEqual([
+      { type: 'text', text: 'failed question' },
+      { type: 'text', text: 'new question' },
+    ])
   })
 
-  it('keeps only the last of consecutive unanswered user messages', () => {
-    const input = [
-      userMsg('u1', 'q'),
-      assistantMsg('a1', [{ type: 'text', text: 'a' }] as UIMessage['parts']),
-      userMsg('u2', 'failed'),
-      userMsg('u3', 'next'),
-    ]
-    const out = coalesceMessagesForAlternation(input)
-    expect(out.map((m) => m.id)).toEqual(['u1', 'a1', 'u3'])
-  })
-
-  it("carries a dropped turn's attachments forward, but not its question", () => {
+  it("carries the attachments of such a question forward, too", () => {
     const image = {
       type: 'file',
       mediaType: 'image/png',
@@ -508,7 +456,7 @@ describe('coalesceMessagesForAlternation', () => {
     expect(out).toHaveLength(1)
     expect(out[0].id).toBe('u2')
     expect(out[0].parts).toEqual([
-      { type: 'text', text: docs },
+      { type: 'text', text: `failed question\n\n${docs}` },
       image,
       audio,
       { type: 'text', text: 'what is in it?' },

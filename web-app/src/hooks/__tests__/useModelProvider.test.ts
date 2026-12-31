@@ -129,7 +129,7 @@ describe('useModelProvider - displayName functionality', () => {
     expect(provider?.models[0].displayName).toBe('My Custom Model')
   })
 
-  it('should preserve user-controlled capabilities but always pick up engine-owned ones (vision/audio/embeddings) on refresh', () => {
+  it('should leave the capabilities alone that the user has set', () => {
     const { result } = renderHook(() => useModelProvider())
 
     act(() => {
@@ -174,7 +174,7 @@ describe('useModelProvider - displayName functionality', () => {
     })
 
     const provider = result.current.getProviderByName('llamacpp')
-    expect(provider?.models[0].capabilities).toEqual(['completion', 'vision'])
+    expect(provider?.models[0].capabilities).toEqual(['completion'])
     expect(
       (provider?.models[0] as { _userConfiguredCapabilities?: boolean })
         ._userConfiguredCapabilities
@@ -235,168 +235,5 @@ describe('useModelProvider - displayName functionality', () => {
     const provider = result.current.getProviderByName('llamacpp')
     expect(provider?.models[0].displayName).toBe('Custom Model Name')
     expect(provider?.models[0].id).toBe('test-model.gguf')
-  })
-})
-
-describe('useModelProvider migrations', () => {
-  it('migrates flash_attn setting to dropdown with default value', () => {
-    const persistApi = (useModelProvider as any).persist
-    const migrate = persistApi?.getOptions().migrate as
-      | ((state: unknown, version: number) => any)
-      | undefined
-
-    expect(migrate).toBeDefined()
-
-    const persistedState = {
-      providers: [
-        {
-          provider: 'llamacpp',
-          models: [],
-          settings: [
-            {
-              key: 'flash_attn',
-              controller_type: 'toggle',
-              controller_props: {
-                value: 'ON',
-              },
-            },
-          ],
-        },
-      ],
-      selectedProvider: 'llamacpp',
-      selectedModel: null,
-      deletedModels: [],
-    }
-
-    const migratedState = migrate!(persistedState, 5)
-    const flashAttnSetting = migratedState.providers[0].settings.find(
-      (setting: any) => setting.key === 'flash_attn'
-    )
-
-    expect(flashAttnSetting.controller_type).toBe('dropdown')
-    expect(flashAttnSetting.controller_props.value).toBe('auto')
-    expect(flashAttnSetting.controller_props.options).toEqual([
-      { name: 'Auto', value: 'auto' },
-      { name: 'On', value: 'on' },
-      { name: 'Off', value: 'off' },
-    ])
-  })
-
-  it('does not affect other providers during Mistral migration', () => {
-    const persistApi = (useModelProvider as any).persist
-    const migrate = persistApi?.getOptions().migrate as
-      | ((state: unknown, version: number) => any)
-      | undefined
-
-    expect(migrate).toBeDefined()
-
-    const persistedState = {
-      providers: [
-        {
-          provider: 'mistral',
-          models: [],
-          base_url: 'https://api.mistral.ai',
-          settings: [],
-        },
-        {
-          provider: 'openai',
-          models: [],
-          base_url: 'https://api.openai.com/v1',
-          settings: [],
-        },
-      ],
-      selectedProvider: 'mistral',
-      selectedModel: null,
-      deletedModels: [],
-    }
-
-    const migratedState = migrate!(persistedState, 8)
-
-    expect(migratedState.providers[0].base_url).toBe('https://api.mistral.ai/v1')
-    expect(migratedState.providers[1].base_url).toBe('https://api.openai.com/v1')
-  })
-
-  it('keeps the api_type of every remote provider, and gives one to the formerly built-in ones', () => {
-    const persistApi = (useModelProvider as any).persist
-    const migrate = persistApi?.getOptions().migrate as
-      | ((state: unknown, version: number) => any)
-      | undefined
-
-    expect(migrate).toBeDefined()
-
-    const persistedState = {
-      providers: [
-        {
-          provider: 'anthropic',
-          models: [],
-          base_url: 'https://api.anthropic.com/v1',
-          settings: [],
-        },
-        {
-          provider: 'openai',
-          models: [],
-          base_url: 'https://api.openai.com/v1',
-          settings: [],
-        },
-        {
-          provider: 'my-anthropic-proxy',
-          models: [],
-          api_type: 'anthropic',
-          base_url: 'https://proxy.example.com/v1',
-          settings: [],
-        },
-      ],
-      selectedProvider: 'anthropic',
-      selectedModel: null,
-      deletedModels: [],
-    }
-
-    const migratedState = migrate!(persistedState, 15)
-    const [anthropic, openai, customAnthropic] = migratedState.providers
-
-    expect(anthropic.api_type).toBe('anthropic')
-    expect(openai.api_type).toBe('openai')
-    // Pre-set api_type must round-trip untouched.
-    expect(customAnthropic.api_type).toBe('anthropic')
-  })
-
-  it('turns the formerly built-in remote providers into custom ones', () => {
-    const migrate = (useModelProvider as any).persist.getOptions().migrate
-    const { providers } = migrate(
-      {
-        providers: [
-          { provider: 'llamacpp', models: [], settings: [{ key: 'ctx' }] },
-          { provider: 'mlx', models: [], settings: [] },
-          {
-            provider: 'groq',
-            models: [{ id: 'm' }],
-            base_url: 'https://api.groq.com/openai/v1',
-            settings: [{ key: 'api-key', controller_props: { value: '' } }],
-          },
-          {
-            provider: 'mine',
-            models: [],
-            api_type: 'openai',
-            base_url: 'https://example.com/v1',
-            settings: [],
-          },
-        ],
-        deletedModels: [],
-      },
-      20
-    )
-    const [llamacpp, groq, mine] = providers
-
-    expect(providers).toHaveLength(3)
-    expect(llamacpp.legacy_built_in).toBeUndefined()
-    expect(llamacpp.settings).toEqual([{ key: 'ctx' }])
-    // Editable like any other, with what the user had.
-    expect(groq.legacy_built_in).toBe(true)
-    expect(groq.api_type).toBe('openai')
-    expect(groq.models).toEqual([{ id: 'm' }])
-    expect(
-      groq.settings.find((s: any) => s.key === 'base-url').controller_props.value
-    ).toBe('https://api.groq.com/openai/v1')
-    expect(mine.legacy_built_in).toBeUndefined()
   })
 })

@@ -173,7 +173,7 @@ shell:
 
 | Field | Meaning |
 | --- | --- |
-| **Shell** | The program: its name, if Windows finds it by that, or its full path |
+| **Shell** | The program: its full path, or its name, which is then looked for in the folders of `PATH` and nowhere else |
 | **Parameters** | What it is started with |
 | **Initialize** | What JanAbliterated sends to the shell once, when it has started and before the first command |
 | **Write commands to file** | Whether each command is written to a file instead of being sent to the shell, see [below](#commands-in-a-file) |
@@ -356,6 +356,8 @@ container run without asking.
 ## Good to know
 
 - Commands start in the chat's scratch folder in the [JanAbliterated Data Folder](/docs/desktop/data-folder), in every mode.
+- Commands get all environment variables of JanAbliterated, so `PATH` is the one you know. In the app container, they only get those
+  that Windows and most programs need, as others may contain keys or passwords.
 - Commands have no window and nobody can type into them. A program that waits for input does not continue.
 - **Stop** ends a running command together with the programs that were started in this shell.
 - As TrustedInstaller, `whoami` shows `nt authority\system`: TrustedInstaller is a group this account then
@@ -367,6 +369,7 @@ container run without asking.
 
 - **"The command was not run, because the shell …"**: the shell did not start, or the Terminator did not appear after its
   start. The message shows what the shell printed. Choose a preset again, or check **Postfix** and **Terminator**.
+- **"… was not found in the folders of PATH"**: enter the full path of the program as **Shell**.
 - **The button is missing**: check that the mode is not **Disabled** and that **Tools** is turned on for the model.
 - **A download fails in the app container**: turn on **Allow internet access**, and for an address in your own network
   or on this computer **Allow access to the local network and this computer**.

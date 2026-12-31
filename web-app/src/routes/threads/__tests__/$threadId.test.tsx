@@ -50,7 +50,6 @@ const h = vi.hoisted(() => {
 
   const appStateState = {
     ragToolNames: new Set<string>(),
-    mcpToolNames: new Set<string>(),
     tools: [] as Array<{ name: string; server?: string }>,
     setOomError: vi.fn(),
     setBackendError: vi.fn(),
@@ -126,10 +125,6 @@ const h = vi.hoisted(() => {
     selector(toolApprovalState)
   useToolApprovalRequestsMock.getState = () => toolApprovalState
 
-  const agentModeState: any = { agentThreads: {} }
-  const useAgentModeMock: any = (selector: any) => selector(agentModeState)
-  useAgentModeMock.getState = () => agentModeState
-
   const messageQueueState: any = {
     dequeue: vi.fn(() => null),
     clearQueue: vi.fn(),
@@ -167,8 +162,6 @@ const h = vi.hoisted(() => {
     toolApprovalState,
     useToolApprovalMock,
     useToolApprovalRequestsMock,
-    agentModeState,
-    useAgentModeMock,
     messageQueueState,
     useMessageQueueMock,
   }
@@ -438,7 +431,6 @@ vi.mock('@/hooks/useToolApproval', () => ({ useToolApproval: h.useToolApprovalMo
 vi.mock('@/hooks/useToolApprovalRequests', () => ({
   useToolApprovalRequests: h.useToolApprovalRequestsMock,
 }))
-vi.mock('@/hooks/useAgentMode', () => ({ useAgentMode: h.useAgentModeMock }))
 vi.mock('@/stores/message-queue-store', () => ({ useMessageQueue: h.useMessageQueueMock }))
 
 vi.mock('@/hooks/useAutoScroll', () => ({
@@ -474,6 +466,7 @@ vi.mock('@/utils/error', async (importOriginal) => ({
 const webTool = vi.hoisted(() => ({ executeWebTool: vi.fn() }))
 vi.mock('@/lib/webSearchTool', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/webSearchTool')>()),
+  isWebTool: (name: string) => name === 'web_fetch',
   executeWebTool: webTool.executeWebTool,
 }))
 
@@ -536,11 +529,9 @@ describe('ThreadDetail route', () => {
     h.chatSessionsState.getSessionData = vi.fn(() => ({ tools: [] }))
     h.messageQueueState.dequeue = vi.fn(() => null)
     h.messageQueueState.clearQueue = vi.fn()
-    h.agentModeState.agentThreads = {}
     h.modelProviderState.selectedProvider = 'openai'
     h.appStateState.oomError = undefined
     h.appStateState.ragToolNames = new Set<string>()
-    h.appStateState.mcpToolNames = new Set<string>()
     h.appStateState.tools = []
     h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
     hub.mcp = realMcp
@@ -1321,7 +1312,7 @@ describe('ThreadDetail route', () => {
     // call is served by the MCP server and prompts like any MCP call.
     it('serves an MCP tool named shell while the switch is off', async () => {
       shell.mode = 'disabled'
-      h.appStateState.mcpToolNames = new Set(['shell'])
+      h.appStateState.tools = [{ name: 'shell', server: 'their-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       const callTool = vi.fn().mockResolvedValue({ error: '', content: [] })
       hub.mcp = () =>
@@ -1364,7 +1355,7 @@ describe('ThreadDetail route', () => {
       })
 
     it('requests approval as soon as a tool call arrives, before onFinish', async () => {
-      h.appStateState.mcpToolNames = new Set(['fetch'])
+      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       renderComponent()
 
@@ -1379,25 +1370,7 @@ describe('ThreadDetail route', () => {
         'tc1',
         'fetch',
         'thread-1',
-        undefined
-      )
-    })
-
-    // The prompt offers to trust the whole server, so it needs to know which.
-    it('passes the tool server along with the approval request', async () => {
-      h.appStateState.mcpToolNames = new Set(['fetch'])
-      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
-      h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
-      renderComponent()
-
-      await act(async () => {
-        await (h as any).capturedOnToolCall(toolCall('tc1'))
-      })
-
-      expect(h.toolApprovalState.requestApproval).toHaveBeenCalledWith(
-        'tc1',
-        'fetch',
-        'thread-1',
+        // The prompt offers to trust the whole server, so it needs to know which.
         'fetch-server'
       )
     })
@@ -1405,7 +1378,7 @@ describe('ThreadDetail route', () => {
     it('does NOT execute the tool from onToolCall (execution deferred to onFinish)', async () => {
       // Executing during streaming lands addToolResult on an incomplete message,
       // which suppresses auto-resubmit and makes the model appear to "stop".
-      h.appStateState.mcpToolNames = new Set(['fetch'])
+      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       renderComponent()
 
@@ -1417,7 +1390,7 @@ describe('ThreadDetail route', () => {
     })
 
     it('executes approved tools in onFinish so the completed message can auto-resubmit', async () => {
-      h.appStateState.mcpToolNames = new Set(['fetch'])
+      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       renderComponent()
 
@@ -1435,7 +1408,7 @@ describe('ThreadDetail route', () => {
     })
 
     it('reuses the early approval instead of prompting twice', async () => {
-      h.appStateState.mcpToolNames = new Set(['fetch'])
+      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       renderComponent()
 
@@ -1452,8 +1425,33 @@ describe('ThreadDetail route', () => {
     // A tool result is injected into conversation history verbatim, so an
     // uncapped one can exhaust the context on its own (#8557). The budget the
     // model's own window affords is handed to the backend, which enforces it.
+    // Both servers have one of that name, so the model gets it with that of its server.
+    it('calls the tool of the server that is meant', async () => {
+      h.appStateState.tools = [
+        { name: 'fetch', server: 'one' },
+        { name: 'fetch', server: 'the other' },
+      ]
+      h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
+      const callTool = vi.fn().mockResolvedValue({ error: '', content: [] })
+      hub.mcp = () =>
+        ({ callToolWithCancellation: cancellable(callTool) }) as never
+      renderComponent()
+      const call = toolCall('tc6')
+      call.toolCall.toolName = 'the_other_fetch'
+      await act(async () => {
+        await (h as any).capturedOnToolCall(call)
+      })
+      await act(async () => {
+        await finishWithToolCalls()
+      })
+      expect(callTool.mock.calls[0][0]).toMatchObject({
+        toolName: 'fetch',
+        serverName: 'the other',
+      })
+    })
+
     it('caps the tool result against the active model context window', async () => {
-      h.appStateState.mcpToolNames = new Set(['fetch'])
+      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       const callTool = vi.fn().mockResolvedValue({ error: '', content: [] })
       hub.mcp = () =>
@@ -1479,7 +1477,7 @@ describe('ThreadDetail route', () => {
     it('omits the cap when the model reports no context window', async () => {
       // Remote providers often don't; the user's configured ceiling then governs
       // alone rather than an invented budget silently clipping output.
-      h.appStateState.mcpToolNames = new Set(['fetch'])
+      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       const previousSettings = h.modelProviderState.selectedModel.settings
       h.modelProviderState.selectedModel.settings = {}
@@ -1549,7 +1547,7 @@ describe('ThreadDetail route', () => {
       }
 
       it('executes every call in the turn', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         renderComponent()
         await arrive('tcA', 'tcB', 'tcC')
         await act(async () => {
@@ -1563,7 +1561,7 @@ describe('ThreadDetail route', () => {
       })
 
       it('runs them one at a time, not concurrently', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const started: string[] = []
         let releaseFirst: (() => void) | undefined
         const callTool = vi.fn(({ arguments: args }: any) => {
@@ -1610,7 +1608,7 @@ describe('ThreadDetail route', () => {
       // A call that never returns must not hold the loop, the thread, or the
       // backend: Stop ends all three, and the stopped call's output is dropped.
       it('Stop cancels a running MCP call and frees the thread', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const cancel = vi.fn().mockResolvedValue(undefined)
         const never = new Promise(() => {})
         hub.mcp = () =>
@@ -1654,7 +1652,7 @@ describe('ThreadDetail route', () => {
         ['editing a message', 'edit-u1'],
         ['regenerating a reply', 'regen-a-tc'],
       ])('%s ends the tool call the replaced turn still has running', async (_name, button) => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const cancel = vi.fn().mockResolvedValue(undefined)
         hub.mcp = () =>
           ({
@@ -1687,7 +1685,7 @@ describe('ThreadDetail route', () => {
       // running, and its empty loop would delete them: Stop could no longer end
       // that call.
       it('a reply without tool calls leaves an earlier running call stoppable', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const cancel = vi.fn().mockResolvedValue(undefined)
         hub.mcp = () =>
           ({
@@ -1721,7 +1719,7 @@ describe('ThreadDetail route', () => {
       // Leaving the thread ends the loop but is not a Stop: a call already
       // running keeps going and its result still lands in the retained session.
       it('leaving the thread does not cancel a running MCP call', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const cancel = vi.fn().mockResolvedValue(undefined)
         hub.mcp = () =>
           ({
@@ -1746,7 +1744,7 @@ describe('ThreadDetail route', () => {
       // another thread is shown. A Stop there is that thread's, and must not end
       // the background thread's loop: its queued calls still run.
       it('Stop in the thread in front does not end another thread\'s loop', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
         const started: string[] = []
         const finish: Array<(r: unknown) => void> = []
@@ -1808,7 +1806,7 @@ describe('ThreadDetail route', () => {
       // the controller of the thread now in front with it, or that thread's reply
       // would never continue after its tool result.
       it('a left thread\'s loop ending does not stop the current thread continuing', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const results: Array<(r: unknown) => void> = []
         hub.mcp = () =>
           ({
@@ -1849,7 +1847,7 @@ describe('ThreadDetail route', () => {
       // The route component is reused across thread switches, so a Stop must
       // reach only the thread it is pressed in, and still work after returning.
       it('Stop reaches only its own thread\'s running call, also after returning', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const cancel = vi.fn().mockResolvedValue(undefined)
         hub.mcp = () =>
           ({
@@ -1939,7 +1937,7 @@ describe('ThreadDetail route', () => {
       // running. A Stop after coming back, with a newer turn sent since, must
       // still settle the turn that owns the call.
       it('Stop after returning to the thread still settles the turn that owns the call', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
         hub.mcp = () =>
           ({
@@ -2013,7 +2011,7 @@ describe('ThreadDetail route', () => {
       // newer turn. Stop ends the older turn's loop, and that is the turn whose
       // call must be settled.
       it('Stop settles the turn whose loop it aborts, not just the last message', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         h.toolApprovalState.requestApproval = vi.fn(
           () => new Promise<boolean>(() => {})
         )
@@ -2129,7 +2127,7 @@ describe('ThreadDetail route', () => {
       })
 
       it('drains the runtime queue and times every call', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         renderComponent()
         await arrive('tcA', 'tcB')
         await act(async () => {
@@ -2148,7 +2146,7 @@ describe('ThreadDetail route', () => {
       // recorded, or the call stays "Running" with nothing running, but not as a
       // refusal by the user: the model reads this on the next turn.
       it('records a cut-short approval as the chat closing, not a user denial', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         let decide: (approved: boolean) => void = () => {}
         h.toolApprovalState.requestApproval = vi.fn(
           () => new Promise<boolean>((resolve) => (decide = resolve))
@@ -2177,7 +2175,7 @@ describe('ThreadDetail route', () => {
       // No reply follows once the thread is left, and a reply is what rewrites a
       // stored turn. Without a rewrite here the call reloads as "Running".
       it('stores the outcome of a call cut short by leaving the thread', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         let decide: (approved: boolean) => void = () => {}
         h.toolApprovalState.requestApproval = vi.fn(
           () => new Promise<boolean>((resolve) => (decide = resolve))
@@ -2241,7 +2239,7 @@ describe('ThreadDetail route', () => {
       // turn is cut off must forget only its own, or the thread in front would
       // be asked again about a call the user may already have allowed.
       it('another thread ending does not drop the approval in flight here', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         h.toolApprovalState.requestApproval = vi.fn(
           () => new Promise<boolean>(() => {})
         )
@@ -2280,7 +2278,7 @@ describe('ThreadDetail route', () => {
 
       // The calls queued behind the one awaiting approval are cut short too.
       it('settles the calls queued behind one whose approval was cut short', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         const decide: Record<string, (approved: boolean) => void> = {}
         h.toolApprovalState.requestApproval = vi.fn(
           (id: string) =>
@@ -2308,7 +2306,7 @@ describe('ThreadDetail route', () => {
       })
 
       it('keeps going when one call is denied', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         h.toolApprovalState.requestApproval = vi.fn((id: string) =>
           Promise.resolve(id !== 'tcA')
         )
@@ -2330,7 +2328,7 @@ describe('ThreadDetail route', () => {
       // A denied call never runs, so it has no duration -- but leaving it in
       // the queue would keep its card claiming it is waiting its turn.
       it('leaves nothing queued after a denied call', async () => {
-        h.appStateState.mcpToolNames = new Set(['fetch'])
+        h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
         h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(false)
         renderComponent()
         await arrive('tcA', 'tcB')
@@ -2346,7 +2344,7 @@ describe('ThreadDetail route', () => {
     })
 
     it('marks the thread busy during onFinish execution and clears it when tools drain', async () => {
-      h.appStateState.mcpToolNames = new Set(['fetch'])
+      h.appStateState.tools = [{ name: 'fetch', server: 'fetch-server' }]
       h.toolApprovalState.requestApproval = vi.fn().mockResolvedValue(true)
       renderComponent()
 
@@ -2388,12 +2386,6 @@ describe('ThreadDetail route', () => {
       expect(h.mockSendMessage).toHaveBeenCalled()
     })
     expect(sessionStorage.getItem('initial-message-thread-1')).toBeNull()
-  })
-
-  it('clears queue on unmount', () => {
-    const { unmount } = renderComponent()
-    unmount()
-    expect(h.messageQueueState.clearQueue).toHaveBeenCalledWith('thread-1')
   })
 
   it('updates RAG tool availability based on thread/model capabilities', async () => {

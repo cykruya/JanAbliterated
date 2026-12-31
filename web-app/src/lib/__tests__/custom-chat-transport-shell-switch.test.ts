@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/agentTools', () => ({
+  SHELL_TOOL: 'shell',
   RUNNING_CALL_TOOL: 'running_call',
   getAgentToolSchemas: h.schemas,
   sandboxEnforces: () => h.sandbox,
@@ -63,9 +64,6 @@ vi.mock('@/lib/extension', () => ({
 }))
 vi.mock('@/lib/mcp-orchestrator', () => ({
   mcpOrchestrator: { getRelevantTools: vi.fn() },
-}))
-vi.mock('@/lib/mcp-router-model-filter', () => ({
-  isRouterModelSelectable: () => false,
 }))
 vi.mock('../model-factory', () => ({
   ModelFactory: { createModel: vi.fn() },

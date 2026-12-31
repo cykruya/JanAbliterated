@@ -36,7 +36,7 @@ Values you leave empty use the default of the engine or of the model file.
 
 | Setting | What it does | Hints |
 | --- | --- | --- |
-| **Context Size** | How much text the model remembers | Larger remembers more of the conversation but needs more memory. The default is 8192 |
+| **Context Size** | How much text the model remembers | Larger remembers more of the conversation but needs more memory. If it is empty, it is 8192, or with **Fit** as much as there is room for |
 | **GPU Layers** | How much of the model runs on the graphics card | Empty is automatic, `0` uses only the processor. Reduce it if you run out of graphics memory |
 | **Temperature** | How varied the answers are | 0.1-0.3 for focused, consistent answers, 0.7-1.0 for creative ones |
 | **Top K** | How many candidates for the next word are considered | 20-40 is more focused, 80-100 more varied |
@@ -72,8 +72,7 @@ The sampling button in the chat input opens more parameters for the current chat
 - **Advanced samplers**: Mirostat, DRY, XTC, Dynamic Temperature and others
 
 <Callout type="info">
-All of them work with local models. Providers with the Anthropic API format get only the ones it has. Servers with the
-OpenAI format get everything you set and may ignore or reject what they do not know.
+All of them work with local models. Other servers get everything you set, and may ignore or reject what they do not know.
 </Callout>
 
 ## Hardware Settings

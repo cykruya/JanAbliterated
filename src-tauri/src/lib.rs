@@ -166,7 +166,7 @@ async fn handle_graceful_exit<R: tauri::Runtime>(
     exit_code: i32,
 ) {
     use std::sync::atomic::Ordering;
-    // Reap any still-running agent bash command trees before we tear down, so
+    // Reap the shells that still run before we tear down, so
     // no shell (or child it spawned) outlives the app.
     tauri_plugin_agent_tools::tools::session::close_all();
     let mut emitted = false;

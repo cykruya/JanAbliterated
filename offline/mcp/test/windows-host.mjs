@@ -47,8 +47,15 @@ const accounts = {
   "ssh admin by password": { HOST: address, USER: "ssh admin", PASSWORD: password },
   "ssh admin by key": { HOST: "admin-by-key" },
 };
-const start = (settings) => {
-  const all = { MODEL_DECIDES: "false", HOST: "", USER: "", PASSWORD: "", SHELL: "powershell.exe", LOCAL_FOLDERS: local, ...settings };
+const presets = JSON.parse(fs.readFileSync(path.join(here, "../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json"), "utf8"));
+/** A preset as the settings page saves it. */
+const formOf = (preset) => {
+  const { id, name, ...form } = presets.find((one) => one.id === preset);
+  return Object.fromEntries(Object.entries(form).map(([field, value]) => [field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase(), [].concat(value).join("\n")]));
+};
+/** With the first preset, or another form, which is all that is set of it. */
+const start = (settings, form = formOf("powershell-file")) => {
+  const all = { MODEL_DECIDES: "false", HOST: "", USER: "", PASSWORD: "", LOCAL_FOLDERS: local, ...form, ...settings };
   const env = Object.fromEntries(Object.entries(all).map(([name, value]) => [`SSH_REMOTE_MCP_${name}`, value]));
   return new Client(path.resolve(options.node), [path.resolve(options.server)], { env, cwd: local });
 };
@@ -209,27 +216,6 @@ async function useHost(server, account) {
     await server.call("ssh_download", { remote_path: at("one.bin"), local_path: here("one.bin") });
     assert.ok(fs.readFileSync(here("one.bin")).equals(data));
   });
-  await test("starts a job that goes on without the connection", async () => {
-    const job = JSON.parse(await server.call("ssh_bg_start", { cwd: remote, command: "'开始'; 1..12 | ForEach-Object { \"line $_\"; Start-Sleep 1 }; cmd /c 'echo 结束 & exit 5'" }));
-    await sleep(1500);
-    const early = JSON.parse(await server.call("ssh_bg_status", { job_id: job.jobId }));
-    assert.equal(early.running, true, JSON.stringify(early));
-    await server.call("ssh_disconnect", {});
-    await sleep(16_000);
-    const { running, output } = JSON.parse(await server.call("ssh_bg_status", { job_id: job.jobId }));
-    assert.equal(running, false);
-    assert.match(output, /^开始[^]*line 12[^]*结束\s+Exit code: 5\s+$/);
-  });
-  await test("ends a job with what it started", async () => {
-    const before = await pings(server);
-    const added = async () => (await pings(server)).filter((id) => !before.includes(id));
-    const job = JSON.parse(await server.call("ssh_bg_start", { cwd: "~", command: "cmd /c 'ping -n 60 127.0.0.1 & rem'" }));
-    await sleep(3000);
-    assert.equal((await added()).length, 1);
-    await server.call("ssh_bg_kill", { job_id: job.jobId });
-    await sleep(1000);
-    assert.deepEqual(await added(), []);
-  });
 }
 
 const node = execFileSync(options.node, ["--version"], { encoding: "utf8" }).trim();
@@ -263,48 +249,42 @@ await test("connects with the password the model gives", async () => {
 console.log("\nOther shells");
 const node12 = path.resolve(options.node);
 const inShells = {
-  "cmd.exe": {
+  "cmd-file": {
     says: "@echo off\necho a \"b\" 中文 é ^& %%PATH%%\nfor %%i in (1 2) do echo %%i\necho 错误 1>&2\nexit /b 7",
     output: 'a "b" 中文 é & %PATH%\n1\n2',
     keeps: ["@set JAN_TEST=一& cd /d C:\\Windows", "@echo %JAN_TEST% %CD%", "一 C:\\Windows"],
     waits: ["@ping -n 60 127.0.0.1\n@echo went on", "@for /l %%i in (0,0,1) do @rem"],
   },
-  "C:\\Program Files\\Git\\bin\\bash.exe": {
+  "bash-file": {
     says: "cat; echo 'a \"b\" 中文 é' '%PATH%'\nfor i in 1 2; do\n  echo $i\ndone\necho 错误 >&2\n(exit 7)",
     output: 'a "b" 中文 é %PATH%\n1\n2',
     keeps: ["jan_test=一; cd /c/Windows", "echo $jan_test $PWD", "一 /c/Windows"],
     waits: ["ping -n 60 127.0.0.1; echo went on", "sleep 60; echo went on", "while :; do :; done"],
   },
-  "pwsh.exe": {
+  "pwsh-file": {
     says: "'a \"b\" 中文 é %PATH%'\nforeach ($i in 1..2) {\n  $i\n}\n[Console]::Error.WriteLine('错误')\n$PSVersionTable.PSVersion.Major -gt 5 && $(exit 7)",
     output: 'a "b" 中文 é %PATH%\n1\n2\nTrue',
     keeps: ["$JanTest = '一'; cd C:\\Windows", "\"$JanTest $PWD\"", "一 C:\\Windows"],
     waits: ["ping -n 60 127.0.0.1; 'went on'", "Start-Sleep 60; 'went on'"],
   },
-  "python.exe": {
+  "python-file": {
     says: "import os, sys\nprint('a \"b\" 中文 é', '%PATH%')\nfor i in 1, 2:\n    print(i)\nsys.stdout.flush()\nprint('错误', file=sys.stderr, flush=True)\nos._exit(7)",
     output: 'a "b" 中文 é %PATH%\n1\n2',
     keeps: ["import os; jan_test = '一'; os.chdir('C:/Windows')", "print(jan_test, os.getcwd())", "一 C:\\Windows"],
     waits: ["import subprocess; subprocess.run('ping -n 60 127.0.0.1'); print('went on')", "import time; time.sleep(60); print('went on')"],
   },
-  [`"${node12}"`]: { says: "console.log('a \"b\" 中文 é', '%PATH%');\nconsole.error('错误');\nprocess.exit(7)", output: 'a "b" 中文 é %PATH%' },
+  // Anything that runs what it reads.
+  "Node.js": { form: { SHELL: `"${node12}"` }, says: "console.log('a \"b\" 中文 é', '%PATH%');\nconsole.error('错误');\nprocess.exit(7)", output: 'a "b" 中文 é %PATH%' },
 };
-for (const [shell, { says, output, keeps, waits = [] }] of Object.entries(inShells)) {
-  const server = start({ ...accounts["ssh admin by password"], SHELL: shell });
+for (const [shell, { form, says, output, keeps, waits = [] }] of Object.entries(inShells)) {
+  const server = start(accounts["ssh admin by password"], form || formOf(shell));
   await server.initialize();
-  await test(`runs commands and jobs in ${shell}`, async () => {
+  await test(`runs commands in ${shell}`, async () => {
     const isRight = ({ code, out, text }) => {
       const lines = out.split("\n");
       assert.deepEqual([code, lines.filter((line) => line.trim() !== "错误").join("\n"), lines.length], ["7", output, output.split("\n").length + 1], text);
     };
     isRight(await exec(server, says));
-    const { jobId: job_id } = JSON.parse(await server.call("ssh_bg_start", { cwd: "~", command: says }));
-    let job;
-    for (let i = 0; i < 40 && (!job || job.running); i++) {
-      await sleep(500);
-      job = JSON.parse(await server.call("ssh_bg_status", { job_id }));
-    }
-    isRight({ ...parts(job.output), ...(job.exitCode === undefined ? {} : { code: String(job.exitCode) }), text: JSON.stringify(job) });
   });
   if (keeps) {
     await test(`keeps ${shell}, and stops commands there with Ctrl+C`, async () => {
@@ -326,7 +306,6 @@ for (const [shell, { says, output, keeps, waits = [] }] of Object.entries(inShel
   await server.kill();
 }
 console.log("\nLine by line");
-const presets = JSON.parse(fs.readFileSync(path.join(here, "../../../src-tauri/plugins/tauri-plugin-agent-tools/shell-presets.json"), "utf8"));
 /** By preset: two commands and what they print, one that takes long, with a line after it. */
 const typed = {
   powershell: [["$x = '中 é'\nif ($true) {\n  'in'\n}\nelse {\n  'no'\n}", "in"], ["$x; cmd /c exit 7", "中 é", "7"], "ping -n 60 127.0.0.1 >$null\n'on'"],
@@ -337,9 +316,7 @@ const typed = {
 };
 for (const [preset, [first, second, long]] of Object.entries(typed)) {
   await test(`runs commands as if they were typed: ${preset}`, async () => {
-    const { id, name, ...form } = presets.find((one) => one.id === preset);
-    const settings = Object.entries(form).map(([field, value]) => [field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase(), [].concat(value).join("\n")]);
-    const server = start({ ...accounts["ssh-user by password"], ...Object.fromEntries(settings) });
+    const server = start(accounts["ssh-user by password"], formOf(preset));
     await server.initialize();
     for (const [command, output, code = "0"] of [first, second]) {
       const is = await exec(server, command);
@@ -353,7 +330,7 @@ for (const [preset, [first, second, long]] of Object.entries(typed)) {
 }
 
 await test("ends the output where the shell shows the terminator", async () => {
-  const server = start({ ...accounts["ssh-user by password"], SHELL: "cmd.exe", LINE_END: "crlf", POSTFIX: "@echo on\nrem $(RNG)", TERMINATOR: "$(RNG)" });
+  const server = start(accounts["ssh-user by password"], { SHELL: "cmd.exe", LINE_END: "crlf", POSTFIX: "@echo on\nrem $(RNG)", TERMINATOR: "$(RNG)" });
   await server.initialize();
   assert.match(await server.call("ssh_exec", { command: "set x=5" }), /^\[new shell\]\nset x=5\n[^]*>rem\s*$/);
   assert.match(await server.call("ssh_exec", { command: "echo [%x%]" }), /^echo \[%x%\]\n\[5\]\n[^]*>rem\s*$/);
@@ -368,33 +345,17 @@ await test("says that a shell is not there", async () => {
 });
 console.log("\nWithout ssh-bridge");
 {
-  const formOf = (id) => {
-    const { name, ...form } = presets.find((preset) => preset.id === id);
-    return Object.fromEntries(Object.entries(form).map(([field, value]) => [field === "commandExt" ? "COMMANDEXT" : field.replace(/[A-Z]/g, "_$&").toUpperCase(), [].concat(value).join("\n")]));
-  };
-  for (const [id, set, tell, wait] of [
-    ["powershell-file", "$x = 'a  b'; cd C:\\Windows", "\"$x $PWD\"", "'begun'; ping -n 60 127.0.0.1; 'no'"],
-    ["cmd-file", "@set x=a  b& cd /d C:\\Windows", "@echo %x% %CD%", "@echo begun\n@ping -n 60 127.0.0.1\n@echo no"],
-    ["bash-file", "x='a  b'; cd /c/Windows", "echo \"$x C:\\\\Windows\"", "echo begun; ping -n 60 127.0.0.1; echo no"],
-  ]) {
-    await test(`has two channels for ${id}`, async () => {
-      const server = start({ ...accounts["ssh admin by password"], ...formOf(id), CONNECTION: "two-channels" });
-      await server.initialize();
-      try {
-        assert.deepEqual(await exec(server, set).then(({ isNew, code }) => [isNew, code]), [true, "0"]);
-        assert.equal((await exec(server, tell)).out, "a  b C:\\Windows");
-        const text = await server.callError("ssh_exec", { command: wait, timeout_seconds: 3 });
-        assert.match(text, /was stopped with Ctrl\+C[^]*begun/);
-        assert.doesNotMatch(text, /^no\r?$/m);
-        assert.equal((await exec(server, tell)).out, "a  b C:\\Windows");
-        assert.deepEqual(await exec(server, "exit 5").then(({ code, hasEnded }) => [code, hasEnded]), ["5", true]);
-      } finally {
-        await server.kill();
-      }
-    });
-  }
+  await test("says that there are no two channels on Windows", async () => {
+    const server = start({ ...accounts["ssh admin by password"], CONNECTION: "two-channels" });
+    await server.initialize();
+    assert.match(await server.callError("ssh_exec", { command: "1" }), /cannot run this one there without ssh-bridge/);
+    // The files are there all the same.
+    await server.call("ssh_write", { path: "a.txt", content: "x", overwrite: true });
+    assert.match(await server.call("ssh_ls", { path: "." }), /a\.txt/);
+    await server.kill();
+  });
   await test("has one terminal, whatever that looks like", async () => {
-    const server = start({ ...accounts["ssh admin by password"], ...formOf("cmd"), CONNECTION: "terminal" });
+    const server = start({ ...accounts["ssh admin by password"], CONNECTION: "terminal" }, formOf("cmd"));
     await server.initialize();
     try {
       await exec(server, "set x=5");
@@ -427,6 +388,7 @@ const shells = {
   "cmd.exe": null,
   "Windows PowerShell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   "PowerShell 7": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+  "Git Bash": "C:\\Program Files\\Git\\bin\\bash.exe",
 };
 for (const [shell, file] of Object.entries(shells)) {
   if (file) execFileSync("reg", ["add", "HKLM\\SOFTWARE\\OpenSSH", "/v", "DefaultShell", "/d", file, "/f"]);

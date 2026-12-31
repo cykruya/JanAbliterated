@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   getProviderTitle,
-  getReadableLanguageName,
   toGigabytes,
   formatBytes,
   formatMegaBytes,
@@ -16,27 +15,6 @@ describe('getProviderTitle', () => {
       expect(getProviderTitle(name)).toBe(name)
     }
     expect(getProviderTitle('llamacpp')).toBe('Llama.cpp')
-  })
-})
-
-describe('getReadableLanguageName', () => {
-  it('returns full language names for known languages', () => {
-    expect(getReadableLanguageName('js')).toBe('JavaScript')
-    expect(getReadableLanguageName('ts')).toBe('TypeScript')
-    expect(getReadableLanguageName('jsx')).toBe('React JSX')
-    expect(getReadableLanguageName('py')).toBe('Python')
-    expect(getReadableLanguageName('cpp')).toBe('C++')
-    expect(getReadableLanguageName('yml')).toBe('YAML')
-  })
-
-  it('capitalizes first letter for unknown languages', () => {
-    expect(getReadableLanguageName('rust')).toBe('Rust')
-    expect(getReadableLanguageName('unknown')).toBe('Unknown')
-    expect(getReadableLanguageName('test')).toBe('Test')
-  })
-
-  it('handles empty strings', () => {
-    expect(getReadableLanguageName('')).toBe('')
   })
 })
 

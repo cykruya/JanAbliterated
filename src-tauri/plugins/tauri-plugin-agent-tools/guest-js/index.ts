@@ -208,7 +208,7 @@ export type SandboxStatus = {
 }
 
 /**
- * Report the sandbox backend. Callers should advertise `bash` to a model only
+ * Report the sandbox backend. Callers should advertise the shell to a model only
  * when this reports `enforces`: without a backend every call is refused, and
  * offering a tool that cannot run wastes a turn and reads as a bug.
  */
@@ -280,13 +280,13 @@ export async function allowGit(): Promise<boolean> {
 }
 
 /**
- * Kill every `bash` tree this session started, running or backgrounded, and stop the
+ * Kill every shell this session started, running or backgrounded, and stop the
  * tools of MCP servers that run for it. The model hears of neither. Driven
  * by the Stop button: aborting the JS run only discards a tool result, so a
  * long or backgrounded shell would otherwise keep executing on the host.
  */
-export async function cancelThreadBash(threadId: string): Promise<void> {
-  await invoke('plugin:agent-tools|cancel_thread_bash', { threadId })
+export async function cancelThreadShell(threadId: string): Promise<void> {
+  await invoke('plugin:agent-tools|cancel_thread_shell', { threadId })
 }
 
 /**

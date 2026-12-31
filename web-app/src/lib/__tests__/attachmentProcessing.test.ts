@@ -170,24 +170,27 @@ describe('processAttachmentsForSend', () => {
       expect(result.hasEmbeddedDocuments).toBe(true)
     })
 
-    it('falls back to embeddings when inline parsing fails', async () => {
+    it('says so when what the user has chosen cannot be done', async () => {
       const failingParse = vi.fn().mockRejectedValue(new Error('parse failed'))
-      const hub = {
-        ...createMockServiceHub(),
-        rag: () => ({ isTextFile: async () => true, parseDocument: failingParse }),
-      }
-      const doc = docAttachment({ parseMode: 'inline' })
+      const send = (parseMode?: ParseMode) =>
+        processAttachmentsForSend({
+          attachments: [docAttachment({ parseMode })],
+          threadId,
+          serviceHub: {
+            ...createMockServiceHub(),
+            rag: () => ({
+              isTextFile: async () => true,
+              parseDocument: failingParse,
+            }),
+          } as any,
+          parsePreference: 'auto',
+          contextThreshold: 1000,
+        })
 
-      const result = await processAttachmentsForSend({
-        attachments: [doc],
-        threadId,
-        serviceHub: hub as any,
-        parsePreference: 'auto',
-      })
-
-      // Falls back to embeddings since parsedContent is absent
-      expect(result.processedAttachments[0].injectionMode).toBe('embeddings')
-      expect(result.hasEmbeddedDocuments).toBe(true)
+      await expect(send('inline')).rejects.toThrow('parse failed')
+      // Up to Jan, it goes another way.
+      const { processedAttachments } = await send()
+      expect(processedAttachments[0].injectionMode).toBe('embeddings')
     })
 
     it('skips already-processed documents', async () => {
@@ -209,20 +212,21 @@ describe('processAttachmentsForSend', () => {
       expect(hub.uploads().ingestFileAttachment).not.toHaveBeenCalled()
     })
 
-    it('forces embeddings for project files', async () => {
-      const hub = createMockServiceHub()
-      const doc = docAttachment({ parseMode: 'inline' })
+    it('has the files of a project searched unless the user says otherwise', async () => {
+      const send = (doc: Attachment) =>
+        processAttachmentsForSend({
+          attachments: [doc],
+          threadId,
+          projectId: 'proj-1',
+          serviceHub: createMockServiceHub() as any,
+          parsePreference: 'auto',
+        })
 
-      const result = await processAttachmentsForSend({
-        attachments: [doc],
-        threadId,
-        projectId: 'proj-1',
-        serviceHub: hub as any,
-        parsePreference: 'auto',
-      })
-
-      expect(result.processedAttachments[0].injectionMode).toBe('embeddings')
-      expect(result.processedAttachments[0].id).toBe('proj-doc-1')
+      const { processedAttachments } = await send(docAttachment({}))
+      expect(processedAttachments[0].injectionMode).toBe('embeddings')
+      expect(processedAttachments[0].id).toBe('proj-doc-1')
+      const chosen = await send(docAttachment({ parseMode: 'inline' }))
+      expect(chosen.processedAttachments[0].injectionMode).toBe('inline')
     })
   })
 

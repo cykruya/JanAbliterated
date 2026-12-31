@@ -377,7 +377,7 @@ try {
       desktop(`10-shell-${mode}-runs`)
       assert.equal(windows(), before)
       const stopped = Date.now()
-      await invoke('plugin:agent-tools|cancel_thread_bash', { threadId: call.threadId })
+      await invoke('plugin:agent-tools|cancel_thread_shell', { threadId: call.threadId })
       await running
       assert.ok(Date.now() - stopped < 20_000, 'the command ends at once')
       fs.rmSync(marker)

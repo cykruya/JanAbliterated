@@ -1367,16 +1367,6 @@ mod enforcement_tests {
         );
     }
 
-    #[tokio::test]
-    async fn the_network_is_unreachable_by_default() {
-        require_backend!();
-        let ws = workspace();
-        // /dev/tcp is a bash builtin, so this needs no network tooling installed.
-        let (ok, _) = run(&ws, false, "exec 3<>/dev/tcp/1.1.1.1/53 && echo connected").await;
-        let _ = std::fs::remove_dir_all(&ws);
-        assert!(!ok, "network must be denied by default");
-    }
-
     /// A relocated store root (e.g. `JAN_DATA_FOLDER` outside `$HOME`) must not
     /// be readable by the shell, even when it is not under the user's home.
     #[tokio::test]

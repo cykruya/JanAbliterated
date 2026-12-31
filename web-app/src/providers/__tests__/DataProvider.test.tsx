@@ -347,11 +347,11 @@ describe('DataProvider', () => {
     })
   })
 
-  it('sets assistants to null when service returns empty array', async () => {
+  it('has no assistants when the user has deleted all of them', async () => {
     hubState.getAssistants.mockResolvedValue([])
     render(<DataProvider />)
     await waitFor(() => {
-      expect(h.setAssistants).toHaveBeenCalledWith(null)
+      expect(h.setAssistants).toHaveBeenCalledWith([])
     })
   })
 
@@ -407,24 +407,36 @@ describe('DataProvider', () => {
     expect(calls.length).toBe(0)
   })
 
-  it('skips registration when provider has no API key chain', async () => {
+  it('registers a provider that needs no API key, and what its API is like', async () => {
     h.providerRemoteApiKeyChain.mockReturnValue([])
     h.providers = [
-      { provider: 'openai', active: true, models: [], custom_header: [] },
+      {
+        provider: 'mine',
+        active: true,
+        models: [],
+        custom_header: [],
+        base_url: 'http://192.0.2.1/v1',
+        api_type: 'anthropic',
+      },
+      { provider: 'unfinished', active: true, models: [], custom_header: [] },
     ]
     render(<DataProvider />)
-    await waitFor(() => {
-      expect(h.providerRemoteApiKeyChain).toHaveBeenCalled()
-    })
-    const regCalls = h.invoke.mock.calls.filter((c) => c[0] === 'register_provider_config')
-    expect(regCalls.length).toBe(0)
+    const calls = () =>
+      h.invoke.mock.calls.filter((c) => c[0] === 'register_provider_config')
+    await waitFor(() => expect(calls().length).toBeGreaterThan(0))
+    for (const [, { request }] of calls())
+      expect(request).toMatchObject({
+        provider: 'mine',
+        api_key: undefined,
+        api_type: 'anthropic',
+      })
   })
 
   it('logs provider registration failures without throwing', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     h.invoke.mockRejectedValue(new Error('nope'))
     const fetched = [
-      { provider: 'openai', active: true, models: [], custom_header: [] },
+      { provider: 'openai', active: true, models: [], custom_header: [], base_url: 'https://api' },
     ]
     hubState.getProviders.mockResolvedValue(fetched)
     h.providers = fetched

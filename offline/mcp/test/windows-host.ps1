@@ -9,6 +9,11 @@
 param([Parameter(Mandatory)][string]$OpenSsh, [int]$Port = 2222)
 $ErrorActionPreference = 'Stop'
 
+# Where its authors say that it goes.
+$place = "$env:ProgramFiles\OpenSSH-Win64"
+Copy-Item $OpenSsh $place -Recurse
+$OpenSsh = $place
+
 $data = "$env:ProgramData\ssh"
 if (Test-Path $data) { Remove-Item $data -Recurse -Force }
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$OpenSsh\install-sshd.ps1" | Out-Host
