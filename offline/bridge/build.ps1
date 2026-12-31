@@ -4,7 +4,8 @@
 # C library, and the linker of today does not know Windows 2000 any more, so what the program
 # says it needs is put right afterwards.
 $ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
+Push-Location $PSScriptRoot
+try {
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -products * -version '[16.0,17.0)' -latest -property installationPath
 if (-not $vs) { $vs = & $vswhere -products * -latest -property installationPath }
@@ -32,3 +33,4 @@ if (-not $used) { throw 'nothing is known of what it uses' }
 $new = $used | Where-Object { $known -notcontains $_ }
 if ($new) { throw "Windows 2000 does not have $($new -join ', ')" }
 '{0}: {1:n0} bytes' -f $exe, $bytes.Length
+} finally { Pop-Location }
