@@ -33,11 +33,15 @@ export class Terminal {
     this.form = form;
     this.environment = environment;
     this.folder = folder && paths.join(folder, "");
-    this.files = paths.join(files, "");
+    this.filesIn(files, paths);
     this.inFile = form.writeToFile === "true";
     this.wantsResponse = [form.initialize, form.prefix, form.postfix].some((text) => macro(text, "TERMINATERESPONSE"));
     /** Whether the shell stays for the next command. */
     this.stays = this.frame("0").terminator !== "";
+  }
+
+  filesIn(folder, paths) {
+    this.files = paths.join(folder, "");
   }
 
   expand(text, own) {

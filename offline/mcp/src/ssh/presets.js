@@ -11,7 +11,7 @@ const windows = {
   bridgeFiles: "ssh-bridge-windows.exe",
   bridgeFolder: `$(HOME)\\AppData\\Local\\${FOLDER}\\${BRIDGE}`,
   // Nobody knows which shell the server starts this with. All of them take one of these, in the folder of the user.
-  bridgeStart: [`AppData\\\\Local\\\\${FOLDER}\\\\${BRIDGE}\\\\ssh-bridge-windows.exe`, "", `./AppData/Local/${FOLDER}/${BRIDGE}/ssh-bridge-windows.exe`],
+  bridgeStart: [`AppData\\\\Local\\\\${FOLDER}\\\\${BRIDGE}\\\\$(BRIDGEFILE)`, "", `./AppData/Local/${FOLDER}/${BRIDGE}/$(BRIDGEFILE)`],
   terminalStart: "$(PROGRAM) $(PARAMETERS)",
   environmentStart: "cmd /c echo %$(NAME)%",
   separator: "\\",
@@ -37,28 +37,8 @@ const unix = {
   interrupt: [],
   instructions: "Commands run in the login shell of the account: write the syntax of a POSIX shell.",
   connection: "bridge",
-  bridgeFiles: ["ssh-bridge-linux-*", "ssh-bridge-darwin-*"],
   bridgeFolder: `$(HOME)/.local/share/${FOLDER}/${BRIDGE}`,
-  bridgeStart: [
-    "exec sh -c '",
-    'cd "$(BRIDGEFOLDER)" || exit 127',
-    "case $(uname -m) in",
-    '  x86_64|amd64) all="x86_64 i386" ;;',
-    '  i?86|x86|i86pc) all="i386" ;;',
-    '  aarch64*|arm64*) all="aarch64 arm" ;;',
-    '  arm*) all="arm" ;;',
-    '  mips*) all="mips mipsel" ;;',
-    '  *) all=$(uname -m) ;;',
-    "esac",
-    "for one in $all; do",
-    '  file=./ssh-bridge-$(uname -s | tr "[A-Z]" "[a-z]")-$one',
-    '  [ -f "$file" ] || continue',
-    '  "$file"',
-    "  [ $? -lt 126 ] && exit",
-    "done",
-    'echo "none of these programs runs on $(uname -s) $(uname -m)" >&2',
-    "exit 126'",
-  ],
+  bridgeStart: 'exec "$(BRIDGEFOLDER)/$(BRIDGEFILE)"',
   // The shell itself is not at the terminal, so it does not prompt.
   terminalStart: [
     "exec sh -c '",
@@ -104,15 +84,25 @@ const unix = {
   sftpStart: "",
 };
 
+/** Each has the ssh-bridge for one processor. For another one, the user enters its name. */
+const systems = [
+  ["unix", "Linux", "ssh-bridge-linux-x86_64"],
+  ["macos", "macOS", "ssh-bridge-darwin-aarch64"],
+];
+
 export const presets = [
   ...shells.map((shell) => ({ ...windows, ...shell })),
-  { id: "unix", name: "Linux / macOS", ...unix, instructions: `${unix.instructions} If a command is stopped, only the part that runs is. What comes after it still runs, also on the same line.`, writeToFile: false, commandExt: "", prefix: [] },
-  // In a loop, for the shells in which the trap can end nothing but that. Not all of them see the loop from within a file.
-  { id: "unix-file", name: "Linux / macOS with command file", ...unix, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")"; done </dev/null'] },
+  ...[].concat(
+    ...systems.map(([id, name, bridgeFiles]) => [
+      { id, name, ...unix, bridgeFiles, instructions: `${unix.instructions} If a command is stopped, only the part that runs is. What comes after it still runs, also on the same line.`, writeToFile: false, commandExt: "", prefix: [] },
+      // In a loop, for the shells in which the trap can end nothing but that. Not all of them see the loop from within a file.
+      { id: `${id}-file`, name: `${name} with command file`, ...unix, bridgeFiles, writeToFile: true, commandExt: ".sh", prefix: ['for JAN_ONCE in 1; do eval "$(cat "$(COMMANDFILE)$(COMMANDEXT)")"; done </dev/null'] },
+    ]),
+  ),
 ];
 
 /** What there is as long as the user has set nothing: `[name, preset]`, tried in this order. */
 export const FIRST = [
   ["Windows", "powershell-file"],
-  ["Linux / macOS", "unix-file"],
+  ["Linux", "unix-file"],
 ];

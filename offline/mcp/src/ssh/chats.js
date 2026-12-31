@@ -32,6 +32,7 @@ export function perChat(ConnectionPool, options = {}) {
     /** One is only there once it is known how to talk to the computer. */
     async openEntry(key, parsed, ...rest) {
       const conn = await opening.run(parsed.raw, () => super.openEntry(key, parsed, ...rest));
+      conn.janPool = this;
       try {
         await settle(conn);
       } catch (error) {
@@ -40,7 +41,7 @@ export function perChat(ConnectionPool, options = {}) {
       }
       return conn;
     }
-    /** Another connection to the same computer, for a shell. */
+    /** Another connection to the same computer, for a shell, or for the ssh-bridge that stays there. */
     async another({ key, parsed, janForm }) {
       const { raw: alias, username = "", host, port = 22 } = parsed;
       const policy = this.policyStore.getHostPolicy({ alias, username, host, port });

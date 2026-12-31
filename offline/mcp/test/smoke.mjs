@@ -724,7 +724,7 @@ const tests = {
             const ours = mine.tools.tools.filter(({ name }) => /^ssh_[A-Z]/.test(name));
             assert.deepEqual(ours.map(({ name, inputSchema: { required = [] } }) => [name, ...required]), [["ssh_NewShell", "target"], ["ssh_RunCommand", "shell", "command"], ["ssh_QueryShells"], ["ssh_QueryShellStatus", "shell"], ["ssh_InterruptShell", "shell"], ["ssh_KillShell", "shell"]]);
             const { description, _meta, inputSchema: { properties: { timeout_seconds: time, max_output_bytes: output } } } = ours[1];
-            const syntax = `It depends on the computer, and ssh_connect says which of these it is:\n- Windows: ${preset("powershell-file").instructions}\n- Linux / macOS: ${preset("unix-file").instructions}`;
+            const syntax = `It depends on the computer, and ssh_connect says which of these it is:\n- Windows: ${preset("powershell-file").instructions}\n- Linux: ${preset("unix-file").instructions}`;
             assert.equal(_meta["jan/note"], syntax);
             assert.ok(description.endsWith(` ${syntax} The shell starts in a folder of this conversation, which is deleted together with it. The folder and the variables a command sets are there for the next one in the same shell.`), description);
             assert.deepEqual([time.maximum, time.description], [2000000, "Stop the command after this many seconds (default: no limit, max: no limit)"]);
@@ -782,7 +782,7 @@ const tests = {
           assert.doesNotMatch(text, /<(?:script|link|img)[^>]+(?:src|href)=/i);
           for (const [, script] of text.matchAll(/<script>([^]*?)<\/script>/g)) new Function(script);
           assert.ok(text.includes('"modelDecides":"Let the model decide where to connect"') && text.includes(JSON.stringify(password)));
-          assert.ok(text.includes('"name":"Git Bash"') && text.includes('"name":"Linux / macOS"'));
+          assert.ok(text.includes('"name":"Git Bash"') && text.includes('"name":"macOS"'));
 
           const save = (values) => ask(url, { method: "POST", body: typeof values === "string" ? values : JSON.stringify(values) });
           const targets = async () => (await server.request("tools/list")).tools.filter(({ inputSchema }) => "target" in inputSchema.properties).length;
@@ -1044,7 +1044,7 @@ const tests = {
         fs.mkdirSync(own);
         fs.copyFileSync(path.join(bundles, file), path.join(own, windows ? "mine.exe" : "mine"));
         const end = windows ? "\\" : "/";
-        const form = { ...preset(system), bridgeFiles: path.join(own, "mi*"), bridgeFolder: `$(HOME)${end}own${end}place`, bridgeStart: windows ? "own\\place\\mine.exe" : 'exec "$(BRIDGEFOLDER)/mine"' };
+        const form = { ...preset(system), bridgeFiles: path.join(own, "mi*"), bridgeFolder: `$(HOME)${end}own${end}place`, bridgeStart: windows ? "own\\place\\$(BRIDGEFILE)" : 'exec "$(BRIDGEFOLDER)/$(BRIDGEFILE)"' };
         const place = path.join(there, "own", "place");
         await saysHello(ssh(withForm(form)));
         assert.deepEqual(fs.readdirSync(place), [windows ? "mine.exe" : "mine"]);
@@ -1059,7 +1059,7 @@ const tests = {
         const versions = () => fs.readdirSync(path.join(there, ...(windows ? ["AppData", "Local"] : [".local", "share"]), "JanAbliterated")).filter((name) => name.startsWith("ssh-bridge-"));
         await saysHello(ssh(withForm(preset(system))));
         const [before] = versions();
-        await saysHello(ssh(withForm({ ...preset(system), bridgeFiles: windows ? path.join(own, "mine.exe") : ["ssh-bridge-linux-*", path.join(own, "mine")], bridgeStart: windows ? preset(system).bridgeStart.replace(/ssh-bridge-windows\.exe/g, "mine.exe") : 'exec "$(BRIDGEFOLDER)/mine"' })));
+        await saysHello(ssh(withForm({ ...preset(system), bridgeFiles: windows ? path.join(own, "mine.exe") : ["ssh-bridge-linux-*", path.join(own, "mine")], bridgeStart: windows ? preset(system).bridgeStart : 'exec "$(BRIDGEFOLDER)/mine"' })));
         assert.ok(versions().length === 1 && versions()[0] !== before, String(versions()));
       });
 
@@ -1186,8 +1186,8 @@ const tests = {
           assert.match(opened.find((text) => /ERROR/.test(text)), /as many shells as the user allows \(2\)/);
           // Before that, it has found out how to talk to that computer.
           mostAtOnce = 0;
-          // One for each of them, and one for the files.
-          assert.equal(sessions.size, 3);
+          // One for each of them, one for the files, and one for the ssh-bridge that stays.
+          assert.equal(sessions.size, 4);
           assert.match(tellsNothing(await list()), /^\[Shell 1 is free\.\]\n\[Shell 2 is free\.\]$/);
 
           await run(1, `${set}1`);
@@ -1231,16 +1231,16 @@ const tests = {
           assert.equal(ends, "[exit 5]");
           assert.match(gone, /the shell ended before it came to it/);
           assert.equal(await list(), "[Shell 2 is free.]");
-          for (let i = 0; i < 50 && sessions.size > 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-          assert.equal(sessions.size, 2);
+          for (let i = 0; i < 50 && sessions.size > 3; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.equal(sessions.size, 3);
           assert.equal(await open(), "Shell 3 is open.");
           assert.equal(mostAtOnce, 1);
           // If the connection for the files is lost, there is another one when it is needed, and the shells stay.
           [...sessions].find((client) => !client.commands).end();
-          for (let i = 0; i < 50 && sessions.size > 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          for (let i = 0; i < 50 && sessions.size > 3; i++) await new Promise((resolve) => setTimeout(resolve, 100));
           await server.call("ssh_ls", { path: "." });
           assert.match(await run(2, tell), /^\[2\]/);
-          assert.equal(sessions.size, 3);
+          assert.equal(sessions.size, 4);
           assert.equal(JSON.parse(await server.call("ssh_disconnect", {})).closedCount, 3);
           assert.equal(await list(), "No shell is open. ssh_NewShell opens one.");
           for (let i = 0; i < 50 && sessions.size > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -1258,8 +1258,8 @@ const tests = {
           assert.match(JSON.stringify((await first).content), windows ? /begun|127|exit/ : /begun|terminated|exit 137/);
           assert.equal(await server.call("ssh_QueryShells", {}), "No shell is open. ssh_NewShell opens one.");
           if (!windows) assert.equal(execFileSync("sh", ["-c", "pgrep -f '[s]leep 61.5' || true"], { encoding: "utf8" }), "");
-          for (let i = 0; i < 50 && sessions.size > 1; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-          assert.equal(sessions.size, 1);
+          for (let i = 0; i < 50 && sessions.size > 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.equal(sessions.size, 2);
           assert.match(await server.callError("ssh_KillShell", { shell: 1 }), /There is no shell 1/);
         });
         // One at a time.
@@ -1275,13 +1275,46 @@ const tests = {
         });
       });
 
+      if (!windows) await test("ends what is left there, whichever connection is lost", async () => {
+        const isThere = (seconds) => execFileSync("sh", ["-c", `pgrep -f '[s]leep ${seconds}' || true`], { encoding: "utf8" }) !== "";
+        const until = async (what) => {
+          for (let i = 0; i < 60 && !what(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.ok(what());
+        };
+        // It may be told to speak late, behind what the shell of the account says.
+        const talkative = { ...preset("unix-file"), bridgeStart: `printf 'Welcome! 0 hello'; ${preset("unix-file").bridgeStart}` };
+        await withServer(ssh(withForm(talkative)), async (server) => {
+          const run = (shell, command) => server.exchange("tools/call", { name: "ssh_RunCommand", arguments: { shell, command } }).then(({ result }) => result);
+          for (let i = 0; i < 2; i++) await server.call("ssh_NewShell", {});
+          // The first one is for files, and the first shell has the one that stays started.
+          assert.equal(sessions.size, 4);
+          const [, first] = sessions;
+          const lost = run(1, "sleep 62.5 & sleep 62.5");
+          await until(() => isThere("62.5"));
+          first.end();
+          await lost;
+          await until(() => !isThere("62.5"));
+          assert.equal(await server.call("ssh_QueryShells", {}), "[Shell 2 is free.]");
+          // Whoever ends the one that stays ends the shells with it, as far as it can say so. Then there is another one.
+          run(2, "echo one; sleep 63.5").catch(() => {});
+          await until(() => isThere("63.5"));
+          execFileSync("sh", ["-c", 'for p in $(pgrep ssh-bridge); do tr "\\0" " " < /proc/$p/cmdline | grep -qF "$1" && kill -9 $p; done; true', "sh", there]);
+          await until(() => sessions.size < 3);
+          assert.match(await server.call("ssh_InterruptShell", { shell: 2 }), /one|free/);
+          await until(() => !isThere("63.5"));
+          assert.match((await run(2, "echo still here")).content[0].text, /still here/);
+        });
+        await withServer(ssh(withForm({ ...talkative, bridgeFiles: "", bridgeFolder: "", bridgeStart: "printf '0 hello 12 1 5\\nssh-bridge 0\\0007\\000start\\000'; cat" })), async (server) => assert.match(await server.callError("ssh_exec", run), /cannot be used: it speaks "ssh-bridge 0", and not "ssh-bridge 1"/));
+      });
+
       await test("gives every chat connections and shells of its own, until it is over", async () => {
         const set = (value) => ({ command: windows ? `$JanTest = '${value}'` : `jan_test='${value}'` });
         const tell = { command: windows ? "\"[$JanTest]\"" : 'echo "[$jan_test]"' };
         await withServer(ssh(), async (server) => {
           const inChat = async (id, args) => (await server.request("tools/call", { name: "ssh_exec", arguments: args, _meta: { "jan/chat": { id } } })).content[0].text;
           await Promise.all([inChat("a", set("of a")), inChat("b", set("of b"))].map((text) => text.then((is) => assert.match(is, /^\[new shell\]/))));
-          assert.equal(sessions.size, 4);
+          // They share the ssh-bridge that stays.
+          assert.equal(sessions.size, 5);
           assert.match(await inChat("a", tell), /^\[of a\]/);
           assert.match(await inChat("b", tell), /^\[of b\]/);
           // Each has a folder there, in which the shell is, and goes together with it.
@@ -1291,8 +1324,8 @@ const tests = {
           assert.match(text, /x/);
           const isThere = (id) => fs.existsSync(path.join(chatFolder(id), "a é.txt"));
           server.send({ method: "jan/chat/closed", params: { id: "a" } });
-          for (let i = 0; i < 100 && (sessions.size > 2 || fs.existsSync(chatFolder("a"))); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-          assert.deepEqual([sessions.size, fs.existsSync(chatFolder("a")), isThere("b")], [2, false, true]);
+          for (let i = 0; i < 100 && (sessions.size > 3 || fs.existsSync(chatFolder("a"))); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          assert.deepEqual([sessions.size, fs.existsSync(chatFolder("a")), isThere("b")], [3, false, true]);
           assert.match(await inChat("b", tell), /^\[of b\]/);
           assert.match(await inChat("a", tell), /^\[new shell\]\r?\n\[\]/);
           // The model can end it all, too.
@@ -1554,7 +1587,7 @@ const tests = {
           agent.close();
         }
         // The shell and the files have a connection each.
-        assert.deepEqual(logins, Array(4).fill("publickey"));
+        assert.deepEqual(logins, Array(6).fill("publickey"));
         configure();
       });
 

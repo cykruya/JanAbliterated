@@ -5,9 +5,6 @@
 import { StringDecoder } from "string_decoder";
 import { limits } from "./settings.js";
 
-/** How long a shell has for ending by itself when it is no longer needed. */
-export const LEAVE = 3000;
-
 /** Waits for `promise`, but no longer than so many milliseconds. Says whether it has come. */
 export const within = (milliseconds, promise) => {
   let timer;
@@ -15,13 +12,14 @@ export const within = (milliseconds, promise) => {
 };
 
 /**
- * Runs `command` on the other computer until it ends. `onData` gets what it prints. A line on
- * its stderr that begins with the character 1 is for us, a word and the rest: see `heard`.
+ * Runs `command` on the other computer until it ends. `onData` gets what it prints, and `onNoise`
+ * all there was on its stderr. A line there that begins with the character 1 is for us, a word and the rest: see `heard`.
  * With `isShell`, its exit code is that of the shell.
  */
 export class Channel {
   constructor(conn, command, { isShell, ...options } = {}) {
     this.onData = () => {};
+    this.onNoise = () => {};
     this.onEnd = () => {};
     /** Whether the shell has ended, and with what exit code. The channel may be open for longer. */
     this.hasEnded = false;
@@ -38,8 +36,7 @@ export class Channel {
     let line = "";
     const hear = (text) => {
       const [, word, rest] = /^\u0001(\S+) ?(.*)$/.exec(text) || [];
-      if (word === "exit") this.end(Number(rest));
-      else if (word) this.said.push([word, rest]);
+      if (word) this.said.push([word, rest]);
       else this.noise = `${this.noise}${text}\n`.slice(-4096);
       for (const look of this.listening) look();
     };
@@ -49,12 +46,17 @@ export class Channel {
           captureOutput: false,
           ...options,
           signal: this.stopping.signal,
-          attach: resolve,
+          attach: (to) => {
+            // It may be open for longer than the shell runs. (The program ssh does not tell.)
+            if (isShell && to.on) to.on("exit", (code) => typeof code === "number" && this.end(code | 0));
+            resolve(to);
+          },
           onStdout: (data) => this.onData(data),
           onStderr: (data) => {
             const lines = (line + decoder.write(data)).split("\n");
             line = lines.pop();
             for (const text of lines) hear(text.replace(/\r$/, ""));
+            this.onNoise(this.noise + line);
           },
         })
         .catch((error) => {
@@ -63,7 +65,7 @@ export class Channel {
         .then((result) => {
           this.noise += line;
           this.isClosed = true;
-          this.end(isShell && result && typeof result.exitCode === "number" ? result.exitCode : undefined);
+          this.end(isShell && result && typeof result.exitCode === "number" ? result.exitCode | 0 : undefined);
           for (const look of this.listening) look();
         });
     });
@@ -72,7 +74,7 @@ export class Channel {
 
   /** The shell has ended. */
   end(code) {
-    if (code !== undefined) this.code = code;
+    if (code !== undefined && !this.hasEnded) this.code = code;
     this.hasEnded = true;
     this.onEnd();
   }
@@ -132,6 +134,8 @@ export class Remote {
     this.onData = () => {};
     this.onEnd = () => {};
   }
+  /** To be called before a command: `this.files`, the folder for its files, may be another one by now. */
+  async renew() {}
   /** There may be none before the shell is started. */
   use(channel) {
     this.channel = channel;
@@ -152,14 +156,23 @@ export class Remote {
     return this.channel && this.channel.error;
   }
 
-  /** The shell is no longer needed: it ends as soon as it has read everything. Says whether the other side has closed the channel itself. */
-  async close() {
+  /** Does this after everything before it, as the shell looks for a file as soon as it has read of it. */
+  after(work) {
+    this.sending = (this.sending || Promise.resolve()).then(work).catch((error) => {
+      if (this.hasEnded) return;
+      this.channel.error = error;
+      this.channel.abort();
+    });
+  }
+
+  /** The shell is no longer needed: it ends as soon as it has read everything. Says whether the other side has closed the channel itself. If not, that is done here, unless it `stays` open. */
+  async close(stays) {
     const { channel } = this;
     if (!channel || channel.isClosed) return true;
     this.leave();
     channel.hasEnded = true;
-    const isClosed = await within(LEAVE, channel.closed);
-    if (!isClosed) channel.abort();
+    const isClosed = await within(limits.leaveMilliseconds, channel.closed);
+    if (!isClosed && !stays) channel.abort();
     return isClosed;
   }
 }

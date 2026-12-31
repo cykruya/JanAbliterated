@@ -96,6 +96,10 @@ export const limits = {
   get endMilliseconds() {
     return pause("END_MILLISECONDS", 1000);
   },
+  /** SSH_REMOTE_MCP_LEAVE_MILLISECONDS: how long a shell has for ending by itself when it is no longer needed, and one that is ended by force for being gone. */
+  get leaveMilliseconds() {
+    return pause("LEAVE_MILLISECONDS", 3000);
+  },
   /** SSH_REMOTE_MCP_IDLE_TIMEOUT: when the connections to a computer nobody uses are closed, together with the shells there. */
   get idleSeconds() {
     return limit("IDLE_TIMEOUT", 0, FOREVER);

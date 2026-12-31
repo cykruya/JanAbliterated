@@ -1,4 +1,4 @@
-// The shell on the other computer, kept by a small program there: ssh-bridge, whose source
+// The shell on the other computer, started by a small program there: ssh-bridge, whose source
 // says what goes back and forth (offline/bridge/bridge.c), or whatever else the user has that
 // does the same. The form says which files it takes, where they go, and how it is started.
 import { createHash } from "crypto";
@@ -6,17 +6,12 @@ import fs from "fs";
 import path from "path";
 import { expandLocalPath } from "ssh-remote-mcp/dist/config/target.js";
 import { pattern } from "./cases.js";
+import { identityOf } from "./connection.js";
 import { expand, macro } from "./macros.js";
-import { Channel, missing, Remote } from "./remote.js";
+import { Talk } from "./messages.js";
+import { Channel, missing, Remote, within } from "./remote.js";
 import { said } from "./said.js";
 import { limits } from "./settings.js";
-
-/** A message: a letter, the length of each part, and the parts as they are, each with a 0 after it. */
-function message(what, ...parts) {
-  const all = parts.map((part) => Buffer.from(part));
-  const end = Buffer.alloc(1);
-  return Buffer.concat([Buffer.from(`${[what, ...all.map(({ length }) => length)].join(" ")}\n`), ...[].concat(...all.map((part) => [part, end]))]);
-}
 
 /** The files on this computer, one name a line, in which * stands for anything: `[{ name, bytes }]`. Those without a folder have come with this server. */
 function load(names) {
@@ -36,6 +31,7 @@ function load(names) {
   return found;
 }
 
+const FILE = "BRIDGEFILE";
 const HASH = "BRIDGEHASH";
 /** What another version of it had for its name. */
 const hashes = "[0-9a-f]{12}";
@@ -46,7 +42,7 @@ function placeFor(conn) {
   const files = load(bridgeFiles);
   const all = createHash("sha256");
   for (const { name, bytes } of files) all.update(`${name} ${bytes.length}\n`).update(bytes);
-  const own = { HOME: conn.environment.home, [HASH]: all.digest("hex").slice(0, 12) };
+  const own = { HOME: conn.environment.home, [HASH]: all.digest("hex").slice(0, 12), [FILE]: files.length > 0 ? files[0].name : "" };
   if (files.length > 0 && macro(bridgeFolder, "HOME") && !own.HOME) throw new Error(said("noHome", { PROBLEM: conn.janProblem }));
   return { files, own, folder: conn.environment.platform.tidy(expand(bridgeFolder.trim(), own)) };
 }
@@ -67,8 +63,8 @@ async function put(conn, { files, own, folder }) {
   for (const entry of entries) if (isOne.test(entry.name) && entry.name !== paths.name(folder)) await conn.adapter.remove(paths.join(parent, entry.name)).catch(() => {});
 }
 
-/** Starts it there, and gives its channel. */
-async function open(conn) {
+/** Starts it there, over the connection of `client`, and says hello. */
+async function open(conn, client) {
   const place = placeFor(conn);
   // Several of them have an empty line between them.
   const commands = expand(conn.janForm.bridgeStart.trim(), { ...place.own, BRIDGEFOLDER: place.folder }).split(/\n\s*\n/).filter(Boolean);
@@ -77,11 +73,15 @@ async function open(conn) {
   const start = async () => {
     // The one that has worked will do so again.
     for (const command of [...new Set([conn.janBridge, ...commands])].filter(Boolean)) {
-      const channel = new Channel(conn, command);
-      const said = await channel.next("hello");
-      if (said) {
-        conn.janBridge = command;
-        return { channel, files: said[1] };
+      const channel = new Channel({ client }, command, { isShell: true });
+      const talk = new Talk(channel);
+      try {
+        if (await talk.hello()) {
+          conn.janBridge = command;
+          return talk;
+        }
+      } catch ({ message }) {
+        problems.push(message);
       }
       channel.abort();
       if (channel.error) throw channel.error;
@@ -102,69 +102,164 @@ async function open(conn) {
   throw new Error(said("bridgeFails", { PROBLEM: problems.filter(Boolean).join("; ") || "it does not start" }));
 }
 
+// -------------------------------------------------------- the one that stays --
+
+/** By computer and account, and by what the form says of ssh-bridge. */
+const residents = new Map();
+
+/** The connection of `client` no longer needs one that stays. The last one that says so ends it. */
+export async function letGo(client) {
+  for (const [key, one] of [...residents]) {
+    if (!one.users.delete(client)) continue;
+    // One that was lost may never say so.
+    for (const user of [...one.users]) if (!user.isConnected()) one.users.delete(user);
+    if (one.users.size > 0) continue;
+    residents.delete(key);
+    await one.ready.catch(() => {});
+    if (one.talk) {
+      one.talk.channel.send();
+      await within(limits.leaveMilliseconds, one.talk.channel.closed);
+    }
+    if (one.client) await one.client.dispose().catch(() => {});
+  }
+}
+
+/** The ssh-bridge that stays on the computer of `conn`, for all conversations. It is there as long as any of the connections is that has asked for it, and has a connection of its own. */
+async function residentOn(conn) {
+  const { username, host, port } = identityOf(conn);
+  const { bridgeFiles, bridgeFolder, bridgeStart } = conn.janForm;
+  const key = JSON.stringify([username, host, port, bridgeFiles, bridgeFolder, bridgeStart]);
+  let one = residents.get(key);
+  if (!one || (one.talk && one.talk.channel.isClosed)) {
+    one = { users: one ? one.users : new Set() };
+    residents.set(key, one);
+    one.ready = (async () => {
+      one.client = await conn.janPool.another(conn);
+      one.talk = await open(conn, one.client);
+      one.talk.channel.closed.then(() => one.client.dispose()).catch(() => {});
+      one.folder = await one.talk.ask("folder");
+    })();
+  }
+  const { client } = conn;
+  if (!one.users.has(client)) {
+    one.users.add(client);
+    const dispose = client.dispose.bind(client);
+    client.dispose = async (...args) => {
+      await letGo(client);
+      return dispose(...args);
+    };
+  }
+  try {
+    await one.ready;
+  } catch (error) {
+    if (residents.get(key) === one) residents.delete(key);
+    if (one.client) await one.client.dispose().catch(() => {});
+    throw error;
+  }
+  return one;
+}
+
+// ------------------------------------------------------------------ a shell --
+
+/** One that is there until its connection is handed over to the shell. From then on, nobody is between that and this, and whatever else there is to be done, the one that stays does. */
 export class Bridge extends Remote {
   async open() {
-    const { channel, files } = await open(this.conn);
-    this.use(channel);
-    this.files = files;
+    await this.resident();
+    this.talk = await open(this.conn, this.conn.client);
+    this.channel = this.talk.channel;
+    this.id = this.talk.id;
     return this;
   }
 
-  tell(...what) {
-    this.channel.send(message(...what));
+  /** The one that stays. If that is another one than before, it does not know of the shell yet. */
+  async resident() {
+    const { talk, folder } = await residentOn(this.conn);
+    this.files = folder;
+    if (this.isStarted && this.watcher !== talk) {
+      this.watcher = talk;
+      await talk.ask("watch", this.id);
+    }
+    return talk;
+  }
+  async renew() {
+    await this.resident();
+  }
+  async ask(...what) {
+    return (await this.resident()).ask(...what);
   }
 
   /** The values of these environment variables there. */
   async environment(names) {
-    if (!this.channel) {
-      await this.open();
-      return this.environment(names).finally(() => this.close());
-    }
-    for (const name of names) this.tell("Q", name);
-    const values = [];
-    for (const name of names) values.push([name, (await this.channel.heard("value"))[1]]);
-    return Object.fromEntries(values);
+    const values = {};
+    for (const name of names) values[name] = await this.ask("variable", name);
+    return values;
   }
 
   /** A path in ASCII, if there is one for that folder: not every shell can read all characters. */
   async ascii(folder) {
-    if (/^[\x20-\x7e]*$/.test(folder)) return folder;
-    this.tell("A", folder);
-    return (await this.channel.heard("value"))[1];
+    return /^[\x20-\x7e]*$/.test(folder) ? folder : this.ask("short", folder);
   }
 
   async start({ program, parameters, folder, breaking }) {
     if (!program) throw missing();
     this.breaking = breaking;
-    this.tell("S", program, parameters.replace(/\s*\r?\n\s*/g, " "), folder || ".");
-    const [word, why] = await this.channel.heard("ready", "missing", "failed");
-    if (word === "missing") throw missing(program);
-    if (word === "failed") throw new Error(`The shell does not start on that computer: ${why}`);
+    try {
+      await this.talk.ask("start", program, parameters.replace(/\s*\r?\n\s*/g, " "), folder || ".");
+    } catch (error) {
+      if (error.what === "missing") throw missing(program);
+      if (error.what) throw new Error(`The shell does not start on that computer: ${error.message}`);
+      throw error;
+    }
+    this.isStarted = true;
+    const { channel, talk } = this;
+    // Not every SSH server passes the exit code on, so whoever waits for the shell says it as well.
+    channel.onNoise = (all) => {
+      const [, code] = /(?:^|\n)0 exit \d+\n(\d+)\0/.exec(all) || [];
+      if (code) channel.end(Number(code) | 0);
+    };
+    this.use(channel);
+    if (talk.held.length > 0) this.onData(talk.held);
+    // What goes on there after its end is no longer for anybody here. If only the connection has ended, so is the shell.
+    channel.closed.then(() => this.ask(...(channel.code === undefined && !this.isKilled ? ["kill", this.id, 0] : ["forget", this.id]))).catch(() => {});
+    // It may have ended already.
+    await this.resident().catch(() => {});
   }
 
+  /** The files have to be there before the shell reads of them. */
   write({ lines, files }) {
-    for (const { name, text } of files) this.tell("F", name, text);
-    this.tell("I", lines);
+    this.after(async () => {
+      for (const { name, text } of files) await this.ask("write", name, text);
+      this.channel.send(lines);
+    });
   }
   remove(files) {
-    for (const { name } of files) this.tell("D", name);
+    for (const { name } of files) this.after(() => this.ask("delete", name).catch(() => {}));
   }
   endInput() {
-    this.tell("E");
+    this.after(() => this.channel.send());
   }
   /** Presses Ctrl+C, or does what the user has chosen instead, with the answer at hand to what the shell may ask then. */
-  interrupt(answer) {
+  async interrupt(answer) {
     const { event, keys } = this.breaking;
-    if (answer) this.tell("F", answer.name, answer.text);
-    if (event === "keys") this.tell("T", keys.map((key) => key.join(" ")).join("\n"));
-    else this.tell(event === "ctrl-break" ? "B" : "C");
+    if (answer) await this.ask("write", answer.name, answer.text);
+    await this.ask("press", this.id, event, ...(event === "keys" ? [keys.map((key) => key.join(" ")).join("\n")] : []));
   }
   leave() {
     this.channel.send();
   }
-  /** Ends the shell now, with all it has started. Says whether that is certain: ssh-bridge ends once it has done so. */
+  /** One that does not end by itself is ended. */
+  async close() {
+    return (await super.close(true)) || this.kill();
+  }
+  /** Ends the shell now, with all it has started. Says whether that is certain. */
   async kill() {
-    this.tell("K");
-    return this.close();
+    this.isKilled = true;
+    const isGone = await this.ask("kill", this.id, limits.leaveMilliseconds).then(
+      () => true,
+      () => false,
+    );
+    if (isGone) await within(limits.leaveMilliseconds, this.channel.closed);
+    this.channel.abort();
+    return isGone;
   }
 }

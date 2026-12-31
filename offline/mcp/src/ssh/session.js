@@ -115,11 +115,18 @@ class Shell {
     });
   }
 
+  /** What the shell reads for a command, or for none, as long as it `isNew`. */
+  async text(...what) {
+    await this.remote.renew();
+    this.terminal.filesIn(this.remote.files, this.remote.conn.environment.platform);
+    return this.terminal.text(...what);
+  }
+
   /** Initialize it, see whether it does what it is set to, and pass over its greeting. */
   async start() {
     let printed = "";
     const seconds = limits.whileConnecting(30);
-    const answer = await this.say(this.terminal.text(true), seconds * 1000, (data) => {
+    const answer = await this.say(await this.text(true), seconds * 1000, (data) => {
       printed = (printed + data).slice(-4096); // enough for an error message
     });
     if (answer === "all") return;
@@ -137,7 +144,7 @@ class Shell {
 
   /** Runs a command. Gives what there is to say about its end, if there is anything. */
   async run(command, output) {
-    const text = this.terminal.text(!this.terminal.stays, command);
+    const text = await this.text(!this.terminal.stays, command);
     this.answer = text.answer;
     let end = "";
     if (this.terminal.stays) {
@@ -161,8 +168,8 @@ class Shell {
   }
 
   /** Presses Ctrl+C, with the answer at hand to what the shell may ask then. */
-  interrupt() {
-    this.remote.interrupt(this.answer);
+  async interrupt() {
+    await this.remote.interrupt(this.answer);
   }
 
   close() {
@@ -280,7 +287,7 @@ export async function runInShell(handle, command, { output, call, seconds, signa
   let job;
   const stop = () => {
     given();
-    if (job) shell.interrupt();
+    if (job) shell.interrupt().catch(() => {});
   };
   signal.addEventListener("abort", stop);
   try {
@@ -307,8 +314,7 @@ export async function runInShell(handle, command, { output, call, seconds, signa
         isLate = true;
         stop();
         timer = setTimeout(() => {
-          shell.kill();
-          resolve();
+          shell.kill().then(resolve, resolve);
         }, limits.interruptSeconds * 1000);
       }, seconds * 1000);
     });
@@ -336,7 +342,7 @@ export async function lookAtShell(handle, { isStopped, seconds, signal }) {
   const shell = shellWith(handle);
   const { job } = shell;
   if (!job) return withNote(shell.idle.take(false).trimEnd(), state(handle, shell), "\n\n");
-  if (isStopped) shell.interrupt();
+  if (isStopped) await shell.interrupt();
   const isLeft = new Promise((resolve) => signal.addEventListener("abort", resolve));
   if (seconds > 0) await within(seconds * 1000, Promise.race([job.ended, isLeft]));
   // The call that has given it the command says the rest once that has ended.

@@ -26,7 +26,6 @@ class WithTerminal extends Remote {
   /** The files for commands are in the folder of the conversation. */
   async open() {
     this.files = await chatFolder(this.conn);
-    this.sending = Promise.resolve();
     return this;
   }
 
@@ -44,15 +43,6 @@ class WithTerminal extends Remote {
 
   ascii(folder) {
     return folder;
-  }
-
-  /** One after the other, as the shell looks for a file as soon as it has read of it. */
-  after(work) {
-    this.sending = this.sending.then(work).catch((error) => {
-      if (this.hasEnded) return;
-      this.channel.error = error;
-      this.channel.abort();
-    });
   }
 
   sftp(work) {

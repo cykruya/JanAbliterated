@@ -1,6 +1,7 @@
 // What is known of a computer once there is a connection to it: the form that says how it is
 // talked to, see cases.js.
 import { AsyncLocalStorage } from "async_hooks";
+import { letGo } from "./bridge.js";
 import { allCases, caseFor, FIELDS, otherwise, Paths, presets } from "./cases.js";
 import { SftpFiles } from "./files.js";
 import { said } from "./said.js";
@@ -61,6 +62,7 @@ async function use(conn, form) {
 
 /** Takes back what trying a form has left there, and here. */
 async function forget(conn) {
+  await letGo(conn.client);
   // Only what this has made itself: the conversation may have had its folder there for long.
   await conn.adapter.takeBack().catch(() => {});
   for (const name of ["janForm", "janProblem", "janFolder", "janKeep", "janBridge", "janEnvironment"]) delete conn[name];

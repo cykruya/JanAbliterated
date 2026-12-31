@@ -182,9 +182,11 @@ static int watched[4096];
 
 static void watch(uint number, uint process, int is_on) {
   uint i;
-  for (i = 0; i < COUNT(watched) && watched[i] != (is_on ? 0 : (int)process); i++);
-  if (i < COUNT(watched)) watched[i] = is_on ? (int)process : 0;
-  else if (is_on) { say_wrong(number, "failed", "There are too many of them."); return; }
+  for (i = 0; i < COUNT(watched); i++) if (watched[i] == (int)process) watched[i] = 0;
+  for (i = 0; i < COUNT(watched) && watched[i]; i++);
+  if (!is_on) ;
+  else if (i < COUNT(watched)) watched[i] = (int)process;
+  else { say_wrong(number, "failed", "There are too many of them."); return; }
   say_ok(number);
 }
 

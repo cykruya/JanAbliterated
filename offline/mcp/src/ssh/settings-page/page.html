@@ -212,6 +212,10 @@
   <div class="row"><label for="endMilliseconds" data-text="endMilliseconds"></label><input class="text number" id="endMilliseconds" placeholder="1000"></div>
   <p data-text="endMillisecondsDesc"></p>
 </div>
+<div class="field">
+  <div class="row"><label for="leaveMilliseconds" data-text="leaveMilliseconds"></label><input class="text number" id="leaveMilliseconds" placeholder="3000"></div>
+  <p data-text="leaveMillisecondsDesc"></p>
+</div>
 <div class="field" style="margin-bottom:0">
   <button type="button" class="plain" id="saying"></button>
   <div id="said" hidden>
@@ -232,8 +236,8 @@ const KEY = new RegExp(/*key*/"", "i");
 const SAID = /*said*/[];
 const NAMES = { modelDecides: "MODEL_DECIDES", host: "HOST", user: "USER", password: "PASSWORD", omitCr: "OMIT_CR", otherwise: "OTHERWISE", newComputers: "NEW_COMPUTERS", searchSkips: "SEARCH_SKIPS",
   mostShells: "MOST_SHELLS", commandTimeout: "COMMAND_TIMEOUT", outputKilobytes: "OUTPUT_KILOBYTES", fileTimeout: "FILE_TIMEOUT", connectTimeout: "CONNECT_TIMEOUT", idleTimeout: "IDLE_TIMEOUT",
-  silenceTimeout: "SILENCE_TIMEOUT", interruptTimeout: "INTERRUPT_TIMEOUT", terminatorMilliseconds: "TERMINATOR_MILLISECONDS", endMilliseconds: "END_MILLISECONDS" };
-const NUMBERS = ["mostShells", "commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "silenceTimeout", "idleTimeout", "interruptTimeout", "terminatorMilliseconds", "endMilliseconds"];
+  silenceTimeout: "SILENCE_TIMEOUT", interruptTimeout: "INTERRUPT_TIMEOUT", terminatorMilliseconds: "TERMINATOR_MILLISECONDS", endMilliseconds: "END_MILLISECONDS", leaveMilliseconds: "LEAVE_MILLISECONDS" };
+const NUMBERS = ["mostShells", "commandTimeout", "outputKilobytes", "fileTimeout", "connectTimeout", "silenceTimeout", "idleTimeout", "interruptTimeout", "terminatorMilliseconds", "endMilliseconds", "leaveMilliseconds"];
 // The fields as they are called everywhere, in every language, with the lines they have at least,
 // if they are for a text of several, or with what there is to choose from.
 const FIELDS = {
@@ -310,7 +314,7 @@ function macros() {
   const file = `${"…"}${end}jan-${RNG}`;
   return {
     RNG, ...known, CHATDIR: own.chatFolder.trim() && evaluated(own.chatFolder.trim(), known) + end, PIPE: "3", COMMANDFILE: file, COMMANDEXT: own.commandExt, TERMINATERESPONSE: `${file}-response`,
-    PROGRAM: own.shell, PARAMETERS: own.parameters, BRIDGEFOLDER: evaluated(own.bridgeFolder.trim(), known),
+    PROGRAM: own.shell, PARAMETERS: own.parameters, BRIDGEFOLDER: evaluated(own.bridgeFolder.trim(), known), BRIDGEFILE: own.bridgeFiles.trim().split(/\s*\n/)[0].replace(/^.*[\\/]/, ""),
   };
 }
 const evaluated = (value, own) => value.replace(MACRO, (all, name) => own[name.toUpperCase()] ?? all).split("%24(").join("$(");
