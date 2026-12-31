@@ -407,6 +407,7 @@ mod windows {
 
         let simple = Terminal {
             shell: "cmd".into(),
+            parameters: "/Q".into(),
             postfix: "@echo off\necho $(RNG)".into(),
             terminator: "$(RNG)".into(),
             ..Default::default()

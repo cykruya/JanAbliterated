@@ -411,7 +411,7 @@ try {
       }
     }
     const bash = { shell: String.raw`C:\Program Files\Git\bin\bash`, parameters: '--norc --noprofile --noediting -i' }
-    const simple = { parameters: '', initialize: '', writeToFile: false, prefix: '', postfix: '@echo off\necho $(RNG)', terminator: '$(RNG)', interrupt: '' }
+    const simple = { parameters: '/Q', initialize: '', writeToFile: false, prefix: '', postfix: '@echo off\necho $(RNG)', terminator: '$(RNG)', interrupt: '' }
     const script = { writeToFile: true, commandExt: '.ps1', prefix: '. "$(COMMANDFILE)$(COMMANDEXT)"', parameters: '-NoProfile -ExecutionPolicy Bypass -Command -', initialize: '', postfix: '"end $(RNG)"', terminator: 'end $(RNG)' }
     for (const [mode, preset, values, command, expected] of [
       ['appcontainer', 'Command Prompt with command file', {}, 'for %%i in (1 2) do @echo "%%i & %OS%"', /"1 & Windows_NT"\r?\n"2 & Windows_NT"[^]*\nExit code: 0$/],

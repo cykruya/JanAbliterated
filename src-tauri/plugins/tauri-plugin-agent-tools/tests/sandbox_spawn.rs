@@ -391,6 +391,7 @@ mod shell_tool {
         // The simplest settings that do. The folder of the chat is the one it may write to.
         let simple = Terminal {
             shell: "cmd.exe".into(),
+            parameters: "/Q".into(),
             postfix: "@echo off\necho $(RNG)".into(),
             terminator: "$(RNG)".into(),
             ..Default::default()
