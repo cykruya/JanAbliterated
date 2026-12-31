@@ -59,6 +59,10 @@ const onWindows = ({ name, bytes }) => [
         const arriving = `${folder}${Date.now()}-${name}`;
         await ask("writeFile", arriving, bytes);
         await ask("rename", arriving, folder + name);
+      }).catch((error) => {
+        // Without SFTP, the way that writes other files there.
+        if (!conn.adapter || conn.adapter.hasPowerShell === false) throw error;
+        return conn.adapter.writeFileAtomic(`${conn.environment.home}\\AppData\\Local\\JanAbliterated\\${name}`, bytes, { overwrite: true });
       }),
   },
 ];

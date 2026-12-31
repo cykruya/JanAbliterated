@@ -303,6 +303,9 @@ const PATCHES = {
     // Asks a Unix shell, which Windows may have from Git, and gets a wrong answer.
     // Without it, the one that does not start is passed over.
     ["const exists = await remoteCommandExists(executor, order[0]);", () => "const exists = undefined;"],
+    // See src/ssh/old-windows.js.
+    [/^/, () => `import { WindowsBySftp } from ${sshFile("old-windows.js")};\n`],
+    ['    throw new Error("Could not detect a supported', (all) => `    try {\n        const adapter = new WindowsBySftp(executor);\n        return { adapter, environment: await adapter.inspectEnvironment(), warnings };\n    }\n    catch (error) {\n        failures.push(\`Windows without PowerShell: \${compactText(error.message, 200)}\`);\n    }\n${all}`],
   ],
   // See src/ssh/windows-processes.js.
   "ssh-remote-mcp/dist/adapters/windows.js": [

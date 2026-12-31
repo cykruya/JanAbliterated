@@ -12,6 +12,7 @@ const texts = new WeakMap();
 /** How to run `command` in the folder `cwd` of the computer of the connection. */
 export async function jobFor(conn, command, cwd) {
   const { platform } = conn.environment;
+  if (conn.adapter.hasPowerShell === false) throw new Error("Not started: a background job needs PowerShell on a computer with Windows, and that one has none. Use ssh_exec. It does not have to be waited for, either.");
   const form = formFor(platform);
   const terminal = new Terminal(form, platform, { environment: await environmentOf(conn, variables(form)), folder: cwd });
   // First without the command, so that the greeting of the shell can be told from what the command prints.

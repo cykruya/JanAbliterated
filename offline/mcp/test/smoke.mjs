@@ -570,6 +570,8 @@ const tests = {
     };
     const logins = [];
     const sessions = new Set();
+    /** The environment there, as far as it is another one. */
+    let bare = {};
     const serve = (client) => {
       sessions.add(client.on("close", () => sessions.delete(client)));
       client.on("error", () => {}); // the client refused the host key
@@ -597,7 +599,7 @@ const tests = {
             ? // Everything goes through a terminal, with its own output for errors as well.
               spawn("python3", ["-c", "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(['sh', '-c', sys.argv[1]])))", command], { detached: true, cwd: there, env: environment })
             : windows
-            ? spawn("cmd.exe", ["/d", "/s", "/c", `"${command}"`], { windowsVerbatimArguments: true, windowsHide: true, cwd: there })
+            ? spawn("cmd.exe", ["/d", "/s", "/c", `"${command}"`], { windowsVerbatimArguments: true, windowsHide: true, cwd: there, env: { ...process.env, ...bare } })
             : spawn("sh", ["-c", command], { detached: true, cwd: there, env: environment });
           channel.pipe(run.stdin).on("error", () => {});
           run.stdout.pipe(channel, { end: false });
@@ -1172,6 +1174,31 @@ const tests = {
         await saysHello(ssh({ SSH_REMOTE_MCP_HOST: `127.0.0.1:${at}`, PATH: path.join(home, "none") }));
         old.close();
       });
+
+      if (windows) {
+        await test("does without PowerShell, as Windows 2000", async () => {
+          bare = { PATH: `${process.env.SystemRoot}\\System32`, Path: undefined, USERPROFILE: there, APPDATA: path.join(there, "Application Data \u00fc") };
+          withSftp = true;
+          try {
+            await withServer(ssh(withForm(presets.find(({ id }) => id === "cmd-file"))), async (server) => {
+              assert.match(await server.call("ssh_exec", { command: "@echo some \u00e9 output& cd& exit /b 3" }), /^\[new shell\]\r?\nsome \u00e9 output\r?\n.*\\ssh-workspace\\threads\\default\r?\n\r?\nExit code: 3/);
+              assert.match(await server.callError("ssh_exec", { command: "@ping -n 60 127.0.0.1", timeout_seconds: 2 }), /was stopped with Ctrl\+C/);
+              await server.call("ssh_write", { path: "one/\u4e8c.txt", content: "first\nsecond \u00fc\nthird\n" });
+              assert.match(await server.callError("ssh_write", { path: "one/\u4e8c.txt", content: "x" }), /overwrite/);
+              assert.match(await server.call("ssh_read", { path: "one/\u4e8c.txt" }), /first[^]*second \u00fc[^]*third/);
+              await server.call("ssh_edit", { path: "one/\u4e8c.txt", edits: [{ old_text: "second", new_text: "2nd" }] });
+              assert.match(await server.call("ssh_exec", { command: "@type one\\*.txt" }), /first\r?\n2nd \u00fc/);
+              assert.match(await server.call("ssh_ls", { path: "one" }), /\u4e8c\.txt/);
+              assert.match(await server.call("ssh_find", { path: ".", pattern: "*.txt" }), /one\/\u4e8c\.txt/);
+              assert.match(await server.call("ssh_grep", { path: ".", pattern: "^2nd" }), /\u4e8c\.txt[^]*2nd/);
+              assert.match(await server.callError("ssh_bg_start", { command: "echo" }), /needs PowerShell/);
+            });
+          } finally {
+            bare = {};
+            withSftp = false;
+          }
+        });
+      }
 
       await test("logs in with a password, a key or the agent", async () => {
         knowsHost(keys.ecdsa);

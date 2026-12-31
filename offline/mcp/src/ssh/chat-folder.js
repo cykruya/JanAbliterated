@@ -38,7 +38,15 @@ async function run(conn, onUnix, onWindows) {
   return stdout.toString();
 }
 
+/** The same without PowerShell: see old-windows.js. */
+const base = (conn) => `${conn.adapter.dataFolder}\\JanAbliterated\\ssh-workspace\\threads`;
+
 async function make(conn, name) {
+  if (conn.adapter.hasPowerShell === false) {
+    const folder = `${base(conn)}\\${name}`;
+    await conn.adapter.mkdir(folder);
+    return { folder, ascii: folder };
+  }
   const all = await run(
     conn,
     `umask 077; mkdir -p "$base/${name}" && printf %s "$base/${name}"`,
@@ -71,7 +79,8 @@ function note(change) {
 
 /** Deletes one of them. What a program still uses is left for the next time. */
 async function remove(conn, name) {
-  await run(
+  if (conn.adapter.hasPowerShell === false) await conn.adapter.remove(`${base(conn)}\\${name}`).catch((error) => (error.code === 2 ? undefined : Promise.reject(error)));
+  else await run(
     conn,
     `rm -rf "$base/${name}"`,
     // Unlike PowerShell, this deletes what is read-only and no more than the links to other folders.
