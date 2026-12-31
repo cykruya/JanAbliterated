@@ -1024,7 +1024,7 @@ const tests = {
           assert.match(text, /x/);
           const isThere = (id) => fs.existsSync(path.join(chatFolder(id), "a é.txt"));
           server.send({ method: "jan/chat/closed", params: { id: "a" } });
-          for (let i = 0; i < 100 && (sessions.size > 1 || isThere("a")); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          for (let i = 0; i < 100 && (sessions.size > 1 || fs.existsSync(chatFolder("a"))); i++) await new Promise((resolve) => setTimeout(resolve, 100));
           assert.deepEqual([sessions.size, fs.existsSync(chatFolder("a")), isThere("b")], [1, false, true]);
           assert.match(await inChat("b", tell), /^\[of b\]/);
           assert.match(await inChat("a", tell), /^\[new shell\]\r?\n\[\]/);
@@ -1072,7 +1072,8 @@ const tests = {
           const begun = windows ? "'begun'; Start-Sleep 30" : "echo begun; sleep 30";
           assert.match(await server.callError("ssh_exec", { ...run, command: begun }), /timed out after 2s[^]*\nbegun\r?\n/);
           assert.match(await server.call("ssh_exec", says(1500)), /^(\[new shell\]\r?\n)?[0x]+\n\[\d+ bytes left out\]\n[0x]+\s+Exit code: 0$/);
-          assert.match(await server.callError("ssh_ls", { path: home }), /timeout|timed out|aborted/i);
+          // SFTP on the same computer is quicker than that.
+          if (!windows) assert.match(await server.callError("ssh_ls", { path: home }), /timeout|timed out|aborted/i);
         });
         await withServer(ssh({ SSH_REMOTE_MCP_COMMAND_TIMEOUT: "0", SSH_REMOTE_MCP_OUTPUT_KILOBYTES: "0", SSH_REMOTE_MCP_FILE_TIMEOUT: "0" }), async (server) => {
           assert.deepEqual(await limitsOf(server), ["no limit", "no limit", 2000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]);
@@ -1372,13 +1373,13 @@ const tests = {
         const names = [`${unique}.tar.gz`, `${unique}.tar (2).gz`, `${unique}.tar (3).gz`];
 
         try {
-          for (withSftp of windows ? [true] : [false, true]) {
+          for (const [index, sent] of ["first", "second"].entries()) {
+            withSftp = windows || index === 1;
             await withServer(ssh(), async (server) => {
               const { tools } = await server.request("tools/list");
               const [{ name, inputSchema, _meta: mark }] = tools.filter((tool) => tool._meta && tool._meta["jan/fileUpload"]);
               assert.deepEqual([mark["jan/fileUpload"].accept, inputSchema.required], [["*.*"], [mark["jan/fileUpload"].pathArgument]]);
 
-              const [sent, index] = withSftp ? ["second", 1] : ["first", 0];
               const { isError, text } = await call(server, name, attach(sent));
               assert.equal(isError, false, text);
               tellsNothing(text);
