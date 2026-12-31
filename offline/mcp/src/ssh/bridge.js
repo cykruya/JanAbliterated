@@ -158,9 +158,9 @@ export class Bridge extends Remote {
   leave() {
     this.channel.send();
   }
-  /** Ends the shell now, with all it has started. */
+  /** Ends the shell now, with all it has started. Says whether that is certain: ssh-bridge ends once it has done so. */
   async kill() {
     this.tell("K");
-    await this.close();
+    return this.close();
   }
 }

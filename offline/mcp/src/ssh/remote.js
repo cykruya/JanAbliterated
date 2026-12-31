@@ -152,14 +152,15 @@ export class Remote {
     return this.channel && this.channel.error;
   }
 
-  /** The shell is no longer needed: it ends as soon as it has read everything. */
-  close() {
+  /** The shell is no longer needed: it ends as soon as it has read everything. Says whether the other side has closed the channel itself. */
+  async close() {
     const { channel } = this;
-    if (!channel) return Promise.resolve();
-    if (channel.isClosed) return channel.closed;
+    if (!channel || channel.isClosed) return true;
     this.leave();
     channel.hasEnded = true;
-    return within(LEAVE, channel.closed).then((isClosed) => isClosed || channel.abort());
+    const isClosed = await within(LEAVE, channel.closed);
+    if (!isClosed) channel.abort();
+    return isClosed;
   }
 }
 

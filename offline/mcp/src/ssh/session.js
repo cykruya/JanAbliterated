@@ -166,10 +166,10 @@ class Shell {
   }
 
   close() {
-    this.remote.close();
+    return this.remote.close();
   }
   kill() {
-    this.remote.kill();
+    return this.remote.kill();
   }
 }
 
@@ -197,10 +197,11 @@ export const tryShell = async (conn) => (await start(conn)).close();
 /** `conn`, but whatever runs there does so over the connection of `client`. */
 const over = (conn, client) => new Proxy(conn, { get: (all, name) => (name === "client" ? client : all[name]) });
 
-/** Ends it, together with the command it is at if it `isNow`, and its connection. */
+/** Ends it, together with the command it is at if it `isNow`, and its connection. Says whether it is certain that nothing is left of it. */
 async function end(shell, isNow) {
-  await (isNow ? shell.kill() : shell.close());
+  const isCertain = await (isNow ? shell.kill() : shell.close());
   await shell.client.dispose().catch(() => {});
+  return isCertain;
 }
 
 /** Those of the conversation that run, by their handles. */
@@ -344,12 +345,12 @@ export async function lookAtShell(handle, { isStopped, seconds, signal }) {
   return withNote(job.call.news().trimEnd(), now, "\n\n");
 }
 
-/** Ends the shell with this handle by force, with everything that was started in it. Those that have given it commands hear of that. */
+/** Ends the shell with this handle by force, with everything that was started in it, and closes its connection. Those that have given it commands hear of that. */
 export async function killShell(handle) {
   const shell = shellWith(handle);
-  await end(shell, true);
+  const isCertain = await end(shell, true);
   here().shells.delete(handle);
-  return withNote(shell.job ? "" : shell.idle.take(true).trimEnd(), said("shellKilled", { SHELL: handle }), "\n\n");
+  return withNote(shell.job ? "" : shell.idle.take(true).trimEnd(), said(isCertain ? "shellKilled" : "shellHungUp", { SHELL: handle }), "\n\n");
 }
 
 /** Ends the shells of this conversation, and the commands that run in them: all, or those on the computer with this key. Says how many. */

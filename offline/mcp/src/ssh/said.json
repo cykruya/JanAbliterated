@@ -17,6 +17,7 @@
   "notStopped": "[Ctrl+C was pressed in shell $(SHELL) $(SECONDS) seconds ago, but the command still runs. ssh_KillShell ends the shell by force, with everything in it.]",
   "shellHasEnded": "[Shell $(SHELL) has ended.]",
   "shellKilled": "[Shell $(SHELL) has been killed, with everything that was started in it.]",
+  "shellHungUp": "[The connection of shell $(SHELL) has been closed. As a rule, what runs there ends with it, but a program can ignore that, and nobody can tell from here.]",
   "shellNotReady": "The shell was not opened, because it $(PROBLEM). How it is started and talked to is set in Settings > MCP Servers > ssh. Tell the user. $(PRINTED)",
   "bridgeFails": "The program that keeps a shell on that computer, ssh-bridge, cannot be used: $(PROBLEM). Which one it is, how it is started, and whether there is one at all is set in Settings > MCP Servers > ssh, in the case for that computer. Tell the user.",
   "needsOther": "The case for that computer does not say how to start this shell over this kind of connection. Tell the user to choose another connection or preset under Settings > MCP Servers > ssh.",

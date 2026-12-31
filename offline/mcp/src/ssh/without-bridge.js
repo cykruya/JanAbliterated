@@ -99,11 +99,12 @@ class WithTerminal extends Remote {
     this.endInput();
   }
 
-  /** Ends the shell now. What it has started goes with the terminal. */
+  /** Takes the terminal away from the shell, as if somebody had hung up. That is all there is to be done from here, and a program may ignore it. */
   async kill() {
     this.keys.send("\x03");
     this.keys.abort();
     this.channel.abort();
+    return false;
   }
 }
 

@@ -194,6 +194,9 @@ The model opens shells on the other computer and says for every command which on
   lost. It also ends when the chat is
   deleted, the server is turned off, JanAbliterated is closed, or the model closes everything on that computer with the tool
   `ssh_disconnect`. The number of a shell is never used again in the same chat.
+- `ssh_KillShell` has ssh-bridge end the shell and everything that was started in it, and then closes the connection of that
+  shell. Without ssh-bridge, only the connection is closed. As a rule, what runs there ends with it, but a program can ignore
+  that, and the model is told so.
 - If you change the settings, the shells that are open stay as they are, and the next one is as you have set it. Only
   another address, user name or password, or another answer to who decides where to connect and what happens when a computer is
   new, ends all of them.

@@ -1124,6 +1124,12 @@ const tests = {
             assert.match(await server.call("ssh_exec", { command: "echo \"$x\"" }), /^a  b\n\nExit code: 0$/);
             assert.match(await server.call("ssh_exec", { command: "exit 5" }), /^\[exit 5\]$/);
             assert.match(await server.call("ssh_exec", { command: "echo \"[$x]\"" }), /^\[new shell\]\n\[\]\n/);
+            // All there is to be done here is to hang up, and nobody can say what comes of that.
+            const long = server.callError("ssh_RunCommand", { shell: 2, command: "sleep 30" }).catch(() => {});
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            assert.match(await server.call("ssh_KillShell", { shell: 2 }), /^\[The connection of shell 2 has been closed\./);
+            await long;
+            assert.equal(await server.call("ssh_QueryShells", {}), "No shell is open. ssh_NewShell opens one.");
           });
           // The other preset, and one that is not there.
           const typed = { connection: way, shell: "/bin/sh", parameters: "", initialize: "", writeToFile: false, commandExt: "", lineEnd: "lf", prefix: "", postfix: ["echo", 'echo "Exit code: $?"', 'echo "end $(RNG)"'], terminator: "end $(RNG)", interrupt: "" };
@@ -1233,7 +1239,7 @@ const tests = {
           if (!windows) assert.match(await server.call("ssh_InterruptShell", { shell: 1, wait_seconds: 1 }), /still runs\. ssh_KillShell ends/);
           assert.equal(await server.call("ssh_KillShell", { shell: 1 }), "[Shell 1 has been killed, with everything that was started in it.]");
           assert.match((await second).content[0].text, /the shell ended before it came to it/);
-          assert.match(JSON.stringify((await first).content), windows ? /begun|127/ : /begun|terminated/);
+          assert.match(JSON.stringify((await first).content), windows ? /begun|127|exit/ : /begun|terminated|exit 137/);
           assert.equal(await server.call("ssh_QueryShells", {}), "No shell is open. ssh_NewShell opens one.");
           if (!windows) assert.equal(execFileSync("sh", ["-c", "pgrep -f '[s]leep 61.5' || true"], { encoding: "utf8" }), "");
           for (let i = 0; i < 50 && sessions.size > 1; i++) await new Promise((resolve) => setTimeout(resolve, 100));
