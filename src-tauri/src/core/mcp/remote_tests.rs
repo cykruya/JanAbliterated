@@ -369,3 +369,29 @@ async fn a_server_that_is_started_again_has_what_was_saved() {
     }
     panic!("{:?}", word().await);
 }
+
+/// With a server written by somebody else, whose address is in SSE_SERVER: it has a tool
+/// `echo` that gives back its `text`. Tried with the official library for Python.
+/// `SSE_SERVER=http://127.0.0.1:8000/sse cargo test … -- --ignored another_library`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn an_sse_server_with_another_library() {
+    let app = mock_app();
+    app.manage(AppState::default());
+    let config = json!({ "type": "sse", "url": std::env::var("SSE_SERVER").unwrap() });
+    let service = connect_mcp_server(app.handle(), "other", "other", &config).await.unwrap();
+    assert!(!service.list_all_tools().await.unwrap().is_empty());
+    let service = &service;
+    let echo = |text: String| {
+        let args = json!({ "text": text }).as_object().cloned().unwrap();
+        let call = rmcp::model::CallToolRequestParams::new("echo").with_arguments(args);
+        async move {
+            let result = service.call_tool(call).await.unwrap();
+            assert_eq!(result.content[0].as_text().unwrap().text, text);
+        }
+    };
+    let odd = "one\r\n\n\rdata: two\n\nevent: x \u{feff}\u{2028}\u{85} 中é😀 \\n \0";
+    echo(odd.into()).await;
+    echo(format!("{odd}{}", "长 é\n".repeat(200_000))).await;
+    join_all((0..50).map(|n| echo(format!("{n} {odd}")))).await;
+}
