@@ -473,7 +473,7 @@ static uint wait_for_single_object(struct reader *from) {
   return what;
 }
 
-/** What somebody waits with: the function they have given, and its parameter. */
+/** What somebody waits with: the function of Jan, and its parameter. */
 struct wait {
   uint callback, parameter;
 };
@@ -482,10 +482,11 @@ struct wait {
 static VOID CALLBACK say_waited(PVOID given, BOOLEAN is_late) {
   const struct wait *it = given;
   struct bytes message;
-  byte room[16];
+  byte room[32];
   message.all = room;
   message.room = sizeof room;
-  begin(&message, it->callback);
+  begin(&message, WAIT_FOR_SINGLE_OBJECT_CALLBACK);
+  add32(&message, it->callback);
   add32(&message, it->parameter);
   add(&message, &is_late, 1);
   finish(&message);
@@ -498,7 +499,6 @@ static uint register_wait_for_single_object(struct reader *from) {
   DWORD milliseconds, flags;
   it->callback = take32(from), it->parameter = take32(from);
   milliseconds = take32(from), flags = take32(from);
-  if (it->callback > 0xffff) from->is_wrong = 1;
   TAKEN(from);
   if (!RegisterWaitForSingleObject(&wait, on, say_waited, it, milliseconds, flags)) return fail_as_here();
   put_number(number_of(wait));

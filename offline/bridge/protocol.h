@@ -32,8 +32,8 @@
  *
  * All of it is always there, whether it has worked or not. Only of a method this does not know, it cannot know the pointers.
  *
- * A pointer to a function is the MethodCRC of that function. When Windows would call it, there is a message with that, and
- * the parameters of the function. So with a callback, there are three messages:
+ * A pointer to a function is a number that only means something to Jan. When Windows would call that, there is a message, which
+ * has a MethodCRC of its own, always the same one, and in it that number and the parameters. So with a callback, there are three messages:
  *
  *   RegisterWaitForSingleObject            // from Jan
  *   RegisterWaitForSingleObject            // the Result
@@ -97,9 +97,9 @@
 #define WAIT_FOR_SINGLE_OBJECT 0x75C0
 /* HANDLE hProcess. Result: FlatPtr lpExitCode */
 #define GET_EXIT_CODE_PROCESS 0x34E2
-/* HANDLE hObject; PVOID Callback, Context; DWORD dwMilliseconds, dwFlags. Result: FlatPtr phNewWaitObject. Callback is the next one, or any other function with the same parameters. */
+/* HANDLE hObject; PVOID Callback, Context; DWORD dwMilliseconds, dwFlags. Result: FlatPtr phNewWaitObject */
 #define REGISTER_WAIT_FOR_SINGLE_OBJECT 0x6325
-/* From ssh-bridge: PVOID lpParameter; BOOLEAN TimerOrWaitFired. The first one is the Context from before. This is what Windows calls a WaitOrTimerCallback. */
+/* From ssh-bridge: PVOID Callback, lpParameter; BOOLEAN TimerOrWaitFired. The first two are the Callback and the Context from before, so there may be many at the same time. */
 #define WAIT_FOR_SINGLE_OBJECT_CALLBACK 0x5F69
 /* HANDLE WaitHandle */
 #define UNREGISTER_WAIT 0x4F80

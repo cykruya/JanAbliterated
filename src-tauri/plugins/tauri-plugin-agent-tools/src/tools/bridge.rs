@@ -230,13 +230,14 @@ fn limit(job: u32, ends_with_it: bool) -> Message {
     message.number(JOB_OBJECT_EXTENDED_LIMIT_INFORMATION).flat(&limits).number(112)
 }
 
-/// `RegisterWaitForSingleObject`: ssh-bridge says `context` once the process has ended.
-fn wait_for(process: u32, context: u32) -> Message {
+/// `RegisterWaitForSingleObject`: ssh-bridge says `callback` once the process has ended.
+fn wait_for(process: u32, callback: u32) -> Message {
     const INFINITE: u32 = u32::MAX;
     const WT_EXECUTEONLYONCE: u32 = 8;
     let message = Message::new(method::REGISTER_WAIT_FOR_SINGLE_OBJECT).number(process);
-    let message = message.number(method::WAIT_FOR_SINGLE_OBJECT_CALLBACK.into());
-    message.number(context).number(INFINITE).number(WT_EXECUTEONLYONCE)
+    // There is no need for a context.
+    let message = message.number(callback).number(0);
+    message.number(INFINITE).number(WT_EXECUTEONLYONCE)
 }
 
 fn attach_console(process: u32) -> Message {
@@ -337,8 +338,8 @@ mod win {
     struct Asked {
         /// The method of each question without an answer, and who has asked.
         questions: VecDeque<(u16, oneshot::Sender<Answer>)>,
-        /// Who is to be told once a wait is over, by its context.
-        waits: HashMap<u32, oneshot::Sender<()>>,
+        /// Who is to be told once a wait is over, by the number of its callback.
+        callbacks: HashMap<u32, oneshot::Sender<()>>,
     }
 
     /// `None` once ssh-bridge is gone.
@@ -387,11 +388,11 @@ mod win {
             answer(self.ask(message), limit).await
         }
 
-        /// What comes once the wait with this context is over.
-        fn until(&self, context: u32) -> oneshot::Receiver<()> {
+        /// What comes once the wait with this callback is over.
+        fn until(&self, callback: u32) -> oneshot::Receiver<()> {
             let (tell, told) = oneshot::channel();
             if let Some(asked) = &mut *self.waiting.lock().unwrap() {
-                asked.waits.insert(context, tell);
+                asked.callbacks.insert(callback, tell);
             }
             told
         }
@@ -449,7 +450,7 @@ mod win {
             let mut waiting = waiting.lock().unwrap();
             let Some(all) = &mut *waiting else { break };
             if method == method::WAIT_FOR_SINGLE_OBJECT_CALLBACK {
-                if let Some(over) = all.waits.remove(&fields.number()) {
+                if let Some(over) = all.callbacks.remove(&fields.number()) {
                     let _ = over.send(());
                 }
                 continue;
@@ -745,13 +746,13 @@ mod win {
             // PROCESS_INFORMATION
             let mut fields = Fields(&begun.output);
             let (process, thread, pid) = (fields.number(), fields.number(), fields.number());
-            static CONTEXT: AtomicU32 = AtomicU32::new(1);
-            let context = CONTEXT.fetch_add(1, Ordering::Relaxed);
-            let over = bridge.until(context);
+            static LAST: AtomicU32 = AtomicU32::new(1);
+            let callback = LAST.fetch_add(1, Ordering::Relaxed);
+            let over = bridge.until(callback);
             let assign = Message::new(method::ASSIGN_PROCESS_TO_JOB_OBJECT).number(job).number(process);
             let resume = Message::new(method::RESUME_THREAD).number(thread);
             let [_, _, wait, _, _] =
-                bridge.ask_all([limit(job, true), assign, wait_for(process, context), resume, close(thread)]);
+                bridge.ask_all([limit(job, true), assign, wait_for(process, callback), resume, close(thread)]);
             let all = Arc::new(Mutex::new(Some(Handles { process, job, wait: 0 })));
             let held = Held { bridge: bridge.clone(), handles: all.clone() };
             let wait = answer(wait, limit_of_time).await?.map_err(|e| e.to_string())?;

@@ -44,8 +44,8 @@ const process_ = ({ application = null, line, environment = null, folder = null,
   const startup = Buffer.concat([u32(68), flat(null), flat(null), flat(null), ...[0, 0, 0, 0, 0, 0, 0, 0x101].map(u32), word, flat(null), ...[input, output, output].map(u32)]);
   return ["CreateProcessW", application, line, null, null, 1, flags, environment, folder, startup];
 };
-/** What ssh-bridge says once a wait is over. */
-const CALLBACK = crcOf("WaitForSingleObjectCallback");
+/** A function to be called once a wait is over. ssh-bridge only gives this back. */
+const CALLBACK = 0xfedcba98;
 const [GENERIC_READ, GENERIC_WRITE, NO_HANDLE] = [0x80000000, 0x40000000, 0xffffffff];
 const [OPEN_EXISTING, OPEN_ALWAYS] = [3, 4];
 /** What CreateFileW takes. A temporary one goes with ssh-bridge. */
@@ -142,6 +142,7 @@ class Bridge {
     return answers;
   }
   waits(it) {
+    assert.equal(it.number(), CALLBACK);
     const context = it.number();
     assert.deepEqual([...it.bytes(1)], [0]);
     assert.ok(it.isOver());

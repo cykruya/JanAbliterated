@@ -93,8 +93,9 @@ struct Result {
 
 All of this is always there, whether the function has worked or not. If it has written nothing to where a pointer leads, that is `nullptr`.
 
-A pointer to a function is the `MethodCRC` of that function. When Windows would call it, ssh-bridge sends a message with that, and with the
-parameters of the function. There is no answer to it. So with a callback, there are three messages:
+A pointer to a function is a number that only means something to JanAbliterated. When Windows would call that function, ssh-bridge sends a
+message. It has a `MethodCRC` of its own, always the same one, and in it are that number and the parameters. There is no answer to
+it. So with a callback, there are three messages:
 
 ```text
 to ssh-bridge     RegisterWaitForSingleObject      the call
@@ -213,12 +214,13 @@ These are only for Windows. Leave them out where there is nothing like that:
 | `UnregisterWait` | `4F80` | `HANDLE WaitHandle` | |
 | `ResumeThread` | `8D01` | `HANDLE hThread` | Only for this computer |
 
-For `Callback`, JanAbliterated gives this one, which is what Windows calls a `WaitOrTimerCallback`:
+Once such a wait is over, this comes, at any time. There may be many waits at the same time, as each has its own `Callback` and `Context`:
 
 ```cpp
 struct WaitForSingleObjectCallback {  // 5F69
     UnknownCommand Identifier;
-    PVOID   lpParameter;              // the Context from before
+    PVOID   Callback;                 // both as they were in the call
+    PVOID   lpParameter;
     BOOLEAN TimerOrWaitFired;
 };
 ```

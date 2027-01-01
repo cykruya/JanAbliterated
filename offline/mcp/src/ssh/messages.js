@@ -92,10 +92,10 @@ export const KEYBOARD = ["CONIN$", GENERIC_READ + GENERIC_WRITE, 3, null, OPEN_E
 
 /** What OpenProcess takes: SYNCHRONIZE, PROCESS_QUERY_INFORMATION, PROCESS_SET_QUOTA and PROCESS_TERMINATE. */
 export const processOf = (id) => [0x100501, 0, id];
-/** What RegisterWaitForSingleObject takes after the handle: ssh-bridge says `context` once the wait is over, with the number of this function. */
-export const callbackWith = (context) => {
+/** What RegisterWaitForSingleObject takes after the handle. `callback` comes back once the wait is over. */
+export const waitWith = (callback) => {
   const [INFINITE, WT_EXECUTEONLYONCE] = [-1, 8];
-  return [METHODS.WaitForSingleObjectCallback, context, INFINITE, WT_EXECUTEONLYONCE];
+  return [callback, 0, INFINITE, WT_EXECUTEONLYONCE];
 };
 /** What SetInformationJobObject takes after the job: a JOBOBJECT_EXTENDED_LIMIT_INFORMATION that says whether all in there is to end with ssh-bridge. */
 export const limitsOf = (endsWithIt) => {
@@ -116,8 +116,9 @@ export class Talk {
     this.asked = [];
     /** What has been asked just now, and goes there together. */
     this.outgoing = [];
-    /** What is to be done once the wait is over that has this number as its context. */
-    this.waits = new Map();
+    /** What is to be called once a wait is over, by the number ssh-bridge knows it by. */
+    this.callbacks = new Map();
+    this.lastCallback = 0;
     /** What only one can do at a time, see `alone`. */
     this.turn = Promise.resolve();
     channel.onData = (data) => {
@@ -152,10 +153,10 @@ export class Talk {
         continue;
       }
       if (method === METHODS.WaitForSingleObjectCallback) {
-        const context = all.readUInt32LE(0);
-        const over = this.waits.get(context);
-        this.waits.delete(context);
-        if (over) over();
+        const number = all.readUInt32LE(0);
+        const callback = this.callbacks.get(number);
+        this.callbacks.delete(number);
+        if (callback) callback();
         continue;
       }
       const one = this.asked.shift();
@@ -188,6 +189,13 @@ export class Talk {
   /** Not everyone knows all of them. */
   knows(method) {
     return this.methods.has(METHODS[method]);
+  }
+
+  /** The number for a function that is to be called once. */
+  pointerTo(callback) {
+    this.lastCallback++;
+    this.callbacks.set(this.lastCallback, callback);
+    return this.lastCallback;
   }
 
   /** Gives what the function returns, and what it has written to where its first pointer leads. What is asked at once is also done at once, with nothing in between. */

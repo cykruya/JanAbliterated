@@ -8,7 +8,7 @@ import { expandLocalPath } from "ssh-remote-mcp/dist/config/target.js";
 import { pattern } from "./cases.js";
 import { identityOf } from "./connection.js";
 import { expand, macro } from "./macros.js";
-import { callbackWith, KEYBOARD, limitsOf, MISSING, NOTHING, processOf, records, shellOf, Talk, temporary } from "./messages.js";
+import { KEYBOARD, limitsOf, MISSING, NOTHING, processOf, records, shellOf, Talk, temporary, waitWith } from "./messages.js";
 import { Channel, missing, Remote, within } from "./remote.js";
 import { said } from "./said.js";
 import { limits } from "./settings.js";
@@ -208,18 +208,18 @@ export class Bridge extends Remote {
     const all = [talk.ask("SetInformationJobObject", held.job, ...limitsOf(true)), talk.ask("AssignProcessToJobObject", held.job, held.process)];
     if (talk.knows("RegisterWaitForSingleObject")) {
       // Not every SSH server says that a shell has ended as long as something it has started prints.
-      talk.waits.set(held.process, () => this.channel.exited());
-      all.push(talk.ask("RegisterWaitForSingleObject", held.process, ...callbackWith(held.process)).then(({ output }) => (held.wait = output.readUInt32LE(0))));
+      held.callback = talk.pointerTo(() => this.channel.exited());
+      all.push(talk.ask("RegisterWaitForSingleObject", held.process, ...waitWith(held.callback)).then(({ output }) => (held.wait = output.readUInt32LE(0))));
     }
     await Promise.all(all);
   }
 
   /** Lets go of it. What is still there may stay, unless `isOver`. */
   async letGo(isOver) {
-    const { talk, process, job, wait } = this.held || {};
+    const { talk, process, job, wait, callback } = this.held || {};
     if (!job) return;
     this.held = { talk };
-    talk.waits.delete(process);
+    talk.callbacks.delete(callback);
     const all = [talk.ask(...(isOver ? ["TerminateJobObject", job, 1] : ["SetInformationJobObject", job, ...limitsOf(false)]))];
     if (wait) all.push(talk.ask("UnregisterWait", wait));
     all.push(talk.ask("CloseHandle", job), talk.ask("CloseHandle", process));
