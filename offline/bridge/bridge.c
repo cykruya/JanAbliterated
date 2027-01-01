@@ -223,35 +223,37 @@ static void listen_to_jan(void);
 static const struct {
   unsigned short method;
   function *run;
+  /** How many pointers it has to where it writes. */
+  int outputs;
 } methods[] = {
-  {CREATE_PROCESS, create_process},
-  {OPEN_PROCESS, open_process},
-  {TERMINATE_PROCESS, terminate_process},
-  {WAIT_FOR_SINGLE_OBJECT, wait_for_single_object},
-  {CREATE_JOB_OBJECT, create_job_object},
-  {SET_INFORMATION_JOB_OBJECT, set_information_job_object},
-  {ASSIGN_PROCESS_TO_JOB_OBJECT, assign_process_to_job_object},
-  {TERMINATE_JOB_OBJECT, terminate_job_object},
-  {ATTACH_CONSOLE, attach_console},
-  {FREE_CONSOLE, free_console},
-  {GENERATE_CONSOLE_CTRL_EVENT, generate_console_ctrl_event},
-  {GET_STD_HANDLE, get_std_handle},
-  {SET_HANDLE_INFORMATION, set_handle_information},
-  {CREATE_FILE, create_file},
-  {WRITE_FILE, write_file},
-  {CLOSE_HANDLE, close_handle},
-  {DELETE_FILE, delete_file},
-  {GET_TEMP_PATH, get_temp_path},
-  {CREATE_DIRECTORY, create_directory},
-  {REMOVE_DIRECTORY, remove_directory},
-  {GET_ENVIRONMENT_VARIABLE, get_environment_variable},
+  {CREATE_PROCESS, create_process, 1},
+  {OPEN_PROCESS, open_process, 0},
+  {TERMINATE_PROCESS, terminate_process, 0},
+  {WAIT_FOR_SINGLE_OBJECT, wait_for_single_object, 0},
+  {CREATE_JOB_OBJECT, create_job_object, 0},
+  {SET_INFORMATION_JOB_OBJECT, set_information_job_object, 0},
+  {ASSIGN_PROCESS_TO_JOB_OBJECT, assign_process_to_job_object, 0},
+  {TERMINATE_JOB_OBJECT, terminate_job_object, 0},
+  {ATTACH_CONSOLE, attach_console, 0},
+  {FREE_CONSOLE, free_console, 0},
+  {GENERATE_CONSOLE_CTRL_EVENT, generate_console_ctrl_event, 0},
+  {GET_STD_HANDLE, get_std_handle, 0},
+  {SET_HANDLE_INFORMATION, set_handle_information, 0},
+  {CREATE_FILE, create_file, 0},
+  {WRITE_FILE, write_file, 1},
+  {CLOSE_HANDLE, close_handle, 0},
+  {DELETE_FILE, delete_file, 0},
+  {GET_TEMP_PATH, get_temp_path, 1},
+  {CREATE_DIRECTORY, create_directory, 0},
+  {REMOVE_DIRECTORY, remove_directory, 0},
+  {GET_ENVIRONMENT_VARIABLE, get_environment_variable, 1},
 #ifdef _WIN32
-  {GET_EXIT_CODE_PROCESS, get_exit_code_process},
-  {REGISTER_WAIT_FOR_SINGLE_OBJECT, register_wait_for_single_object},
-  {UNREGISTER_WAIT, unregister_wait},
-  {RESUME_THREAD, resume_thread},
-  {WRITE_CONSOLE_INPUT, write_console_input},
-  {GET_SHORT_PATH_NAME, get_short_path_name},
+  {GET_EXIT_CODE_PROCESS, get_exit_code_process, 1},
+  {REGISTER_WAIT_FOR_SINGLE_OBJECT, register_wait_for_single_object, 1},
+  {UNREGISTER_WAIT, unregister_wait, 0},
+  {RESUME_THREAD, resume_thread, 0},
+  {WRITE_CONSOLE_INPUT, write_console_input, 1},
+  {GET_SHORT_PATH_NAME, get_short_path_name, 1},
 #endif
 };
 
@@ -269,10 +271,16 @@ static void say_hello(uint process, struct flat token) {
   write_message(message.all, message.end);
 }
 
+/** Does it, and sees to it that `output` has something for each of its pointers in any case. */
 static uint call(uint method, struct reader *from) {
-  uint i;
-  for (i = 0; i < COUNT(methods); i++) if (methods[i].method == method) return methods[i].run(from);
-  return fail(CALL_NOT_IMPLEMENTED);
+  uint i, result;
+  int n;
+  for (i = 0; i < COUNT(methods) && methods[i].method != method; i++);
+  if (i == COUNT(methods)) return fail(CALL_NOT_IMPLEMENTED);
+  result = methods[i].run(from);
+  if (last_error) output.end = 0;
+  if (!output.end) for (n = 0; n < methods[i].outputs; n++) add32(&output, 0);
+  return result;
 }
 
 static void listen_to_jan(void) {
@@ -296,7 +304,7 @@ static void listen_to_jan(void) {
     begin(&message, read16(head));
     add32(&message, result);
     add32(&message, last_error);
-    if (!last_error) add(&message, output.all, output.end);
+    add(&message, output.all, output.end);
     finish(&message);
     write_message(message.all, message.end);
     if (is_handed_over) hand_over();

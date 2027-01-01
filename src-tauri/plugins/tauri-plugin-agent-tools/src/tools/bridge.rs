@@ -62,8 +62,8 @@ mod method {
     pub const TERMINATE_PROCESS: u16 = 0x78DD;
     pub const GET_EXIT_CODE_PROCESS: u16 = 0x34E2;
     pub const REGISTER_WAIT_FOR_SINGLE_OBJECT: u16 = 0x6325;
-    /// What Windows calls when such a wait is over.
-    pub const WAIT_OR_TIMER_CALLBACK: u16 = 0x938C;
+    /// What it says when such a wait is over.
+    pub const WAIT_FOR_SINGLE_OBJECT_CALLBACK: u16 = 0x5F69;
     pub const UNREGISTER_WAIT: u16 = 0x4F80;
     pub const RESUME_THREAD: u16 = 0x8D01;
     pub const CREATE_JOB_OBJECT: u16 = 0xDF9C;
@@ -234,7 +234,8 @@ fn limit(job: u32, ends_with_it: bool) -> Message {
 fn wait_for(process: u32, context: u32) -> Message {
     const INFINITE: u32 = u32::MAX;
     const WT_EXECUTEONLYONCE: u32 = 8;
-    let message = Message::new(method::REGISTER_WAIT_FOR_SINGLE_OBJECT).number(process).number(0);
+    let message = Message::new(method::REGISTER_WAIT_FOR_SINGLE_OBJECT).number(process);
+    let message = message.number(method::WAIT_FOR_SINGLE_OBJECT_CALLBACK.into());
     message.number(context).number(INFINITE).number(WT_EXECUTEONLYONCE)
 }
 
@@ -447,7 +448,7 @@ mod win {
             let mut fields = Fields(&body);
             let mut waiting = waiting.lock().unwrap();
             let Some(all) = &mut *waiting else { break };
-            if method == method::WAIT_OR_TIMER_CALLBACK {
+            if method == method::WAIT_FOR_SINGLE_OBJECT_CALLBACK {
                 if let Some(over) = all.waits.remove(&fields.number()) {
                     let _ = over.send(());
                 }
@@ -847,7 +848,7 @@ mod tests {
             ("TerminateProcess", method::TERMINATE_PROCESS),
             ("GetExitCodeProcess", method::GET_EXIT_CODE_PROCESS),
             ("RegisterWaitForSingleObject", method::REGISTER_WAIT_FOR_SINGLE_OBJECT),
-            ("WaitOrTimerCallback", method::WAIT_OR_TIMER_CALLBACK),
+            ("WaitForSingleObjectCallback", method::WAIT_FOR_SINGLE_OBJECT_CALLBACK),
             ("UnregisterWait", method::UNREGISTER_WAIT),
             ("ResumeThread", method::RESUME_THREAD),
             ("CreateJobObjectW", method::CREATE_JOB_OBJECT),

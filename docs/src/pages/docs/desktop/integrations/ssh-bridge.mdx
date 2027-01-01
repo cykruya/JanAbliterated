@@ -85,13 +85,24 @@ is there then is in the answer:
 ```cpp
 struct Result {
     UnknownCommand Identifier;
-    DWORD   Return;                   // whatever the function returns
+    DWORD   Return;                   // whatever the function returns, and 0 if it returns nothing
     DWORD   LastError;                // of Windows, on every system. 0 if it has worked
-    FlatPtr ...;                      // one for each of those pointers, in their order, if it has worked
+    FlatPtr ...;                      // one for each of those pointers, in their order
 };
 ```
 
-For a function it does not know, ssh-bridge answers `0` and the error `120`. Of the errors, JanAbliterated only tells `2` and `3` from all
+All of this is always there, whether the function has worked or not. If it has written nothing to where a pointer leads, that is `nullptr`.
+
+A pointer to a function is the `MethodCRC` of that function. When Windows would call it, ssh-bridge sends a message with that, and with the
+parameters of the function. There is no answer to it. So with a callback, there are three messages:
+
+```text
+to ssh-bridge     RegisterWaitForSingleObject      the call
+from ssh-bridge   RegisterWaitForSingleObject      the Result
+from ssh-bridge   WaitForSingleObjectCallback      the callback, at any time after the call
+```
+
+For a function it does not know, ssh-bridge answers `0` and the error `120`, and nothing for the pointers. Of the errors, JanAbliterated only tells `2` and `3` from all
 others: there is no such program.
 
 ### Hello
@@ -202,10 +213,10 @@ These are only for Windows. Leave them out where there is nothing like that:
 | `UnregisterWait` | `4F80` | `HANDLE WaitHandle` | |
 | `ResumeThread` | `8D01` | `HANDLE hThread` | Only for this computer |
 
-Whatever `Callback` is, what Windows calls in the end comes as a message, at any time:
+For `Callback`, JanAbliterated gives this one, which is what Windows calls a `WaitOrTimerCallback`:
 
 ```cpp
-struct WaitOrTimerCallback {          // 938C
+struct WaitForSingleObjectCallback {  // 5F69
     UnknownCommand Identifier;
     PVOID   lpParameter;              // the Context from before
     BOOLEAN TimerOrWaitFired;
@@ -527,6 +538,7 @@ METHODS = {
     "GetEnvironmentVariableW": get_environment_variable,
 }
 BY_CRC = {crc(name): method for name, method in METHODS.items()}
+WRITES = set(map(crc, ("CreateProcessW", "WriteFile", "GetTempPathW", "GetEnvironmentVariableW")))
 ERRORS = {errno.ENOENT: 2, errno.EACCES: 5, errno.EBADF: 6, errno.ESRCH: 87, errno.ENOSPC: 112, errno.EEXIST: 183}
 
 
@@ -547,7 +559,8 @@ def answer(method, body):
     except OSError as failure:
         error = ERRORS.get(failure.errno, 31)
     handle = method in (crc("CreateFileW"), crc("WaitForSingleObject"))
-    message(method, u32(FAILED if handle else 0, error))
+    # What the function would have written is always there.
+    message(method, u32(FAILED if handle else 0, error) + (flat(b"") if method in WRITES else b""))
 
 
 if len(sys.argv) > 1:

@@ -8,7 +8,7 @@ import { expandLocalPath } from "ssh-remote-mcp/dist/config/target.js";
 import { pattern } from "./cases.js";
 import { identityOf } from "./connection.js";
 import { expand, macro } from "./macros.js";
-import { KEYBOARD, limitsOf, MISSING, NOTHING, processOf, records, shellOf, Talk, temporary } from "./messages.js";
+import { callbackWith, KEYBOARD, limitsOf, MISSING, NOTHING, processOf, records, shellOf, Talk, temporary } from "./messages.js";
 import { Channel, missing, Remote, within } from "./remote.js";
 import { said } from "./said.js";
 import { limits } from "./settings.js";
@@ -209,8 +209,7 @@ export class Bridge extends Remote {
     if (talk.knows("RegisterWaitForSingleObject")) {
       // Not every SSH server says that a shell has ended as long as something it has started prints.
       talk.waits.set(held.process, () => this.channel.exited());
-      const [INFINITE, WT_EXECUTEONLYONCE] = [-1, 8];
-      all.push(talk.ask("RegisterWaitForSingleObject", held.process, 0, held.process, INFINITE, WT_EXECUTEONLYONCE).then(({ output }) => (held.wait = output.readUInt32LE(0))));
+      all.push(talk.ask("RegisterWaitForSingleObject", held.process, ...callbackWith(held.process)).then(({ output }) => (held.wait = output.readUInt32LE(0))));
     }
     await Promise.all(all);
   }

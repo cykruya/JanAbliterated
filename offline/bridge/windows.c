@@ -473,14 +473,20 @@ static uint wait_for_single_object(struct reader *from) {
   return what;
 }
 
+/** What somebody waits with: the function they have given, and its parameter. */
+struct wait {
+  uint callback, parameter;
+};
+
 /** Windows calls this in a thread of its own. */
-static VOID CALLBACK say_waited(PVOID parameter, BOOLEAN is_late) {
+static VOID CALLBACK say_waited(PVOID given, BOOLEAN is_late) {
+  const struct wait *it = given;
   struct bytes message;
   byte room[16];
   message.all = room;
   message.room = sizeof room;
-  begin(&message, WAIT_OR_TIMER_CALLBACK);
-  add32(&message, (uint)(ULONG_PTR)parameter);
+  begin(&message, it->callback);
+  add32(&message, it->parameter);
   add(&message, &is_late, 1);
   finish(&message);
   write_message(message.all, message.end);
@@ -488,11 +494,13 @@ static VOID CALLBACK say_waited(PVOID parameter, BOOLEAN is_late) {
 
 static uint register_wait_for_single_object(struct reader *from) {
   HANDLE on = handle_in(from), wait;
-  DWORD parameter, milliseconds, flags;
-  take32(from);
-  parameter = take32(from), milliseconds = take32(from), flags = take32(from);
+  struct wait *it = (struct wait *)(void *)more(sizeof *it);
+  DWORD milliseconds, flags;
+  it->callback = take32(from), it->parameter = take32(from);
+  milliseconds = take32(from), flags = take32(from);
+  if (it->callback > 0xffff) from->is_wrong = 1;
   TAKEN(from);
-  if (!RegisterWaitForSingleObject(&wait, on, say_waited, (PVOID)(ULONG_PTR)parameter, milliseconds, flags)) return fail_as_here();
+  if (!RegisterWaitForSingleObject(&wait, on, say_waited, it, milliseconds, flags)) return fail_as_here();
   put_number(number_of(wait));
   return 1;
 }

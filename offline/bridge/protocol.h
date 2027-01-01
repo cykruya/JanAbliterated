@@ -25,10 +25,19 @@
  *
  *   struct Result {
  *     UnknownCommand Identifier;
- *     DWORD Return;                        // whatever the function returns
+ *     DWORD Return;                        // whatever the function returns, and 0 if it returns nothing
  *     DWORD LastError;                     // of Windows, on every system. 0 if it has worked, and 120 if this does not know the method
- *     // and here a FlatPtr for each of those pointers, in their order, if it has worked
+ *     // and here a FlatPtr for each of those pointers, in their order. It is nullptr if nothing was written there
  *   };
+ *
+ * All of it is always there, whether it has worked or not. Only of a method this does not know, it cannot know the pointers.
+ *
+ * A pointer to a function is the MethodCRC of that function. When Windows would call it, there is a message with that, and
+ * the parameters of the function. So with a callback, there are three messages:
+ *
+ *   RegisterWaitForSingleObject            // from Jan
+ *   RegisterWaitForSingleObject            // the Result
+ *   WaitForSingleObjectCallback            // from ssh-bridge, at any time after the question, and without an answer
  *
  * One ssh-bridge stays and is asked for everything but a shell. For each shell, there is another
  * one over a connection of its own, which it hands over. They are the same program.
@@ -88,10 +97,10 @@
 #define WAIT_FOR_SINGLE_OBJECT 0x75C0
 /* HANDLE hProcess. Result: FlatPtr lpExitCode */
 #define GET_EXIT_CODE_PROCESS 0x34E2
-/* HANDLE hObject; PVOID Callback, Context; DWORD dwMilliseconds, dwFlags. Result: FlatPtr phNewWaitObject. Whatever Callback is, the next one is what comes of it. */
+/* HANDLE hObject; PVOID Callback, Context; DWORD dwMilliseconds, dwFlags. Result: FlatPtr phNewWaitObject. Callback is the next one, or any other function with the same parameters. */
 #define REGISTER_WAIT_FOR_SINGLE_OBJECT 0x6325
-/* From ssh-bridge, at any time: struct { UnknownCommand Identifier; PVOID lpParameter; BOOLEAN TimerOrWaitFired; } The first one is the Context from before. */
-#define WAIT_OR_TIMER_CALLBACK 0x938C
+/* From ssh-bridge: PVOID lpParameter; BOOLEAN TimerOrWaitFired. The first one is the Context from before. This is what Windows calls a WaitOrTimerCallback. */
+#define WAIT_FOR_SINGLE_OBJECT_CALLBACK 0x5F69
 /* HANDLE WaitHandle */
 #define UNREGISTER_WAIT 0x4F80
 /* HANDLE hThread */

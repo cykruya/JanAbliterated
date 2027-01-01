@@ -44,6 +44,8 @@ const process_ = ({ application = null, line, environment = null, folder = null,
   const startup = Buffer.concat([u32(68), flat(null), flat(null), flat(null), ...[0, 0, 0, 0, 0, 0, 0, 0x101].map(u32), word, flat(null), ...[input, output, output].map(u32)]);
   return ["CreateProcessW", application, line, null, null, 1, flags, environment, folder, startup];
 };
+/** What ssh-bridge says once a wait is over. */
+const CALLBACK = crcOf("WaitForSingleObjectCallback");
 const [GENERIC_READ, GENERIC_WRITE, NO_HANDLE] = [0x80000000, 0x40000000, 0xffffffff];
 const [OPEN_EXISTING, OPEN_ALWAYS] = [3, 4];
 /** What CreateFileW takes. A temporary one goes with ssh-bridge. */
@@ -59,6 +61,8 @@ const limit_ = (job, is) => {
 };
 /** SYNCHRONIZE, PROCESS_QUERY_INFORMATION, PROCESS_SET_QUOTA and PROCESS_TERMINATE */
 const RIGHTS = 0x100501;
+/** What is behind a pointer to where nothing was written. */
+const NULL = Buffer.alloc(0);
 const KEY = { isDown: 1, count: 1, key: 0, scan: 0, code: 0, state: 0 };
 /** An INPUT_RECORD each. */
 const keys = (...all) =>
@@ -129,7 +133,7 @@ class Bridge {
     for (const [method] of all) {
       let it = await this.message();
       // That may be said at any time.
-      for (; it.method === crcOf("WaitOrTimerCallback"); it = await this.message()) this.waited.push(this.waits(it));
+      for (; it.method === crcOf("WaitForSingleObjectCallback"); it = await this.message()) this.waited.push(this.waits(it));
       assert.equal(it.method, crcOf(method));
       const answer = [it.number(), it.number()];
       while (!it.isOver()) answer.push(it.bytes());
@@ -184,7 +188,7 @@ class Bridge {
   async holds({ id }) {
     const [process, job] = [await this.gives("OpenProcess", RIGHTS, 0, id), await this.gives("CreateJobObjectW", null, null)];
     await this.doesAll(limit_(job, true), ["AssignProcessToJobObject", job, process]);
-    if (windows) await this.does("RegisterWaitForSingleObject", process, 0, id, -1, 8);
+    if (windows) await this.does("RegisterWaitForSingleObject", process, CALLBACK, id, -1, 8);
     return { process, job };
   }
   /** Presses Ctrl+C, or Ctrl+Break. */
@@ -286,17 +290,18 @@ await test("is asked for the environment, and for a path in ASCII", async () => 
   const text = "a b\nc \u4e2d\u{1f600}";
   assert.equal(await it.says("GetEnvironmentVariableW", "JAN_TEST", 100), text);
   assert.equal(await it.says("GetEnvironmentVariableW", "JAN_TEST", text.length + 1), text);
-  assert.deepEqual(await it.ask("GetEnvironmentVariableW", "JAN_TEST", text.length), [text.length + 1, 0, Buffer.alloc(0)]);
-  assert.deepEqual(await it.ask("GetEnvironmentVariableW", "JAN_NOTHING", 100), [0, 203]);
+  assert.deepEqual(await it.ask("GetEnvironmentVariableW", "JAN_TEST", text.length), [text.length + 1, 0, NULL]);
+  assert.deepEqual(await it.ask("GetEnvironmentVariableW", "JAN_NOTHING", 100), [0, 203, NULL]);
   if (windows) assert.equal(await it.says("GetShortPathNameW", here, 100), here);
 });
 await test("says what is wrong, and goes on", async () => {
   const it = await begin();
   const [input, output] = [await it.gives("GetStdHandle", -10), await it.gives("GetStdHandle", -11)];
   const start = (what) => it.ask(...process_({ input, output, ...what }));
-  assert.deepEqual(await start({ line: "no-such-shell x" }), [0, 2]);
-  assert.deepEqual(await start({ line: shell, folder: windows ? "C:\\no such folder" : "/no such folder" }), [0, 267]);
-  assert.deepEqual(await it.ask("CreateProcessW", "x"), [0, 87]);
+  // What a function would have written is nothing then, but it is there.
+  assert.deepEqual(await start({ line: "no-such-shell x" }), [0, 2, NULL]);
+  assert.deepEqual(await start({ line: shell, folder: windows ? "C:\\no such folder" : "/no such folder" }), [0, 267, NULL]);
+  assert.deepEqual(await it.ask("CreateProcessW", "x"), [0, 87, NULL]);
   assert.deepEqual(await it.ask("Dance", "x", 7), [0, 120]);
   assert.deepEqual(await it.ask(...file_(`${here}no such folder/x`, GENERIC_WRITE, OPEN_ALWAYS)), [NO_HANDLE, windows ? 3 : 2]);
   assert.deepEqual(await it.ask(...file_(`${here}none`, GENERIC_READ, OPEN_EXISTING)), [NO_HANDLE, 2]);
@@ -306,7 +311,8 @@ await test("says what is wrong, and goes on", async () => {
   assert.deepEqual(await it.ask("AttachConsole", 4194300), [0, 87]);
   assert.deepEqual(await it.ask("AttachConsole"), [0, 87]);
   assert.deepEqual(await it.ask("SetHandleInformation", 0x7ffffff0, 1, 1), [0, 6]);
-  for (const what of [["WriteFile", 0x7ffffff0, Buffer.from("x"), 1, null], ["CloseHandle", 0x7ffffff0], ["TerminateJobObject", 0x7ffffff0, 1], ["TerminateProcess", 0x7ffffff0, 1]]) assert.deepEqual(await it.ask(...what), [0, 6], what[0]);
+  assert.deepEqual(await it.ask("WriteFile", 0x7ffffff0, Buffer.from("x"), 1, null), [0, 6, NULL]);
+  for (const what of [["CloseHandle", 0x7ffffff0], ["TerminateJobObject", 0x7ffffff0, 1], ["TerminateProcess", 0x7ffffff0, 1]]) assert.deepEqual(await it.ask(...what), [0, 6], what[0]);
   assert.deepEqual(await it.ask("WaitForSingleObject", 0x7ffffff0, 0), [NO_HANDLE, 6]);
   // There is no console to press a key at.
   assert.deepEqual(await it.ask("GenerateConsoleCtrlEvent", 0, 0), [0, 6]);
@@ -412,7 +418,7 @@ const held = async () => {
 const waited = async (it) => {
   if (it.waited.length > 0) return it.waited.shift();
   const said = await it.message();
-  assert.equal(said.method, crcOf("WaitOrTimerCallback"));
+  assert.equal(said.method, crcOf("WaitForSingleObjectCallback"));
   return it.waits(said);
 };
 await test("ends a shell with all it has started", async () => {
@@ -528,7 +534,7 @@ if (windows && !runner.length && !/before-xp/.test(bridge))
       );
       assert.deepEqual(all.map(([is, error]) => [is, error]), Array(5).fill([1, 0]));
       const [process, thread, id] = [0, 4, 8].map((at) => all[2][2].readUInt32LE(at));
-      await it.doesAll(limit_(job, true), ["AssignProcessToJobObject", job, process], ["RegisterWaitForSingleObject", process, 0, n, -1, 8], ["ResumeThread", thread], ["CloseHandle", thread]);
+      await it.doesAll(limit_(job, true), ["AssignProcessToJobObject", job, process], ["RegisterWaitForSingleObject", process, CALLBACK, n, -1, 8], ["ResumeThread", thread], ["CloseHandle", thread]);
       const one = { job, handle: process, shell: id, held: Buffer.alloc(0), noise: Buffer.alloc(0), process: { stdin } };
       Object.setPrototypeOf(one, Bridge.prototype);
       one.hears(stdout);
@@ -560,7 +566,7 @@ if (windows && !runner.length && !/before-xp/.test(bridge))
     await third.prints("TTL=");
     // Nobody is told of the end of one that nobody waits for any more.
     const fourth = await start(4);
-    const wait = (await it.does("RegisterWaitForSingleObject", fourth.handle, 0, 44, -1, 8)).readUInt32LE(0);
+    const wait = (await it.does("RegisterWaitForSingleObject", fourth.handle, CALLBACK, 44, -1, 8)).readUInt32LE(0);
     await it.ask("UnregisterWait", wait);
     fourth.type(`exit 3${end}`);
     await ends(4, fourth, 3);

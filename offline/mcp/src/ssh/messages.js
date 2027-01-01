@@ -11,7 +11,7 @@ const METHODS = {
   WaitForSingleObject: 0x75c0,
   GetExitCodeProcess: 0x34e2,
   RegisterWaitForSingleObject: 0x6325,
-  WaitOrTimerCallback: 0x938c,
+  WaitForSingleObjectCallback: 0x5f69,
   UnregisterWait: 0x4f80,
   CreateJobObjectW: 0xdf9c,
   SetInformationJobObject: 0xfc61,
@@ -92,6 +92,11 @@ export const KEYBOARD = ["CONIN$", GENERIC_READ + GENERIC_WRITE, 3, null, OPEN_E
 
 /** What OpenProcess takes: SYNCHRONIZE, PROCESS_QUERY_INFORMATION, PROCESS_SET_QUOTA and PROCESS_TERMINATE. */
 export const processOf = (id) => [0x100501, 0, id];
+/** What RegisterWaitForSingleObject takes after the handle: ssh-bridge says `context` once the wait is over, with the number of this function. */
+export const callbackWith = (context) => {
+  const [INFINITE, WT_EXECUTEONLYONCE] = [-1, 8];
+  return [METHODS.WaitForSingleObjectCallback, context, INFINITE, WT_EXECUTEONLYONCE];
+};
 /** What SetInformationJobObject takes after the job: a JOBOBJECT_EXTENDED_LIMIT_INFORMATION that says whether all in there is to end with ssh-bridge. */
 export const limitsOf = (endsWithIt) => {
   const all = Buffer.alloc(112);
@@ -146,7 +151,7 @@ export class Talk {
         this.greeted(true);
         continue;
       }
-      if (method === METHODS.WaitOrTimerCallback) {
+      if (method === METHODS.WaitForSingleObjectCallback) {
         const context = all.readUInt32LE(0);
         const over = this.waits.get(context);
         this.waits.delete(context);
@@ -168,7 +173,7 @@ export class Talk {
       // From here on, there are no messages, but what the shell prints.
       const isOver = one.method === "CreateProcessW";
       if (isOver) this.channel.onData = () => {};
-      one.resolve({ value, output: all.length > 8 ? all.slice(12, 12 + all.readUInt32LE(8)) : Buffer.alloc(0) });
+      one.resolve({ value, output: all.length >= 12 ? all.slice(12, 12 + all.readUInt32LE(8)) : Buffer.alloc(0) });
       if (isOver) return;
     }
   }
