@@ -298,7 +298,7 @@ impl NodeExt for roxmltree::Node<'_, '_> {
 fn regex_rows(config: &SearchConfig, document: &str) -> Result<Vec<Row>, String> {
     let pattern = regex::Regex::new(config.results.trim())
         .map_err(|e| format!("Invalid regular expression: {e}"))?;
-    Ok(pattern
+    let rows: Vec<Row> = pattern
         .captures_iter(document)
         .map(|captures| {
             Row::locate(config, |group| {
@@ -309,7 +309,12 @@ fn regex_rows(config: &SearchConfig, document: &str) -> Result<Vec<Row>, String>
                 found.map(|text| html_to_plain(text.as_str()))
             })
         })
-        .collect())
+        .collect();
+    if rows.is_empty() && !document.trim().is_empty() {
+        // It may say that there is nothing, or what is wrong.
+        return Err(missing("match of the regular expression", document));
+    }
+    Ok(rows)
 }
 
 // --- Text -------------------------------------------------------------------
