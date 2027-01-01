@@ -1,18 +1,24 @@
 diff --git a/Source/Native/NSudoSDK/NSudoAPI.cpp b/Source/Native/NSudoSDK/NSudoAPI.cpp
-index a02d979..9a646d7 100644
+index a02d979..481d321 100644
 --- a/Source/Native/NSudoSDK/NSudoAPI.cpp
 +++ b/Source/Native/NSudoSDK/NSudoAPI.cpp
-@@ -638,7 +638,12 @@ EXTERN_C HRESULT WINAPI NSudoCreateProcess(
+@@ -638,7 +638,18 @@ EXTERN_C HRESULT WINAPI NSudoCreateProcess(
  
      StartupInfo.cb = sizeof(STARTUPINFOW);
  
 -    StartupInfo.lpDesktop = const_cast<LPWSTR>(L"WinSta0\\Default");
-+    // A process on the interactive desktop cannot be created from a session
-+    // that has none (a service, a scheduled task, an SSH logon in session 0).
-+    // nullptr makes the new process inherit this process's window station and
-+    // desktop: it works in session 0, and is the same WinSta0\Default when
-+    // NSudo itself was started on the interactive desktop.
-+    StartupInfo.lpDesktop = nullptr;
++    // NSudo forces the elevated process onto the interactive desktop so its
++    // window is visible: a process created from session 0 would otherwise land
++    // on that session's own, now always hidden, desktop. But a caller that is
++    // itself in session 0 with no interactive desktop - a service, a scheduled
++    // task, an SSH logon - cannot reach WinSta0\Default, and CreateProcessAsUserW
++    // then fails. There, let the new process inherit this one's window station
++    // and desktop instead.
++    DWORD SessionId = 0;
++    StartupInfo.lpDesktop =
++        (::ProcessIdToSessionId(::GetCurrentProcessId(), &SessionId) && SessionId != 0)
++        ? const_cast<LPWSTR>(L"WinSta0\\Default")
++        : nullptr;
  
      StartupInfo.dwFlags |= STARTF_USESHOWWINDOW;
      StartupInfo.wShowWindow = static_cast<WORD>(ShowWindowMode);
