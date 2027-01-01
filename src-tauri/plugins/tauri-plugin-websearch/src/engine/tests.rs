@@ -265,6 +265,10 @@ fn an_unexpected_answer_is_quoted() {
         error.contains("list 'results'") && error.contains("quota exceeded"),
         "{error}"
     );
+    // You.com says in a sentence that there were too many searches.
+    let late = r#"{"result":{"content":[{"text":"Error: Rate limited. Please try again later."}]}}"#;
+    let why = parse::parse_results(&preset("You.com"), late, &Url::parse("https://you.com").unwrap(), 5, 500).unwrap_err();
+    assert!(why.ends_with("It starts with: Error: Rate limited. Please try again later."), "{why}");
 }
 
 #[test]

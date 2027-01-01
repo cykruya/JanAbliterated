@@ -112,7 +112,7 @@ is left out while the **API key** field is empty.
 | **Yandex** | Yes | Uses the Search API of [Yandex Cloud](https://yandex.cloud/en/docs/search-api/). Replace `YOUR_FOLDER_ID` in **Request body** with your folder ID |
 | **Exa** | Optional | Without a key, [Exa](https://exa.ai) allows only a limited number of searches |
 | **Tavily** | Yes | [tavily.com](https://tavily.com) |
-| **You.com** | No | The free access, with a limited number of searches |
+| **You.com** | No | The free access, with a limited number of searches. It turns away what only claims to be a browser, so a `User-Agent` line under **Headers** says who asks |
 | **You.com (API key)** | Yes | [you.com/platform](https://you.com/platform) |
 
 <Callout type="info">
@@ -184,7 +184,8 @@ The text of a page is shortened to a part of the model's context window, and nev
   the answer starts. Compare it with **Embedded document** and **Results**.
 - **The search finds nothing**: check **Results** and **Link** against an actual answer of the service. For a `GET`
   request, open the URL in a browser with the placeholders filled in.
-- **"... answered HTTP 401" or "403"**: the API key is missing or wrong, or it belongs into another header.
+- **"... answered HTTP 401" or "403"**: the API key is missing or wrong, or it belongs into another header. Some services also
+  turn away what only claims to be a browser. Then add a line such as `User-Agent: JanAbliterated` under **Headers**.
 - **"... answered HTTP 202" or "429"**: the search engine takes JanAbliterated for a robot, or there were too many searches.
   Wait, or use a service with an API.
 - **"Request failed"**: the server cannot be reached. If your network uses a proxy, enter it in
