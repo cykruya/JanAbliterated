@@ -444,16 +444,22 @@ async fn waits_as_long_as_the_settings_say() {
     assert!(tokio::time::timeout(std::time::Duration::from_secs(2), search).await.is_err());
 }
 
-/// Asks the real engines: `cargo test -- --ignored live`.
+/// Asks the real engines: `cargo test -- --ignored live --nocapture`. With `JAN_TEST_ENGINES`, only
+/// those, such as `YaCy,SearXNG` if they run on this computer.
 #[tokio::test]
 #[ignore = "needs the internet"]
 async fn live() {
-    for name in ["Bing", "DuckDuckGo", "Exa", "You.com"] {
-        println!(
-            "{name}: {:#?}",
-            search_with(&with(&preset(name), None), "rust programming language", 3).await
-        );
+    let engines = std::env::var("JAN_TEST_ENGINES");
+    let engines = engines.as_deref().unwrap_or("Bing,DuckDuckGo,Exa,You.com");
+    for name in engines.split(',') {
+        for query in ["rust programming language", "天气 北京", "C++ \"std::move\" & 50% + ü"] {
+            println!("{name}, {query}: {:#?}", search_with(&with(&preset(name), None), query, 3).await);
+        }
     }
-    let page = fetch("https://www.rust-lang.org/").await.unwrap();
-    println!("{}\n{}", page.title, parse::clip(&page.content, 1500));
+    for url in ["https://www.rust-lang.org/", "https://zh.wikipedia.org/wiki/北京市", "https://example.com/none"] {
+        match fetch(url).await {
+            Ok(page) => println!("{}\n{}", page.title, parse::clip(&page.content, 700)),
+            Err(why) => println!("{url}: {why}"),
+        }
+    }
 }

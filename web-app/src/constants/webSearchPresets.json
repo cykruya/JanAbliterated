@@ -114,9 +114,9 @@
   {
     "name": "You.com",
     "config": {
-      "url": "https://api.you.com/mcp?profile=free",
+      "url": "https://api.you.com/mcp/free",
       "method": "POST",
-      "headers": "Content-Type: application/json\nAccept: application/json, text/event-stream",
+      "headers": "Content-Type: application/json\nAccept: application/json, text/event-stream\nUser-Agent: JanAbliterated",
       "body": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"you-search\",\n    \"arguments\": { \"query\": \"$(QUERY)\", \"count\": $(COUNT) }\n  }\n}",
       "format": "json",
       "payload": "result.content.0.text",

@@ -3,10 +3,13 @@
 // the manual. The app runs already, with its WebView2 debugging port open.
 //
 //   node app.mjs --port 9222 --model <chat model.gguf> --out <screenshots>
-//                [--steps <only those matching>]
+//                [--steps <only those matching>] [--live]
+//
+// With --live, it asks the search engines on the internet, too. They may turn a runner away, so that is only for a look.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright-core'
@@ -17,6 +20,7 @@ const { values: opt } = parseArgs({
     model: { type: 'string' },
     out: { type: 'string', default: 'shots' },
     steps: { type: 'string', default: '' },
+    live: { type: 'boolean', default: false },
   },
 })
 fs.mkdirSync(opt.out, { recursive: true })
@@ -536,6 +540,118 @@ try {
     await invoke('deactivate_mcp_server', { name: 'uploads' })
     for (const name of fs.readdirSync(process.env.USERPROFILE)) if (/^smoke .*\.(csv|bin)$/.test(name)) fs.rmSync(path.join(process.env.USERPROFILE, name))
   })
+
+  const field = (name) => page.getByTestId(`web-search-${name}`)
+  const usePreset = async (name) => {
+    await field('preset').click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+    await page.getByRole('menu').first().waitFor({ state: 'detached' })
+  }
+  /** What a search with the settings on the page finds, or says. */
+  const trySearch = async (query) => {
+    await field('test-query').fill(query)
+    await field('test-run').click()
+    await until('end of the search', 40_000, () => field('test-run').isEnabled())
+    for (const name of ['test-results', 'test-error']) if (await field(name).count()) return { [name.slice(5)]: await field(name).innerText() }
+    return {}
+  }
+
+  await step('web search', async () => {
+    // A search engine, a site, and a model that looks something up: it searches, reads what it has found, and answers.
+    const QUERY = '斑马 & "zebra" 50%'
+    const asked = []
+    const chats = []
+    let at
+    const answers = {
+      '/search': (url, { headers }) => {
+        asked.push({ query: url.searchParams.get('q'), key: headers['x-key'], agent: headers['user-agent'] })
+        if (headers['x-key'] !== 'smoke key') return [401, 'application/json', '{"detail":"no such key"}']
+        const results = [{ title: '<b>Zebras</b> &amp; 斑马', url: `${at}/zebras`, content: 'Animals with stripes.', publishedDate: '2026-12-31' }]
+        return [200, 'application/json', JSON.stringify({ results })]
+      },
+      '/zebras': () => [200, 'text/html; charset=utf-8', '<title>On zebras</title><nav>Menu</nav><main><h1>Zebras</h1><p>A zebra sleeps standing up. 斑马站着睡觉。</p></main>'],
+      '/v1/models': () => [200, 'application/json', '{"object":"list","data":[{"id":"searcher","object":"model"}]}'],
+      '/v1/chat/completions': (url, { body }) => {
+        const chat = JSON.parse(body)
+        const call = (name, args) => ({ tool_calls: [{ index: 0, id: `call_${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
+        let delta = { content: 'A title' }
+        if (chat.tools) {
+          chats.push(chat)
+          const read = chat.messages.filter(({ role }) => role === 'tool').map(({ content }) => (typeof content === 'string' ? content : JSON.stringify(content)))
+          if (read.length === 0) delta = call('web_search', { query: QUERY })
+          else if (read.length === 1) delta = call('web_fetch', { url: `${at}/zebras` })
+          else delta = { content: `I have read: ${/A zebra sleeps[^"\\]*/.exec(read[1])}` }
+        }
+        const part = (choice) => ({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'searcher', choices: [{ index: 0, delta: {}, finish_reason: null, ...choice }] })
+        const end = part({ finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' })
+        if (!chat.stream) return [200, 'application/json', JSON.stringify({ ...end, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', ...delta }, finish_reason: 'stop' }] })]
+        return [200, 'text/event-stream', `${[part({ delta: { role: 'assistant', ...delta } }), end].map((one) => `data: ${JSON.stringify(one)}\n\n`).join('')}data: [DONE]\n\n`]
+      },
+    }
+    const server = http.createServer(async (request, response) => {
+      let body = ''
+      for await (const data of request.setEncoding('utf8')) body += data
+      const url = new URL(request.url, 'http://localhost')
+      const [status, type, text] = answers[url.pathname] ? answers[url.pathname](url, { headers: request.headers, body }) : [404, 'text/plain', 'nothing here']
+      response.writeHead(status, { 'content-type': type }).end(text)
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    at = `http://127.0.0.1:${server.address().port}`
+
+    await go('/settings/web-search')
+    await usePreset('SearXNG')
+    // Only the form is filled in, and everything in there can be changed.
+    assert.equal(await field('url').inputValue(), 'http://localhost:8080/search?q=$(QUERY)&format=json')
+    await field('url').fill(`${at}/search?q=$(QUERY)&format=json`)
+    await field('headers').fill('X-Key: $(APIKEY)')
+    await field('api-key').fill('wrong')
+    assert.match((await trySearch(QUERY)).error, /HTTP 401: .*no such key/)
+    await field('api-key').fill('smoke key')
+    const { results } = await trySearch(QUERY)
+    assert.equal(results.replace(/\s*\n\s*/g, ' | '), `Zebras & 斑马 | ${at}/zebras | Animals with stripes.`)
+    assert.deepEqual(asked.map(({ query, key }) => [query, key]), [[QUERY, 'wrong'], [QUERY, 'smoke key']])
+    assert.match(asked[0].agent, /^Mozilla/)
+    await page.screenshot({ path: path.join(opt.out, '11-web-search-found.png'), fullPage: true })
+    if ((await field('enabled').getAttribute('data-state')) !== 'checked') await field('enabled').click()
+
+    await go('/settings/providers')
+    await page.getByRole('button').filter({ has: page.locator('svg.tabler-icon-plus') }).first().click()
+    await page.getByTestId('provider-name-input').fill('smoke')
+    await page.getByTestId('provider-base-url-input').fill(`${at}/v1`)
+    await page.getByTestId('provider-api-key-input').fill('none')
+    await page.getByTestId('add-provider-submit').click()
+    await page.getByTestId('add-model-trigger').click()
+    await page.getByTestId('model-combobox-input').fill('searcher')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('add-model-submit').click()
+    await page.getByTestId('add-model-dialog').waitFor({ state: 'detached' })
+    await page.locator('svg.tabler-icon-pencil').last().click()
+    await page.locator('#tools-capability').click()
+    await page.getByRole('button', { name: 'Save Changes' }).click()
+    await page.keyboard.press('Escape')
+
+    await go('/')
+    await page.getByTestId('model-selector-trigger').click()
+    await page.getByTestId('model-option-searcher').click()
+    await page.getByTestId('chat-input').fill('How do zebras sleep?')
+    await page.getByTestId('send-message-button').click()
+    const answer = page.locator('[data-testid="message-item"][data-message-role="assistant"]').last()
+    await until('answer of the model', 60_000, async () => /I have read: A zebra sleeps standing up\. 斑马站着睡觉。/.test(await answer.innerText()))
+    assert.deepEqual(chats[0].tools.map(({ function: { name } }) => name).filter((name) => /^web_/.test(name)).sort(), ['web_fetch', 'web_search'])
+    assert.equal(asked.length, 3)
+    await page.screenshot({ path: path.join(opt.out, '11-web-search-chat.png') })
+    server.close()
+  })
+
+  if (opt.live)
+    await step('search engines on the internet', async () => {
+      await go('/settings/web-search')
+      for (const name of ['Bing', 'DuckDuckGo', 'Exa', 'You.com']) {
+        await usePreset(name)
+        const found = await trySearch('天气 北京')
+        console.log(`      ${name}: ${JSON.stringify(found).slice(0, 400)}`)
+      }
+    })
 
   await step('settings pages', async () => {
     for (const name of ['general', 'interface', 'attachments', 'web-search', 'shell', 'memories', 'prompts', 'providers', 'hardware', 'extensions']) {

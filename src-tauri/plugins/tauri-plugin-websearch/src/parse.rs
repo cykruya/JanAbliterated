@@ -125,7 +125,11 @@ fn parse_json(text: &str) -> Result<Value, String> {
             .filter_map(|line| line.strip_prefix("data:"))
             .filter_map(|data| serde_json::from_str(data.trim()).ok())
             .next_back()
-            .ok_or_else(|| format!("The search response is not valid JSON: {error}")),
+            .ok_or_else(|| {
+                // It may be a sentence that says what is wrong.
+                let begin = clip(&squash(text), 300);
+                format!("The search response is not valid JSON ({error}). It starts with: {begin}")
+            }),
     }
 }
 
