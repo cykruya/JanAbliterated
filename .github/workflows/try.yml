@@ -8,8 +8,7 @@ on:
         description: The script, in Base64
         required: true
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   try:
@@ -19,7 +18,6 @@ jobs:
       - shell: pwsh
         env:
           SCRIPT: ${{ inputs.script }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\try.ps1", [Convert]::FromBase64String($env:SCRIPT))
           & "$env:RUNNER_TEMP\try.ps1"
